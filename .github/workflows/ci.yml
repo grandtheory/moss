@@ -20,4 +20,4 @@ jobs:
           java-version: "25"
           cache: maven
       - name: Build and test
-        run: mvn -B verify
+        run: mvn -B -f core/pom.xml verify

@@ -1,17 +1,26 @@
 # Moss
 
-Moss is a multi-tenant agent framework built on DSH (`@deepseek-ai/dsh`). It separates the management plane, the execution plane and the storage plane:
-
-- **PostgreSQL** is the authority for Tenant, Principal, Workspace, Agent, Session binding and audit.
-- **NAS** stores Workspace files and DSH session bytes.
-- **DSH** is a replaceable execution kernel behind `KernelRuntimeFactory`.
-- **Per-Principal UID** is the hard boundary for file access; `bash` gets `EACCES` instead of asking a gateway.
-
-The repository is the public, channel-agnostic core. Feishu and other channels are adapters added later. Production deployment, secrets and environment configuration live in a separate private repository.
+Moss is a multi-tenant agent framework built on DSH (`@deepseek-ai/dsh`). This repository is the workspace: the framework kernel, agent definitions and adapters live together, with the kernel under `core/`.
 
 ## Status
 
 **Bootstrap.** The model and boundaries are defined; the headless harness and adapters are being built. This is not production-ready and does not yet provide file isolation.
+
+## Layout
+
+```text
+core/          framework kernel (Maven multi-module)
+  domain/      pure model
+  application/ use cases + ports
+  adapters/    DSH runtime, PostgreSQL
+  harness/     headless CLI + contract tests
+agents/        future: Agent definitions
+channels/      future: Feishu and other channels
+docs/          repository policy
+deploy/        private, not in this repository
+```
+
+The kernel is versioned as a unit. Agents and channels graft onto `core` through explicit contracts; they do not fork it.
 
 ## Architecture
 
@@ -24,39 +33,41 @@ Tenant
             └─ Runtime (one active session, one runtime)
 ```
 
+- PostgreSQL is the authority for identity, ownership, permissions and audit.
+- NAS stores Workspace files and DSH session bytes.
+- DSH is a replaceable execution kernel behind `KernelRuntimeFactory`.
+- Per-Principal UID is the hard boundary for file access; `bash` gets `EACCES` instead of asking a gateway.
+
 Read:
 
-- [Architecture overview](docs/architecture/overview.md)
-- [Code map: where the framework lives](docs/architecture/code-map.md)
-- [System diagram](docs/architecture/system-diagram.html)
-- [ADR 0001: security boundary](docs/decisions/0001-security-boundary.md)
-
-## Repository layout
-
-```text
-domain/            pure model; no Spring, JDBC, filesystem or process
-application/       use cases and ports
-adapters/
-  dsh/             DSH stdio JSON-RPC and event translation
-  postgres/        JDBC persistence
-harness/           headless CLI and contract tests
-docs/              architecture and decisions
-```
-
-Dependency direction is enforced by ArchUnit in `harness`:
-
-```text
-domain ← application ← adapters
-                ↖ harness
-```
+- [Architecture overview](core/docs/architecture/overview.md)
+- [Code map: where the framework lives](core/docs/architecture/code-map.md)
+- [System diagram](core/docs/architecture/system-diagram.html)
+- [ADR 0001: security boundary](core/docs/decisions/0001-security-boundary.md)
+- [Repository policy](docs/repository-policy.md)
 
 ## Build
 
 Requires JDK 25 and Maven 3.9+.
 
 ```bash
-mvn verify
+mvn -f core/pom.xml verify
 ```
+
+Dependency direction is enforced by ArchUnit:
+
+```text
+core/domain ← core/application ← core/adapters
+                       ↖ core/harness
+```
+
+## Repository policy
+
+- `core` is the only framework kernel. Do not fork it per agent.
+- Agent definitions live in `agents/` until an agent has independent code, release cadence and ownership; only then split it into its own repository.
+- Channel adapters live in `channels/` and depend on `core`; `core` never depends on them.
+- Production deployment, secrets and environment configuration live in a private repository. This repository contains no secrets.
+- Public code, private deploy.
 
 ## License
 
