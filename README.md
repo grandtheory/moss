@@ -27,6 +27,7 @@ Tenant
 Read:
 
 - [Architecture overview](docs/architecture/overview.md)
+- [Code map: where the framework lives](docs/architecture/code-map.md)
 - [System diagram](docs/architecture/system-diagram.html)
 - [ADR 0001: security boundary](docs/decisions/0001-security-boundary.md)
 
@@ -34,7 +35,7 @@ Read:
 
 ```text
 domain/            pure model; no Spring, JDBC, filesystem or process
-app/               use cases and ports
+application/       use cases and ports
 adapters/
   dsh/             DSH stdio JSON-RPC and event translation
   postgres/        JDBC persistence
@@ -45,8 +46,8 @@ docs/              architecture and decisions
 Dependency direction is enforced by ArchUnit in `harness`:
 
 ```text
-domain ← app ← adapters
-             ↖ harness
+domain ← application ← adapters
+                ↖ harness
 ```
 
 ## Build

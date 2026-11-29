@@ -11,7 +11,7 @@
     <relativePath>../pom.xml</relativePath>
   </parent>
 
-  <artifactId>moss-app</artifactId>
+  <artifactId>moss-application</artifactId>
   <name>Moss Application</name>
   <description>Use cases and ports; no framework or IO dependencies</description>
 

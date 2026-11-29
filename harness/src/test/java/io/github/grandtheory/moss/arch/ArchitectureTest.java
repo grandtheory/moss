@@ -27,7 +27,7 @@ class ArchitectureTest {
         noClasses()
                 .that().resideInAPackage("..domain..")
                 .should().dependOnClassesThat()
-                .resideInAnyPackage("..app..", "..adapter..", "..harness..")
+                .resideInAnyPackage("..application..", "..adapter..", "..harness..")
                 .allowEmptyShould(true)
                 .check(CLASSES);
     }
@@ -35,7 +35,7 @@ class ArchitectureTest {
     @Test
     void appDoesNotDependOnAdaptersOrHarness() {
         noClasses()
-                .that().resideInAPackage("..app..")
+                .that().resideInAPackage("..application..")
                 .should().dependOnClassesThat()
                 .resideInAnyPackage("..adapter..", "..harness..")
                 .allowEmptyShould(true)

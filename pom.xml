@@ -29,7 +29,7 @@
 
   <modules>
     <module>domain</module>
-    <module>app</module>
+    <module>application</module>
     <module>adapters</module>
     <module>harness</module>
   </modules>
@@ -48,7 +48,7 @@
       </dependency>
       <dependency>
         <groupId>io.github.grandtheory</groupId>
-        <artifactId>moss-app</artifactId>
+        <artifactId>moss-application</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

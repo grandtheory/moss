@@ -2,6 +2,7 @@
 
 > 状态：bootstrap
 > 图：[system-diagram.html](system-diagram.html)
+> 代码地图：[code-map.md](code-map.md)
 > 决策：[ADR 0001 安全边界](../decisions/0001-security-boundary.md)
 
 ## 1. 目标
@@ -122,7 +123,7 @@ DSH tools/pre-execute
 
 ```text
 domain/            pure model
-app/               use cases + ports
+application/       use cases + ports
 adapters/
   dsh/             DSH runtime
   postgres/        JDBC persistence
@@ -132,8 +133,8 @@ harness/           headless CLI + contract tests
 依赖方向：
 
 ```text
-domain ← app ← adapters
-             ↖ harness
+domain ← application ← adapters
+                ↖ harness
 ```
 
 由 ArchUnit 在 `harness` 中守门。
