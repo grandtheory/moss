@@ -1,8 +1,9 @@
-# 0012 安全边界：Principal 授权主体、Tool Guard 与每 Principal UID 隔离
+# 0001 安全边界：Principal 授权主体、Tool Guard 与每 Principal UID 隔离
 
 - **状态**：已定（方向，2026-11-29 所有者同意：文件隔离采用每 Principal 一个 UID；Container 降为可选，不作为文件隔离前提）
+- **编号**：本仓 ADR 从 0001 重新起号；下文提到的旧仓编号（0005/0007/0008/0010/0011）不占用本仓序列
 - **日期**：2026-11-29
-- **相关**：[0005 限界上下文](0005-ddd-bounded-contexts.md)、[0007 内核无状态](0007-kernel-is-stateless.md)、[0008 身份独立于渠道](0008-identity-independent-of-channel.md)、[0010 DSH SDK 接入](0010-dsh-sdk-integration.md)、[0011 上下文预算](0011-context-budget-by-window.md)
+- **相关**：旧仓（moss-backup）的 0005 限界上下文、0007 内核无状态、0008 身份独立于渠道、0010 DSH SDK 接入、0011 上下文预算；这些 ADR 未迁入本仓，本文自包含
 - **上游**：`docs/architecture/overview.md`
 
 ## 背景
@@ -84,7 +85,7 @@ POST /moss/tools/authorize
 #### 3.2 执行身份
 
 - `principals`（或 `workspaces`）新增 `os_uid` 列：唯一、非 root、稳定，建议从 `30000` 起分配；
-- `LocalDshRuntimeFactory` 启动 DSH 前必须切换到 `uid_A`；不能继承网关的 UID，更不能以 root 运行；
+- `DshRuntimeFactory`（规划）启动 DSH 前必须切换到 `uid_A`；不能继承网关的 UID，更不能以 root 运行；
 - 生产由 launcher/init 完成 `setuid/setgid`（或等价机制）；本地开发如果同 UID，则**没有隔离**，不能作为验收；
 - 同一 Principal 的多个 Agent 共享一个 Workspace/UID；要 Agent 级隔离，需要独立子树/UID，属于另一个模型。
 
@@ -146,7 +147,7 @@ POST /moss/tools/authorize
 - 风险 `external/irreversible` 必须阻塞等待人工决定；`write/internal` 可配置。
 - 超时默认 deny，并写审计；不静默 allow。
 - 审批结论与工具执行之间必须原子关联：审批 ID、turn、tool、args digest。
-- 飞书审批卡是 C2 的交付；后端 `ApprovalService` 已存在，缺渠道通知与回调闭环。
+- 飞书审批卡是 C2 的交付；旧仓原型有 `ApprovalService`，本仓 core 尚未迁入，渠道通知与回调闭环也缺。
 
 ### 6. 三层职责：文件系统硬边界、Tool Guard 策略、cwd 仅默认路径
 

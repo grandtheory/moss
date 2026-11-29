@@ -12,11 +12,13 @@ Moss is a multi-tenant agent framework built on DSH (`@deepseek-ai/dsh`). This r
 core/          framework kernel (Maven multi-module)
   domain/      pure model
   application/ use cases + ports
-  adapters/    DSH runtime, PostgreSQL
+  adapters/    DSH runtime, PostgreSQL (planned; only package-info today)
   harness/     headless CLI + contract tests
 agents/        future: Agent definitions
 channels/      future: Feishu and other channels
-docs/          repository policy
+docs/          architecture, decisions, delivery units (start at docs/README.md)
+.dev-sop/      project SOP: profile, audit, release
+scripts/       repository checks
 deploy/        private, not in this repository
 ```
 
@@ -36,14 +38,14 @@ Tenant
 - PostgreSQL is the authority for identity, ownership, permissions and audit.
 - NAS stores Workspace files and DSH session bytes.
 - DSH is a replaceable execution kernel behind `KernelRuntimeFactory`.
-- Per-Principal UID is the hard boundary for file access; `bash` gets `EACCES` instead of asking a gateway.
+- Per-Principal UID is the **designed** hard boundary for file access; it is not implemented yet (see Status), and `bash` currently inherits the gateway UID.
 
 Read:
 
-- [Architecture overview](core/docs/architecture/overview.md)
-- [Code map: where the framework lives](core/docs/architecture/code-map.md)
-- [System diagram](core/docs/architecture/system-diagram.html)
-- [ADR 0001: security boundary](core/docs/decisions/0001-security-boundary.md)
+- [Architecture overview](docs/architecture/overview.md)
+- [Code map: where the framework lives](docs/architecture/code-map.md)
+- [System diagram](docs/architecture/system-diagram.html)
+- [ADR 0001: security boundary](docs/decisions/0001-security-boundary.md)
 - [Repository policy](docs/repository-policy.md)
 
 ## Build
@@ -58,16 +60,17 @@ Dependency direction is enforced by ArchUnit:
 
 ```text
 core/domain ← core/application ← core/adapters
-                       ↖ core/harness
+                     ↑
+              core/harness（组装所有层）
 ```
+
+## Development
+
+Every change follows the project SOP: read [`.dev-sop/profile.md`](.dev-sop/profile.md) and [`.dev-sop/audit.md`](.dev-sop/audit.md) before starting; the process itself is the `code-dev-sop` skill. The repository conventions and red lines are in [`CLAUDE.md`](CLAUDE.md).
 
 ## Repository policy
 
-- `core` is the only framework kernel. Do not fork it per agent.
-- Agent definitions live in `agents/` until an agent has independent code, release cadence and ownership; only then split it into its own repository.
-- Channel adapters live in `channels/` and depend on `core`; `core` never depends on them.
-- Production deployment, secrets and environment configuration live in a private repository. This repository contains no secrets.
-- Public code, private deploy.
+One core, agent definitions as data, channels as adapters, public code with private deploy. See [docs/repository-policy.md](docs/repository-policy.md).
 
 ## License
 

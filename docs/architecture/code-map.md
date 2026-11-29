@@ -8,7 +8,7 @@
 | 层 | 回答的问题 | 允许依赖 | 典型内容 |
 |---|---|---|---|
 | `domain` | 系统里有什么、什么规则永远成立 | 无 | Tenant、Principal、Workspace、Agent、Session、SessionScope、权限不变式 |
-| `application` | 一次请求按什么顺序做、需要什么能力 | `domain` | 用例、端口、事务边界、策略编排 |
+| `application` | 一次请求按什么顺序做、需要什么能力 | `domain`（日志门面 slf4j 除外） | 用例、端口、事务边界、策略编排 |
 | `adapters` | 外部系统怎么被接进来 | `application`、`domain` | DSH 进程、PostgreSQL、飞书、文件系统 |
 | `harness` | 怎么把真实适配器装成可运行系统 | 所有层 | composition root、CLI、契约测试 |
 
@@ -24,70 +24,67 @@ harness（组装）
 
 依赖箭头指向内层；`application` 不知道 `adapters` 的存在。
 
-## 2. 框架文件将来长什么样
+## 2. 当前文件与规划
 
-### `domain/`
+### 当前已实现（`domain/`）
 
 ```text
-Tenant.java
-Principal.java
-Workspace.java
-Agent.java
-AgentKind.java
-Session.java
-SessionScope.java
-PrincipalStatus.java
-WorkspaceStatus.java
+Tenant.java  TenantStatus.java
+Principal.java  PrincipalKind.java  PrincipalStatus.java
+Workspace.java  WorkspaceStatus.java
+Agent.java  AgentKind.java  AgentStatus.java
+Session.java  SessionScope.java  SessionStatus.java
+TenancyRules.java  TenancyAccessException.java  DomainChecks.java
 ```
 
 这里放**没有 IO 的模型和规则**：
 
-- 一个 Principal 一个 Workspace；
-- human Principal 必须绑定 account；
-- agent Principal 必须有 owner；
-- Session 的归属是 `(principal, workspace, agent)`；
+- 一个 Principal 只有一个 Workspace；`Workspace.relativePathFor` 是路径的唯一定义，构造时校验；
+- human Principal 必须绑定 account；agent Principal 必须有 owner；
+- Session 的归属是 `(tenant, principal, workspace, agent)`；
 - 停用的 Principal/Workspace/Agent 不能进入路由。
 
-### `application/`
+### 当前已实现（`application/`）
 
 ```text
-PrincipalService.java        账号 → Principal
-WorkspaceService.java        Principal → Workspace 策略
-AgentCatalogService.java     Principal → 可用 Agent
-SessionService.java          续跑 / 切分 / scope
-TurnService.java             一轮编排：授权 → Runtime → 终态
-ToolAuthorizationService.java 工具策略与审批
+PrincipalService.java         账号 → Principal
+WorkspaceService.java         Principal → Workspace（id 与路径确定性推导）
+AgentCatalogService.java      Principal → 可用 Agent
+SessionService.java           续跑 / 新会话
+TenancyService.java           Tenant → Principal → Workspace → Agent → Session
+TurnService.java              一轮：鉴权 → Runtime → 终态
+SessionKernelRegistry.java    sessionId → KernelRuntime
+TenancyContext.java           已解析的完整归属链
 
 port/
-  PrincipalStore.java
-  WorkspaceStore.java
-  AgentCatalog.java
-  SessionStore.java
-  RuntimePort.java
-  KernelRuntime.java
-  KernelRuntimeFactory.java
-  WorkspaceFiles.java
-  ToolAuthorizer.java
-  ApprovalPort.java
-  AuditPort.java
-  Clock.java
+  TenantStore.java  PrincipalStore.java  WorkspaceStore.java
+  AgentCatalog.java  SessionStore.java
+  KernelPort.java  KernelRuntime.java  KernelRuntimeFactory.java
+  TurnObserver.java  TurnResult.java  Usage.java
+  Clock.java  IdGenerator.java  UidAllocator.java
 ```
 
 这里才是**框架真正“怎么跑”**的地方：
 
 - `TurnService` 决定一轮的顺序；
 - `SessionService` 决定续跑还是新会话；
-- `ToolAuthorizationService` 决定 allow/deny/ask；
+- `ToolAuthorizer`（规划）决定 allow/deny/ask；
 - 端口是框架对外的能力清单，不暴露 JDBC/DSH/HTTP 类型。
 
-### `adapters/`
+### 规划中（尚未实现）
 
 ```text
+application/port/
+  WorkspaceFiles.java          目录创建、权限、patch 写入
+  ToolAuthorizer.java          工具策略与审批
+  ApprovalPort.java            人工审批
+  AuditPort.java               账本与事件
+
 adapters/dsh/
   DshRuntime.java              ProcessBuilder / JSON-RPC
   DshRuntimeConfig.java        命令、cwd、env、patch
   DshEventTranslator.java      DSH 事件 → 内核事件
-  DshKernelRuntime.java        RuntimePort 实现
+  DshKernelRuntime.java        KernelRuntime 实现
   DshRuntimeFactory.java       KernelRuntimeFactory 实现
 
 adapters/postgres/
@@ -97,9 +94,21 @@ adapters/postgres/
   JdbcSessionStore.java
   JdbcAuditStore.java
   V1__init.sql
+
+adapters/filesystem/
+  PosixWorkspaceFiles.java     711/700、chown、私有 HOME/TMPDIR/DSH_HOME
+
+harness/
+  PrincipalIsolationContractTest.java
+  ToolGuardContractTest.java
+  LeaseContractTest.java
 ```
 
-这里不做业务决策：
+这些类只存在于规划中：`adapters/dsh` 与 `adapters/postgres` 目前只有 `package-info.java`。
+
+### `adapters/` 的职责（规划）
+
+不做业务决策：
 
 - 不问“这个用户能不能用这个工具”——那是 application 的事；
 - 不问“会话该不该切”——那是 application 的事；
@@ -108,12 +117,14 @@ adapters/postgres/
 ### `harness/`
 
 ```text
-MossHarness.java               composition root / CLI
-PrincipalIsolationContractTest.java
-ToolGuardContractTest.java
+MossHarness.java               composition root / CLI（目前是占位 main）
+ArchitectureTest.java          依赖方向守门
+HeadlessWalkingSkeletonTest.java
+SessionKernelRegistryTest.java
+TurnServiceFailureTest.java
 ```
 
-这里把 `JdbcPrincipalStore`、`DshRuntimeFactory` 装进 `PrincipalService`、`TurnService`，然后从 CLI 驱动。
+harness 负责把适配器装进服务并做契约测试；当前用内存实现与 `FakeKernelRuntime` 走通链路，真实 DSH 与 PG 适配器落地后替换。
 
 ## 3. 为什么把 `WorkspaceService` 拆开
 
@@ -128,22 +139,22 @@ ToolGuardContractTest.java
 | 关注点 | 层 | 例子 |
 |---|---|---|
 | Session 归属、Workspace 策略 | `application` | `WorkspaceService` |
-| 目录创建、权限、patch 写入 | `adapters/postgres` 或独立 `adapters/filesystem` | `WorkspaceFiles` |
+| 目录创建、权限、patch 写入 | `adapters/filesystem` | `WorkspaceFiles` |
 | PG 查询 | `adapters/postgres` | `JdbcSessionStore` |
 
 这样换 NAS、换容器挂载、换 UID 方案时，不需要改应用层策略。
 
 ## 4. 端口与适配器对照
 
-| 端口（application） | 适配器 | 替换场景 |
-|---|---|---|
-| `RuntimePort` / `KernelRuntimeFactory` | `adapters/dsh`、未来 `adapters/sandbox` | 本机 DSH → 共享沙箱 |
-| `PrincipalStore` / `WorkspaceStore` / `AgentCatalog` | `adapters/postgres` | 单库 → 分库/远程管理面 |
-| `SessionStore` | `adapters/postgres` | 内部会话元数据迁移 |
-| `WorkspaceFiles` | `adapters/filesystem` | 本地目录 → NAS/容器挂载 |
-| `ToolAuthorizer` | 未来 `adapters/tool-guard` | 网关端点 / 本地策略 |
-| `ApprovalPort` | 未来 `adapters/feishu` | 飞书审批卡 |
-| `AuditPort` | `adapters/postgres` | 账本/事件 |
+| 端口（application） | 状态 | 适配器 | 替换场景 |
+|---|---|---|---|
+| `KernelPort` / `KernelRuntime` / `KernelRuntimeFactory` | 已有 | 规划：`adapters/dsh`、未来 `adapters/sandbox` | 本机 DSH → 共享沙箱 |
+| `TenantStore` / `PrincipalStore` / `WorkspaceStore` / `AgentCatalog` | 已有 | 规划：`adapters/postgres` | 单库 → 分库/远程管理面 |
+| `SessionStore` | 已有 | 规划：`adapters/postgres` | 内部会话元数据迁移 |
+| `WorkspaceFiles` | 规划 | 规划：`adapters/filesystem` | 本地目录 → NAS/容器挂载 |
+| `ToolAuthorizer` | 规划 | 未来 `adapters/tool-guard` | 网关端点 / 本地策略 |
+| `ApprovalPort` | 规划 | 未来 `adapters/feishu` | 飞书审批卡 |
+| `AuditPort` | 规划 | 规划：`adapters/postgres` | 账本/事件 |
 
 ## 5. SubAgent 将来放在哪
 
