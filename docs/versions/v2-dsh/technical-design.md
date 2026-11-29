@@ -131,6 +131,8 @@ DSH 通过 `session.event` 通知推送事件，`data.turn` 标识轮次。
 - 中断：`TurnService` 与超时一致地关闭 Runtime。
 - 关闭 Runtime 时，在途轮次与压缩都会以失败收口，调用方不会挂到自身超时；
   回调抛异常不会阻止进程/子进程清理。
+- 上述路径已在本机真实进程上验证：同 Runtime 多轮、跨进程 resume、真实
+  `/compact`、以及强杀子进程后下一轮重启并 resume。
 
 ## 7. 配置与密钥
 
