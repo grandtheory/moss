@@ -9,15 +9,23 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check document links
+        run: python3 scripts/check_docs.py
+      - name: Check ADR numbering
+        run: python3 scripts/next_number.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "25"
           cache: maven
       - name: Build and test
-        run: mvn -B -f core/pom.xml verify
+        run: mvn -B -ntp -f core/pom.xml verify
