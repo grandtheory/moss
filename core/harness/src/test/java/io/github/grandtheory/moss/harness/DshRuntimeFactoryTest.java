@@ -1,0 +1,172 @@
+package io.github.grandtheory.moss.harness;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import io.github.grandtheory.moss.adapter.dsh.DshRuntime;
+import io.github.grandtheory.moss.adapter.dsh.DshRuntimeFactory;
+import io.github.grandtheory.moss.adapter.dsh.DshSettings;
+import io.github.grandtheory.moss.application.port.KernelRuntime;
+import io.github.grandtheory.moss.application.port.RuntimeLocationLookup;
+import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
+import io.github.grandtheory.moss.harness.fake.FakeDshMain;
+
+/** 启动模型：patch 内容、幂等、profile/key 预检、--patch 命令。 */
+class DshRuntimeFactoryTest {
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void writesSessionAndStoragePatchAndStarts() throws Exception {
+        DshRuntimeFactory factory = new DshRuntimeFactory(overrideSettings("happy"), lookup());
+        KernelRuntime runtime = factory.start("s_1");
+        try {
+            String patch = Files.readString(location().patchFile());
+            assertThat(patch).contains("id: session-persistence-jsonl");
+            assertThat(patch).contains(location().sessionsRoot().toString());
+            assertThat(patch).contains("id: storage-json");
+            assertThat(patch).contains("storages");
+
+            // 重复启动不破坏 patch（内容固定、原子替换）。
+            factory.start("s_1").shutdown("s_1");
+            assertThat(Files.readString(location().patchFile())).isEqualTo(patch);
+        } finally {
+            runtime.shutdown("s_1");
+        }
+    }
+
+    @Test
+    void defaultCommandIncludesPatchFile() {
+        DshSettings settings = new DshSettings(
+                "0.2.3-alpha.2", "moss-poc", "xiaomi", "mimo-v2.6-flash",
+                tempDir.resolve("dsh-base").toAbsolutePath(), "XIAOMI_API_KEY",
+                Duration.ofSeconds(5), Duration.ofSeconds(2), List.of());
+
+        List<String> command = settings.command(location().patchFile());
+
+        assertThat(command).contains("--patch", location().patchFile().toString());
+        assertThat(command).contains("--profile", "moss-poc");
+    }
+
+    @Test
+    void missingProfileFailsBeforeLaunching() {
+        DshSettings settings = defaultSettings(tempDir.resolve("dsh-base"), "custom");
+
+        assertThatThrownBy(() -> factory(settings).start("s_1"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("profile 不存在");
+    }
+
+    @Test
+    void missingKeyFailsBeforeLaunching() throws Exception {
+        Path baseHome = tempDir.resolve("dsh-base").toAbsolutePath();
+        Path profile = baseHome.resolve("profiles").resolve("custom");
+        Files.createDirectories(profile);
+        Files.writeString(profile.resolve("package.json"), sdkProfile());
+        DshSettings settings = new DshSettings(
+                "0.2.3-alpha.2", "custom", "xiaomi", "mimo-v2.6-flash",
+                baseHome, "MOSS_TEST_MISSING_KEY_XYZ",
+                Duration.ofSeconds(5), Duration.ofSeconds(2), List.of());
+
+        assertThatThrownBy(() -> factory(settings).start("s_1"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("API key");
+    }
+
+    @Test
+    void shippedSdkProfileDoesNotNeedADirectory() {
+        DshSettings settings = defaultSettings(tempDir.resolve("dsh-base"), "sdk");
+
+        assertThatCode(() -> DshRuntime.validateProfile(settings)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void nonSdkShippedProfileIsRejected() {
+        DshSettings settings = defaultSettings(tempDir.resolve("dsh-base"), "web");
+
+        assertThatThrownBy(() -> DshRuntime.validateProfile(settings))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("不存在或不受支持");
+    }
+
+    @Test
+    void customProfileWithoutSdkBundleIsRejected() throws Exception {
+        Path baseHome = tempDir.resolve("dsh-base").toAbsolutePath();
+        Path profile = baseHome.resolve("profiles").resolve("custom");
+        Files.createDirectories(profile);
+        Files.writeString(profile.resolve("package.json"), """
+                {"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base"]}}}
+                """);
+
+        assertThatThrownBy(() -> DshRuntime.validateProfile(defaultSettings(baseHome, "custom")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("不是 stdio JSON-RPC profile");
+    }
+
+    @Test
+    void customProfileWithSdkBundlePasses() throws Exception {
+        Path baseHome = tempDir.resolve("dsh-base").toAbsolutePath();
+        Path profile = baseHome.resolve("profiles").resolve("custom");
+        Files.createDirectories(profile);
+        Files.writeString(profile.resolve("package.json"), sdkProfile());
+
+        assertThatCode(() -> DshRuntime.validateProfile(defaultSettings(baseHome, "custom")))
+                .doesNotThrowAnyException();
+    }
+
+    private static String sdkProfile() {
+        return """
+                {"dsh":{"profile":{"bundles":[
+                  "@deepseek-ai/dsh-base",
+                  "@deepseek-ai/dsh-sdk-app"
+                ]}}}
+                """;
+    }
+
+    private DshRuntimeFactory factory(DshSettings settings) {
+        return new DshRuntimeFactory(settings, lookup());
+    }
+
+    private DshSettings defaultSettings(Path baseHome, String profile) {
+        return new DshSettings(
+                "0.2.3-alpha.2", profile, "xiaomi", "mimo-v2.6-flash",
+                baseHome.toAbsolutePath(), "XIAOMI_API_KEY",
+                Duration.ofSeconds(5), Duration.ofSeconds(2), List.of());
+    }
+
+    private DshSettings overrideSettings(String scenario) {
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        List<String> command = List.of(
+                java.toString(), "-cp", System.getProperty("java.class.path"),
+                FakeDshMain.class.getName(), scenario);
+        return new DshSettings(
+                "0.2.3-alpha.2", "moss-poc", "xiaomi", "mimo-v2.6-flash",
+                tempDir.resolve("dsh-base").toAbsolutePath(), "XIAOMI_API_KEY",
+                Duration.ofSeconds(5), Duration.ofSeconds(2), command);
+    }
+
+    private RuntimeLocationLookup lookup() {
+        return sessionId -> Optional.of(location());
+    }
+
+    private RuntimeLocation location() {
+        Path root = tempDir.resolve("tenants/t_default/principals/p_1").toAbsolutePath();
+        return new RuntimeLocation(
+                "t_default", "p_1", "ws_p_1",
+                root.resolve("workspace"),
+                root.resolve("sessions"),
+                root.resolve("tmp"),
+                root.resolve("session-root.patch.yml"));
+    }
+}

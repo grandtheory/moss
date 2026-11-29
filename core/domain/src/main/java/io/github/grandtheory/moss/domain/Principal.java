@@ -18,8 +18,8 @@ public record Principal(
         PrincipalStatus status) {
 
     public Principal {
-        DomainChecks.requireText(principalId, "principalId");
-        DomainChecks.requireText(tenantId, "tenantId");
+        DomainChecks.requireId(principalId, "principalId");
+        DomainChecks.requireId(tenantId, "tenantId");
         DomainChecks.requirePresent(kind, "kind");
         DomainChecks.requirePresent(status, "status");
         if (kind == PrincipalKind.HUMAN) {
@@ -31,7 +31,7 @@ public record Principal(
             if (accountId != null) {
                 throw new IllegalArgumentException("agent principal 不能直接绑定 accountId");
             }
-            DomainChecks.requireText(ownerPrincipalId, "agent principal 的 ownerPrincipalId");
+            DomainChecks.requireId(ownerPrincipalId, "agent principal 的 ownerPrincipalId");
         }
         if (osUid <= 0) {
             throw new IllegalArgumentException("osUid 必须是正整数");

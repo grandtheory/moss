@@ -12,9 +12,9 @@ public record SessionScope(
         String agentId) {
 
     public SessionScope {
-        DomainChecks.requireText(tenantId, "tenantId");
-        DomainChecks.requireText(principalId, "principalId");
-        DomainChecks.requireText(workspaceId, "workspaceId");
-        DomainChecks.requireText(agentId, "agentId");
+        DomainChecks.requireId(tenantId, "tenantId");
+        DomainChecks.requireId(principalId, "principalId");
+        DomainChecks.requireId(workspaceId, "workspaceId");
+        DomainChecks.requireId(agentId, "agentId");
     }
 }

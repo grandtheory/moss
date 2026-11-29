@@ -12,7 +12,7 @@ public record Session(
         Instant lastActiveAt) {
 
     public Session {
-        DomainChecks.requireText(sessionId, "sessionId");
+        DomainChecks.requireId(sessionId, "sessionId");
         DomainChecks.requirePresent(scope, "scope");
         DomainChecks.requirePresent(status, "status");
         DomainChecks.requirePresent(lastActiveAt, "lastActiveAt");

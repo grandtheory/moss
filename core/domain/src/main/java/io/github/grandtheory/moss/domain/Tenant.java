@@ -4,7 +4,7 @@ package io.github.grandtheory.moss.domain;
 public record Tenant(String tenantId, String name, TenantStatus status) {
 
     public Tenant {
-        DomainChecks.requireText(tenantId, "tenantId");
+        DomainChecks.requireId(tenantId, "tenantId");
         DomainChecks.requireText(name, "name");
         DomainChecks.requirePresent(status, "status");
     }
