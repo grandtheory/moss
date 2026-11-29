@@ -29,3 +29,40 @@ jobs:
           cache: maven
       - name: Build and test
         run: mvn -B -ntp -f core/pom.xml verify
+      - name: Assert PostgreSQL tests executed
+        run: |
+          python3 - <<'PY'
+          import glob
+          import sys
+          import xml.etree.ElementTree as ET
+
+          expected = {
+              "PostgresConcurrencyTest",
+              "PostgresMigrationTest",
+              "PostgresRestartRecoveryTest",
+              "PostgresStoreContractTest",
+              "PostgresUidTest",
+          }
+          reports = [
+              path for path in glob.glob(
+                  "core/harness/target/surefire-reports/TEST-*Postgres*.xml")
+              if "PostgresSettingsTest" not in path
+          ]
+          seen = set()
+          tests = skipped = 0
+          for path in reports:
+              name = path.rsplit(".", 2)[-2].split(".")[-1]
+              root = ET.parse(path).getroot()
+              count = int(root.get("tests", "0"))
+              skipped += int(root.get("skipped", "0"))
+              tests += count
+              if count == 0:
+                  sys.exit(f"PostgreSQL test class did not execute: {name}")
+              seen.add(name)
+          missing = expected - seen
+          if missing or skipped or tests < 14:
+              sys.exit(
+                  f"PostgreSQL tests missing/skipped: missing={sorted(missing)} "
+                  f"tests={tests} skipped={skipped}")
+          print(f"PostgreSQL tests executed: {tests}")
+          PY

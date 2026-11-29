@@ -1,9 +1,11 @@
 package io.github.grandtheory.moss.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,7 +24,7 @@ class MossHarnessTest {
                 "--account", "acct_1",
                 "--storage-root", tempDir.toString(),
                 "--dsh-command", fakeDshScript("happy"),
-                "hello"});
+                "hello"}, Map.of());
 
         assertThat(code).isZero();
     }
@@ -33,9 +35,20 @@ class MossHarnessTest {
                 "--account", "acct_2",
                 "--storage-root", tempDir.toString(),
                 "--dsh-command", fakeDshScript("error"),
-                "hello"});
+                "hello"}, Map.of());
 
         assertThat(code).isNotZero();
+    }
+
+    @Test
+    void partialDatabaseConfigFailsBeforeLaunching() {
+        assertThatThrownBy(() -> MossHarness.run(new String[]{
+                "--account", "acct_3",
+                "--storage-root", tempDir.toString(),
+                "--db-user", "moss",
+                "hello"}, Map.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("数据库配置不完整");
     }
 
     /** 用脚本而不是逗号分隔的 classpath，避免 CLI 参数切分依赖测试运行器。 */

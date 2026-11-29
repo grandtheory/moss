@@ -26,4 +26,9 @@ public final class InMemoryTenantStore implements TenantStore {
     public Optional<Tenant> find(String tenantId) {
         return Optional.ofNullable(tenants.get(tenantId));
     }
+
+    @Override
+    public void ensure(Tenant tenant) {
+        tenants.putIfAbsent(tenant.tenantId(), tenant);
+    }
 }

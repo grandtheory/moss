@@ -85,7 +85,7 @@ class TurnServiceFailureTest {
     private static TenancyContext context() {
         Tenant tenant = new Tenant("t_default", "Default", TenantStatus.ACTIVE);
         Principal principal = new Principal(
-                "p_1", "t_default", PrincipalKind.HUMAN, "acct_1", null, "Alice",
+                "p_1", "t_default", PrincipalKind.HUMAN, null, "Alice",
                 30000, PrincipalStatus.ACTIVE);
         Workspace workspace = new Workspace(
                 "ws_p_1", "t_default", "p_1",

@@ -1,6 +1,7 @@
 package io.github.grandtheory.moss.application;
 
 import io.github.grandtheory.moss.application.port.TenantStore;
+import io.github.grandtheory.moss.application.port.TransactionRunner;
 import io.github.grandtheory.moss.domain.Agent;
 import io.github.grandtheory.moss.domain.Principal;
 import io.github.grandtheory.moss.domain.Session;
@@ -13,7 +14,8 @@ import io.github.grandtheory.moss.domain.Workspace;
  * 一次性把入口解析成完整归属链：
  * {@code Tenant → Principal → Workspace → Agent → Session}。
  *
- * <p>渠道层只提供 tenantId 与认证出来的 accountId，不自己拼路径、不自己选 Agent。
+ * <p>渠道层只提供 tenantId、provider 与认证出来的 externalId，不自己拼路径、
+ * 不自己选 Agent。整个解析在一个事务里完成，失败不留半套数据。
  */
 public final class TenancyService {
 
@@ -22,27 +24,35 @@ public final class TenancyService {
     private final WorkspaceService workspaces;
     private final AgentCatalogService agents;
     private final SessionService sessions;
+    private final TransactionRunner transactions;
 
     public TenancyService(TenantStore tenants, PrincipalService principals,
                           WorkspaceService workspaces, AgentCatalogService agents,
-                          SessionService sessions) {
+                          SessionService sessions, TransactionRunner transactions) {
         this.tenants = tenants;
         this.principals = principals;
         this.workspaces = workspaces;
         this.agents = agents;
         this.sessions = sessions;
+        this.transactions = transactions;
     }
 
-    /** 账号进入：首次自动建档，之后复用同一个 Principal。 */
-    public TenancyContext enter(String tenantId, String accountId, String displayName) {
-        Tenant tenant = requireTenant(tenantId);
-        return assemble(tenant, principals.resolveHuman(tenantId, accountId, displayName));
+    /** 渠道身份进入：首次自动建档，之后复用同一个 Principal。 */
+    public TenancyContext enter(String tenantId, String provider,
+                                String externalId, String displayName) {
+        return transactions.run(() -> {
+            Tenant tenant = requireTenant(tenantId);
+            return assemble(tenant, principals.resolveHuman(
+                    tenantId, provider, externalId, displayName));
+        });
     }
 
     /** 已有 Principal 进入（Agent 身份或已建档的账号）。 */
     public TenancyContext enterAs(String tenantId, String principalId) {
-        Tenant tenant = requireTenant(tenantId);
-        return assemble(tenant, principals.require(tenantId, principalId));
+        return transactions.run(() -> {
+            Tenant tenant = requireTenant(tenantId);
+            return assemble(tenant, principals.require(tenantId, principalId));
+        });
     }
 
     private Tenant requireTenant(String tenantId) {

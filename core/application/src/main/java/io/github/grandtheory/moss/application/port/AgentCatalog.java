@@ -12,6 +12,6 @@ public interface AgentCatalog {
 
     List<Agent> listByPrincipal(String tenantId, String principalId);
 
-    /** 新增或整行更新；{@code agentId} 在租户内唯一。 */
+    /** 新增或整行更新；{@code agentId} 全局唯一。 */
     void save(Agent agent);
 }

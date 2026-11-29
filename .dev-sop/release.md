@@ -7,6 +7,22 @@
 - Git tag：`vX.Y.Z`；`0.x` 表示框架尚未稳定，接口可改。
 - 交付单元编号 `vN`（`docs/versions/`）与发布版本是两套编号，不互相推导。
 
+## 环境与流水线（5 个 workflow）
+
+沿用 SkillMaster 的标准：**CI 与 Build、Build 与 Deploy 分开**。
+
+| # | Workflow | 触发 | 做什么 |
+|---|---|---|---|
+| 1 | CI | pull request（当前实现为任意目标分支）、push `main`、手动触发 | 跑 `check_docs`、ADR 编号、`mvn verify`；不产出发布物 |
+| 2 | Staging Build | push `staging` | 打包候选产物并上传 artifact；不碰主机 |
+| 3 | Staging Deploy | 手动，限 `staging` | 把指定候选放到预发主机；需审批 |
+| 4 | Online Build | push `main` | 打包线上产物并上传 artifact；不碰生产 |
+| 5 | Online Deploy | 手动，限 `main`，可指定 sha | 把指定产物放到生产；需审批 |
+
+**当前状态**：只有 CI 已实现（还同时跑 `main` 的 push）。其余四个 workflow、`staging`
+分支与部署目标，等第一个可部署产物出现时作为独立交付单元落地；在此之前不建空
+workflow，也不宣称已有预发/生产环境。
+
 ## 发布步骤
 
 1. 合并后的 `main` 上 CI 绿。

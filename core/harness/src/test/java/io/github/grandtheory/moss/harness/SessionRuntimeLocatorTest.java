@@ -107,7 +107,7 @@ class SessionRuntimeLocatorTest {
 
     private void fixtures(PrincipalStatus principalStatus, SessionStatus sessionStatus) {
         Principal principal = new Principal(
-                "p_1", "t_default", PrincipalKind.HUMAN, "acct_1", null, "Alice",
+                "p_1", "t_default", PrincipalKind.HUMAN, null, "Alice",
                 30000, principalStatus);
         principals.save(principal);
         workspaces.save(new Workspace(
