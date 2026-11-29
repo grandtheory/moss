@@ -1,0 +1,162 @@
+# Moss 架构总览
+
+> 状态：bootstrap
+> 图：[system-diagram.html](system-diagram.html)
+> 决策：[ADR 0001 安全边界](../decisions/0001-security-boundary.md)
+
+## 1. 目标
+
+Moss 在 DSH 之上提供多租户 Agent 框架：
+
+- 每个 Principal 有独立 Workspace、Agent、Session 和 Runtime；
+- PostgreSQL 管身份、归属、权限与审计；
+- NAS 存 Workspace 文件与内部 Session 字节；
+- DSH 是可替换的执行内核，通过 `KernelRuntimeFactory` 启动；
+- 飞书等渠道是后续 adapter，不进入 core。
+
+## 2. 领域模型
+
+```text
+Tenant
+  └─ Principal（human / agent）
+       ├─ Workspace（1:1）
+       ├─ Agent（main@<principal>）
+       └─ Session（绑定 + 摘要）
+            └─ Runtime（一个 active Session 一个 Runtime）
+```
+
+| 对象 | 含义 | 权威 |
+|---|---|---|
+| Tenant | 租户边界 | PostgreSQL |
+| Principal | 业务身份；human 绑定 account，agent 归属 human | PostgreSQL |
+| Workspace | Principal 的文件根；1:1 | PostgreSQL + NAS |
+| Agent | Principal 名下的执行配置 | PostgreSQL |
+| Session（绑定） | `conversations` 行：归属、摘要、空闲切分 | PostgreSQL |
+| Session（字节） | DSH JSONL | NAS |
+| Runtime | 执行 Session 的进程 | 进程内注册表 |
+
+**关键区分**：PG 管 Session 的归属与元数据，不存 Session 正文；DSH JSONL 是执行态，不是审计真相；Turn 账本与事件在 PG。
+
+## 3. 三层平面
+
+### 管理面
+
+- Tenant / Principal / Workspace / Agent / Session 绑定；
+- Principal 角色与权限（`principal_roles`）；
+- Session lease/fencing（后续）；
+- Turn 账本与审计。
+
+### 执行面
+
+```text
+TurnRunner
+  → KernelPort
+    → SessionKernelRegistry        sessionId → KernelRuntime
+      → KernelRuntimeFactory       启动策略
+        → LocalDshRuntimeFactory   本机 DSH
+        → SandboxRuntimeFactory    后续，可选、可共用
+```
+
+- `SessionKernelRegistry` 只做注册、复用、关闭；
+- `KernelRuntimeFactory` 决定本机进程、沙箱或远程 Runtime；
+- Runtime 的 cwd 与 `--patch` 只决定默认路径，不是访问控制。
+
+### 存储面
+
+- NAS：`principals/<p>/workspace/`、`sessions/`、`.dsh-home/`、`tmp/`；
+- PG：归属、权限、账本、事件；
+- 文件隔离由每 Principal 一个 UID + 目录权限负责。
+
+## 4. 鉴权与隔离
+
+### 4.1 授权主体
+
+所有工具与审批决策的身份是：
+
+```text
+(tenant_id, principal_id, workspace_id, session_id, agent_id)
+```
+
+`user_id`/`account_id` 只用于渠道认证。
+
+### 4.2 文件隔离
+
+- `principals/` 用 `711`；
+- `p_A/`、`workspace/`、`sessions/`、`.dsh-home/`、`tmp/` 用 `700`，owner = `uid_A`；
+- DSH 以 `uid_A` 运行，不能继承网关 UID，不能是 root；
+- `bash` 访问 `p_B` 由内核返回 `EACCES`，网关不参与；
+- NAS 需要 `no_squash` 或预 chown。
+
+这层保证文件层隔离，不保证网络、进程或资源隔离。
+
+### 4.3 Tool Guard
+
+Tool Guard 是执行前鉴权，不是文件代理：
+
+```text
+DSH tools/pre-execute
+  → moss-tool-guard
+  → POST /moss/tools/authorize
+  → allow / deny / ask
+  → allow 后仍由 DSH 直接访问文件系统
+```
+
+负责：
+
+- Principal 工具权限；
+- 写操作审批；
+- 路径预检（纵深防御）；
+- 审计与 fail-closed。
+
+不负责：
+
+- `bash` 沙箱；
+- 文件系统权限；
+- 资源/网络隔离。
+
+### 4.4 运行沙箱
+
+后续按需引入，可共用。沙箱内每个 Runtime 仍必须以自己的 `uid_A` 运行；否则文件隔离退化。沙箱只增加网络、资源、进程与挂载隔离，不替代文件权限。
+
+## 5. 模块边界
+
+```text
+domain/            pure model
+app/               use cases + ports
+adapter-dsh/       DSH runtime
+adapter-postgres/  JDBC persistence
+harness/           headless CLI + contract tests
+```
+
+依赖方向：
+
+```text
+domain ← app ← adapters
+             ↖ harness
+```
+
+由 ArchUnit 在 `harness` 中守门。
+
+## 6. 非目标
+
+- 飞书 channel（后续 adapter）；
+- 卡片协议与渲染；
+- 多 Agent 调度 / Subagent；
+- K8s 编排；
+- 对外 EndUser 服务。
+
+## 7. 路线
+
+1. Headless harness：创建 Principal/Workspace/Agent，跑一轮 DSH；
+2. 权限闭环：`principal_roles`、每 Principal UID、Tool Guard；
+3. 生命周期：idle、stop、resume、lease；
+4. 渠道 adapter：飞书；
+5. 运行沙箱：按需、可共用。
+
+## 8. 验收
+
+- 两个 Principal 的 Workspace / Agent / Session 互不可见；
+- A 的 `bash` 读写 B 的文件返回 `EACCES`；
+- Tool Guard 可以 allow / deny / ask；
+- 账本能回答「谁在哪个 Session 对哪个工具做了什么」；
+- 不接飞书也能完成以上验证。

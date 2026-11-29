@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Moss 架构底座</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+  :root{
+    color-scheme: light;
+    --bg:#f3f6fb;
+    --surface:#ffffff;
+    --surface-2:#f8faff;
+    --ink:#101b2d;
+    --muted:#5c6c82;
+    --line:#c8d6ec;
+    --accent:#2f63e8;
+    --accent-deep:#1e3f9e;
+    --accent-soft:#eaf1ff;
+    --on-accent:#ffffff;
+    --orange:#e64a19;
+    --orange-soft:#fff1ea;
+    --dash:#8a97a8;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      color-scheme: dark;
+      --bg:#0b1220;
+      --surface:#121c2c;
+      --surface-2:#0f1826;
+      --ink:#e8eef8;
+      --muted:#9fb0c7;
+      --line:#2a3a55;
+      --accent:#7fa6ff;
+      --accent-deep:#a9c3ff;
+      --accent-soft:#16264a;
+      --on-accent:#0b1220;
+      --orange:#ff8a5c;
+      --orange-soft:#301a12;
+      --dash:#6b7a90;
+    }
+  }
+  :root[data-theme="dark"]{
+    color-scheme: dark;
+    --bg:#0b1220;
+    --surface:#121c2c;
+    --surface-2:#0f1826;
+    --ink:#e8eef8;
+    --muted:#9fb0c7;
+    --line:#2a3a55;
+    --accent:#7fa6ff;
+    --accent-deep:#a9c3ff;
+    --accent-soft:#16264a;
+    --on-accent:#0b1220;
+    --orange:#ff8a5c;
+    --orange-soft:#301a12;
+    --dash:#6b7a90;
+  }
+
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:"Noto Sans SC","PingFang SC","Helvetica Neue",Arial,sans-serif;
+    line-height:1.6;
+    padding-left:max(16px, env(safe-area-inset-left, 0px));
+    padding-right:max(16px, env(safe-area-inset-right, 0px));
+    padding-block:0 64px;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1500px;margin:0 auto}
+  .hero{padding:56px 0 30px;border-bottom:1px solid var(--line)}
+  .eyebrow{
+    font-family:"Space Grotesk",monospace;
+    font-size:13px;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--accent);font-weight:600;margin:0 0 12px
+  }
+  h1{
+    margin:0;font-size:clamp(34px,5.2vw,60px);line-height:1.12;
+    letter-spacing:-.02em;font-weight:700;text-wrap:balance
+  }
+  .lede{max-width:72ch;margin:18px 0 0;color:var(--muted);font-size:clamp(16px,1.9vw,20px)}
+  .chain{
+    display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:28px;
+    font-size:14px
+  }
+  .chain span{
+    border:1px solid var(--line);background:var(--surface);
+    border-radius:999px;padding:7px 13px;white-space:nowrap;font-weight:500
+  }
+  .chain i{color:var(--muted);font-style:normal;font-family:"Space Grotesk",monospace}
+  .chain span.end{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+
+  figure{margin:44px 0 0}
+  .fig-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;margin-bottom:14px}
+  .fig-kicker{
+    font-family:"Space Grotesk",monospace;font-size:12px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--accent);font-weight:600
+  }
+  h2{margin:0;font-size:clamp(22px,2.8vw,30px);letter-spacing:-.01em;line-height:1.2}
+  figcaption{color:var(--muted);font-size:15px;margin-top:12px;max-width:100ch}
+  .canvas{
+    border:1px solid var(--line);border-radius:18px;background:var(--surface);
+    padding:clamp(10px,1.6vw,22px);overflow-x:auto
+  }
+  svg{display:block;width:100%;height:auto;min-width:1080px}
+  .fig2 svg{min-width:1040px}
+
+  .d-title{font:600 26px "Noto Sans SC",sans-serif;fill:var(--ink)}
+  .d-sub{font:400 15px "Noto Sans SC",sans-serif;fill:var(--muted)}
+  .layer-frame{fill:var(--surface-2);stroke:var(--line);stroke-width:1.5}
+  .layer-tag{fill:var(--accent-deep)}
+  .layer-num{font:600 15px "Space Grotesk",monospace;fill:var(--on-accent);letter-spacing:.08em;text-anchor:middle}
+  .layer-name{font:700 22px "Noto Sans SC",sans-serif;fill:var(--on-accent);text-anchor:middle}
+  .card{fill:var(--surface);stroke:var(--line);stroke-width:1.4}
+  .card-future{fill:var(--surface);stroke:var(--dash);stroke-width:1.6;stroke-dasharray:7 5}
+  .card-title{font:600 20px "Noto Sans SC",sans-serif;fill:var(--ink);text-anchor:middle}
+  .card-detail{font:400 16px "Noto Sans SC",sans-serif;fill:var(--muted);text-anchor:middle}
+  .card-tag{font:500 13px "Space Grotesk",monospace;fill:var(--accent);letter-spacing:.08em;text-anchor:middle}
+  .chain-card{fill:var(--surface);stroke:var(--accent);stroke-width:1.5}
+  .chain-title{font:600 19px "Noto Sans SC",sans-serif;fill:var(--ink);text-anchor:middle}
+  .chain-detail{font:400 15px "Noto Sans SC",sans-serif;fill:var(--muted);text-anchor:middle}
+  .arrow-blue{fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;marker-end:url(#arrow-blue)}
+  .arrow-orange{fill:none;stroke:var(--orange);stroke-width:2.6;stroke-linecap:round;marker-end:url(#arrow-orange)}
+  .note{font:400 15px "Noto Sans SC",sans-serif;fill:var(--muted)}
+  .legend{font:400 14px "Noto Sans SC",sans-serif;fill:var(--muted)}
+  .participant{fill:var(--accent-soft);stroke:var(--line);stroke-width:1.4}
+  .participant-name{font:600 17px "Noto Sans SC",sans-serif;fill:var(--ink);text-anchor:middle}
+  .lifeline{stroke:var(--line);stroke-width:1.3;stroke-dasharray:5 7}
+  .step-card{fill:var(--surface);stroke:var(--orange);stroke-width:1.5}
+  .step-title{font:600 16px "Noto Sans SC",sans-serif;fill:var(--ink)}
+  .step-sub{font:400 13px "Noto Sans SC",sans-serif;fill:var(--muted)}
+  .step-num{font:700 13px "Space Grotesk",monospace;fill:#fff;text-anchor:middle}
+  .step-circle{fill:var(--orange)}
+
+  .boundaries{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin-top:44px}
+  .boundary{
+    background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px 20px 18px
+  }
+  .boundary .k{font-family:"Space Grotesk",monospace;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:600}
+  .boundary h3{margin:8px 0 6px;font-size:19px;letter-spacing:-.01em}
+  .boundary p{margin:0;color:var(--muted);font-size:14.5px}
+  .boundary.open{border-color:var(--orange);background:var(--orange-soft)}
+  .boundary.open .k{color:var(--orange)}
+  .boundary.open p{color:var(--ink)}
+  .foot{
+    margin-top:36px;padding-top:18px;border-top:1px solid var(--line);
+    color:var(--muted);font-size:13.5px;display:flex;flex-wrap:wrap;gap:6px 18px;
+    justify-content:space-between
+  }
+  .foot code{font-family:"Space Grotesk",monospace;font-size:12.5px;color:var(--ink)}
+  @media (max-width:640px){
+    .hero{padding-top:36px}
+    .chain{font-size:13px}
+    .chain span{padding:6px 10px}
+    svg{min-width:900px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <p class="eyebrow">Moss on DSH · Architecture Baseline</p>
+    <h1>Moss 架构底座</h1>
+    <p class="lede">基于 DSH 的多租户 Agent 框架。PostgreSQL 管身份与归属，NAS 存 Workspace 和 Session 字节，DSH 是可替换的执行内核；文件隔离按 Principal UID，Runtime 通过工厂 seam 启动。</p>
+    <div class="chain" aria-label="归属链路">
+      <span>Tenant</span><i>→</i><span>Principal</span><i>→</i><span>Workspace</span><i>→</i><span>Agent</span><i>→</i><span>Session</span><i>→</i><span class="end">Runtime</span>
+    </div>
+  </header>
+
+  <figure>
+    <div class="fig-head">
+      <span class="fig-kicker">Figure 01 · Static</span>
+      <h2>分层底座：谁拥有什么</h2>
+    </div>
+    <div class="canvas">
+      <svg viewBox="0 0 1600 980" role="img" aria-labelledby="f1t f1d">
+        <title id="f1t">Moss 分层架构底座</title>
+        <desc id="f1d">五层结构：接入层、网关应用层、PostgreSQL 管理面、Runtime 控制层、执行与存储层。蓝色为已实现结构，虚线为规划中的 Container Runtime。</desc>
+        <defs>
+          <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 1 1 L 9 5 L 1 9 Z" fill="var(--accent)"/>
+          </marker>
+        </defs>
+
+        <!-- 01 接入层 -->
+        <g>
+          <rect x="32" y="20" width="1536" height="110" rx="16" class="layer-frame"/>
+          <rect x="48" y="34" width="176" height="82" rx="11" class="layer-tag"/>
+          <text x="136" y="64" class="layer-num">01</text>
+          <text x="136" y="94" class="layer-name">接入层</text>
+
+          <rect x="244" y="36" width="420" height="78" rx="11" class="card"/>
+          <text x="454" y="68" class="card-title">飞书私聊</text>
+          <text x="454" y="94" class="card-detail">WebSocket · 事件解析 · 去重 · 同聊串行</text>
+
+          <rect x="684" y="36" width="420" height="78" rx="11" class="card"/>
+          <text x="894" y="68" class="card-title">管理后台</text>
+          <text x="894" y="94" class="card-detail">本机 HTTP · 账号 / 会话 / 队列</text>
+
+          <rect x="1124" y="36" width="428" height="78" rx="11" class="card"/>
+          <text x="1338" y="68" class="card-title">工具回调</text>
+          <text x="1338" y="94" class="card-detail">authorize · dispatched · 仅本地回环</text>
+        </g>
+
+        <!-- 02 网关应用层 -->
+        <g>
+          <rect x="32" y="146" width="1536" height="150" rx="16" class="layer-frame"/>
+          <rect x="48" y="160" width="176" height="122" rx="11" class="layer-tag"/>
+          <text x="136" y="196" class="layer-num">02</text>
+          <text x="136" y="226" class="layer-name">网关应用层</text>
+
+          <rect x="244" y="162" width="316" height="118" rx="11" class="card"/>
+          <text x="402" y="198" class="card-title">DM 会话编排</text>
+          <text x="402" y="226" class="card-detail">FeishuDmService</text>
+          <text x="402" y="250" class="card-detail">认人 · 切会话 · 回卡</text>
+
+          <rect x="574" y="162" width="316" height="118" rx="11" class="card"/>
+          <text x="732" y="198" class="card-title">Principal 解析</text>
+          <text x="732" y="226" class="card-detail">PrincipalContextService</text>
+          <text x="732" y="250" class="card-detail">账号 → 身份 → 工作区</text>
+
+          <rect x="904" y="162" width="316" height="118" rx="11" class="card"/>
+          <text x="1062" y="198" class="card-title">一轮编排</text>
+          <text x="1062" y="226" class="card-detail">TurnRunner</text>
+          <text x="1062" y="250" class="card-detail">组装 · 派发 · 终态</text>
+
+          <rect x="1234" y="162" width="318" height="118" rx="11" class="card"/>
+          <text x="1393" y="198" class="card-title">治理</text>
+          <text x="1393" y="226" class="card-detail">Authorizer · Approval</text>
+          <text x="1393" y="250" class="card-detail">工具授权 · 审批</text>
+        </g>
+
+        <!-- 03 管理面 PG -->
+        <g>
+          <rect x="32" y="312" width="1536" height="180" rx="16" class="layer-frame"/>
+          <rect x="48" y="326" width="176" height="152" rx="11" class="layer-tag"/>
+          <text x="136" y="374" class="layer-num">03</text>
+          <text x="136" y="404" class="layer-name">管理面 PG</text>
+          <text x="136" y="430" class="layer-num">AUTHORITY</text>
+
+          <rect x="244" y="330" width="232" height="110" rx="11" class="chain-card"/>
+          <text x="360" y="368" class="chain-title">Tenant</text>
+          <text x="360" y="396" class="chain-detail">t_default</text>
+          <text x="360" y="420" class="chain-detail">租户边界</text>
+
+          <rect x="492" y="330" width="232" height="110" rx="11" class="chain-card"/>
+          <text x="608" y="368" class="chain-title">Principal</text>
+          <text x="608" y="396" class="chain-detail">human / agent</text>
+          <text x="608" y="420" class="chain-detail">业务身份</text>
+
+          <rect x="740" y="330" width="232" height="110" rx="11" class="chain-card"/>
+          <text x="856" y="368" class="chain-title">Workspace</text>
+          <text x="856" y="396" class="chain-detail">1 : 1</text>
+          <text x="856" y="420" class="chain-detail">nas_path · os_uid</text>
+
+          <rect x="988" y="330" width="232" height="110" rx="11" class="chain-card"/>
+          <text x="1104" y="368" class="chain-title">Agent</text>
+          <text x="1104" y="396" class="chain-detail">main@&lt;principal&gt;</text>
+          <text x="1104" y="420" class="chain-detail">模型 / 工具配置</text>
+
+          <rect x="1236" y="330" width="232" height="110" rx="11" class="chain-card"/>
+          <text x="1352" y="368" class="chain-title">Session</text>
+          <text x="1352" y="396" class="chain-detail">conversations</text>
+          <text x="1352" y="420" class="chain-detail">scope + 摘要</text>
+
+          <path d="M 476 385 H 490" class="arrow-blue"/>
+          <path d="M 724 385 H 738" class="arrow-blue"/>
+          <path d="M 972 385 H 986" class="arrow-blue"/>
+          <path d="M 1220 385 H 1234" class="arrow-blue"/>
+
+          <text x="856" y="472" class="note" text-anchor="middle">权限 principal_roles · 摘要 · 账本关联 · lease（表已建，未启用）</text>
+        </g>
+
+        <!-- 04 Runtime 控制层 -->
+        <g>
+          <rect x="32" y="508" width="1536" height="146" rx="16" class="layer-frame"/>
+          <rect x="48" y="522" width="176" height="118" rx="11" class="layer-tag"/>
+          <text x="136" y="558" class="layer-num">04</text>
+          <text x="136" y="588" class="layer-name">Runtime 控制</text>
+
+          <rect x="244" y="524" width="316" height="114" rx="11" class="card"/>
+          <text x="402" y="560" class="card-title">SessionKernelRegistry</text>
+          <text x="402" y="588" class="card-detail">sessionId → runtime</text>
+          <text x="402" y="612" class="card-detail">注册 · 复用 · 关闭</text>
+
+          <rect x="574" y="524" width="316" height="114" rx="11" class="card"/>
+          <text x="732" y="560" class="card-title">KernelRuntimeFactory</text>
+          <text x="732" y="588" class="card-detail">启动策略接口</text>
+          <text x="732" y="612" class="card-detail">替换实现不改注册表</text>
+
+          <rect x="904" y="524" width="316" height="114" rx="11" class="card"/>
+          <text x="1062" y="560" class="card-title">LocalDshRuntimeFactory</text>
+          <text x="1062" y="588" class="card-detail">本机 DSH</text>
+          <text x="1062" y="612" class="card-detail">cwd + session-root patch</text>
+
+          <rect x="1234" y="524" width="318" height="114" rx="11" class="card-future"/>
+          <text x="1393" y="560" class="card-title">SandboxRuntimeFactory</text>
+          <text x="1393" y="588" class="card-detail">后续：共享 / 专用运行沙箱</text>
+          <text x="1393" y="612" class="card-tag">LATER · 非文件隔离前提</text>
+        </g>
+
+        <!-- 05 执行与存储 -->
+        <g>
+          <rect x="32" y="670" width="1536" height="196" rx="16" class="layer-frame"/>
+          <rect x="48" y="684" width="176" height="168" rx="11" class="layer-tag"/>
+          <text x="136" y="740" class="layer-num">05</text>
+          <text x="136" y="770" class="layer-name">执行与存储</text>
+
+          <rect x="244" y="686" width="512" height="148" rx="11" class="card"/>
+          <text x="500" y="726" class="card-title">DSH Runtime</text>
+          <text x="500" y="756" class="card-detail">agent loop · 工具调用</text>
+          <text x="500" y="782" class="card-detail">read / write / edit / bash</text>
+          <text x="500" y="808" class="card-detail">进程内直接访问 POSIX（不经网关）</text>
+
+          <rect x="772" y="686" width="380" height="148" rx="11" class="card"/>
+          <text x="962" y="726" class="card-title">NAS</text>
+          <text x="962" y="756" class="card-detail">Principal 子树</text>
+          <text x="962" y="782" class="card-detail">workspace/ · sessions/ · 700</text>
+          <text x="962" y="808" class="card-detail">DSH JSONL 字节 · owner uid_A</text>
+
+          <rect x="1168" y="686" width="388" height="148" rx="11" class="card"/>
+          <text x="1362" y="726" class="card-title">PG 审计</text>
+          <text x="1362" y="756" class="card-detail">ledger.turn_events</text>
+          <text x="1362" y="782" class="card-detail">moss.events</text>
+          <text x="1362" y="808" class="card-detail">谁在哪个 Session 做了什么</text>
+        </g>
+
+        <!-- Legend -->
+        <g>
+          <rect x="48" y="902" width="16" height="16" rx="3" class="card"/>
+          <text x="74" y="915" class="legend">蓝色：已实现结构</text>
+          <rect x="234" y="902" width="16" height="16" rx="3" class="card-future"/>
+          <text x="260" y="915" class="legend">虚线：规划中</text>
+          <text x="420" y="915" class="legend">PG 是归属权威；NAS 存字节；DSH 是执行态，不是审计真相</text>
+          <text x="1552" y="915" class="legend" text-anchor="end">静态结构不表示同层调用依赖</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>管理面决定「谁属于谁、能用哪个 Workspace / Agent / Session」；执行面只负责把 Session 跑起来。Runtime 的 cwd 和 <code>--patch</code> 决定默认路径，不等于访问控制。</figcaption>
+  </figure>
+
+  <figure class="fig2">
+    <div class="fig-head">
+      <span class="fig-kicker">Figure 02 · Dynamic</span>
+      <h2>一次私聊请求：穿过五层</h2>
+    </div>
+    <div class="canvas">
+      <svg viewBox="0 0 1600 820" role="img" aria-labelledby="f2t f2d">
+        <title id="f2t">一次飞书私聊请求的跨层时序</title>
+        <desc id="f2d">左侧十步为调用顺序：私聊事件进入网关，认证并解析 Principal、Workspace、Agent，读取或新建会话，提交 Runtime。Runtime 在启动前向 PostgreSQL 校验会话归属，随后启动 DSH。DSH 读写 NAS 上的 workspace 与 sessions，终态经 Runtime 返回网关，再由网关发回飞书卡片。</desc>
+        <defs>
+          <marker id="arrow-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <path d="M 1 1 L 9 5 L 1 9 Z" fill="var(--orange)"/>
+          </marker>
+        </defs>
+
+        <!-- participants -->
+        <g>
+          <rect x="385" y="20" width="170" height="52" rx="11" class="participant"/>
+          <text x="470" y="52" class="participant-name">飞书渠道</text>
+
+          <rect x="605" y="20" width="170" height="52" rx="11" class="participant"/>
+          <text x="690" y="52" class="participant-name">网关</text>
+
+          <rect x="825" y="20" width="170" height="52" rx="11" class="participant"/>
+          <text x="910" y="52" class="participant-name">PostgreSQL</text>
+
+          <rect x="1045" y="20" width="170" height="52" rx="11" class="participant"/>
+          <text x="1130" y="52" class="participant-name">Runtime 控制</text>
+
+          <rect x="1245" y="20" width="170" height="52" rx="11" class="participant"/>
+          <text x="1330" y="52" class="participant-name">DSH 内核</text>
+
+          <rect x="1415" y="20" width="170" height="52" rx="11" class="participant"/>
+          <text x="1500" y="52" class="participant-name">NAS 存储</text>
+        </g>
+
+        <!-- lifelines -->
+        <g class="lifeline">
+          <line x1="470" y1="72" x2="470" y2="760"/>
+          <line x1="690" y1="72" x2="690" y2="760"/>
+          <line x1="910" y1="72" x2="910" y2="760"/>
+          <line x1="1130" y1="72" x2="1130" y2="760"/>
+          <line x1="1330" y1="72" x2="1330" y2="760"/>
+          <line x1="1500" y1="72" x2="1500" y2="760"/>
+        </g>
+
+        <!-- step list -->
+        <text x="20" y="92" class="step-sub">调用步骤</text>
+        <g>
+          <rect x="20" y="100" width="300" height="54" rx="10" class="step-card"/>
+          <circle cx="48" cy="127" r="13" class="step-circle"/><text x="48" y="132" class="step-num">1</text>
+          <text x="72" y="124" class="step-title">私聊事件</text>
+          <text x="72" y="145" class="step-sub">飞书 → 网关 · 去重 · 同聊串行</text>
+
+          <rect x="20" y="166" width="300" height="54" rx="10" class="step-card"/>
+          <circle cx="48" cy="193" r="13" class="step-circle"/><text x="48" y="198" class="step-num">2</text>
+          <text x="72" y="190" class="step-title">认证 + Principal</text>
+          <text x="72" y="211" class="step-sub">open_id → Account → P / W / A</text>
+
+          <rect x="20" y="232" width="300" height="54" rx="10" class="step-card"/>
+          <circle cx="48" cy="259" r="13" class="step-circle"/><text x="48" y="264" class="step-num">3</text>
+          <text x="72" y="256" class="step-title">会话绑定</text>
+          <text x="72" y="277" class="step-sub">latestFor / 新建 Session scope</text>
+
+          <rect x="20" y="298" width="300" height="54" rx="10" class="step-card"/>
+          <circle cx="48" cy="325" r="13" class="step-circle"/><text x="48" y="330" class="step-num">4</text>
+          <text x="72" y="322" class="step-title">提交 Runtime</text>
+          <text x="72" y="343" class="step-sub">prompt(sessionId, SessionScope)</text>
+
+          <rect x="20" y="364" width="300" height="54" rx="10" class="step-card"/>
+          <circle cx="48" cy="391" r="13" class="step-circle"/><text x="48" y="396" class="step-num">5</text>
+          <text x="72" y="388" class="step-title">启动前校验</text>
+          <text x="72" y="409" class="step-sub">findSession：归属 + workspace 状态</text>
+
+          <rect x="20" y="430" width="300" height="54" rx="10" class="step-card"/>
+          <circle cx="48" cy="457" r="13" class="step-circle"/><text x="48" y="462" class="step-num">6</text>
+          <text x="72" y="454" class="step-title">启动 DSH</text>
+          <text x="72" y="475" class="step-sub">cwd + session-root --patch</text>
+
+          <rect x="20" y="496" width="300" height="54" rx="10" class="step-card"/>
+          <circle cx="48" cy="523" r="13" class="step-circle"/><text x="48" y="528" class="step-num">7</text>
+          <text x="72" y="520" class="step-title">读写文件</text>
+          <text x="72" y="541" class="step-sub">workspace/ 与 sessions/</text>
+
+          <rect x="20" y="562" width="300" height="54" rx="10" class="step-card"/>
+          <circle cx="48" cy="589" r="13" class="step-circle"/><text x="48" y="594" class="step-num">8</text>
+          <text x="72" y="586" class="step-title">事件回传</text>
+          <text x="72" y="607" class="step-sub">session.event / turn 终态</text>
+
+          <rect x="20" y="628" width="300" height="54" rx="10" class="step-card"/>
+          <circle cx="48" cy="655" r="13" class="step-circle"/><text x="48" y="660" class="step-num">9</text>
+          <text x="72" y="652" class="step-title">结果返回</text>
+          <text x="72" y="673" class="step-sub">TurnResult</text>
+
+          <rect x="20" y="694" width="300" height="54" rx="10" class="step-card"/>
+          <circle cx="48" cy="721" r="13" class="step-circle"/><text x="48" y="726" class="step-num">10</text>
+          <text x="72" y="718" class="step-title">终态卡</text>
+          <text x="72" y="739" class="step-sub">发回飞书；发卡失败回退文本</text>
+        </g>
+
+        <!-- request edges, one row per step -->
+        <g>
+          <path d="M 470 127 H 682" class="arrow-orange"/>
+          <path d="M 690 193 H 902" class="arrow-orange"/>
+          <path d="M 690 259 H 902" class="arrow-orange"/>
+          <path d="M 690 325 H 1122" class="arrow-orange"/>
+          <path d="M 1130 391 H 918" class="arrow-orange"/>
+          <path d="M 1130 457 H 1322" class="arrow-orange"/>
+          <path d="M 1330 523 H 1492" class="arrow-orange"/>
+          <path d="M 1330 589 H 1138" class="arrow-orange"/>
+          <path d="M 1130 655 H 698" class="arrow-orange"/>
+          <path d="M 690 721 H 478" class="arrow-orange"/>
+        </g>
+
+        <g>
+          <rect x="20" y="778" width="1560" height="30" rx="8" class="layer-frame"/>
+          <text x="36" y="799" class="note">橙色是本次请求路径。文件边界由每 Principal UID + 700 负责（目标）；Tool Guard 只做工具策略/审批/审计；运行沙箱后续再建，可共用。</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>第 5 步是网关侧最后一次归属校验；第 6 步启动后，DSH 直接读写 NAS，文件 I/O 不再经过网关。入口的 Principal 解析和启动前的 <code>findSession</code> 校验保证「路由不串」，但不拦截 Runtime 内部的文件访问。</figcaption>
+  </figure>
+
+  <section class="boundaries" aria-label="三条边界">
+    <article class="boundary">
+      <p class="k">Boundary 01 · Management</p>
+      <h3>PostgreSQL 是归属权威</h3>
+      <p>Tenant、Principal、Workspace、Agent、Session 绑定、权限、账本都在 PG。网关按 principal / workspace / session 查询，不靠目录猜身份。</p>
+    </article>
+    <article class="boundary">
+      <p class="k">Boundary 02 · Execution</p>
+      <h3>Runtime 是可替换的执行面</h3>
+      <p>SessionKernelRegistry 只做注册表，KernelRuntimeFactory 决定本机进程还是 Container。cwd 和 <code>--patch</code> 只决定默认路径，不是沙箱。</p>
+    </article>
+    <article class="boundary">
+      <p class="k">Boundary 03 · Storage</p>
+      <h3>NAS 存字节，PG 存事实</h3>
+      <p>Workspace 与 DSH JSONL 在 NAS；Turn 账本与事件在 PG。DSH JSONL 是执行态，不能拿它当审计真相。</p>
+    </article>
+    <article class="boundary open">
+      <p class="k">Still Open · Not Shipped</p>
+      <h3>文件隔离尚未闭合</h3>
+      <p>当前所有 Runtime 继承网关 UID。目标是每 Principal 一个 UID + <code>700</code>，让 <code>bash</code> 越权直接得到 <code>EACCES</code>；Tool Guard 只做工具策略/审批/审计，不 Guard 文件系统；运行沙箱后续再建，可共用。</p>
+    </article>
+  </section>
+
+  <footer class="foot">
+    <span>Moss core · architecture baseline</span>
+    <span>图：静态结构 + 一次请求路径 · 规划项以虚线/标注区分</span>
+  </footer>
+
+</div>
+</body>
+</html>
