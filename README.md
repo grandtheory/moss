@@ -1,6 +1,6 @@
 # Moss
 
-Moss is a multi-tenant agent framework built on [DSH](https://github.com/deepseek-ai). It separates the management plane, the execution plane and the storage plane:
+Moss is a multi-tenant agent framework built on DSH (`@deepseek-ai/dsh`). It separates the management plane, the execution plane and the storage plane:
 
 - **PostgreSQL** is the authority for Tenant, Principal, Workspace, Agent, Session binding and audit.
 - **NAS** stores Workspace files and DSH session bytes.
