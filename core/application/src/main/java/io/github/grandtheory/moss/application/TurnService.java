@@ -1,0 +1,82 @@
+package io.github.grandtheory.moss.application;
+
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+import io.github.grandtheory.moss.application.port.IdGenerator;
+import io.github.grandtheory.moss.application.port.KernelPort;
+import io.github.grandtheory.moss.application.port.TurnResult;
+import io.github.grandtheory.moss.domain.TenancyRules;
+
+/**
+ * 一轮的入口：先按归属链鉴权，再把本轮交给 Runtime，等终态。
+ *
+ * <p>鉴权发生在派发之前；Runtime 启动后的文件访问由文件系统权限负责，
+ * 这里不做逐次 IO 的网关鉴权（ADR 0001）。
+ */
+public final class TurnService {
+
+    private static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(5);
+
+    private final KernelPort kernel;
+    private final IdGenerator ids;
+    private final Duration timeout;
+
+    public TurnService(KernelPort kernel, IdGenerator ids) {
+        this(kernel, ids, DEFAULT_TIMEOUT);
+    }
+
+    public TurnService(KernelPort kernel, IdGenerator ids, Duration timeout) {
+        if (timeout == null || timeout.isNegative() || timeout.isZero()) {
+            throw new IllegalArgumentException("timeout 必须是正数");
+        }
+        this.kernel = kernel;
+        this.ids = ids;
+        this.timeout = timeout;
+    }
+
+    /** 跑一轮；成功、失败、超时都以 {@link TurnResult} 或异常收口。 */
+    public TurnResult run(TenancyContext context, String text) {
+        TenancyRules.requireRoutable(
+                context.tenant(), context.principal(), context.workspace(), context.agent());
+        TenancyRules.requireSessionScope(context.session(), context.tenant(),
+                context.principal(), context.workspace(), context.agent());
+        if (text == null || text.isBlank()) {
+            throw new IllegalArgumentException("text 不能为空");
+        }
+
+        CompletableFuture<TurnResult> finished = new CompletableFuture<>();
+        KernelPort.Prompt prompt = new KernelPort.Prompt(
+                ids.next("t_"),
+                context.session().sessionId(),
+                context.agent().agentId(),
+                text,
+                finished::complete);
+        try {
+            kernel.prompt(prompt);
+        } catch (RuntimeException failure) {
+            throw new TurnExecutionException("提交 turn 失败: " + prompt.runId(), failure);
+        }
+        return await(prompt, finished);
+    }
+
+    private TurnResult await(KernelPort.Prompt prompt, CompletableFuture<TurnResult> finished) {
+        try {
+            return finished.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException timeoutFailure) {
+            // 超时后不能继续复用这个 Runtime：下一轮可能撞上半轮状态。
+            kernel.shutdown(prompt.sessionId());
+            throw new TurnExecutionException("turn 超时: " + prompt.runId(), timeoutFailure);
+        } catch (InterruptedException interrupted) {
+            // 与超时一致：不知道内核是否还在跑，不能把这个 Runtime 留给下一轮。
+            kernel.shutdown(prompt.sessionId());
+            Thread.currentThread().interrupt();
+            throw new TurnExecutionException("等待 turn 被中断: " + prompt.runId(), interrupted);
+        } catch (ExecutionException failed) {
+            throw new TurnExecutionException("turn 执行失败: " + prompt.runId(), failed.getCause());
+        }
+    }
+}
