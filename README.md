@@ -4,7 +4,7 @@ Moss is a multi-tenant agent framework built on DSH (`@deepseek-ai/dsh`). This r
 
 ## Status
 
-**Bootstrap.** The headless core and the local DSH adapter are in place (fake-DSH tested; a real DSH turn is pending server credentials). PostgreSQL persistence and per-Principal file isolation are next. This is not production-ready.
+**Bootstrap.** The headless core and the local DSH adapter are in place (fake-DSH tested, plus one real DSH turn verified locally). PostgreSQL persistence and per-Principal file isolation are next. This is not production-ready.
 
 ## Layout
 

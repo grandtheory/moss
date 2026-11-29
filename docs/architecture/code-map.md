@@ -145,7 +145,7 @@ fake/FakeDshMain.java          脚本化 DSH 子进程
 support/                       测试替身（clock / id / uid / fake runtime）
 ```
 
-harness 负责把适配器装进服务并做契约测试；DSH 适配器已实现（CI 用脚本化假进程，真实进程待服务器验证），PG 适配器落地后再替换内存 stores。
+harness 负责把适配器装进服务并做契约测试；DSH 适配器已实现（CI 用脚本化假进程，本机真实一轮已验证），PG 适配器落地后再替换内存 stores。
 
 ## 3. 为什么把 `WorkspaceService` 拆开
 

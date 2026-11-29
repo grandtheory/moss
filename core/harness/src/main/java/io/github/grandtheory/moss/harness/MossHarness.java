@@ -44,6 +44,12 @@ public final class MossHarness {
             code = run(args);
         } catch (RuntimeException failure) {
             System.err.println("moss: " + failure.getMessage());
+            Throwable cause = failure.getCause();
+            while (cause != null) {
+                System.err.println("caused by: " + cause.getClass().getSimpleName()
+                        + ": " + cause.getMessage());
+                cause = cause.getCause();
+            }
             code = 1;
         }
         System.exit(code);
