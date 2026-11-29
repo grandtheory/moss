@@ -1,6 +1,6 @@
 # Moss 架构总览
 
-> 状态：bootstrap
+> 状态：架构基线（bootstrap）。本文描述**目标架构与边界**；当前实现范围见 [README Status](../../README.md#status)。
 > 图：[system-diagram.html](system-diagram.html)
 > 代码地图：[code-map.md](code-map.md)
 > 决策：[ADR 0001 安全边界](../decisions/0001-security-boundary.md)
@@ -38,6 +38,8 @@ Tenant
 
 **关键区分**：PG 管 Session 的归属与元数据，不存 Session 正文；DSH JSONL 是执行态，不是审计真相；Turn 账本与事件在 PG。
 
+> 上表是**目标权威**。本版尚未接入 PostgreSQL：归属数据目前只有域模型、端口契约与内存实现；持久化适配器落地后再按上表验收。
+
 ## 3. 三层平面
 
 ### 管理面
@@ -50,11 +52,11 @@ Tenant
 ### 执行面
 
 ```text
-TurnRunner
+TurnService
   → KernelPort
     → SessionKernelRegistry        sessionId → KernelRuntime
       → KernelRuntimeFactory       启动策略
-        → LocalDshRuntimeFactory   本机 DSH
+        → DshRuntimeFactory        本机 DSH（规划，adapters/dsh 尚未实现）
         → SandboxRuntimeFactory    后续，可选、可共用
 ```
 
@@ -64,7 +66,7 @@ TurnRunner
 
 ### 存储面
 
-- NAS：`principals/<p>/workspace/`、`sessions/`、`.dsh-home/`、`tmp/`；
+- NAS：`tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`.dsh-home/`、`tmp/`（目录创建与权限由文件系统适配器负责，尚未实现）；
 - PG：归属、权限、账本、事件；
 - 文件隔离由每 Principal 一个 UID + 目录权限负责。
 
@@ -80,19 +82,18 @@ TurnRunner
 
 `user_id`/`account_id` 只用于渠道认证。
 
-### 4.2 文件隔离
+### 4.2 文件隔离（目标态，尚未实现）
 
-- `principals/` 用 `711`；
-- `p_A/`、`workspace/`、`sessions/`、`.dsh-home/`、`tmp/` 用 `700`，owner = `uid_A`；
+- `principals/` 可穿越、不可列；每个 `p_A/` 及其子树只允许 `uid_A`；
 - DSH 以 `uid_A` 运行，不能继承网关 UID，不能是 root；
 - `bash` 访问 `p_B` 由内核返回 `EACCES`，网关不参与；
-- NAS 需要 `no_squash` 或预 chown。
+- 具体 mode、owner、私有 `HOME`/`TMPDIR`/`DSH_HOME` 与 NAS 挂载前提见 [ADR 0001](../decisions/0001-security-boundary.md) §3。
 
-这层保证文件层隔离，不保证网络、进程或资源隔离。
+目标口径：这层保证文件层隔离，不保证网络、进程或资源隔离。**当前所有 Runtime 仍继承网关 UID，本节尚未落地**；验收前不能对外宣称隔离成立。
 
-### 4.3 Tool Guard
+### 4.3 Tool Guard（目标契约，尚未实现）
 
-Tool Guard 是执行前鉴权，不是文件代理：
+规划中的 Tool Guard 是执行前鉴权，不是文件代理：
 
 ```text
 DSH tools/pre-execute
@@ -134,7 +135,8 @@ harness/           headless CLI + contract tests
 
 ```text
 domain ← application ← adapters
-                ↖ harness
+              ↑
+          harness（组装所有层）
 ```
 
 由 ArchUnit 在 `harness` 中守门。
@@ -155,7 +157,9 @@ domain ← application ← adapters
 4. 渠道 adapter：飞书；
 5. 运行沙箱：按需、可共用。
 
-## 8. 验收
+## 8. 目标验收
+
+> 当前只覆盖第 1 条的一部分：两个 Principal 的 Workspace / Agent / Session 在内存实现与契约测试中互不共享。其余三条是后续交付的验收标准，尚无证据。
 
 - 两个 Principal 的 Workspace / Agent / Session 互不可见；
 - A 的 `bash` 读写 B 的文件返回 `EACCES`；

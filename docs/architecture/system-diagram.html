@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- 手工维护的架构基线与系统图，不是生成物；实现状态见仓库 README 的 Status。 -->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -168,7 +169,7 @@
   <header class="hero">
     <p class="eyebrow">Moss on DSH · Architecture Baseline</p>
     <h1>Moss 架构底座</h1>
-    <p class="lede">基于 DSH 的多租户 Agent 框架。PostgreSQL 管身份与归属，NAS 存 Workspace 和 Session 字节，DSH 是可替换的执行内核；文件隔离按 Principal UID，Runtime 通过工厂 seam 启动。</p>
+    <p class="lede">基于 DSH 的多租户 Agent 框架。这是架构基线图，包含规划项与旧原型组件；当前只实现 headless core 的归属链与 Runtime seam，文件隔离、PostgreSQL、Tool Guard 均未落地（见仓库 README 的 Status）。</p>
     <div class="chain" aria-label="归属链路">
       <span>Tenant</span><i>→</i><span>Principal</span><i>→</i><span>Workspace</span><i>→</i><span>Agent</span><i>→</i><span>Session</span><i>→</i><span class="end">Runtime</span>
     </div>
@@ -182,7 +183,7 @@
     <div class="canvas">
       <svg viewBox="0 0 1600 980" role="img" aria-labelledby="f1t f1d">
         <title id="f1t">Moss 分层架构底座</title>
-        <desc id="f1d">五层结构：接入层、网关应用层、PostgreSQL 管理面、Runtime 控制层、执行与存储层。蓝色为已实现结构，虚线为规划中的 Container Runtime。</desc>
+        <desc id="f1d">五层结构：接入层、网关应用层、PostgreSQL 管理面、Runtime 控制层、执行与存储层。蓝色为架构组件，不代表已实现；虚线为规划中的 Container Runtime。</desc>
         <defs>
           <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M 1 1 L 9 5 L 1 9 Z" fill="var(--accent)"/>
@@ -228,7 +229,7 @@
 
           <rect x="904" y="162" width="316" height="118" rx="11" class="card"/>
           <text x="1062" y="198" class="card-title">一轮编排</text>
-          <text x="1062" y="226" class="card-detail">TurnRunner</text>
+          <text x="1062" y="226" class="card-detail">TurnService</text>
           <text x="1062" y="250" class="card-detail">组装 · 派发 · 终态</text>
 
           <rect x="1234" y="162" width="318" height="118" rx="11" class="card"/>
@@ -275,7 +276,7 @@
           <path d="M 972 385 H 986" class="arrow-blue"/>
           <path d="M 1220 385 H 1234" class="arrow-blue"/>
 
-          <text x="856" y="472" class="note" text-anchor="middle">权限 principal_roles · 摘要 · 账本关联 · lease（表已建，未启用）</text>
+          <text x="856" y="472" class="note" text-anchor="middle">权限 principal_roles · 摘要 · 账本关联 · lease（均为规划）</text>
         </g>
 
         <!-- 04 Runtime 控制层 -->
@@ -296,7 +297,7 @@
           <text x="732" y="612" class="card-detail">替换实现不改注册表</text>
 
           <rect x="904" y="524" width="316" height="114" rx="11" class="card"/>
-          <text x="1062" y="560" class="card-title">LocalDshRuntimeFactory</text>
+          <text x="1062" y="560" class="card-title">DshRuntimeFactory（规划）</text>
           <text x="1062" y="588" class="card-detail">本机 DSH</text>
           <text x="1062" y="612" class="card-detail">cwd + session-root patch</text>
 
@@ -335,7 +336,7 @@
         <!-- Legend -->
         <g>
           <rect x="48" y="902" width="16" height="16" rx="3" class="card"/>
-          <text x="74" y="915" class="legend">蓝色：已实现结构</text>
+          <text x="74" y="915" class="legend">蓝色：架构组件（非实现状态）</text>
           <rect x="234" y="902" width="16" height="16" rx="3" class="card-future"/>
           <text x="260" y="915" class="legend">虚线：规划中</text>
           <text x="420" y="915" class="legend">PG 是归属权威；NAS 存字节；DSH 是执行态，不是审计真相</text>

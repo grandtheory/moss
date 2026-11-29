@@ -24,5 +24,6 @@ Production manifests, environment configuration and secrets live in a private de
 
 ## Compatibility
 
-- `core` is versioned; adapters pin a compatible version.
+- `core` is versioned as a unit; its internal modules (`domain`, `application`, `adapters`, `harness`) share the same version.
+- Adapters outside this repository (channels, separate agents) pin a compatible `core` version.
 - Compatibility shims must name an owner and a removal condition.
