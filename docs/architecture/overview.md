@@ -56,7 +56,7 @@ TurnService
   → KernelPort
     → SessionKernelRegistry        sessionId → KernelRuntime
       → KernelRuntimeFactory       启动策略
-        → DshRuntimeFactory        本机 DSH（规划，adapters/dsh 尚未实现）
+        → DshRuntimeFactory        本机 DSH（adapters/dsh）
         → SandboxRuntimeFactory    后续，可选、可共用
 ```
 
@@ -66,7 +66,7 @@ TurnService
 
 ### 存储面
 
-- NAS：`tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`.dsh-home/`、`tmp/`（目录创建与权限由文件系统适配器负责，尚未实现）；
+- NAS 目标：`tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`storages/`、`tmp/`、私有 `.dsh-home/`；v2 只创建前四者（DSH 用共享 baseHome），UID/chown/mode 与私有 `.dsh-home` 由 v4 落地；
 - PG：归属、权限、账本、事件；
 - 文件隔离由每 Principal 一个 UID + 目录权限负责。
 
@@ -159,7 +159,7 @@ domain ← application ← adapters
 
 ## 8. 目标验收
 
-> 当前只覆盖第 1 条的一部分：两个 Principal 的 Workspace / Agent / Session 在内存实现与契约测试中互不共享。其余三条是后续交付的验收标准，尚无证据。
+> v2 已在脚本化 DSH 上跑通一轮，并覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时；真实 DSH 一轮待服务器证据。文件 `EACCES`、Tool Guard、账本仍是后续交付的验收标准。
 
 - 两个 Principal 的 Workspace / Agent / Session 互不可见；
 - A 的 `bash` 读写 B 的文件返回 `EACCES`；

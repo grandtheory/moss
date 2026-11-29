@@ -31,6 +31,11 @@ public final class SessionKernelRegistry implements KernelPort {
 
     @Override
     public void prompt(Prompt prompt) {
+        KernelRuntime stale = runtimes.get(prompt.sessionId());
+        if (stale != null && !stale.isAlive()) {
+            // 崩溃后留下死 Runtime：先摘除，让下面重新启动，而不是让这一轮白失败。
+            closeRuntime(prompt.sessionId(), stale);
+        }
         KernelRuntime runtime;
         try {
             runtime = runtimes.computeIfAbsent(prompt.sessionId(), sessionId -> {

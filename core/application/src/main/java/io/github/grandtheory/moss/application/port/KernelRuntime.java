@@ -17,4 +17,9 @@ public interface KernelRuntime extends KernelPort {
 
     /** 清掉本轮已失败的状态；不关闭 runtime。调用方必须保证没有其他在途轮次。 */
     void reset();
+
+    /** Runtime 是否还能接收下一轮；注册表在复用前检查。 */
+    default boolean isAlive() {
+        return true;
+    }
 }

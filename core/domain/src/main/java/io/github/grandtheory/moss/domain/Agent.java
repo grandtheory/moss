@@ -13,9 +13,9 @@ public record Agent(
         AgentStatus status) {
 
     public Agent {
-        DomainChecks.requireText(agentId, "agentId");
-        DomainChecks.requireText(tenantId, "tenantId");
-        DomainChecks.requireText(principalId, "principalId");
+        DomainChecks.requireId(agentId, "agentId");
+        DomainChecks.requireId(tenantId, "tenantId");
+        DomainChecks.requireId(principalId, "principalId");
         DomainChecks.requirePresent(kind, "kind");
         DomainChecks.requirePresent(status, "status");
     }

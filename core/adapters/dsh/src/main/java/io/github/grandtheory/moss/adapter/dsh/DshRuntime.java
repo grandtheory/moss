@@ -1,0 +1,452 @@
+package io.github.grandtheory.moss.adapter.dsh;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import io.github.grandtheory.moss.application.port.KernelPort;
+import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
+import io.github.grandtheory.moss.application.port.TurnObserver;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * 一个 DSH SDK 子进程：一个 Moss 会话一个进程。
+ *
+ * <p>线协议是换行分隔的 JSON-RPC；没有单轮 cancel，超时/Stop 都是 shutdown，
+ * 下一轮由新进程 + {@code session/resume} 恢复。
+ */
+public final class DshRuntime implements AutoCloseable {
+
+    private static final Logger log = LoggerFactory.getLogger(DshRuntime.class);
+    private static final List<String> INHERITED = List.of(
+            "PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR",
+            "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+            "http_proxy", "https_proxy", "no_proxy");
+    /**
+     * 内置 profile 里只有 {@code sdk} 与 Moss 的 patch 行 id 对得上
+     * （dsh-base + dsh-sdk-app）。acp/web/headless 协议不同；sdk-minimal 的
+     * 持久化条目 id 是 {@code sessions}，套不上本适配器的 patch，暂不支持。
+     */
+    private static final Set<String> SHIPPED_SDK_PROFILES = Set.of("sdk");
+    private static final Set<String> SDK_BUNDLES = Set.of("@deepseek-ai/dsh-sdk-app");
+    /** DSH 对“没有持久化历史”的固定说法；其它 resume 拒绝必须上抛。 */
+    private static final Pattern NO_HISTORY =
+            Pattern.compile("session \"[^\"]+\" not found");
+    private static final ObjectMapper MAPPER = JsonMapper.builder().build();
+    private static final long QUERY_COMPLETION_GRACE_MILLIS = 2_000;
+
+    private final DshSettings settings;
+    private final Process process;
+    private final JsonRpcConnection rpc;
+    private final TurnBridge bridge = new TurnBridge();
+    private final Map<String, CompletableFuture<Void>> compactions = new ConcurrentHashMap<>();
+    private final Set<String> compactionStarted = ConcurrentHashMap.newKeySet();
+    private final List<ProcessHandle> descendants = new ArrayList<>();
+    private final AtomicBoolean closed = new AtomicBoolean();
+
+    private DshRuntime(DshSettings settings, Process process) {
+        this.settings = settings;
+        this.process = process;
+        this.rpc = new JsonRpcConnection(
+                process.getInputStream(), process.getOutputStream(), MAPPER,
+                new JsonRpcConnection.Handler() {
+                    @Override
+                    public void onNotification(String method, JsonNode params) {
+                        DshRuntime.this.onNotification(method, params);
+                    }
+
+                    @Override
+                    public void onClosed() {
+                        bridge.fail("DSH 连接已关闭");
+                        failCompactions("DSH 连接已关闭");
+                    }
+
+                    @Override
+                    public JsonRpcConnection.Reply onRequest(
+                            JsonNode id, String method, JsonNode params) {
+                        // v2 没有审批 UI：一律拒绝，不能静默放行。
+                        log.warn("DSH requested '{}' but v2 has no approval flow; rejecting", method);
+                        return JsonRpcConnection.Reply.error(
+                                -32001, "approval is not supported in v2");
+                    }
+                });
+    }
+
+    public static DshRuntime start(DshSettings settings, RuntimeLocation location, String sessionId)
+            throws IOException {
+        if (settings.usesDefaultCommand()) {
+            validateProfile(settings);
+            String keyName = settings.resolvedApiKeyEnvName();
+            if (keyName != null) {
+                String key = System.getenv(keyName);
+                if (key == null || key.isBlank()) {
+                    throw new IllegalStateException("缺少模型 API key：环境变量 " + keyName + " 未设置");
+                }
+            }
+        }
+
+        ProcessBuilder builder = new ProcessBuilder(settings.command(location.patchFile()));
+        builder.directory(location.workspaceRoot().toFile());
+        builder.environment().clear();
+        builder.environment().putAll(environment(settings, location, System.getenv()));
+
+        Process process = builder.start();
+        DshRuntime runtime = new DshRuntime(settings, process);
+        runtime.drainStderr();
+        try {
+            runtime.initialize(location);
+            runtime.resumeQuietly(sessionId);
+        } catch (RuntimeException failure) {
+            runtime.close();
+            throw failure;
+        }
+        return runtime;
+    }
+
+    /**
+     * 启动前校验 profile 确实是 stdio JSON-RPC 服务端。
+     *
+     * <p>只有 DSH 内置的 {@code sdk} 允许尚未初始化（DSH 会自建）；自定义 profile
+     * 必须已存在，且 bundle 里含 SDK app。{@code acp}/{@code web}/{@code headless}
+     * 协议不同，{@code sdk-minimal} 的 patch 行 id 也不同，都不能拿来跑 v2。
+     */
+    public static void validateProfile(DshSettings settings) {
+        Path packageJson = settings.profileDirectory().resolve("package.json");
+        if (!Files.isRegularFile(packageJson)) {
+            if (SHIPPED_SDK_PROFILES.contains(settings.profile())) {
+                return;
+            }
+            throw new IllegalStateException(
+                    "DSH profile 不存在或不受支持: " + settings.profileDirectory()
+                            + "；v2 需要 dsh-base + dsh-sdk-app 组合的 profile（如 moss-poc/sdk），"
+                            + "或用 --dsh-command 指定测试进程");
+        }
+        JsonNode bundles;
+        try {
+            bundles = MAPPER.readTree(Files.readString(packageJson))
+                    .path("dsh").path("profile").path("bundles");
+        } catch (IOException | RuntimeException failure) {
+            throw new IllegalStateException(
+                    "无法读取 DSH profile 配置: " + packageJson, failure);
+        }
+        if (bundles.isArray()) {
+            for (JsonNode bundle : bundles) {
+                if (SDK_BUNDLES.contains(bundle.asText(""))) {
+                    return;
+                }
+            }
+        }
+        throw new IllegalStateException(
+                "DSH profile " + settings.profile() + " 不是 stdio JSON-RPC profile"
+                        + "（bundles 需包含 " + SDK_BUNDLES + "）；"
+                        + "acp/web/headless 不能用于 Moss");
+    }
+
+    /**
+     * 子进程环境：先清空，再按白名单继承，最后按 Principal 覆盖 HOME/TMPDIR/DSH_HOME
+     * 并注入密钥。测试可直接调用它验证白名单。
+     */
+    public static Map<String, String> environment(
+            DshSettings settings, RuntimeLocation location, Map<String, String> source) {
+        Map<String, String> environment = new LinkedHashMap<>();
+        for (String name : INHERITED) {
+            String value = source.get(name);
+            if (value != null) {
+                environment.put(name, value);
+            }
+        }
+        environment.put("HOME", location.workspaceRoot().getParent().toString());
+        environment.put("TMPDIR", location.tmpRoot().toString());
+        environment.put("DSH_HOME", settings.baseHome().toString());
+        // HOME 按 Principal 隔离后 npx 会各自缓存；共享一份 npm cache，预热才对所有 Principal 生效。
+        environment.put("npm_config_cache", settings.baseHome().resolve("npm-cache").toString());
+        String keyName = settings.resolvedApiKeyEnvName();
+        if (keyName != null) {
+            String key = source.get(keyName);
+            if (key != null) {
+                environment.put(keyName, key);
+            }
+        }
+        return Map.copyOf(environment);
+    }
+
+    public void begin(String runId, TurnObserver observer) {
+        bridge.begin(runId, observer);
+    }
+
+    public void reset() {
+        bridge.reset();
+    }
+
+    public void prompt(KernelPort.Prompt prompt) {
+        ObjectNode params = JsonNodeFactory.instance.objectNode();
+        params.put("sessionId", prompt.sessionId());
+        ObjectNode block = params.putArray("contentBlocks").addObject();
+        block.put("type", "text");
+        block.put("text", prompt.text());
+        rpc.request("session/prompt", params, settings.requestTimeout());
+    }
+
+    /** 续上已有的 DSH 会话；中断的轮次会补发 {@code turn/end interrupted}。 */
+    public void resume(String sessionId) {
+        ObjectNode params = JsonNodeFactory.instance.objectNode();
+        params.put("sessionId", sessionId);
+        rpc.request("session/resume", params, settings.requestTimeout());
+    }
+
+    /** 用原生命令 {@code /compact} 压缩；以 {@code compaction/end} 或查询完成通知为准。 */
+    public void compact(String sessionId) {
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        if (compactions.putIfAbsent(sessionId, done) != null) {
+            throw new IllegalStateException("compaction already in progress for " + sessionId);
+        }
+        // 上一次压缩若没等到 compaction/end，旧标记会压住这次的 query.completed 兜底。
+        compactionStarted.remove(sessionId);
+        try {
+            ObjectNode params = JsonNodeFactory.instance.objectNode();
+            params.put("sessionId", sessionId);
+            ObjectNode block = params.putArray("contentBlocks").addObject();
+            block.put("type", "text");
+            block.put("text", "/compact");
+            JsonNode receipt = rpc.request("session/query", params, settings.requestTimeout());
+            if (!"command".equals(receipt.path("kind").asText())) {
+                throw new IllegalStateException("compaction was not routed to the native /compact command");
+            }
+            JsonNode result = receipt.path("execution").path("result");
+            if ("error".equals(result.path("kind").asText())) {
+                throw new IllegalStateException(
+                        "compaction failed: " + result.path("text").asText("unknown reason"));
+            }
+            done.get(settings.requestTimeout().toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException timeout) {
+            throw new IllegalStateException("compaction did not finish", timeout);
+        } catch (ExecutionException failed) {
+            Throwable cause = failed.getCause() == null ? failed : failed.getCause();
+            throw new IllegalStateException("compaction failed: " + cause.getMessage(), cause);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("compaction interrupted", interrupted);
+        } finally {
+            compactions.remove(sessionId);
+            compactionStarted.remove(sessionId);
+        }
+    }
+
+    public boolean isAlive() {
+        // 连接在 EOF 时先于 Process.isAlive() 置位；只看进程会留出复用死 Runtime 的窗口。
+        return !closed.get() && !rpc.isClosed() && process.isAlive();
+    }
+
+    public void shutdown() {
+        if (closed.get()) {
+            return;
+        }
+        captureDescendants();
+        try {
+            rpc.request("shutdown", null, settings.shutdownGrace());
+        } catch (RuntimeException failure) {
+            log.debug("shutdown request failed: {}", failure.getMessage());
+        } finally {
+            close();
+        }
+    }
+
+    @Override
+    public void close() {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            bridge.fail("DSH runtime 已关闭");
+        } catch (RuntimeException failure) {
+            log.warn("failed to settle in-flight turn: {}", failure.getMessage());
+        }
+        try {
+            failCompactions("DSH runtime 已关闭");
+        } catch (RuntimeException failure) {
+            log.warn("failed to settle compactions: {}", failure.getMessage());
+        }
+        captureDescendants();
+        List<ProcessHandle> children = new ArrayList<>(descendants);
+
+        try {
+            rpc.close();
+        } catch (RuntimeException failure) {
+            log.warn("closing JSON-RPC failed: {}", failure.getMessage());
+        }
+        process.destroy();
+        try {
+            if (!process.waitFor(settings.shutdownGrace().toMillis(), TimeUnit.MILLISECONDS)) {
+                log.warn("DSH runtime {} did not exit within grace; force killing", process.pid());
+                process.destroyForcibly();
+                process.waitFor(2, TimeUnit.SECONDS);
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            process.destroyForcibly();
+        } finally {
+            children.forEach(ProcessHandle::destroyForcibly);
+        }
+    }
+
+    private void initialize(RuntimeLocation location) {
+        ObjectNode params = JsonNodeFactory.instance.objectNode();
+        params.put("cwd", location.workspaceRoot().toString());
+        params.put("approvalRequests", false);
+        params.put("provider", settings.provider());
+        params.put("model", settings.model());
+        params.putObject("capabilities").put("userQuestions", false);
+        rpc.request("initialize", params, settings.requestTimeout());
+    }
+
+    /**
+     * 有新进程接手同一 sessionId 时先尝试续接。
+     *
+     * <p>只忽略 DSH 明确的“该 session 没有持久化历史”；损坏、格式不兼容、被占用等拒绝
+     * 必须让启动失败，否则会退化成 create 后被持久化层拒绝，真正原因被藏掉。
+     */
+    private void resumeQuietly(String sessionId) {
+        try {
+            resume(sessionId);
+        } catch (JsonRpcTimeoutException timeout) {
+            // resume 挂起不能静默吞掉，否则第一轮会带着未知状态开始。
+            throw timeout;
+        } catch (JsonRpcException failure) {
+            String message = failure.getMessage() == null ? "" : failure.getMessage();
+            if (NO_HISTORY.matcher(message).find()) {
+                log.debug("session {} has no resumable history: {}", sessionId, message);
+                return;
+            }
+            throw failure;
+        }
+    }
+
+    private void onNotification(String method, JsonNode params) {
+        switch (method) {
+            case "session.event" -> onSessionEvent(params);
+            case "session.query.completed" -> completeQuery(params);
+            default -> log.debug("ignoring DSH notification {}", method);
+        }
+    }
+
+    private void onSessionEvent(JsonNode params) {
+        JsonNode event = params.has("event") ? params.get("event") : params;
+        String type = event.path("type").asText("");
+        String sessionId = params.path("sessionId").asText("");
+        if (type.startsWith("compaction/")) {
+            compactionStarted.add(sessionId);
+            if ("compaction/end".equals(type)) {
+                CompletableFuture<Void> done = compaction(sessionId);
+                if (done != null) {
+                    JsonNode error = event.path("data").get("error");
+                    if (error != null && !error.isNull()) {
+                        done.completeExceptionally(
+                                new IllegalStateException("compaction failed: " + error));
+                    } else {
+                        done.complete(null);
+                    }
+                }
+                compactionStarted.remove(sessionId);
+            }
+            return;
+        }
+        bridge.onEvent(event);
+    }
+
+    /** DSH 没有推 compaction/end 时的兜底；一旦看到压缩事件就只认 compaction/end。 */
+    private void completeQuery(JsonNode params) {
+        String sessionId = params.path("sessionId").asText("");
+        if (compactionStarted.contains(sessionId)) {
+            return;
+        }
+        CompletableFuture<Void> done = compaction(sessionId);
+        if (done != null) {
+            // 通知可能先于压缩事件到达；宽限期结束时再确认一次，看到 compaction/* 就交给 compaction/end。
+            CompletableFuture.delayedExecutor(QUERY_COMPLETION_GRACE_MILLIS, TimeUnit.MILLISECONDS)
+                    .execute(() -> {
+                        if (!compactionStarted.contains(sessionId)) {
+                            done.complete(null);
+                        }
+                    });
+        }
+    }
+
+    private CompletableFuture<Void> compaction(String sessionId) {
+        if (!sessionId.isBlank()) {
+            return compactions.get(sessionId);
+        }
+        return compactions.values().stream().findFirst().orElse(null);
+    }
+
+    private void failCompactions(String reason) {
+        IllegalStateException failure = new IllegalStateException(reason);
+        compactions.values().forEach(done -> done.completeExceptionally(failure));
+        compactions.clear();
+    }
+
+    private void captureDescendants() {
+        process.descendants().forEach(handle -> {
+            if (!descendants.contains(handle)) {
+                descendants.add(handle);
+            }
+        });
+    }
+
+    private void drainStderr() {
+        List<String> secrets = secretValues();
+        Thread.ofVirtual().name("dsh-stderr").start(() -> {
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(process.getErrorStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    log.debug("dsh: {}", redact(line, secrets));
+                }
+            } catch (IOException ignored) {
+                // 进程退出时流会断
+            }
+        });
+    }
+
+    private List<String> secretValues() {
+        List<String> secrets = new ArrayList<>();
+        String keyName = settings.resolvedApiKeyEnvName();
+        if (keyName != null) {
+            String value = System.getenv(keyName);
+            if (value != null && value.length() >= 8) {
+                secrets.add(value);
+            }
+        }
+        return secrets;
+    }
+
+    private static String redact(String line, List<String> secrets) {
+        String result = line;
+        for (String secret : secrets) {
+            result = result.replace(secret, "***");
+        }
+        return result;
+    }
+}

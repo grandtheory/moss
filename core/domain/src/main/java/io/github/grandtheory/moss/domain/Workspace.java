@@ -18,9 +18,9 @@ public record Workspace(
         WorkspaceStatus status) {
 
     public Workspace {
-        DomainChecks.requireText(workspaceId, "workspaceId");
-        DomainChecks.requireText(tenantId, "tenantId");
-        DomainChecks.requireText(principalId, "principalId");
+        DomainChecks.requireId(workspaceId, "workspaceId");
+        DomainChecks.requireId(tenantId, "tenantId");
+        DomainChecks.requireId(principalId, "principalId");
         DomainChecks.requireText(relativePath, "relativePath");
         DomainChecks.requirePresent(status, "status");
         Path path = Path.of(relativePath);

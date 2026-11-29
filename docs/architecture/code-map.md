@@ -54,12 +54,14 @@ SessionService.java           续跑 / 新会话
 TenancyService.java           Tenant → Principal → Workspace → Agent → Session
 TurnService.java              一轮：鉴权 → Runtime → 终态
 SessionKernelRegistry.java    sessionId → KernelRuntime
+SessionRuntimeLocator.java    会话 → Runtime 绝对路径（cwd / sessions / tmp / patch）
 TenancyContext.java           已解析的完整归属链
 
 port/
   TenantStore.java  PrincipalStore.java  WorkspaceStore.java
   AgentCatalog.java  SessionStore.java
   KernelPort.java  KernelRuntime.java  KernelRuntimeFactory.java
+  RuntimeLocationLookup.java  会话 → 绝对路径
   TurnObserver.java  TurnResult.java  Usage.java
   Clock.java  IdGenerator.java  UidAllocator.java
 ```
@@ -71,6 +73,19 @@ port/
 - `ToolAuthorizer`（规划）决定 allow/deny/ask；
 - 端口是框架对外的能力清单，不暴露 JDBC/DSH/HTTP 类型。
 
+### 当前已实现（`adapters/dsh`）
+
+```text
+DshSettings.java              版本、profile、provider、model、共享 DSH_HOME、超时、密钥变量名
+DshRuntime.java               子进程 + 环境 + JSON-RPC 事件分发 + 关闭
+JsonRpcConnection.java        换行分隔的 JSON-RPC 2.0
+JsonRpcException.java         JSON-RPC 错误
+JsonRpcTimeoutException.java  请求超时
+TurnBridge.java               DSH 事件 → TurnResult
+DshKernelRuntime.java         KernelRuntime 实现
+DshRuntimeFactory.java        KernelRuntimeFactory 实现，写 sessions patch
+```
+
 ### 规划中（尚未实现）
 
 ```text
@@ -79,13 +94,6 @@ application/port/
   ToolAuthorizer.java          工具策略与审批
   ApprovalPort.java            人工审批
   AuditPort.java               账本与事件
-
-adapters/dsh/
-  DshRuntime.java              ProcessBuilder / JSON-RPC
-  DshRuntimeConfig.java        命令、cwd、env、patch
-  DshEventTranslator.java      DSH 事件 → 内核事件
-  DshKernelRuntime.java        KernelRuntime 实现
-  DshRuntimeFactory.java       KernelRuntimeFactory 实现
 
 adapters/postgres/
   JdbcPrincipalStore.java
@@ -104,7 +112,7 @@ harness/
   LeaseContractTest.java
 ```
 
-这些类只存在于规划中：`adapters/dsh` 与 `adapters/postgres` 目前只有 `package-info.java`。
+`adapters/postgres` 目前只有 `package-info.java`。
 
 ### `adapters/` 的职责（规划）
 
@@ -117,14 +125,27 @@ harness/
 ### `harness/`
 
 ```text
-MossHarness.java               composition root / CLI（目前是占位 main）
+MossHarness.java               CLI：账号 → 归属链 → 一轮 DSH
+UuidIdGenerator.java           生产 id
+AtomicUidAllocator.java        进程内 UID 分配（v3 PG 持久化，v4 用于文件隔离）
+memory/                        内存 stores（v2 用，v3 换 PG）
+
 ArchitectureTest.java          依赖方向守门
 HeadlessWalkingSkeletonTest.java
 SessionKernelRegistryTest.java
 TurnServiceFailureTest.java
+TurnBridgeTest.java            DSH 事件映射
+DshTurnContractTest.java       脚本化 DSH 进程的端到端
+DshEnvironmentTest.java        子进程环境白名单与密钥注入
+JsonRpcConnectionTest.java     换行帧、超时、EOF
+SessionRuntimeLocatorTest.java 归属链 → 路径
+DshRuntimeFactoryTest.java     patch 内容、命令、profile/key 预检
+MossHarnessTest.java           CLI 退出码
+fake/FakeDshMain.java          脚本化 DSH 子进程
+support/                       测试替身（clock / id / uid / fake runtime）
 ```
 
-harness 负责把适配器装进服务并做契约测试；当前用内存实现与 `FakeKernelRuntime` 走通链路，真实 DSH 与 PG 适配器落地后替换。
+harness 负责把适配器装进服务并做契约测试；DSH 适配器已实现（CI 用脚本化假进程，真实进程待服务器验证），PG 适配器落地后再替换内存 stores。
 
 ## 3. 为什么把 `WorkspaceService` 拆开
 
@@ -148,7 +169,7 @@ harness 负责把适配器装进服务并做契约测试；当前用内存实现
 
 | 端口（application） | 状态 | 适配器 | 替换场景 |
 |---|---|---|---|
-| `KernelPort` / `KernelRuntime` / `KernelRuntimeFactory` | 已有 | 规划：`adapters/dsh`、未来 `adapters/sandbox` | 本机 DSH → 共享沙箱 |
+| `KernelPort` / `KernelRuntime` / `KernelRuntimeFactory` | 已有 | `adapters/dsh`；未来 `adapters/sandbox` | 本机 DSH → 共享沙箱 |
 | `TenantStore` / `PrincipalStore` / `WorkspaceStore` / `AgentCatalog` | 已有 | 规划：`adapters/postgres` | 单库 → 分库/远程管理面 |
 | `SessionStore` | 已有 | 规划：`adapters/postgres` | 内部会话元数据迁移 |
 | `WorkspaceFiles` | 规划 | 规划：`adapters/filesystem` | 本地目录 → NAS/容器挂载 |

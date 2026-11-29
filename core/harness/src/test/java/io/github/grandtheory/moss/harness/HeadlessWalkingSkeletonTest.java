@@ -38,11 +38,11 @@ import io.github.grandtheory.moss.domain.TenantStatus;
 import io.github.grandtheory.moss.harness.support.FakeKernelRuntime;
 import io.github.grandtheory.moss.harness.support.FakeKernelRuntimeFactory;
 import io.github.grandtheory.moss.harness.support.FixedClock;
-import io.github.grandtheory.moss.harness.support.InMemoryAgentCatalog;
-import io.github.grandtheory.moss.harness.support.InMemoryPrincipalStore;
-import io.github.grandtheory.moss.harness.support.InMemorySessionStore;
-import io.github.grandtheory.moss.harness.support.InMemoryTenantStore;
-import io.github.grandtheory.moss.harness.support.InMemoryWorkspaceStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
+import io.github.grandtheory.moss.harness.memory.InMemoryPrincipalStore;
+import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryTenantStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryWorkspaceStore;
 import io.github.grandtheory.moss.harness.support.SequentialIdGenerator;
 import io.github.grandtheory.moss.harness.support.SequentialUidAllocator;
 
