@@ -5,6 +5,8 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -16,7 +18,7 @@ import tools.jackson.databind.node.ObjectNode;
  * 脚本化的 DSH 子进程：只实现 v2 用到的线协议，场景由第一个参数决定。
  *
  * <p>场景：happy / error / crash / crashAfterStart / hang / slowInit / ackFirst / requireResume /
- * resumeMissing / resumeBroken / queryError / queryCompletedOnly。
+ * resumeMissing / resumeBroken / queryError / queryCompletedOnly / recall。
  */
 public final class FakeDshMain {
 
@@ -97,7 +99,7 @@ public final class FakeDshMain {
     }
 
     private static void prompt(PrintWriter out, long id, String scenario, JsonNode message,
-                               boolean[] resumed) {
+                               boolean[] resumed) throws Exception {
         String sessionId = message.path("params").path("sessionId").asText("s_1");
         String text = message.path("params").path("contentBlocks").path(0).path("text").asText("");
         switch (scenario) {
@@ -142,6 +144,20 @@ public final class FakeDshMain {
                 }
                 reply(out, id, JsonNodeFactory.instance.objectNode());
             }
+            case "recall" -> {
+                Path file = Path.of("recall.txt");
+                String answer;
+                if (text.contains("记住数字")) {
+                    answer = digitsAfter(text);
+                    Files.writeString(file, answer);
+                } else {
+                    answer = Files.exists(file) ? Files.readString(file).trim() : "unknown";
+                }
+                synchronized (out) {
+                    emitHappy(out, sessionId, answer);
+                }
+                reply(out, id, JsonNodeFactory.instance.objectNode());
+            }
             case "error" -> {
                 synchronized (out) {
                     event(out, sessionId, "turn/start", turn(1));
@@ -160,6 +176,11 @@ public final class FakeDshMain {
                 reply(out, id, JsonNodeFactory.instance.objectNode());
             }
         }
+    }
+
+    private static String digitsAfter(String text) {
+        var matcher = java.util.regex.Pattern.compile("记住数字\\s*([0-9]+)").matcher(text);
+        return matcher.find() ? matcher.group(1) : "unknown";
     }
 
     private static void emitHappy(PrintWriter out, String sessionId, String text) {

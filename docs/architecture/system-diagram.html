@@ -169,7 +169,7 @@
   <header class="hero">
     <p class="eyebrow">Moss on DSH · Architecture Baseline</p>
     <h1>Moss 架构底座</h1>
-    <p class="lede">基于 DSH 的多租户 Agent 框架。这是架构基线图，包含规划项与旧原型组件；当前只实现 headless core 的归属链与 Runtime seam，文件隔离、PostgreSQL、Tool Guard 均未落地（见仓库 README 的 Status）。</p>
+    <p class="lede">基于 DSH 的多租户 Agent 框架。这是架构基线图，包含规划项与旧原型组件；v3 已落地 PostgreSQL 的身份、归属与会话绑定，以及 headless core 的 Runtime seam；文件隔离、权限、账本与 Tool Guard 仍未落地（见仓库 README 的 Status）。</p>
     <div class="chain" aria-label="归属链路">
       <span>Tenant</span><i>→</i><span>Principal</span><i>→</i><span>Workspace</span><i>→</i><span>Agent</span><i>→</i><span>Session</span><i>→</i><span class="end">Runtime</span>
     </div>
@@ -224,8 +224,8 @@
 
           <rect x="574" y="162" width="316" height="118" rx="11" class="card"/>
           <text x="732" y="198" class="card-title">Principal 解析</text>
-          <text x="732" y="226" class="card-detail">PrincipalContextService</text>
-          <text x="732" y="250" class="card-detail">账号 → 身份 → 工作区</text>
+          <text x="732" y="226" class="card-detail">PrincipalService</text>
+          <text x="732" y="250" class="card-detail">(provider, external_id) → Principal</text>
 
           <rect x="904" y="162" width="316" height="118" rx="11" class="card"/>
           <text x="1062" y="198" class="card-title">一轮编排</text>
@@ -259,24 +259,24 @@
           <rect x="740" y="330" width="232" height="110" rx="11" class="chain-card"/>
           <text x="856" y="368" class="chain-title">Workspace</text>
           <text x="856" y="396" class="chain-detail">1 : 1</text>
-          <text x="856" y="420" class="chain-detail">nas_path · os_uid</text>
+          <text x="856" y="420" class="chain-detail">relative_path · status</text>
 
           <rect x="988" y="330" width="232" height="110" rx="11" class="chain-card"/>
           <text x="1104" y="368" class="chain-title">Agent</text>
           <text x="1104" y="396" class="chain-detail">main@&lt;principal&gt;</text>
-          <text x="1104" y="420" class="chain-detail">模型 / 工具配置</text>
+          <text x="1104" y="420" class="chain-detail">kind · display_name · status</text>
 
           <rect x="1236" y="330" width="232" height="110" rx="11" class="chain-card"/>
           <text x="1352" y="368" class="chain-title">Session</text>
-          <text x="1352" y="396" class="chain-detail">conversations</text>
-          <text x="1352" y="420" class="chain-detail">scope + 摘要</text>
+          <text x="1352" y="396" class="chain-detail">sessions</text>
+          <text x="1352" y="420" class="chain-detail">scope + 状态</text>
 
           <path d="M 476 385 H 490" class="arrow-blue"/>
           <path d="M 724 385 H 738" class="arrow-blue"/>
           <path d="M 972 385 H 986" class="arrow-blue"/>
           <path d="M 1220 385 H 1234" class="arrow-blue"/>
 
-          <text x="856" y="472" class="note" text-anchor="middle">权限 principal_roles · 摘要 · 账本关联 · lease（均为规划）</text>
+          <text x="856" y="472" class="note" text-anchor="middle">权限 principal_roles · 账本关联 · lease（均为规划）</text>
         </g>
 
         <!-- 04 Runtime 控制层 -->
@@ -297,7 +297,7 @@
           <text x="732" y="612" class="card-detail">替换实现不改注册表</text>
 
           <rect x="904" y="524" width="316" height="114" rx="11" class="card"/>
-          <text x="1062" y="560" class="card-title">DshRuntimeFactory（规划）</text>
+          <text x="1062" y="560" class="card-title">DshRuntimeFactory</text>
           <text x="1062" y="588" class="card-detail">本机 DSH</text>
           <text x="1062" y="612" class="card-detail">cwd + session-root patch</text>
 
@@ -327,7 +327,7 @@
           <text x="962" y="808" class="card-detail">DSH JSONL 字节 · owner uid_A</text>
 
           <rect x="1168" y="686" width="388" height="148" rx="11" class="card"/>
-          <text x="1362" y="726" class="card-title">PG 审计</text>
+          <text x="1362" y="726" class="card-title">PG 审计（后续）</text>
           <text x="1362" y="756" class="card-detail">ledger.turn_events</text>
           <text x="1362" y="782" class="card-detail">moss.events</text>
           <text x="1362" y="808" class="card-detail">谁在哪个 Session 做了什么</text>
@@ -404,7 +404,7 @@
           <rect x="20" y="166" width="300" height="54" rx="10" class="step-card"/>
           <circle cx="48" cy="193" r="13" class="step-circle"/><text x="48" y="198" class="step-num">2</text>
           <text x="72" y="190" class="step-title">认证 + Principal</text>
-          <text x="72" y="211" class="step-sub">open_id → Account → P / W / A</text>
+          <text x="72" y="211" class="step-sub">(provider, external_id) → P / W / A</text>
 
           <rect x="20" y="232" width="300" height="54" rx="10" class="step-card"/>
           <circle cx="48" cy="259" r="13" class="step-circle"/><text x="48" y="264" class="step-num">3</text>
@@ -474,7 +474,7 @@
     <article class="boundary">
       <p class="k">Boundary 01 · Management</p>
       <h3>PostgreSQL 是归属权威</h3>
-      <p>Tenant、Principal、Workspace、Agent、Session 绑定、权限、账本都在 PG。网关按 principal / workspace / session 查询，不靠目录猜身份。</p>
+      <p>Tenant、Principal、Workspace、Agent、Session 绑定已在 PG；权限与账本仍是规划。网关按 principal / workspace / session 查询，不靠目录猜身份。</p>
     </article>
     <article class="boundary">
       <p class="k">Boundary 02 · Execution</p>
@@ -484,7 +484,7 @@
     <article class="boundary">
       <p class="k">Boundary 03 · Storage</p>
       <h3>NAS 存字节，PG 存事实</h3>
-      <p>Workspace 与 DSH JSONL 在 NAS；Turn 账本与事件在 PG。DSH JSONL 是执行态，不能拿它当审计真相。</p>
+      <p>Workspace 与 DSH JSONL 在 NAS；Turn 账本与事件将存 PG（后续）。DSH JSONL 是执行态，不能拿它当审计真相。</p>
     </article>
     <article class="boundary open">
       <p class="k">Still Open · Not Shipped</p>

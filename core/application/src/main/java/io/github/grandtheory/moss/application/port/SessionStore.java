@@ -19,6 +19,13 @@ public interface SessionStore {
     /** 该 scope 下最近活跃、且未结束的会话。 */
     Optional<Session> findLatestResumable(SessionScope scope);
 
+    /**
+     * 取该 scope 的未结束会话；没有就用候选 id 创建一条。
+     *
+     * <p>并发调用只产生一条会话，且返回的是真正落库的那一条。
+     */
+    Session findOrCreate(SessionScope scope, String candidateSessionId, Instant at);
+
     void save(Session session);
 
     /** 记录一次活动；只更新元数据，不触碰正文。 */

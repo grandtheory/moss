@@ -1,0 +1,172 @@
+package io.github.grandtheory.moss.adapter.postgres;
+
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Optional;
+
+import io.github.grandtheory.moss.application.port.SessionStore;
+import io.github.grandtheory.moss.domain.Session;
+import io.github.grandtheory.moss.domain.SessionScope;
+import io.github.grandtheory.moss.domain.SessionStatus;
+
+/** sessions 表的 JDBC 实现；正文不在这里。 */
+public final class JdbcSessionStore implements SessionStore {
+
+    private static final String COLUMNS = """
+            session_id, tenant_id, principal_id, workspace_id, agent_id,
+            status, last_active_at
+            """;
+
+    private final JdbcConnections connections;
+
+    public JdbcSessionStore(JdbcConnections connections) {
+        this.connections = connections;
+    }
+
+    @Override
+    public Optional<Session> find(String sessionId) {
+        return connections.with(connection -> findIn(connection, sessionId));
+    }
+
+    @Override
+    public Optional<Session> findLatestResumable(SessionScope scope) {
+        return connections.with(connection -> findLatestIn(connection, scope));
+    }
+
+    @Override
+    public Session findOrCreate(SessionScope scope, String candidateSessionId, Instant at) {
+        return connections.inTransaction(() -> {
+            Optional<Session> existing = findLatestResumable(scope);
+            if (existing.isPresent()) {
+                return existing.get();
+            }
+            connections.with(connection -> {
+                insert(connection, candidateSessionId, scope, at);
+                return null;
+            });
+            Optional<Session> created = find(candidateSessionId)
+                    .filter(session -> session.scope().equals(scope) && session.resumable());
+            if (created.isPresent()) {
+                return created.get();
+            }
+            return findLatestResumable(scope).orElseThrow(() -> new IllegalStateException(
+                    "会话插入后既读不到候选 id，也读不到同 scope 的未结束会话"));
+        });
+    }
+
+    @Override
+    public void save(Session session) {
+        connections.with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    INSERT INTO sessions (
+                        session_id, tenant_id, principal_id, workspace_id, agent_id,
+                        status, created_at, last_active_at, ended_at)
+                    VALUES (?, ?, ?, ?, ?, ?, now(), ?, ?)
+                    ON CONFLICT (session_id) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        last_active_at = EXCLUDED.last_active_at,
+                        ended_at = CASE
+                            WHEN EXCLUDED.status = 'ENDED'
+                                THEN COALESCE(sessions.ended_at, EXCLUDED.last_active_at)
+                            ELSE NULL
+                        END
+                    WHERE sessions.status <> 'ENDED'
+                    """)) {
+                SessionScope scope = session.scope();
+                statement.setString(1, session.sessionId());
+                statement.setString(2, scope.tenantId());
+                statement.setString(3, scope.principalId());
+                statement.setString(4, scope.workspaceId());
+                statement.setString(5, scope.agentId());
+                statement.setString(6, session.status().name());
+                statement.setTimestamp(7, Timestamp.from(session.lastActiveAt()));
+                statement.setTimestamp(8, session.status() == SessionStatus.ENDED
+                        ? Timestamp.from(session.lastActiveAt()) : null);
+                statement.executeUpdate();
+                return null;
+            }
+        });
+    }
+
+    @Override
+    public void touch(String sessionId, Instant at) {
+        connections.with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    UPDATE sessions SET last_active_at = ?
+                    WHERE session_id = ? AND status <> 'ENDED'
+                    """)) {
+                statement.setTimestamp(1, Timestamp.from(at));
+                statement.setString(2, sessionId);
+                statement.executeUpdate();
+                return null;
+            }
+        });
+    }
+
+    private static void insert(Connection connection, String sessionId, SessionScope scope,
+                               Instant at) throws SQLException {
+        try (var statement = connection.prepareStatement("""
+                INSERT INTO sessions (
+                    session_id, tenant_id, principal_id, workspace_id, agent_id,
+                    status, created_at, last_active_at, ended_at)
+                VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, NULL)
+                ON CONFLICT DO NOTHING
+                """)) {
+            statement.setString(1, sessionId);
+            statement.setString(2, scope.tenantId());
+            statement.setString(3, scope.principalId());
+            statement.setString(4, scope.workspaceId());
+            statement.setString(5, scope.agentId());
+            statement.setTimestamp(6, Timestamp.from(at));
+            statement.setTimestamp(7, Timestamp.from(at));
+            statement.executeUpdate();
+        }
+    }
+
+    private static Optional<Session> findIn(Connection connection, String sessionId)
+            throws SQLException {
+        try (var statement = connection.prepareStatement(
+                "SELECT " + COLUMNS + " FROM sessions WHERE session_id = ?")) {
+            statement.setString(1, sessionId);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() ? Optional.of(map(rows)) : Optional.empty();
+            }
+        }
+    }
+
+    private static Optional<Session> findLatestIn(Connection connection, SessionScope scope)
+            throws SQLException {
+        try (var statement = connection.prepareStatement("""
+                SELECT session_id, tenant_id, principal_id, workspace_id, agent_id,
+                       status, last_active_at
+                FROM sessions
+                WHERE tenant_id = ? AND principal_id = ? AND workspace_id = ? AND agent_id = ?
+                  AND status <> 'ENDED'
+                ORDER BY last_active_at DESC
+                LIMIT 1
+                """)) {
+            statement.setString(1, scope.tenantId());
+            statement.setString(2, scope.principalId());
+            statement.setString(3, scope.workspaceId());
+            statement.setString(4, scope.agentId());
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() ? Optional.of(map(rows)) : Optional.empty();
+            }
+        }
+    }
+
+    private static Session map(ResultSet rows) throws SQLException {
+        return new Session(
+                rows.getString("session_id"),
+                new SessionScope(
+                        rows.getString("tenant_id"),
+                        rows.getString("principal_id"),
+                        rows.getString("workspace_id"),
+                        rows.getString("agent_id")),
+                SessionStatus.valueOf(rows.getString("status")),
+                rows.getTimestamp("last_active_at").toInstant());
+    }
+}

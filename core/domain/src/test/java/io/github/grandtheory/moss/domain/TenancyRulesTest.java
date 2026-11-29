@@ -13,18 +13,17 @@ class TenancyRulesTest {
     private static final Instant NOW = Instant.parse("2026-11-29T08:00:00Z");
 
     @Test
-    void humanPrincipalMustBindAccount() {
-        assertThatThrownBy(() -> new Principal(
-                "p_1", "t_default", PrincipalKind.HUMAN, null, null, "Alice",
+    void humanPrincipalNeedsNoAccountField() {
+        assertThatCode(() -> new Principal(
+                "p_1", "t_default", PrincipalKind.HUMAN, null, "Alice",
                 30000, PrincipalStatus.ACTIVE))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("accountId");
+                .doesNotThrowAnyException();
     }
 
     @Test
     void humanPrincipalCannotHaveOwner() {
         assertThatThrownBy(() -> new Principal(
-                "p_1", "t_default", PrincipalKind.HUMAN, "acct_1", "p_owner", "Alice",
+                "p_1", "t_default", PrincipalKind.HUMAN, "p_owner", "Alice",
                 30000, PrincipalStatus.ACTIVE))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("ownerPrincipalId");
@@ -33,25 +32,40 @@ class TenancyRulesTest {
     @Test
     void agentPrincipalMustHaveOwner() {
         assertThatThrownBy(() -> new Principal(
-                "p_2", "t_default", PrincipalKind.AGENT, null, null, "Researcher",
+                "p_2", "t_default", PrincipalKind.AGENT, null, "Researcher",
                 30001, PrincipalStatus.ACTIVE))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("ownerPrincipalId");
     }
 
     @Test
-    void agentPrincipalCannotBindAccount() {
-        assertThatThrownBy(() -> new Principal(
-                "p_2", "t_default", PrincipalKind.AGENT, "acct_1", "p_1", "Researcher",
-                30001, PrincipalStatus.ACTIVE))
+    void identityRejectsInvalidProvider() {
+        assertThatThrownBy(() -> new PrincipalIdentity(
+                "t_default", "p_1", "Feishu", "on_1"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("accountId");
+                .hasMessageContaining("provider");
+    }
+
+    @Test
+    void identityRequiresExternalId() {
+        assertThatThrownBy(() -> new PrincipalIdentity(
+                "t_default", "p_1", "feishu", " "))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("externalId");
+    }
+
+    @Test
+    void identityRejectsControlCharacters() {
+        assertThatThrownBy(() -> new PrincipalIdentity(
+                "t_default", "p_1", "feishu", "on_\nmalicious"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("控制字符");
     }
 
     @Test
     void osUidMustBePositive() {
         assertThatThrownBy(() -> new Principal(
-                "p_1", "t_default", PrincipalKind.HUMAN, "acct_1", null, "Alice",
+                "p_1", "t_default", PrincipalKind.HUMAN, null, "Alice",
                 0, PrincipalStatus.ACTIVE))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("osUid");
@@ -71,7 +85,7 @@ class TenancyRulesTest {
                 "ws_1", "t_default", "p_1",
                 "tenants/t_default/principals/p_1/../../p_2", WorkspaceStatus.ACTIVE))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("..");
+                .hasMessageContaining("不能包含 ..");
     }
 
     @Test
@@ -134,7 +148,7 @@ class TenancyRulesTest {
 
     private static Principal human() {
         return new Principal(
-                "p_1", "t_default", PrincipalKind.HUMAN, "acct_1", null, "Alice",
+                "p_1", "t_default", PrincipalKind.HUMAN, null, "Alice",
                 30000, PrincipalStatus.ACTIVE);
     }
 

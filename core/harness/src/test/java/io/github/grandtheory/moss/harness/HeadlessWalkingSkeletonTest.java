@@ -29,6 +29,7 @@ import io.github.grandtheory.moss.application.WorkspaceService;
 import io.github.grandtheory.moss.application.port.TurnResult;
 import io.github.grandtheory.moss.domain.Agent;
 import io.github.grandtheory.moss.domain.Principal;
+import io.github.grandtheory.moss.domain.PrincipalIdentity;
 import io.github.grandtheory.moss.domain.PrincipalKind;
 import io.github.grandtheory.moss.domain.PrincipalStatus;
 import io.github.grandtheory.moss.domain.SessionScope;
@@ -38,6 +39,7 @@ import io.github.grandtheory.moss.domain.TenantStatus;
 import io.github.grandtheory.moss.harness.support.FakeKernelRuntime;
 import io.github.grandtheory.moss.harness.support.FakeKernelRuntimeFactory;
 import io.github.grandtheory.moss.harness.support.FixedClock;
+import io.github.grandtheory.moss.harness.memory.ImmediateTransactions;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
 import io.github.grandtheory.moss.harness.memory.InMemoryPrincipalStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
@@ -70,8 +72,8 @@ class HeadlessWalkingSkeletonTest {
     private final WorkspaceService workspaces = new WorkspaceService(workspaceStore);
     private final AgentCatalogService agents = new AgentCatalogService(agentStore);
     private final SessionService sessions = new SessionService(sessionStore, ids, clock);
-    private final TenancyService tenancy =
-            new TenancyService(tenants, principals, workspaces, agents, sessions);
+    private final TenancyService tenancy = new TenancyService(
+            tenants, principals, workspaces, agents, sessions, new ImmediateTransactions());
     private final TurnService turns = new TurnService(registry, ids, Duration.ofSeconds(5));
 
     @AfterEach
@@ -81,11 +83,12 @@ class HeadlessWalkingSkeletonTest {
 
     @Test
     void accountGetsFullOwnershipChain() {
-        TenancyContext context = tenancy.enter(TENANT, "acct_alice", "Alice");
+        TenancyContext context = tenancy.enter(TENANT, "cli", "acct_alice", "Alice");
 
         assertThat(context.tenant().tenantId()).isEqualTo(TENANT);
         assertThat(context.principal().kind()).isEqualTo(PrincipalKind.HUMAN);
-        assertThat(context.principal().accountId()).isEqualTo("acct_alice");
+        assertThat(principalStore.findByIdentity(TENANT, "cli", "acct_alice"))
+                .contains(context.principal());
         assertThat(context.principal().osUid()).isEqualTo(30000);
         assertThat(context.workspace().relativePath())
                 .isEqualTo("tenants/t_default/principals/" + context.principal().principalId());
@@ -100,8 +103,8 @@ class HeadlessWalkingSkeletonTest {
 
     @Test
     void secondEntryReusesPrincipalWorkspaceAgentAndSession() {
-        TenancyContext first = tenancy.enter(TENANT, "acct_alice", "Alice");
-        TenancyContext second = tenancy.enter(TENANT, "acct_alice", "Alice");
+        TenancyContext first = tenancy.enter(TENANT, "cli", "acct_alice", "Alice");
+        TenancyContext second = tenancy.enter(TENANT, "cli", "acct_alice", "Alice");
 
         assertThat(second.principal().principalId()).isEqualTo(first.principal().principalId());
         assertThat(second.workspace().workspaceId()).isEqualTo(first.workspace().workspaceId());
@@ -111,9 +114,24 @@ class HeadlessWalkingSkeletonTest {
     }
 
     @Test
+    void samePrincipalResolvesThroughTwoProviders() {
+        TenancyContext cli = tenancy.enter(TENANT, "cli", "acct_multi", "Multi");
+        principalStore.bindIdentity(new PrincipalIdentity(
+                TENANT, cli.principal().principalId(), "feishu", "on_multi"));
+
+        TenancyContext feishu = tenancy.enter(TENANT, "feishu", "on_multi", "Multi");
+
+        assertThat(feishu.principal().principalId()).isEqualTo(cli.principal().principalId());
+        assertThat(feishu.workspace().workspaceId()).isEqualTo(cli.workspace().workspaceId());
+        assertThat(feishu.agent().agentId()).isEqualTo(cli.agent().agentId());
+        assertThat(feishu.session().sessionId()).isEqualTo(cli.session().sessionId());
+        assertThat(principalStore.listByTenant(TENANT)).hasSize(1);
+    }
+
+    @Test
     void twoPrincipalsNeverShareWorkspaceAgentOrSession() {
-        TenancyContext alice = tenancy.enter(TENANT, "acct_alice", "Alice");
-        TenancyContext bob = tenancy.enter(TENANT, "acct_bob", "Bob");
+        TenancyContext alice = tenancy.enter(TENANT, "cli", "acct_alice", "Alice");
+        TenancyContext bob = tenancy.enter(TENANT, "cli", "acct_bob", "Bob");
 
         assertThat(alice.principal().principalId()).isNotEqualTo(bob.principal().principalId());
         assertThat(alice.workspace().workspaceId()).isNotEqualTo(bob.workspace().workspaceId());
@@ -133,7 +151,7 @@ class HeadlessWalkingSkeletonTest {
             for (int i = 0; i < threads; i++) {
                 futures.add(pool.submit(() -> {
                     barrier.await(5, TimeUnit.SECONDS);
-                    return tenancy.enter(TENANT, "acct_race", "Race");
+                    return tenancy.enter(TENANT, "cli", "acct_race", "Race");
                 }));
             }
 
@@ -155,7 +173,7 @@ class HeadlessWalkingSkeletonTest {
 
     @Test
     void turnRunsThroughRuntimeAndReturnsResult() {
-        TenancyContext context = tenancy.enter(TENANT, "acct_alice", "Alice");
+        TenancyContext context = tenancy.enter(TENANT, "cli", "acct_alice", "Alice");
 
         TurnResult result = turns.run(context, "你好");
 
@@ -173,10 +191,10 @@ class HeadlessWalkingSkeletonTest {
 
     @Test
     void sameSessionReusesOneRuntime() {
-        TenancyContext first = tenancy.enter(TENANT, "acct_alice", "Alice");
+        TenancyContext first = tenancy.enter(TENANT, "cli", "acct_alice", "Alice");
         turns.run(first, "first");
 
-        TenancyContext second = tenancy.enter(TENANT, "acct_alice", "Alice");
+        TenancyContext second = tenancy.enter(TENANT, "cli", "acct_alice", "Alice");
         turns.run(second, "second");
 
         assertThat(runtimeFactory.started()).hasSize(1);
@@ -185,8 +203,8 @@ class HeadlessWalkingSkeletonTest {
 
     @Test
     void differentPrincipalsGetDifferentRuntimes() {
-        turns.run(tenancy.enter(TENANT, "acct_alice", "Alice"), "hi");
-        turns.run(tenancy.enter(TENANT, "acct_bob", "Bob"), "hi");
+        turns.run(tenancy.enter(TENANT, "cli", "acct_alice", "Alice"), "hi");
+        turns.run(tenancy.enter(TENANT, "cli", "acct_bob", "Bob"), "hi");
 
         assertThat(runtimeFactory.started()).hasSize(2);
         assertThat(runtimeFactory.started().get(0).sessionId())
@@ -195,8 +213,8 @@ class HeadlessWalkingSkeletonTest {
 
     @Test
     void forgedContextIsRejectedBeforeRuntimeStarts() {
-        TenancyContext alice = tenancy.enter(TENANT, "acct_alice", "Alice");
-        TenancyContext bob = tenancy.enter(TENANT, "acct_bob", "Bob");
+        TenancyContext alice = tenancy.enter(TENANT, "cli", "acct_alice", "Alice");
+        TenancyContext bob = tenancy.enter(TENANT, "cli", "acct_bob", "Bob");
         // Alice 的会话被拼进 Bob 的上下文：典型的越权构造。
         TenancyContext forged = new TenancyContext(
                 alice.tenant(), bob.principal(), bob.workspace(), bob.agent(), alice.session());
@@ -210,23 +228,23 @@ class HeadlessWalkingSkeletonTest {
     void suspendedTenantIsRejected() {
         tenants.put(new Tenant(TENANT, "Default", TenantStatus.SUSPENDED));
 
-        assertThatThrownBy(() -> tenancy.enter(TENANT, "acct_alice", "Alice"))
+        assertThatThrownBy(() -> tenancy.enter(TENANT, "cli", "acct_alice", "Alice"))
                 .isInstanceOf(TenancyAccessException.class);
     }
 
     @Test
     void unknownTenantIsRejected() {
-        assertThatThrownBy(() -> tenancy.enter("t_missing", "acct_alice", "Alice"))
+        assertThatThrownBy(() -> tenancy.enter("t_missing", "cli", "acct_alice", "Alice"))
                 .isInstanceOf(TenancyAccessException.class);
     }
 
     @Test
     void disabledPrincipalCannotReenter() {
-        TenancyContext context = tenancy.enter(TENANT, "acct_alice", "Alice");
+        TenancyContext context = tenancy.enter(TENANT, "cli", "acct_alice", "Alice");
         Principal principal = context.principal();
         principalStore.save(new Principal(
                 principal.principalId(), principal.tenantId(), principal.kind(),
-                principal.accountId(), principal.ownerPrincipalId(), principal.displayName(),
+                principal.ownerPrincipalId(), principal.displayName(),
                 principal.osUid(), PrincipalStatus.DISABLED));
 
         assertThatThrownBy(() -> tenancy.enterAs(TENANT, principal.principalId()))
@@ -235,7 +253,7 @@ class HeadlessWalkingSkeletonTest {
 
     @Test
     void agentPrincipalGetsItsOwnWorkspaceAndMainAgent() {
-        TenancyContext owner = tenancy.enter(TENANT, "acct_alice", "Alice");
+        TenancyContext owner = tenancy.enter(TENANT, "cli", "acct_alice", "Alice");
         Principal agentPrincipal =
                 principals.createAgent(TENANT, owner.principal().principalId(), "Researcher");
 

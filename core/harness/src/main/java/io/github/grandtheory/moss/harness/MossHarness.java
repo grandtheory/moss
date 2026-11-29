@@ -9,6 +9,14 @@ import java.util.Map;
 
 import io.github.grandtheory.moss.adapter.dsh.DshRuntimeFactory;
 import io.github.grandtheory.moss.adapter.dsh.DshSettings;
+import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
+import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
+import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
+import io.github.grandtheory.moss.adapter.postgres.PostgresSettings;
 import io.github.grandtheory.moss.application.AgentCatalogService;
 import io.github.grandtheory.moss.application.PrincipalService;
 import io.github.grandtheory.moss.application.SessionKernelRegistry;
@@ -18,20 +26,28 @@ import io.github.grandtheory.moss.application.TenancyContext;
 import io.github.grandtheory.moss.application.TenancyService;
 import io.github.grandtheory.moss.application.TurnService;
 import io.github.grandtheory.moss.application.WorkspaceService;
+import io.github.grandtheory.moss.application.port.AgentCatalog;
 import io.github.grandtheory.moss.application.port.Clock;
+import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.SessionStore;
+import io.github.grandtheory.moss.application.port.TenantStore;
+import io.github.grandtheory.moss.application.port.TransactionRunner;
 import io.github.grandtheory.moss.application.port.TurnResult;
+import io.github.grandtheory.moss.application.port.UidAllocator;
+import io.github.grandtheory.moss.application.port.WorkspaceStore;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
 import io.github.grandtheory.moss.harness.memory.InMemoryPrincipalStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
+import io.github.grandtheory.moss.harness.memory.ImmediateTransactions;
 import io.github.grandtheory.moss.harness.memory.InMemoryTenantStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryWorkspaceStore;
 
 /**
  * Headless 入口：账号进入 → 归属链 → 真实 DSH 一轮。
  *
- * <p>v2 仍用内存 stores，进程退出即丢；持久化是 v3。
+ * <p>提供数据库配置时走 PG；否则回退到内存 stores，进程退出即丢。
  */
 public final class MossHarness {
 
@@ -56,6 +72,10 @@ public final class MossHarness {
     }
 
     static int run(String[] args) {
+        return run(args, System.getenv());
+    }
+
+    static int run(String[] args, Map<String, String> environment) {
         Map<String, String> options = new LinkedHashMap<>();
         List<String> words = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
@@ -70,6 +90,8 @@ public final class MossHarness {
         }
 
         String tenantId = options.getOrDefault("--tenant", "t_default");
+        String tenantName = options.getOrDefault("--tenant-name", "Default");
+        String identityProvider = options.getOrDefault("--account-provider", "cli");
         String accountId = options.get("--account");
         if (accountId == null || accountId.isBlank()) {
             throw new IllegalArgumentException("必须提供 --account");
@@ -100,29 +122,73 @@ public final class MossHarness {
                 Duration.ofSeconds(10),
                 commandOverride(options));
 
-        InMemoryTenantStore tenants = new InMemoryTenantStore(
-                new Tenant(tenantId, "Default", TenantStatus.ACTIVE));
-        InMemoryPrincipalStore principals = new InMemoryPrincipalStore();
-        InMemoryWorkspaceStore workspaces = new InMemoryWorkspaceStore();
-        InMemoryAgentCatalog agents = new InMemoryAgentCatalog();
-        InMemorySessionStore sessions = new InMemorySessionStore();
-        UuidIdGenerator ids = new UuidIdGenerator();
+        String dbUrl = optionOrEnv(options, "--db-url", "MOSS_DB_URL", environment);
+        String dbUser = optionOrEnv(options, "--db-user", "MOSS_DB_USER", environment);
+        String dbPassword = options.containsKey("--db-password")
+                ? options.get("--db-password")
+                : environment.get("MOSS_DB_PASSWORD");
+        if (dbPassword != null && dbPassword.isBlank()) {
+            dbPassword = null;
+        }
+        boolean anyDb = dbUrl != null || dbUser != null || dbPassword != null;
+        boolean completeDb = dbUrl != null && dbUser != null && !dbUser.isBlank()
+                && dbPassword != null;
+        if (anyDb && !completeDb) {
+            throw new IllegalArgumentException(
+                    "数据库配置不完整：--db-url / --db-user / --db-password 必须同时提供");
+        }
+        int poolSize = Integer.parseInt(options.getOrDefault("--db-pool-size", "10"));
 
-        PrincipalService principalService =
-                new PrincipalService(principals, ids, new AtomicUidAllocator(30000));
-        WorkspaceService workspaceService = new WorkspaceService(workspaces);
-        AgentCatalogService agentService = new AgentCatalogService(agents);
-        SessionService sessionService = new SessionService(sessions, ids, Clock.system());
-        TenancyService tenancy = new TenancyService(
-                tenants, principalService, workspaceService, agentService, sessionService);
-
-        SessionRuntimeLocator locator = new SessionRuntimeLocator(
-                sessions, tenants, principals, workspaces, agents, storageRoot);
-        SessionKernelRegistry registry =
-                new SessionKernelRegistry(new DshRuntimeFactory(settings, locator));
-        TurnService turns = new TurnService(registry, ids, Duration.ofMinutes(10));
+        PostgresDatabase database = null;
+        SessionKernelRegistry registry = null;
         try {
-            TenancyContext context = tenancy.enter(tenantId, accountId, accountId);
+            TenantStore tenantStore;
+            PrincipalStore principalStore;
+            WorkspaceStore workspaceStore;
+            AgentCatalog agentStore;
+            SessionStore sessionStore;
+            UidAllocator uidAllocator;
+            TransactionRunner transactions;
+            if (completeDb) {
+                database = PostgresDatabase.open(
+                        new PostgresSettings(dbUrl, dbUser, dbPassword, poolSize));
+                var connections = database.connections();
+                tenantStore = new JdbcTenantStore(connections);
+                principalStore = new JdbcPrincipalStore(connections);
+                workspaceStore = new JdbcWorkspaceStore(connections);
+                agentStore = new JdbcAgentCatalog(connections);
+                sessionStore = new JdbcSessionStore(connections);
+                uidAllocator = new JdbcUidAllocator(connections);
+                transactions = database.transactions();
+            } else {
+                tenantStore = new InMemoryTenantStore();
+                principalStore = new InMemoryPrincipalStore();
+                workspaceStore = new InMemoryWorkspaceStore();
+                agentStore = new InMemoryAgentCatalog();
+                sessionStore = new InMemorySessionStore();
+                uidAllocator = new AtomicUidAllocator(30000);
+                transactions = new ImmediateTransactions();
+            }
+            tenantStore.ensure(new Tenant(tenantId, tenantName, TenantStatus.ACTIVE));
+            UuidIdGenerator ids = new UuidIdGenerator();
+
+            PrincipalService principalService =
+                    new PrincipalService(principalStore, ids, uidAllocator);
+            WorkspaceService workspaceService = new WorkspaceService(workspaceStore);
+            AgentCatalogService agentService = new AgentCatalogService(agentStore);
+            SessionService sessionService = new SessionService(sessionStore, ids, Clock.system());
+            TenancyService tenancy = new TenancyService(
+                    tenantStore, principalService, workspaceService, agentService, sessionService,
+                    transactions);
+
+            SessionRuntimeLocator locator = new SessionRuntimeLocator(
+                    sessionStore, tenantStore, principalStore, workspaceStore, agentStore,
+                    storageRoot);
+            registry = new SessionKernelRegistry(new DshRuntimeFactory(settings, locator));
+            TurnService turns = new TurnService(registry, ids, Duration.ofMinutes(10));
+
+            TenancyContext context = tenancy.enter(
+                    tenantId, identityProvider, accountId, accountId);
             TurnResult result = turns.run(context, prompt);
             System.out.println(result.finalText());
             if (!result.succeeded()) {
@@ -131,8 +197,24 @@ public final class MossHarness {
             }
             return 0;
         } finally {
-            registry.close();
+            if (registry != null) {
+                registry.close();
+            }
+            if (database != null) {
+                database.close();
+            }
         }
+    }
+
+    private static String optionOrEnv(
+            Map<String, String> options, String option, String env,
+            Map<String, String> environment) {
+        String value = options.get(option);
+        if (value != null) {
+            return value;
+        }
+        String fromEnv = environment.get(env);
+        return fromEnv == null || fromEnv.isBlank() ? null : fromEnv;
     }
 
     private static List<String> commandOverride(Map<String, String> options) {

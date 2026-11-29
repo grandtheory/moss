@@ -31,19 +31,12 @@ public final class SessionService {
         SessionScope scope = new SessionScope(
                 tenant.tenantId(), principal.principalId(),
                 workspace.workspaceId(), agent.agentId());
-        Session session = sessions.findLatestResumable(scope)
-                .orElseGet(() -> {
-                    Session created = new Session(
-                            ids.next("s_"), scope, SessionStatus.ACTIVE, clock.now());
-                    sessions.save(created);
-                    return created;
-                });
         Instant now = clock.now();
+        // 并发首次进入时由存储层收敛到同一条；返回值就是落库的那一条。
+        Session session = sessions.findOrCreate(scope, ids.next("s_"), now);
         sessions.touch(session.sessionId(), now);
         // 以存储里的那一行为准：状态可能是 IDLE，不能被这里改写成 ACTIVE。
-        return sessions.find(session.sessionId())
-                .orElseGet(() -> new Session(
-                        session.sessionId(), scope, SessionStatus.ACTIVE, now));
+        return sessions.find(session.sessionId()).orElse(session);
     }
 
     /** 结束会话；之后不能续跑。 */

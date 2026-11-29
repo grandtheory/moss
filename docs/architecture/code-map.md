@@ -30,7 +30,7 @@ harness（组装）
 
 ```text
 Tenant.java  TenantStatus.java
-Principal.java  PrincipalKind.java  PrincipalStatus.java
+Principal.java  PrincipalKind.java  PrincipalStatus.java  PrincipalIdentity.java
 Workspace.java  WorkspaceStatus.java
 Agent.java  AgentKind.java  AgentStatus.java
 Session.java  SessionScope.java  SessionStatus.java
@@ -40,14 +40,14 @@ TenancyRules.java  TenancyAccessException.java  DomainChecks.java
 这里放**没有 IO 的模型和规则**：
 
 - 一个 Principal 只有一个 Workspace；`Workspace.relativePathFor` 是路径的唯一定义，构造时校验；
-- human Principal 必须绑定 account；agent Principal 必须有 owner；
+- 渠道身份（provider + externalId）由 `PrincipalIdentity` 映射到 Principal，一个 Principal 可绑多个；agent Principal 必须有 owner；
 - Session 的归属是 `(tenant, principal, workspace, agent)`；
 - 停用的 Principal/Workspace/Agent 不能进入路由。
 
 ### 当前已实现（`application/`）
 
 ```text
-PrincipalService.java         账号 → Principal
+PrincipalService.java         渠道身份 → Principal
 WorkspaceService.java         Principal → Workspace（id 与路径确定性推导）
 AgentCatalogService.java      Principal → 可用 Agent
 SessionService.java           续跑 / 新会话
@@ -56,12 +56,14 @@ TurnService.java              一轮：鉴权 → Runtime → 终态
 SessionKernelRegistry.java    sessionId → KernelRuntime
 SessionRuntimeLocator.java    会话 → Runtime 绝对路径（cwd / sessions / tmp / patch）
 TenancyContext.java           已解析的完整归属链
+IdentityAlreadyBoundException.java 身份已被其他 Principal 占用
 
 port/
   TenantStore.java  PrincipalStore.java  WorkspaceStore.java
   AgentCatalog.java  SessionStore.java
   KernelPort.java  KernelRuntime.java  KernelRuntimeFactory.java
   RuntimeLocationLookup.java  会话 → 绝对路径
+  TransactionRunner.java       一次入口解析的事务边界
   TurnObserver.java  TurnResult.java  Usage.java
   Clock.java  IdGenerator.java  UidAllocator.java
 ```
@@ -86,6 +88,19 @@ DshKernelRuntime.java         KernelRuntime 实现
 DshRuntimeFactory.java        KernelRuntimeFactory 实现，写 sessions patch
 ```
 
+### 当前已实现（`adapters/postgres`）
+
+```text
+PostgresSettings.java         连接参数（拒绝 URL 内嵌凭据，toString 掩码）
+PostgresDatabase.java         HikariCP + Flyway migrate + close
+PersistenceException.java     JDBC 实现的数据访问异常
+JdbcConnections.java          thread-bound Connection
+JdbcTransactions.java         TransactionRunner 实现
+JdbcTenantStore.java / JdbcPrincipalStore.java / JdbcWorkspaceStore.java
+JdbcAgentCatalog.java / JdbcSessionStore.java / JdbcUidAllocator.java
+db/migration/V1__init.sql     六张表、约束、索引与 UID sequence
+```
+
 ### 规划中（尚未实现）
 
 ```text
@@ -96,12 +111,7 @@ application/port/
   AuditPort.java               账本与事件
 
 adapters/postgres/
-  JdbcPrincipalStore.java
-  JdbcWorkspaceStore.java
-  JdbcAgentCatalog.java
-  JdbcSessionStore.java
-  JdbcAuditStore.java
-  V1__init.sql
+  JdbcAuditStore.java          账本与事件
 
 adapters/filesystem/
   PosixWorkspaceFiles.java     711/700、chown、私有 HOME/TMPDIR/DSH_HOME
@@ -112,9 +122,7 @@ harness/
   LeaseContractTest.java
 ```
 
-`adapters/postgres` 目前只有 `package-info.java`。
-
-### `adapters/` 的职责（规划）
+### `adapters/` 的职责（已实现适配器同样适用）
 
 不做业务决策：
 
@@ -127,8 +135,8 @@ harness/
 ```text
 MossHarness.java               CLI：账号 → 归属链 → 一轮 DSH
 UuidIdGenerator.java           生产 id
-AtomicUidAllocator.java        进程内 UID 分配（v3 PG 持久化，v4 用于文件隔离）
-memory/                        内存 stores（v2 用，v3 换 PG）
+AtomicUidAllocator.java        进程内 UID 分配（无数据库时用；v4 用于文件隔离）
+memory/                        内存 stores 与 ImmediateTransactions（开发/回退）
 
 ArchitectureTest.java          依赖方向守门
 HeadlessWalkingSkeletonTest.java
@@ -140,12 +148,21 @@ DshEnvironmentTest.java        子进程环境白名单与密钥注入
 JsonRpcConnectionTest.java     换行帧、超时、EOF
 SessionRuntimeLocatorTest.java 归属链 → 路径
 DshRuntimeFactoryTest.java     patch 内容、命令、profile/key 预检
-MossHarnessTest.java           CLI 退出码
+MossHarnessTest.java           CLI 退出码（显式注入空环境，避免 MOSS_DB_* 泄漏）
+PostgresSettingsTest.java      连接串凭据拒绝与 toString 脱敏
+StoreContractTest.java         内存与 PG 共用的 store 契约
+MemoryStoreContractTest.java   内存实现跑契约
+PostgresMigrationTest.java     迁移、索引、幂等、租户 ensure
+PostgresStoreContractTest.java PG 实现跑同一套契约
+PostgresConcurrencyTest.java   并发首次进入、身份冲突
+PostgresUidTest.java           UID 跨重启与重复拒绝
+PostgresRestartRecoveryTest.java 两个组装根续上同一 Session
+PostgresTestSupport.java       Testcontainers 共享容器
 fake/FakeDshMain.java          脚本化 DSH 子进程
 support/                       测试替身（clock / id / uid / fake runtime）
 ```
 
-harness 负责把适配器装进服务并做契约测试；DSH 适配器已实现（CI 用脚本化假进程，本机真实一轮已验证），PG 适配器落地后再替换内存 stores。
+harness 负责把适配器装进服务并做契约测试；DSH 适配器已实现（CI 用脚本化假进程，本机真实一轮已验证）；PG 适配器已实现（v3），没有数据库配置时回退内存 stores。
 
 ## 3. 为什么把 `WorkspaceService` 拆开
 
@@ -170,8 +187,9 @@ harness 负责把适配器装进服务并做契约测试；DSH 适配器已实�
 | 端口（application） | 状态 | 适配器 | 替换场景 |
 |---|---|---|---|
 | `KernelPort` / `KernelRuntime` / `KernelRuntimeFactory` | 已有 | `adapters/dsh`；未来 `adapters/sandbox` | 本机 DSH → 共享沙箱 |
-| `TenantStore` / `PrincipalStore` / `WorkspaceStore` / `AgentCatalog` | 已有 | 规划：`adapters/postgres` | 单库 → 分库/远程管理面 |
-| `SessionStore` | 已有 | 规划：`adapters/postgres` | 内部会话元数据迁移 |
+| `TenantStore` / `PrincipalStore` / `WorkspaceStore` / `AgentCatalog` | 已有；PG 已实现 | `adapters/postgres` | 单库 → 分库/远程管理面 |
+| `SessionStore` | 已有；PG 已实现 | `adapters/postgres` | 内部会话元数据迁移 |
+| `TransactionRunner` | 已有 | `JdbcTransactions` / `ImmediateTransactions` | 事务边界 |
 | `WorkspaceFiles` | 规划 | 规划：`adapters/filesystem` | 本地目录 → NAS/容器挂载 |
 | `ToolAuthorizer` | 规划 | 未来 `adapters/tool-guard` | 网关端点 / 本地策略 |
 | `ApprovalPort` | 规划 | 未来 `adapters/feishu` | 飞书审批卡 |

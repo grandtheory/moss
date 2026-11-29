@@ -3,7 +3,7 @@
 > 状态：架构基线（bootstrap）。本文描述**目标架构与边界**；当前实现范围见 [README Status](../../README.md#status)。
 > 图：[system-diagram.html](system-diagram.html)
 > 代码地图：[code-map.md](code-map.md)
-> 决策：[ADR 0001 安全边界](../decisions/0001-security-boundary.md)
+> 决策：[ADR 0001 安全边界](../decisions/0001-security-boundary.md)、[ADR 0002 身份映射](../decisions/0002-identity-mapping.md)
 
 ## 1. 目标
 
@@ -22,23 +22,24 @@ Tenant
   └─ Principal（human / agent）
        ├─ Workspace（1:1）
        ├─ Agent（main@<principal>）
-       └─ Session（绑定 + 摘要）
+       └─ Session（绑定）
             └─ Runtime（一个 active Session 一个 Runtime）
 ```
 
 | 对象 | 含义 | 权威 |
 |---|---|---|
 | Tenant | 租户边界 | PostgreSQL |
-| Principal | 业务身份；human 绑定 account，agent 归属 human | PostgreSQL |
+| Principal | 业务身份；一个 Principal 可绑定多个渠道身份（`principal_identities`），agent 归属 human | PostgreSQL |
 | Workspace | Principal 的文件根；1:1 | PostgreSQL + NAS |
 | Agent | Principal 名下的执行配置 | PostgreSQL |
-| Session（绑定） | `conversations` 行：归属、摘要、空闲切分 | PostgreSQL |
+| Session（绑定） | `sessions` 行：归属、状态、创建/最近活动/结束时间 | PostgreSQL |
 | Session（字节） | DSH JSONL | NAS |
 | Runtime | 执行 Session 的进程 | 进程内注册表 |
 
-**关键区分**：PG 管 Session 的归属与元数据，不存 Session 正文；DSH JSONL 是执行态，不是审计真相；Turn 账本与事件在 PG。
+**关键区分**：PG 管 Session 的归属与元数据，不存 Session 正文；DSH JSONL 是执行态，不是审计真相；Turn 账本与事件的目标存储是 PG（尚未实现）。
 
-> 上表是**目标权威**。本版尚未接入 PostgreSQL：归属数据目前只有域模型、端口契约与内存实现；持久化适配器落地后再按上表验收。
+> 上表是**目标权威**。v3 已接入 PostgreSQL：身份、归属与会话绑定以 PG 为准；会话正文仍在
+> DSH JSONL。权限、账本、事件与每 Principal UID 的文件隔离仍未实现。
 
 ## 3. 三层平面
 
@@ -67,7 +68,7 @@ TurnService
 ### 存储面
 
 - NAS 目标：`tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`storages/`、`tmp/`、私有 `.dsh-home/`；v2 只创建前四者（DSH 用共享 baseHome），UID/chown/mode 与私有 `.dsh-home` 由 v4 落地；
-- PG：归属、权限、账本、事件；
+- PG：身份、归属与会话绑定（v3 已实现）；权限、账本、事件后续补；
 - 文件隔离由每 Principal 一个 UID + 目录权限负责。
 
 ## 4. 鉴权与隔离

@@ -25,14 +25,22 @@ public final class InMemoryWorkspaceStore implements WorkspaceStore {
                 .findFirst();
     }
 
-    /** 一个 Principal 只有一个 Workspace：冲突时保留先写入的行。 */
+    /** 一个 Principal 只有一个 Workspace：不同 id 的第二个 Workspace 直接拒绝。 */
     @Override
-    public void save(Workspace workspace) {
+    public synchronized void save(Workspace workspace) {
+        Workspace existing = workspaces.get(workspace.workspaceId());
+        if (existing != null
+                && (!existing.tenantId().equals(workspace.tenantId())
+                || !existing.principalId().equals(workspace.principalId()))) {
+            throw new IllegalStateException(
+                    "workspace_id 已属于其他租户或 Principal: " + workspace.workspaceId());
+        }
         Optional<Workspace> byPrincipal =
                 findByPrincipal(workspace.tenantId(), workspace.principalId());
         if (byPrincipal.isPresent()
                 && !byPrincipal.get().workspaceId().equals(workspace.workspaceId())) {
-            return;
+            throw new IllegalStateException(
+                    "Principal 已有 Workspace: " + byPrincipal.get().workspaceId());
         }
         workspaces.put(workspace.workspaceId(), workspace);
     }
