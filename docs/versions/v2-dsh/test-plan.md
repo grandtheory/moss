@@ -68,8 +68,8 @@ mvn -B -f core/pom.xml verify
 ```text
 $ mvn -B -f core/pom.xml verify
 domain:  Tests run: 12, Failures: 0, Errors: 0
-harness: Tests run: 67, Failures: 0, Errors: 0
-合计 79，BUILD SUCCESS
+harness: Tests run: 68, Failures: 0, Errors: 0
+合计 80，BUILD SUCCESS
 ```
 
 压缩的 `compaction/end`、`session.query.completed` 兜底与 error 分支分别由
