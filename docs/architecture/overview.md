@@ -123,8 +123,9 @@ DSH tools/pre-execute
 ```text
 domain/            pure model
 app/               use cases + ports
-adapter-dsh/       DSH runtime
-adapter-postgres/  JDBC persistence
+adapters/
+  dsh/             DSH runtime
+  postgres/        JDBC persistence
 harness/           headless CLI + contract tests
 ```
 

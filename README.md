@@ -35,8 +35,9 @@ Read:
 ```text
 domain/            pure model; no Spring, JDBC, filesystem or process
 app/               use cases and ports
-adapter-dsh/       DSH stdio JSON-RPC and event translation
-adapter-postgres/  JDBC persistence
+adapters/
+  dsh/             DSH stdio JSON-RPC and event translation
+  postgres/        JDBC persistence
 harness/           headless CLI and contract tests
 docs/              architecture and decisions
 ```

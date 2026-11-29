@@ -11,18 +11,13 @@
     <relativePath>../pom.xml</relativePath>
   </parent>
 
-  <artifactId>moss-adapter-postgres</artifactId>
-  <name>Moss PostgreSQL Adapter</name>
-  <description>JDBC persistence for principals, workspaces, agents, sessions and audit</description>
+  <artifactId>moss-adapters</artifactId>
+  <packaging>pom</packaging>
+  <name>Moss Adapters</name>
+  <description>Runtime, persistence and channel adapters</description>
 
-  <dependencies>
-    <dependency>
-      <groupId>io.github.grandtheory</groupId>
-      <artifactId>moss-app</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.springframework</groupId>
-      <artifactId>spring-jdbc</artifactId>
-    </dependency>
-  </dependencies>
+  <modules>
+    <module>dsh</module>
+    <module>postgres</module>
+  </modules>
 </project>
