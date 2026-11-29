@@ -36,9 +36,11 @@ public final class InMemoryPrincipalStore implements PrincipalStore {
     /**
      * 按 {@code (tenantId, accountId)} 唯一：并发首次进入时保留先写入的 Principal，
      * 后来的写入不覆盖、不新增，调用方重读即可拿到同一个身份。
+     *
+     * <p>整个写入必须原子，否则两个线程都会先查到“不存在”再各自插入。
      */
     @Override
-    public void save(Principal principal) {
+    public synchronized void save(Principal principal) {
         if (principal.human()) {
             Optional<Principal> byAccount = findByAccount(principal.tenantId(), principal.accountId());
             if (byAccount.isPresent()
