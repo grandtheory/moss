@@ -54,12 +54,12 @@ mvn -B -f core/pom.xml verify
 | 3 超时 / 中断 / 崩溃 | `hangTimesOutAndClosesRuntime`、`crashAfterPromptAckFailsTheTurnWithoutWaitingForTimeout`、`crashedProcessFailsPromptAndRestartsNextTime`、`crashedRuntimeIsReplacedBeforeTheNextTurn`、`slowInitializeFailsAndClosesProcess`、`nonMissingResumeRejectionFailsStartup`；中断关闭见 `TurnServiceFailureTest.interruptionShutsDownRuntime` |
 | 4 CLI 退出码 | `MossHarnessTest` |
 | 5 环境白名单 / 密钥 | `DshEnvironmentTest`；脱敏逻辑（stderr）由代码评审确认 |
-| 6 真实 DSH 一轮 | 未完成：待服务器手动证据 |
+| 6 真实 DSH 一轮 | 已通过：2026-11-29 本机 xiaomi/mimo-v2.6-flash |
 | 7 v1 回归 | 全量 `mvn verify` |
 
 ## 未覆盖
 
-- 真实 DSH + key 的一轮：本机无 key，待服务器执行。
+- 真实 DSH 只验证了单轮与工具清单；多轮续跑、真实 resume、真实压缩、崩溃恢复仍只有脚本化证据。
 - stderr 脱敏没有自动化断言（依赖代码评审）。
 - PG、UID 文件隔离、Tool Guard、并发多轮：不在本单元。
 
@@ -76,4 +76,15 @@ harness: Tests run: 67, Failures: 0, Errors: 0
 `compactCompletesFromCompactionEnd`、`compactCompletesFromQueryCompletedWhenNoCompactionEnd`、
 `compactErrorSurfacesAsFailure` 覆盖。
 
-真实一轮的输出在取得服务器证据后补进 PR。
+真实 DSH 一轮（本机，2026-11-29）：
+
+```text
+$ java -cp <classpath> io.github.grandtheory.moss.harness.MossHarness \
+    --tenant t_default --account acct_alice --storage-root <临时目录> \
+    --dsh-home ~/.config/moss/dsh-poc --provider xiaomi --model mimo-v2.6-flash \
+    --api-key-env XIAOMI_API_KEY --prompt "用一句话介绍你自己"
+我是一名运行在 DeepSeek Harness 中的编程智能体，可以帮你读写代码、执行命令、分析文件并完成各种软件开发任务。
+exit=0
+```
+
+同一次会话里另跑一轮工具清单，DSH 报出 27 个模型工具（`read`/`write`/`edit`/`bash`/`subagent`/`workflow` 等），作为 v2.1 工具面基线的证据。

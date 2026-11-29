@@ -159,7 +159,7 @@ domain ← application ← adapters
 
 ## 8. 目标验收
 
-> v2 已在脚本化 DSH 上跑通一轮，并覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时；真实 DSH 一轮待服务器证据。文件 `EACCES`、Tool Guard、账本仍是后续交付的验收标准。
+> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES`、Tool Guard、账本仍是后续交付的验收标准。
 
 - 两个 Principal 的 Workspace / Agent / Session 互不可见；
 - A 的 `bash` 读写 B 的文件返回 `EACCES`；

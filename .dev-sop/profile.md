@@ -10,7 +10,7 @@
 | 1 | 交付单元 | 全流程改动（新增能力、改对外契约、改架构）建 `docs/versions/vN-主题/`：`prd.md` / `technical-design.md` / `test-plan.md`；5→6 类改动（修 bug、调内部结构）不建版本目录，PR 描述即记录 | 全流程改动：三份文档齐；小改动：PR 有「改了什么 / 证据 / 没做什么 / 已知问题」 | 人 |
 | 2 | 文档位置 | 架构 `docs/architecture/overview.md` 与 `code-map.md`；决策 `docs/decisions/NNNN-*.md`；交付单元 `docs/versions/`；仓库策略 `docs/repository-policy.md` | `python3 scripts/check_docs.py` 退出 0（只验相对链接） | 机 |
 | 3 | 验证命令 | 见下面「命令表」 | 每条在仓库根跑得起来 | 机 |
-| 4 | 环境 | JDK 25 + Maven 3.9+（以 `core/pom.xml` 与 CI 为准）；PostgreSQL 尚未接入，PG adapter 落地时补 `compose.yaml` 与 `.env.example`；**本地与网关同 UID 时不构成文件隔离，不能当验收** | `java -version`、`mvn -v`；PG 接入后容器在跑 | 机 |
+| 4 | 环境 | JDK 25 + Maven 3.9+（以 `core/pom.xml` 与 CI 为准）；真实 DSH 需 `npx`、API key，且 profile 位于共享 `DSH_HOME/profiles/<name>`，首次安装约 1.4G，需预热或复用缓存；CI 用脚本化假进程；PostgreSQL 尚未接入，PG adapter 落地时补 `compose.yaml` 与 `.env.example`；**本地与网关同 UID 时不构成文件隔离，不能当验收** | `java -version`、`mvn -v`；真实一轮另跑 `npx --version`、`test -d "$DSH_HOME/profiles/<name>"`、`test -n "$XIAOMI_API_KEY"`；PG 接入后容器在跑 | 机 |
 | 5 | 编号 | ADR 四位递增（`docs/decisions/`）；Flyway `V{N}` 尚未引入；**定号前**跑 `python3 scripts/next_number.py`，`--claim NNNN` 返回 1 = 已被占用、2 = 编号格式错误（只认四位数字）；扫描含所有本地/远端分支，但其他 worktree 未提交文件、未 fetch 的分支与浅克隆看不到 | 脚本可运行、返回值符合预期 | 机 |
 | 6 | 交付边界 | 开发到「CI 绿的 PR」为止；合并、打 tag、发布由所有者；部署清单、环境配置与密钥在私有仓 | PR 绿 + 关卡清单齐 | 人 |
 

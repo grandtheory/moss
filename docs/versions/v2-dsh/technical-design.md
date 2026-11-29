@@ -180,7 +180,13 @@ java -cp <classpath> io.github.grandtheory.moss.harness.MossHarness \
 ## 10. 未决
 
 - `TurnResult.Usage` 只有 input/output；cache 桶在 v3 账本再扩。
-- 真实 DSH 0.2.3 的 `session/prompt` 应答时机已按“先 ack、事件后到”测试，但真实一轮待服务器验证。
+- 真实 DSH 0.2.3 的 `session/prompt` 应答时机已按“先 ack、事件后到”测试，并已在本机真实一轮中验证。
 - 共享 DSH_HOME 的 `storages/` 已按 Principal patch；office 输出等其它可写状态未逐一隔离。
 - 空闲期子进程崩溃后，注册表在下一轮启动前摘除死 Runtime，不会白失败一轮。
 - DSH 版本升级策略：单独交付单元，适配器内做能力探测或版本断言。
+- 瘦运行时（v5 候选）：`@deepseek-ai/dsh` 把全部 profile 与实验插件声明为普通依赖
+  （安装约 1.4G），换 profile 只改运行时加载、不改下载。部署期候选是私有镜像预装 +
+  最小 profile，必要时自建 launcher 裁剪 office/语音；不在 v2 内处理。
+- 工具面基线（v2.1）：`moss-poc` 当前暴露 27 个模型工具，已由真实一轮确认；
+  保留全部 27 个（含多智能体与 Office），v2.1 负责把工具面显式固定下来，
+  并关闭语音等未挂载的可选能力。
