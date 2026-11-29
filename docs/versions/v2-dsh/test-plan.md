@@ -54,14 +54,15 @@ mvn -B -f core/pom.xml verify
 | 3 超时 / 中断 / 崩溃 | `hangTimesOutAndClosesRuntime`、`crashAfterPromptAckFailsTheTurnWithoutWaitingForTimeout`、`crashedProcessFailsPromptAndRestartsNextTime`、`crashedRuntimeIsReplacedBeforeTheNextTurn`、`slowInitializeFailsAndClosesProcess`、`nonMissingResumeRejectionFailsStartup`；中断关闭见 `TurnServiceFailureTest.interruptionShutsDownRuntime` |
 | 4 CLI 退出码 | `MossHarnessTest` |
 | 5 环境白名单 / 密钥 | `DshEnvironmentTest`；脱敏逻辑（stderr）由代码评审确认 |
-| 6 真实 DSH 一轮 | 已通过：2026-11-29 本机 xiaomi/mimo-v2.6-flash |
+| 6 真实 DSH 链路 | 已通过：单轮、同 Runtime 多轮、跨进程 resume、真实 compact、崩溃后重启（2026-11-29） |
 | 7 v1 回归 | 全量 `mvn verify` |
 
 ## 未覆盖
 
-- 真实 DSH 只验证了单轮与工具清单；多轮续跑、真实 resume、真实压缩、崩溃恢复仍只有脚本化证据。
+- 真实 DSH 未验证并发多 Principal、长时间常驻与审批交互（v2 无审批，按设计拒绝）。
+- 首次安装依赖 1.4G 的共享缓存；冷缓存下 `initialize` 会超过 60s，属于部署预热问题（v5）。
 - stderr 脱敏没有自动化断言（依赖代码评审）。
-- PG、UID 文件隔离、Tool Guard、并发多轮：不在本单元。
+- PG、UID 文件隔离、Tool Guard：不在本单元。
 
 ## 证据
 
@@ -88,3 +89,12 @@ exit=0
 ```
 
 同一次会话里另跑一轮工具清单，DSH 报出 27 个模型工具（`read`/`write`/`edit`/`bash`/`subagent`/`workflow` 等），作为 v2.1 工具面基线的证据。
+
+真实进程的续跑能力（同一临时 runner，直连 `SessionKernelRegistry`）：
+
+| 场景 | 操作 | 结果 |
+|---|---|---|
+| 同 Runtime 多轮 | 同一 sessionId 连续两轮 | 第二轮答出第一轮记住的 `4242` |
+| 跨进程 resume | 第一进程写历史后退出，第二进程同 sessionId 启动 | 第二轮答出 `4242` |
+| 真实 compact | 一轮后 `registry.compact(sessionId)` 再问 | `compact=OK`，第二轮答出 `4242` |
+| 崩溃恢复 | 一轮后强杀 DSH 子进程，再发下一轮 | 注册表摘除死 Runtime、重启并 resume，答出 `4242` |
