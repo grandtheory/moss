@@ -51,13 +51,13 @@ WorkspaceStatus.java
 ### `application/`
 
 ```text
-service/
-  PrincipalService.java        账号 → Principal
-  WorkspaceService.java        Principal → Workspace 策略
-  AgentCatalogService.java     Principal → 可用 Agent
-  SessionService.java          续跑 / 切分 / scope
-  TurnService.java             一轮编排：授权 → Runtime → 终态
-  ToolAuthorizationService.java 工具策略与审批
+PrincipalService.java        账号 → Principal
+WorkspaceService.java        Principal → Workspace 策略
+AgentCatalogService.java     Principal → 可用 Agent
+SessionService.java          续跑 / 切分 / scope
+TurnService.java             一轮编排：授权 → Runtime → 终态
+ToolAuthorizationService.java 工具策略与审批
+
 port/
   PrincipalStore.java
   WorkspaceStore.java
@@ -150,7 +150,7 @@ ToolGuardContractTest.java
 SubAgent 不是新的 core 层，而是 `application` 里的运行期角色：
 
 ```text
-application/service/SubAgentService.java
+application/SubAgentService.java
 application/port/AgentDefinitionCatalog.java
 domain/AgentDefinition.java
 domain/SubAgentRun.java
@@ -161,7 +161,26 @@ domain/SubAgentRun.java
 - 权限是父 Principal 的子集，不新建 Principal/Workspace；
 - 具体的 Agent 定义放 `moss-agents` 仓库，不放 core。
 
-## 6. 加代码前的检查
+## 6. 为什么目录看起来这么深
+
+```text
+application/src/main/java/io/github/grandtheory/moss/application/port/
+```
+
+这是两件事叠在一起：
+
+1. **Maven 标准目录**：`src/main/java`；
+2. **Java 包命名空间**：`io.github.grandtheory.moss`。
+
+它们不是六个架构层。真正的架构层只有：
+
+```text
+domain / application / adapters / harness
+```
+
+为了减少视觉层级，`application` 下只保留 `port/` 一个子包；service 类直接放在 `application` 根，不再多套一层 `service/`。VS Code 可以打开 `Explorer: Compact Folders` 把中间目录折叠成一行。
+
+## 7. 加代码前的检查
 
 1. 这段逻辑有没有 IO？有 → 不要放 `domain`/`application`，放 `adapters`。
 2. 这段逻辑是不是业务规则/顺序？是 → 放 `application`，不要放 controller/adapter。
