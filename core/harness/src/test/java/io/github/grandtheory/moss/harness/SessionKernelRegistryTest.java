@@ -75,6 +75,30 @@ class SessionKernelRegistryTest {
     }
 
     @Test
+    void busyKeptRuntimeNeverAdvancesGeneration() {
+        List<RaceRuntime> created = new ArrayList<>();
+        SessionKernelRegistry registry = new SessionKernelRegistry(sessionId -> {
+            RaceRuntime runtime = new RaceRuntime();
+            created.add(runtime);
+            return runtime;
+        });
+        registry.prompt(prompt("s_race"));
+        registry.invalidate("s_race");
+
+        // 在途时保留旧 Runtime；这一轮随后结束并让 begin 成功，也不能记成新 generation。
+        RaceRuntime first = created.get(0);
+        first.busy = true;
+        registry.prompt(prompt("s_race"));
+        assertThat(created).hasSize(1);
+
+        // 下一次 prompt 看到 generation 未推进，必须重启。
+        registry.prompt(prompt("s_race"));
+        assertThat(created).hasSize(2);
+        assertThat(first.shutDown).isTrue();
+        registry.close();
+    }
+
+    @Test
     void closeShutsDownEveryRuntimeAndRejectsNewPrompts() {
         FakeKernelRuntimeFactory factory = new FakeKernelRuntimeFactory();
         SessionKernelRegistry registry = new SessionKernelRegistry(factory);
@@ -153,6 +177,41 @@ class SessionKernelRegistryTest {
 
         @Override
         public void reset() {
+        }
+    }
+
+    /** isBusy 先为 true、随后 begin 仍能成功：模拟在途轮次刚好结束的窗口。 */
+    private static final class RaceRuntime implements KernelRuntime {
+
+        private boolean busy;
+        private boolean shutDown;
+
+        @Override
+        public void begin(String runId, TurnObserver observer) {
+            busy = true;
+        }
+
+        @Override
+        public void prompt(KernelPort.Prompt prompt) {
+            busy = false;
+        }
+
+        @Override
+        public void compact(String sessionId) {
+        }
+
+        @Override
+        public void shutdown(String sessionId) {
+            shutDown = true;
+        }
+
+        @Override
+        public void reset() {
+        }
+
+        @Override
+        public boolean isBusy() {
+            return busy;
         }
     }
 

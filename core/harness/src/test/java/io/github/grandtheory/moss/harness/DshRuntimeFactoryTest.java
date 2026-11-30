@@ -22,6 +22,7 @@ import io.github.grandtheory.moss.adapter.dsh.DshRuntimeFactory;
 import io.github.grandtheory.moss.adapter.dsh.DshSettings;
 import io.github.grandtheory.moss.adapter.dsh.SameUserLauncher;
 import io.github.grandtheory.moss.adapter.filesystem.PosixWorkspaceFiles;
+import io.github.grandtheory.moss.application.port.AgentRuntimeConfig;
 import io.github.grandtheory.moss.application.port.KernelRuntime;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
@@ -59,8 +60,11 @@ class DshRuntimeFactoryTest {
         PosixWorkspaceFiles files = new PosixWorkspaceFiles(
                 tempDir.toAbsolutePath(), settings.baseHome(), false);
         RecordingLauncher launcher = new RecordingLauncher(provisioned);
+        AgentRuntimeConfig config = TestAgentRuntimes.config(
+                settings.provider(), settings.model(), settings.resolvedApiKeyEnvName());
         DshRuntimeFactory factory = new DshRuntimeFactory(
-                settings, lookup(), location -> {
+                settings, lookup(), TestAgentRuntimes.lookup(config),
+                TestAgentRuntimes.providers(config), location -> {
                     files.provision(location);
                     provisioned.set(true);
                 }, launcher);
@@ -166,8 +170,11 @@ class DshRuntimeFactoryTest {
     }
 
     private DshRuntimeFactory factory(DshSettings settings) {
+        AgentRuntimeConfig config = TestAgentRuntimes.config(
+                settings.provider(), settings.model(), settings.resolvedApiKeyEnvName());
         return new DshRuntimeFactory(
-                settings, lookup(),
+                settings, lookup(), TestAgentRuntimes.lookup(config),
+                TestAgentRuntimes.providers(config),
                 new PosixWorkspaceFiles(
                         tempDir.toAbsolutePath(), settings.baseHome(), false),
                 new SameUserLauncher());

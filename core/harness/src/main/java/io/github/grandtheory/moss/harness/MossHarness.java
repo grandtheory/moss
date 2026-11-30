@@ -14,7 +14,9 @@ import io.github.grandtheory.moss.adapter.dsh.SameUserLauncher;
 import io.github.grandtheory.moss.adapter.dsh.SetprivLauncher;
 import io.github.grandtheory.moss.adapter.filesystem.PosixWorkspaceFiles;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcAgentDefinitionCatalog;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcSessionModelSelectionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
@@ -22,7 +24,10 @@ import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
 import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
 import io.github.grandtheory.moss.adapter.postgres.PostgresSettings;
 import io.github.grandtheory.moss.application.AgentCatalogService;
+import io.github.grandtheory.moss.application.AgentDefaults;
+import io.github.grandtheory.moss.application.AgentDefinitionService;
 import io.github.grandtheory.moss.application.PrincipalService;
+import io.github.grandtheory.moss.application.SessionAgentRuntimeLookup;
 import io.github.grandtheory.moss.application.SessionKernelRegistry;
 import io.github.grandtheory.moss.application.SessionRuntimeLocator;
 import io.github.grandtheory.moss.application.SessionService;
@@ -31,8 +36,11 @@ import io.github.grandtheory.moss.application.TenancyService;
 import io.github.grandtheory.moss.application.TurnService;
 import io.github.grandtheory.moss.application.WorkspaceService;
 import io.github.grandtheory.moss.application.port.AgentCatalog;
+import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.Clock;
+import io.github.grandtheory.moss.application.port.ModelProviderCatalog;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
 import io.github.grandtheory.moss.application.port.SessionStore;
 import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.TransactionRunner;
@@ -40,10 +48,13 @@ import io.github.grandtheory.moss.application.port.TurnResult;
 import io.github.grandtheory.moss.application.port.UidAllocator;
 import io.github.grandtheory.moss.application.port.WorkspaceFiles;
 import io.github.grandtheory.moss.application.port.WorkspaceStore;
+import io.github.grandtheory.moss.domain.ModelSelection;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
+import io.github.grandtheory.moss.harness.memory.InMemoryAgentDefinitionCatalog;
 import io.github.grandtheory.moss.harness.memory.InMemoryPrincipalStore;
+import io.github.grandtheory.moss.harness.memory.InMemorySessionModelSelectionStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
 import io.github.grandtheory.moss.harness.memory.ImmediateTransactions;
 import io.github.grandtheory.moss.harness.memory.InMemoryTenantStore;
@@ -166,7 +177,9 @@ public final class MossHarness {
             PrincipalStore principalStore;
             WorkspaceStore workspaceStore;
             AgentCatalog agentStore;
+            AgentDefinitionCatalog definitionStore;
             SessionStore sessionStore;
+            SessionModelSelectionStore modelSelectionStore;
             UidAllocator uidAllocator;
             TransactionRunner transactions;
             if (completeDb) {
@@ -177,7 +190,9 @@ public final class MossHarness {
                 principalStore = new JdbcPrincipalStore(connections);
                 workspaceStore = new JdbcWorkspaceStore(connections);
                 agentStore = new JdbcAgentCatalog(connections);
+                definitionStore = new JdbcAgentDefinitionCatalog(connections);
                 sessionStore = new JdbcSessionStore(connections);
+                modelSelectionStore = new JdbcSessionModelSelectionStore(connections);
                 uidAllocator = new JdbcUidAllocator(connections);
                 transactions = database.transactions();
             } else {
@@ -185,7 +200,9 @@ public final class MossHarness {
                 principalStore = new InMemoryPrincipalStore();
                 workspaceStore = new InMemoryWorkspaceStore();
                 agentStore = new InMemoryAgentCatalog();
+                definitionStore = new InMemoryAgentDefinitionCatalog(agentStore);
                 sessionStore = new InMemorySessionStore();
+                modelSelectionStore = new InMemorySessionModelSelectionStore(sessionStore);
                 uidAllocator = new AtomicUidAllocator(30000);
                 transactions = new ImmediateTransactions();
             }
@@ -204,11 +221,19 @@ public final class MossHarness {
             SessionRuntimeLocator locator = new SessionRuntimeLocator(
                     sessionStore, tenantStore, principalStore, workspaceStore, agentStore,
                     storageRoot);
+            ModelProviderCatalog providers = providerCatalog(settings);
+            AgentDefaults agentDefaults = new AgentDefaults(
+                    new ModelSelection(settings.provider(), settings.model(), null));
+            AgentDefinitionService definitions = new AgentDefinitionService(
+                    definitionStore, providers, agentDefaults);
+            SessionAgentRuntimeLookup runtimeLookup = new SessionAgentRuntimeLookup(
+                    sessionStore, definitions, modelSelectionStore, providers);
             WorkspaceFiles workspaceFiles = workspaceFiles(
                     storageRoot, settings.baseHome(), enforceIsolation);
             DshProcessLauncher launcher = launcher(enforceIsolation);
             registry = new SessionKernelRegistry(
-                    new DshRuntimeFactory(settings, locator, workspaceFiles, launcher));
+                    new DshRuntimeFactory(settings, locator, runtimeLookup, providers,
+                            workspaceFiles, launcher));
             TurnService turns = new TurnService(registry, ids, Duration.ofMinutes(10));
 
             TenancyContext context = tenancy.enter(
@@ -228,6 +253,26 @@ public final class MossHarness {
                 database.close();
             }
         }
+    }
+
+    /**
+     * K1 只内置 Xiaomi 一条 Provider；真实 DSH 启动时其它 provider 不能借用小米端点。
+     *
+     * <p>把任意 {@code --provider} 套进 Xiaomi 描述会把该 provider 的密钥发往小米，
+     * 因此默认命令下不匹配时启动前拒绝。{@code --dsh-command} 是测试/自定义注入，
+     * 不消费 patch，保留 v2 起的任意 provider 行为。
+     */
+    static ModelProviderCatalog providerCatalog(DshSettings settings) {
+        if (settings.usesDefaultCommand()
+                && !StaticModelProviderCatalog.XIAOMI_PROVIDER_ID.equals(settings.provider())) {
+            throw new IllegalArgumentException(
+                    "K1 只内置 xiaomi Provider；--provider=" + settings.provider()
+                            + " 需要部署侧 Provider 描述（后续 Provider 接入单元）");
+        }
+        return new StaticModelProviderCatalog(List.of(
+                StaticModelProviderCatalog.xiaomi(
+                        settings.provider(), settings.model(),
+                        settings.resolvedApiKeyEnvName())));
     }
 
     /** 隔离模式到 launcher 的唯一选择点；单测直接钉住，避免 required 静默退化成同 UID。 */

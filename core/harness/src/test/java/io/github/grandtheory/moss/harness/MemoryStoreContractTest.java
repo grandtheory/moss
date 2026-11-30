@@ -3,13 +3,17 @@ package io.github.grandtheory.moss.harness;
 import java.util.UUID;
 
 import io.github.grandtheory.moss.application.port.AgentCatalog;
+import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
 import io.github.grandtheory.moss.application.port.SessionStore;
 import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.UidAllocator;
 import io.github.grandtheory.moss.application.port.WorkspaceStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
+import io.github.grandtheory.moss.harness.memory.InMemoryAgentDefinitionCatalog;
 import io.github.grandtheory.moss.harness.memory.InMemoryPrincipalStore;
+import io.github.grandtheory.moss.harness.memory.InMemorySessionModelSelectionStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryTenantStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryWorkspaceStore;
@@ -24,7 +28,10 @@ class MemoryStoreContractTest extends StoreContractTest {
         PrincipalStore principals = new InMemoryPrincipalStore();
         WorkspaceStore workspaces = new InMemoryWorkspaceStore();
         AgentCatalog agents = new InMemoryAgentCatalog();
+        AgentDefinitionCatalog definitions = new InMemoryAgentDefinitionCatalog(agents);
         SessionStore sessions = new InMemorySessionStore();
+        SessionModelSelectionStore modelSelections =
+                new InMemorySessionModelSelectionStore(sessions);
         UidAllocator uids = new AtomicUidAllocator(30000);
         return new StoreFixture() {
             @Override
@@ -53,8 +60,18 @@ class MemoryStoreContractTest extends StoreContractTest {
             }
 
             @Override
+            public AgentDefinitionCatalog definitions() {
+                return definitions;
+            }
+
+            @Override
             public SessionStore sessions() {
                 return sessions;
+            }
+
+            @Override
+            public SessionModelSelectionStore modelSelections() {
+                return modelSelections;
             }
 
             @Override

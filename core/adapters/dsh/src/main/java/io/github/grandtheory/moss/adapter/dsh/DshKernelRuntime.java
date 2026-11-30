@@ -42,4 +42,9 @@ public final class DshKernelRuntime implements KernelRuntime {
     public boolean isAlive() {
         return runtime.isAlive();
     }
+
+    @Override
+    public boolean isBusy() {
+        return runtime.isBusy();
+    }
 }

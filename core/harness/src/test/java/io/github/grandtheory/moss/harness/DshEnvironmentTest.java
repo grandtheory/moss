@@ -6,15 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.grandtheory.moss.adapter.dsh.DshRuntime;
-import io.github.grandtheory.moss.adapter.dsh.DshSettings;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 
 /** 子进程环境：白名单继承、HOME/TMPDIR 重定向、密钥只按名字注入。 */
@@ -25,7 +22,6 @@ class DshEnvironmentTest {
 
     @Test
     void inheritsOnlyAllowlistedVariablesAndInjectsTheKey() {
-        DshSettings settings = settings("XIAOMI_API_KEY");
         Map<String, String> source = Map.of(
                 "PATH", "/usr/bin",
                 "HOME", "/original/home",
@@ -34,7 +30,8 @@ class DshEnvironmentTest {
                 "SECRET_OTHER", "must-not-leak",
                 "XIAOMI_API_KEY", "key-value");
 
-        Map<String, String> environment = DshRuntime.environment(settings, location(), source);
+        Map<String, String> environment = DshRuntime.environment(
+                location(), TestAgentRuntimes.provider("XIAOMI_API_KEY"), source);
 
         assertThat(environment).containsEntry("PATH", "/usr/bin");
         assertThat(environment).containsEntry("LANG", "en_US.UTF-8");
@@ -50,17 +47,16 @@ class DshEnvironmentTest {
 
     @Test
     void noKeyNameMeansNoKeyInjection() {
-        DshSettings settings = settings(null);
         Map<String, String> source = Map.of("PATH", "/usr/bin", "XIAOMI_API_KEY", "key-value");
 
-        Map<String, String> environment = DshRuntime.environment(settings, location(), source);
+        Map<String, String> environment = DshRuntime.environment(
+                location(), TestAgentRuntimes.provider(null), source);
 
         assertThat(environment).doesNotContainKey("XIAOMI_API_KEY");
     }
 
     @Test
     void userEnvOverridesKeysButNotRuntimeBoundaries() throws Exception {
-        DshSettings settings = settings("XIAOMI_API_KEY");
         Path workspace = location().workspaceRoot();
         Files.createDirectories(workspace);
         Path env = workspace.resolve(".env");
@@ -72,7 +68,8 @@ class DshEnvironmentTest {
         Files.setPosixFilePermissions(env, PosixFilePermissions.fromString("rw-------"));
 
         Map<String, String> environment = DshRuntime.environment(
-                settings, location(), Map.of("XIAOMI_API_KEY", "platform-key"));
+                location(), TestAgentRuntimes.provider("XIAOMI_API_KEY"),
+                Map.of("XIAOMI_API_KEY", "platform-key"));
 
         assertThat(environment).containsEntry("MY_USER_KEY", "user-value");
         assertThat(environment).containsEntry("XIAOMI_API_KEY", "user-key");
@@ -88,16 +85,9 @@ class DshEnvironmentTest {
         Files.setPosixFilePermissions(env, PosixFilePermissions.fromString("rw-r--r--"));
 
         assertThatThrownBy(() -> DshRuntime.environment(
-                settings("XIAOMI_API_KEY"), location(), Map.of()))
+                location(), TestAgentRuntimes.provider("XIAOMI_API_KEY"), Map.of()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("600");
-    }
-
-    private DshSettings settings(String keyName) {
-        return new DshSettings(
-                "0.2.3-alpha.2", "moss-poc", "xiaomi", "mimo-v2.6-flash",
-                tempDir.resolve("dsh-base").toAbsolutePath(), keyName,
-                Duration.ofSeconds(5), Duration.ofSeconds(2), List.of());
     }
 
     private RuntimeLocation location() {

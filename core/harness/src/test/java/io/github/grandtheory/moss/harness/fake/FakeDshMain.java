@@ -7,6 +7,7 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -18,7 +19,7 @@ import tools.jackson.databind.node.ObjectNode;
  * 脚本化的 DSH 子进程：只实现 v2 用到的线协议，场景由第一个参数决定。
  *
  * <p>场景：happy / error / crash / crashAfterStart / hang / slowInit / ackFirst / requireResume /
- * resumeMissing / resumeBroken / queryError / queryCompletedOnly / recall。
+ * resumeMissing / resumeBroken / queryError / queryCompletedOnly / recall / record / recordSlow。
  */
 public final class FakeDshMain {
 
@@ -29,6 +30,7 @@ public final class FakeDshMain {
 
     public static void main(String[] args) throws Exception {
         String scenario = args.length > 0 ? args[0] : "happy";
+        boolean records = "record".equals(scenario) || "recordSlow".equals(scenario);
         boolean[] resumed = {false};
         try (BufferedReader in = new BufferedReader(
                 new InputStreamReader(System.in, StandardCharsets.UTF_8));
@@ -47,9 +49,15 @@ public final class FakeDshMain {
                         if ("slowInit".equals(scenario)) {
                             Thread.sleep(2_000);
                         }
+                        if (records) {
+                            JsonNode params = message.path("params");
+                            record("initialize provider=" + params.path("provider").asText()
+                                    + " model=" + params.path("model").asText()
+                                    + " effort=" + params.path("reasoningEffort").asText(""));
+                        }
                         reply(out, id, JsonNodeFactory.instance.objectNode());
                     }
-                    case "session/prompt" -> prompt(out, id, scenario, message, resumed);
+                    case "session/prompt" -> prompt(out, id, scenario, records, message, resumed);
                     case "session/resume" -> {
                         String sessionId = message.path("params").path("sessionId").asText("s_1");
                         if ("resumeMissing".equals(scenario)) {
@@ -57,6 +65,9 @@ public final class FakeDshMain {
                         } else if ("resumeBroken".equals(scenario)) {
                             error(out, id, "session is owned by another process");
                         } else {
+                            if (records) {
+                                record("resume " + sessionId);
+                            }
                             resumed[0] = true;
                             reply(out, id, JsonNodeFactory.instance.objectNode());
                         }
@@ -98,10 +109,13 @@ public final class FakeDshMain {
         }
     }
 
-    private static void prompt(PrintWriter out, long id, String scenario, JsonNode message,
-                               boolean[] resumed) throws Exception {
+    private static void prompt(PrintWriter out, long id, String scenario, boolean records,
+                               JsonNode message, boolean[] resumed) throws Exception {
         String sessionId = message.path("params").path("sessionId").asText("s_1");
         String text = message.path("params").path("contentBlocks").path(0).path("text").asText("");
+        if (records) {
+            record("prompt " + text);
+        }
         switch (scenario) {
             case "crash" -> System.exit(3);
             case "crashAfterStart" -> {
@@ -169,12 +183,45 @@ public final class FakeDshMain {
                 }
                 reply(out, id, JsonNodeFactory.instance.objectNode());
             }
+            case "recordSlow" -> {
+                synchronized (out) {
+                    event(out, sessionId, "turn/start", turn(1));
+                }
+                record("turn-start " + text);
+                awaitRelease();
+                synchronized (out) {
+                    event(out, sessionId, "assistant/message", assistant(text));
+                    ObjectNode data = turn(1);
+                    data.putObject("reason").put("kind", "completed");
+                    event(out, sessionId, "turn/end", data);
+                }
+                reply(out, id, JsonNodeFactory.instance.objectNode());
+            }
             default -> {
                 synchronized (out) {
                     emitHappy(out, sessionId, text);
                 }
                 reply(out, id, JsonNodeFactory.instance.objectNode());
             }
+        }
+    }
+
+    /** recordSlow：测试写 release-turn 文件后才收口，避免用固定 sleep 制造抖动。 */
+    private static void awaitRelease() throws InterruptedException {
+        Path release = Path.of("release-turn");
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (!Files.exists(release) && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+    }
+
+    /** record 场景：把 initialize/resume/prompt 追加到 cwd 下的固定文件，供测试断言。 */
+    private static void record(String line) {
+        try {
+            Files.writeString(Path.of("dsh-invocations.log"), line + "\n",
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (Exception failure) {
+            throw new IllegalStateException("record failed", failure);
         }
     }
 

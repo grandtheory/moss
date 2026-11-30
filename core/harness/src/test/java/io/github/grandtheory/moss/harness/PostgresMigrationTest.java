@@ -11,11 +11,11 @@ import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
 
-/** A1/A7：空库迁移出六张表与关键约束；重复启动不重复迁移。 */
+/** A1/A7：空库迁移出全部表与关键约束；重复启动不重复迁移。 */
 class PostgresMigrationTest extends PostgresTestSupport {
 
     @Test
-    void migratesEmptyDatabaseToSixTables() {
+    void migratesEmptyDatabaseToAllTables() {
         try (var database = open()) {
             List<String> tables = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -32,7 +32,9 @@ class PostgresMigrationTest extends PostgresTestSupport {
             });
             assertThat(tables).contains(
                     "tenants", "principals", "principal_identities",
-                    "workspaces", "agents", "sessions", "flyway_schema_history");
+                    "workspaces", "agents", "sessions",
+                    "agent_definitions", "session_model_selections",
+                    "flyway_schema_history");
 
             List<String> indexes = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -162,12 +164,50 @@ class PostgresMigrationTest extends PostgresTestSupport {
     }
 
     @Test
+    void migratesAgentConfigTablesWithConstraints() {
+        try (var database = open()) {
+            List<String> definitionForeignKeys = constraintDefinitions(
+                    database, "agent_definitions", 'f');
+            assertThat(definitionForeignKeys).hasSize(1);
+            assertThat(definitionForeignKeys.getFirst())
+                    .contains("FOREIGN KEY (tenant_id, principal_id, agent_id)",
+                            "REFERENCES agents");
+
+            List<String> personaChecks = database.connections().with(connection -> {
+                try (var statement = connection.prepareStatement("""
+                        SELECT pg_get_constraintdef(oid) FROM pg_constraint
+                        WHERE conname IN (
+                            'agent_definitions_persona_prefix_len',
+                            'agent_definitions_persona_suffix_len')
+                        """)) {
+                    var rows = statement.executeQuery();
+                    List<String> definitions = new ArrayList<>();
+                    while (rows.next()) {
+                        definitions.add(rows.getString(1));
+                    }
+                    return definitions;
+                }
+            });
+            assertThat(personaChecks).hasSize(2)
+                    .allSatisfy(definition -> assertThat(definition)
+                            .contains("octet_length", "32768"));
+
+            List<String> selectionForeignKeys = constraintDefinitions(
+                    database, "session_model_selections", 'f');
+            assertThat(selectionForeignKeys).hasSize(1);
+            assertThat(selectionForeignKeys.getFirst()).contains("REFERENCES sessions");
+        }
+    }
+
+    @Test
     void migrationIsIdempotent() {
         try (var first = open()) {
-            assertThat(history(first)).isEqualTo(1);
+            assertThat(history(first, "1")).isEqualTo(1);
+            assertThat(history(first, "2")).isEqualTo(1);
         }
         try (var second = open()) {
-            assertThat(history(second)).isEqualTo(1);
+            assertThat(history(second, "1")).isEqualTo(1);
+            assertThat(history(second, "2")).isEqualTo(1);
         }
     }
 
@@ -184,11 +224,35 @@ class PostgresMigrationTest extends PostgresTestSupport {
         }
     }
 
-    private static int history(io.github.grandtheory.moss.adapter.postgres.PostgresDatabase database) {
+    private static List<String> constraintDefinitions(
+            io.github.grandtheory.moss.adapter.postgres.PostgresDatabase database,
+            String table, char type) {
+        return database.connections().with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    SELECT pg_get_constraintdef(oid) FROM pg_constraint c
+                    JOIN pg_class t ON t.oid = c.conrelid
+                    WHERE t.relname = ? AND c.contype = ?
+                    """)) {
+                statement.setString(1, table);
+                statement.setString(2, String.valueOf(type));
+                var rows = statement.executeQuery();
+                List<String> definitions = new ArrayList<>();
+                while (rows.next()) {
+                    definitions.add(rows.getString(1));
+                }
+                return definitions;
+            }
+        });
+    }
+
+    private static int history(
+            io.github.grandtheory.moss.adapter.postgres.PostgresDatabase database,
+            String version) {
         return database.connections().with(connection -> {
             try (var statement = connection.prepareStatement(
                     "SELECT count(*) FROM flyway_schema_history "
-                            + "WHERE version = '1' AND success")) {
+                            + "WHERE version = ? AND success")) {
+                statement.setString(1, version);
                 var rows = statement.executeQuery();
                 rows.next();
                 return rows.getInt(1);

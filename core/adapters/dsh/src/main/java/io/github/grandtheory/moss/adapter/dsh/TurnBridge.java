@@ -23,6 +23,11 @@ public final class TurnBridge {
     private long currentTurn = -1;
     private boolean finished;
 
+    /** 有一轮已 begin 且尚未收口时为 true。 */
+    public synchronized boolean isBusy() {
+        return observer != null;
+    }
+
     public synchronized void begin(String runId, TurnObserver observer) {
         if (this.observer != null) {
             throw new IllegalStateException("a turn is already in progress");
