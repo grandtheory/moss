@@ -1,0 +1,95 @@
+package io.github.grandtheory.moss.harness;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** T8：CLI/serve 共用配置的默认值、时长解析与 fail-closed。 */
+class MossConfigTest {
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void defaultsMatchTheDocumentedValues() {
+        MossConfig config = MossConfig.parse(
+                new String[]{"--account", "alice", "--storage-root", tempDir.toString()},
+                Map.of());
+
+        assertThat(config.tenantId()).isEqualTo("t_default");
+        assertThat(config.identityProvider()).isEqualTo("cli");
+        assertThat(config.idleTimeout()).isEqualTo(Duration.ofMinutes(30));
+        assertThat(config.reapInterval()).isEqualTo(Duration.ofMinutes(1));
+        assertThat(config.shutdownGrace()).isEqualTo(Duration.ofSeconds(10));
+        assertThat(config.healthInterval()).isEqualTo(Duration.ofSeconds(30));
+        assertThat(config.database()).isNull();
+        assertThat(config.enforceIsolation()).isTrue();
+    }
+
+    @Test
+    void parsesDurationSuffixesAndZeroIdleTimeout() {
+        MossConfig config = MossConfig.parse(new String[]{
+                "--storage-root", tempDir.toString(),
+                "--idle-timeout", "0",
+                "--reap-interval", "2s",
+                "--shutdown-grace", "1m",
+                "--health-interval", "2h"
+        }, Map.of());
+
+        assertThat(config.idleTimeout()).isZero();
+        assertThat(config.reapInterval()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(config.shutdownGrace()).isEqualTo(Duration.ofMinutes(1));
+        assertThat(config.healthInterval()).isEqualTo(Duration.ofHours(2));
+    }
+
+    @Test
+    void rejectsMalformedDurations() {
+        assertThatThrownBy(() -> parse("--idle-timeout", "30"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("--idle-timeout");
+        assertThatThrownBy(() -> parse("--reap-interval", "0"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("--reap-interval");
+        assertThatThrownBy(() -> parse("--shutdown-grace", "-1s"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void rejectsUnknownOptionsInsteadOfSilentlyIgnoringThem() {
+        assertThatThrownBy(() -> parse("--idle-timout", "5m"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("未知参数");
+    }
+
+    @Test
+    void rejectsIncompleteDatabaseConfig() {
+        assertThatThrownBy(() -> MossConfig.parse(new String[]{
+                "--storage-root", tempDir.toString(),
+                "--db-url", "jdbc:postgresql://localhost/moss"
+        }, Map.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("数据库配置不完整");
+    }
+
+    @Test
+    void rejectsRelativeStorageRootAndUnknownIsolationMode() {
+        assertThatThrownBy(() -> MossConfig.parse(
+                new String[]{"--storage-root", "relative"}, Map.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> parse("--file-isolation", "maybe"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("--file-isolation");
+    }
+
+    private MossConfig parse(String option, String value) {
+        return MossConfig.parse(new String[]{
+                "--storage-root", tempDir.toString(), option, value
+        }, Map.of());
+    }
+}

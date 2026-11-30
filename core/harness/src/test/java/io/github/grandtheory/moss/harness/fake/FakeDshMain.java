@@ -19,7 +19,8 @@ import tools.jackson.databind.node.ObjectNode;
  * 脚本化的 DSH 子进程：只实现 v2 用到的线协议，场景由第一个参数决定。
  *
  * <p>场景：happy / error / crash / crashAfterStart / hang / slowInit / ackFirst / requireResume /
- * resumeMissing / resumeBroken / queryError / queryCompletedOnly / recall / record / recordSlow。
+ * resumeMissing / resumeBroken / queryError / queryCompletedOnly / recall / record / recordSlow /
+ * ignoreShutdown。
  */
 public final class FakeDshMain {
 
@@ -31,6 +32,17 @@ public final class FakeDshMain {
     public static void main(String[] args) throws Exception {
         String scenario = args.length > 0 ? args[0] : "happy";
         boolean records = "record".equals(scenario) || "recordSlow".equals(scenario);
+        boolean ignoreShutdown = "ignoreShutdown".equals(scenario);
+        if (ignoreShutdown) {
+            // 模拟卡死的 DSH：收到 SIGTERM 也不退出，逼停机预算走强杀路径。
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                try {
+                    Thread.sleep(5_000);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }, "fake-ignore-shutdown"));
+        }
         boolean[] resumed = {false};
         try (BufferedReader in = new BufferedReader(
                 new InputStreamReader(System.in, StandardCharsets.UTF_8));
@@ -100,8 +112,10 @@ public final class FakeDshMain {
                         }
                     }
                     case "shutdown" -> {
-                        reply(out, id, JsonNodeFactory.instance.objectNode());
-                        return;
+                        if (!ignoreShutdown) {
+                            reply(out, id, JsonNodeFactory.instance.objectNode());
+                            return;
+                        }
                     }
                     default -> reply(out, id, JsonNodeFactory.instance.objectNode());
                 }

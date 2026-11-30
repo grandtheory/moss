@@ -183,6 +183,51 @@ class DshTurnContractTest {
     }
 
     @Test
+    void shutdownHonorsOneGraceBudgetWhenRuntimeIgnoresShutdown() throws Exception {
+        SessionKernelRegistry registry = registry("ignoreShutdown", Duration.ofSeconds(5));
+        try {
+            CompletableFuture<TurnResult> finished = new CompletableFuture<>();
+            registry.prompt(prompt("s_1", "hello", finished));
+            assertThat(finished.get(5, TimeUnit.SECONDS).status())
+                    .isEqualTo(TurnResult.Status.FINISHED);
+
+            List<Long> pids = fakeDshPids();
+            assertThat(pids).isNotEmpty();
+            long started = System.nanoTime();
+            registry.close(Duration.ofMillis(200));
+            long elapsed = System.nanoTime() - started;
+
+            // 旧实现把 grace 用两遍（RPC 再等进程），这里会超过 2s。
+            assertThat(elapsed).isLessThan(Duration.ofSeconds(2).toNanos());
+            awaitProcessesGone(pids);
+        } finally {
+            registry.close();
+        }
+    }
+
+    private static List<Long> fakeDshPids() {
+        return ProcessHandle.current().descendants()
+                .filter(handle -> handle.info().commandLine()
+                        .orElse("").contains(FakeDshMain.class.getName()))
+                .map(ProcessHandle::pid)
+                .toList();
+    }
+
+    private static void awaitProcessesGone(List<Long> pids) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            boolean alive = pids.stream().anyMatch(pid -> ProcessHandle.of(pid)
+                    .map(ProcessHandle::isAlive).orElse(false));
+            if (!alive) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        assertThat(pids).allSatisfy(pid -> assertThat(ProcessHandle.of(pid)
+                .map(ProcessHandle::isAlive).orElse(false)).isFalse());
+    }
+
+    @Test
     void crashedRuntimeIsReplacedBeforeTheNextTurn() throws Exception {
         AtomicInteger starts = new AtomicInteger();
         KernelRuntimeFactory switching = sessionId -> {

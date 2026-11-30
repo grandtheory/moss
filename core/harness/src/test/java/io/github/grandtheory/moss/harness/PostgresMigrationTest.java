@@ -7,9 +7,21 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
+import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
+import io.github.grandtheory.moss.application.AgentCatalogService;
+import io.github.grandtheory.moss.application.PrincipalService;
+import io.github.grandtheory.moss.application.SessionService;
+import io.github.grandtheory.moss.application.TenancyService;
+import io.github.grandtheory.moss.application.WorkspaceService;
+import io.github.grandtheory.moss.application.port.Clock;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
+import io.github.grandtheory.moss.harness.support.SequentialIdGenerator;
 
 /** A1/A7：空库迁移出全部表与关键约束；重复启动不重复迁移。 */
 class PostgresMigrationTest extends PostgresTestSupport {
@@ -208,6 +220,36 @@ class PostgresMigrationTest extends PostgresTestSupport {
         try (var second = open()) {
             assertThat(history(second, "1")).isEqualTo(1);
             assertThat(history(second, "2")).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void existingSessionsSurviveRepeatedMigrate() {
+        String sessionId;
+        try (var database = open()) {
+            var connections = database.connections();
+            var tenants = new JdbcTenantStore(connections);
+            tenants.ensure(new Tenant("t_migrate", "Migrate", TenantStatus.ACTIVE));
+            var principalStore = new JdbcPrincipalStore(connections);
+            var workspaceStore = new JdbcWorkspaceStore(connections);
+            var agentStore = new JdbcAgentCatalog(connections);
+            var sessionStore = new JdbcSessionStore(connections);
+            var ids = new SequentialIdGenerator();
+            var tenancy = new TenancyService(
+                    tenants,
+                    new PrincipalService(principalStore, ids, new JdbcUidAllocator(connections)),
+                    new WorkspaceService(workspaceStore),
+                    new AgentCatalogService(agentStore),
+                    new SessionService(sessionStore, ids, Clock.system()),
+                    database.transactions());
+            sessionId = tenancy.enter("t_migrate", "cli", "u_migrate", "Migrate")
+                    .session().sessionId();
+        }
+
+        try (var database = open()) {
+            assertThat(new JdbcSessionStore(database.connections()).find(sessionId)).isPresent();
+            assertThat(history(database, "1")).isEqualTo(1);
+            assertThat(history(database, "2")).isEqualTo(1);
         }
     }
 

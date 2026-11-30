@@ -52,10 +52,11 @@ TenancyRules.java  TenancyAccessException.java  DomainChecks.java
 PrincipalService.java         渠道身份 → Principal
 WorkspaceService.java         Principal → Workspace（id 与路径确定性推导）
 AgentCatalogService.java      Principal → 可用 Agent
-SessionService.java           续跑 / 新会话
+SessionService.java           续跑 / 新会话 / end / requireResumable
 TenancyService.java           Tenant → Principal → Workspace → Agent → Session
+TurnGateway.java              入口：身份 → 一轮 / stop / endSession
 TurnService.java              一轮：鉴权 → Runtime → 终态
-SessionKernelRegistry.java    sessionId → KernelRuntime（含 generation 失效）
+SessionKernelRegistry.java    sessionId → KernelRuntime（generation 失效、idle/stop）
 SessionRuntimeLocator.java    会话 → Runtime 绝对路径（cwd / sessions / tmp / patch）
 TenancyContext.java           已解析的完整归属链
 AgentDefaults.java            没有定义行时的部署默认模型
@@ -73,7 +74,8 @@ port/
   SessionModelSelectionStore.java  Session 级模型选择
   AgentRuntimeConfig.java  AgentRuntimeLookup.java  启动 Runtime 的已解析配置
   KernelInvalidation.java       下一次 prompt 换新 Runtime
-  KernelPort.java  KernelRuntime.java  KernelRuntimeFactory.java
+  KernelPort.java               提交/压缩/关闭/显式 stop
+  KernelRuntime.java  KernelRuntimeFactory.java
   RuntimeLocationLookup.java  会话 → 绝对路径（含 osUid/私有 home/dshHome）
   WorkspaceFiles.java          每 Principal 的目录/权限 provision
   TransactionRunner.java       一次入口解析的事务边界
@@ -155,20 +157,32 @@ harness/
 ### `harness/`
 
 ```text
-MossHarness.java               CLI：账号 → 归属链 → 一轮 DSH
+MossHarness.java               一次性 CLI：账号 → 归属链 → 一轮 DSH
+MossServe.java                 长驻宿主：装配、信号、health 日志
+MossAssembly.java              唯一组合根（CLI/serve 共用）
+MossServer.java                在途计数、idle reaper、stop/end、优雅停机、health
+MossConfig.java                CLI/serve 共用参数、时长解析、DB 预检
+IdleRuntimeReaper.java         周期性调用 SessionKernelRegistry.reapIdle
 UuidIdGenerator.java           生产 id
 AtomicUidAllocator.java        进程内 UID 分配（无数据库时用；v4 用于文件隔离）
 StaticModelProviderCatalog.java 构建期内置只读 Provider 目录（K1 只有 Xiaomi）
+logback.xml                    生命周期日志输出到 stderr
 memory/                        内存 stores 与 ImmediateTransactions（开发/回退）
 
 ArchitectureTest.java          依赖方向守门
 HeadlessWalkingSkeletonTest.java
-SessionKernelRegistryTest.java
+SessionKernelRegistryTest.java 注册表 stop/reap/generation 清理
+IdleRuntimeReaperTest.java     idle 调度与禁用
+MossServerTest.java            T1–T6：双 Principal、并发、idle、stop、close、health
+MossServeTest.java             serve 健康日志格式
+MossServeProcessTest.java     T5 进程级：真实 SIGTERM、退出码、stderr 收尾标记
+MossConfigTest.java            参数默认值、时长解析、fail-closed
+InMemoryPrincipalStoreTest.java 内存身份绑定的并发与冲突
 TurnServiceFailureTest.java
-TurnBridgeTest.java            DSH 事件映射
+TurnBridgeTest.java            DSH 事件映射（含 STOPPED）
 DshTurnContractTest.java       脚本化 DSH 进程的端到端
 DshEnvironmentTest.java        子进程环境白名单与密钥注入
-AgentConfigurationTest.java    T1/T3/T4/T5/T6：Provider 扩展、双 Principal、换模型、默认与校验
+AgentConfigurationTest.java    v5 T1/T3/T4/T5/T6：Provider 扩展、双 Principal、换模型、默认与校验
 TestAgentRuntimes.java         测试用 Agent 配置与 Provider 目录
 JsonRpcConnectionTest.java     换行帧、超时、EOF
 SessionRuntimeLocatorTest.java 归属链 → 路径
@@ -190,7 +204,7 @@ fake/FakeDshMain.java          脚本化 DSH 子进程
 support/                       测试替身（clock / id / uid / fake runtime）
 ```
 
-harness 负责把适配器装进服务并做契约测试；DSH 适配器已实现（CI 用脚本化假进程，本机真实一轮已验证）；PG 适配器已实现（v3），没有数据库配置时回退内存 stores；文件系统适配器已实现（v4），Linux CI 用 `scripts/verify-file-isolation.sh` 验证跨 UID 拒绝。
+harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly` 是 CLI/serve 共用的唯一组合根，`MossServer` 提供在途计数、idle 回收、stop/endSession、健康与优雅停机。DSH 适配器已实现（CI 用脚本化假进程，本机真实一轮已验证）；PG 适配器已实现（v3），没有数据库配置时回退内存 stores；文件系统适配器已实现（v4），Linux CI 用 `scripts/verify-file-isolation.sh` 验证跨 UID 拒绝。
 
 ## 3. 为什么把 `WorkspaceService` 拆开
 

@@ -67,6 +67,29 @@ class TurnBridgeTest {
     }
 
     @Test
+    void stopSettlesInFlightTurnAsStoppedAndIgnoresLateEvents() throws Exception {
+        TurnBridge bridge = new TurnBridge();
+        CompletableFuture<TurnResult> result = new CompletableFuture<>();
+        bridge.begin("t_1", result::complete);
+        bridge.onEvent(turnStart(1));
+
+        bridge.stop("user stop");
+        bridge.onEvent(turnEnd(1, "completed", null));
+
+        TurnResult value = result.get(1, TimeUnit.SECONDS);
+        assertThat(value.status()).isEqualTo(TurnResult.Status.STOPPED);
+        assertThat(value.error()).isEqualTo("user stop");
+        assertThat(bridge.active()).isFalse();
+    }
+
+    @Test
+    void stopWithoutInFlightTurnIsNoOp() {
+        TurnBridge bridge = new TurnBridge();
+        bridge.stop("nothing to stop");
+        assertThat(bridge.active()).isFalse();
+    }
+
+    @Test
     void duplicateTerminalDoesNotCompleteTwice() throws Exception {
         TurnBridge bridge = new TurnBridge();
         CompletableFuture<TurnResult> result = new CompletableFuture<>();

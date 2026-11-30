@@ -3,8 +3,18 @@ package io.github.grandtheory.moss.harness;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.lang.reflect.Field;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +24,11 @@ import io.github.grandtheory.moss.application.port.KernelPort;
 import io.github.grandtheory.moss.application.port.KernelRuntime;
 import io.github.grandtheory.moss.application.port.KernelRuntimeFactory;
 import io.github.grandtheory.moss.application.port.TurnObserver;
+import io.github.grandtheory.moss.application.port.TurnResult;
+import io.github.grandtheory.moss.application.port.Usage;
+import io.github.grandtheory.moss.harness.support.FakeKernelRuntime;
 import io.github.grandtheory.moss.harness.support.FakeKernelRuntimeFactory;
+import io.github.grandtheory.moss.harness.support.FixedClock;
 
 /** 注册表的失败语义：半轮必须清掉，死掉的 Runtime 不能复用。 */
 class SessionKernelRegistryTest {
@@ -99,6 +113,148 @@ class SessionKernelRegistryTest {
     }
 
     @Test
+    void fatalBeginFailureLeavesNoGenerationResidue() throws Exception {
+        AtomicInteger starts = new AtomicInteger();
+        KernelRuntimeFactory factory = sessionId -> starts.incrementAndGet() == 1
+                ? new BrokenBeginRuntime()
+                : new FakeKernelRuntime(sessionId);
+        SessionKernelRegistry registry = new SessionKernelRegistry(factory);
+
+        assertThatThrownBy(() -> registry.prompt(prompt("s_1")))
+                .isInstanceOf(KernelSubmissionException.class);
+        assertThat(generations(registry, "runtimeGenerations")).doesNotContainKey("s_1");
+        assertThat(generations(registry, "desiredGenerations")).doesNotContainKey("s_1");
+        registry.prompt(prompt("s_1"));
+
+        assertThat(starts).hasValue(2);
+        assertThat(registry.activeRuntimes()).isEqualTo(1);
+        registry.close();
+    }
+
+    @Test
+    void reapIdleClosesIdleRuntimeAndLeavesNoGenerationResidue() {
+        FixedClock clock = new FixedClock(Instant.parse("2026-11-30T00:00:00Z"));
+        FakeKernelRuntimeFactory factory = new FakeKernelRuntimeFactory();
+        SessionKernelRegistry registry = new SessionKernelRegistry(factory, clock);
+        registry.prompt(prompt("s_1"));
+
+        clock.advance(Duration.ofMinutes(2));
+        int reaped = registry.reapIdle(clock.now().minus(Duration.ofMinutes(1)));
+
+        assertThat(reaped).isEqualTo(1);
+        assertThat(factory.lastStarted().shutDown()).isTrue();
+        assertThat(registry.activeRuntimes()).isZero();
+
+        registry.prompt(prompt("s_1"));
+        assertThat(factory.started()).hasSize(2);
+        registry.close();
+    }
+
+    @Test
+    void reapIdleDoesNotCloseBusyRuntime() throws Exception {
+        FixedClock clock = new FixedClock(Instant.parse("2026-11-30T00:00:00Z"));
+        AtomicReference<BlockingRuntime> created = new AtomicReference<>();
+        CountDownLatch createdLatch = new CountDownLatch(1);
+        SessionKernelRegistry registry = new SessionKernelRegistry(sessionId -> {
+            BlockingRuntime runtime = new BlockingRuntime();
+            created.set(runtime);
+            createdLatch.countDown();
+            return runtime;
+        }, clock);
+
+        CompletableFuture<Void> submitted = CompletableFuture.runAsync(
+                () -> registry.prompt(prompt("s_1")));
+        assertThat(createdLatch.await(2, TimeUnit.SECONDS)).isTrue();
+        BlockingRuntime runtime = created.get();
+        assertThat(runtime.awaitBusy()).isTrue();
+
+        clock.advance(Duration.ofMinutes(2));
+        assertThat(registry.reapIdle(clock.now().minus(Duration.ofMinutes(1)))).isZero();
+        assertThat(runtime.shutDown).isFalse();
+
+        runtime.release();
+        submitted.get(5, TimeUnit.SECONDS);
+        registry.close();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void reapIdleKeepsDesiredGenerationAndDropsRuntimeGeneration() throws Exception {
+        FixedClock clock = new FixedClock(Instant.parse("2026-11-30T00:00:00Z"));
+        FakeKernelRuntimeFactory factory = new FakeKernelRuntimeFactory();
+        SessionKernelRegistry registry = new SessionKernelRegistry(factory, clock);
+        try {
+            registry.prompt(prompt("s_1"));
+            registry.invalidate("s_1");
+            clock.advance(Duration.ofMinutes(2));
+
+            assertThat(registry.reapIdle(clock.now().minus(Duration.ofMinutes(1)))).isEqualTo(1);
+            assertThat(generations(registry, "desiredGenerations"))
+                    .containsEntry("s_1", 1L);
+            assertThat(generations(registry, "runtimeGenerations"))
+                    .doesNotContainKey("s_1");
+
+            registry.prompt(prompt("s_1"));
+            assertThat(generations(registry, "runtimeGenerations"))
+                    .containsEntry("s_1", 1L);
+        } finally {
+            registry.close();
+        }
+    }
+
+    @Test
+    void closeHonorsGlobalDeadlineAndForceClosesRemainingRuntimes() {
+        List<DeadlineRuntime> created = new ArrayList<>();
+        SessionKernelRegistry registry = new SessionKernelRegistry(sessionId -> {
+            DeadlineRuntime runtime = new DeadlineRuntime();
+            created.add(runtime);
+            return runtime;
+        });
+        try {
+            registry.prompt(prompt("s_1"));
+            registry.prompt(prompt("s_2"));
+
+            long start = System.nanoTime();
+            registry.close(Duration.ofMillis(100));
+            long elapsed = System.nanoTime() - start;
+
+            assertThat(elapsed).isLessThan(Duration.ofSeconds(1).toNanos());
+            assertThat(created).anySatisfy(runtime -> assertThat(runtime.forceClosed).isTrue());
+        } finally {
+            registry.close();
+        }
+    }
+
+    @Test
+    void stopSettlesInFlightTurnAsStopped() throws Exception {
+        AtomicReference<BlockingRuntime> created = new AtomicReference<>();
+        CountDownLatch createdLatch = new CountDownLatch(1);
+        SessionKernelRegistry registry = new SessionKernelRegistry(sessionId -> {
+            BlockingRuntime runtime = new BlockingRuntime();
+            created.set(runtime);
+            createdLatch.countDown();
+            return runtime;
+        });
+
+        CompletableFuture<TurnResult> finished = new CompletableFuture<>();
+        CompletableFuture<Void> submitted = CompletableFuture.runAsync(
+                () -> registry.prompt(prompt("s_1", finished)));
+        assertThat(createdLatch.await(2, TimeUnit.SECONDS)).isTrue();
+        BlockingRuntime runtime = created.get();
+        assertThat(runtime.awaitBusy()).isTrue();
+
+        registry.stop("s_1");
+
+        assertThat(finished.get(5, TimeUnit.SECONDS).status())
+                .isEqualTo(TurnResult.Status.STOPPED);
+        assertThat(runtime.stopped).isTrue();
+        assertThat(runtime.shutDown).isTrue();
+        assertThat(registry.activeRuntimes()).isZero();
+        submitted.get(5, TimeUnit.SECONDS);
+        registry.close();
+    }
+
+    @Test
     void closeShutsDownEveryRuntimeAndRejectsNewPrompts() {
         FakeKernelRuntimeFactory factory = new FakeKernelRuntimeFactory();
         SessionKernelRegistry registry = new SessionKernelRegistry(factory);
@@ -113,9 +269,148 @@ class SessionKernelRegistryTest {
                 .isInstanceOf(KernelSubmissionException.class);
     }
 
+    @SuppressWarnings("unchecked")
+    private static Map<String, Long> generations(
+            SessionKernelRegistry registry, String field) throws Exception {
+        Field declared = SessionKernelRegistry.class.getDeclaredField(field);
+        declared.setAccessible(true);
+        return (Map<String, Long>) declared.get(registry);
+    }
+
     private static KernelPort.Prompt prompt(String sessionId) {
         return new KernelPort.Prompt("t_1", sessionId, "main@p_1", "hello", result -> {
         });
+    }
+
+    private static KernelPort.Prompt prompt(
+            String sessionId, CompletableFuture<TurnResult> finished) {
+        return new KernelPort.Prompt("t_1", sessionId, "main@p_1", "hello", finished::complete);
+    }
+
+    /** 关闭时按传入 grace 睡眠；用于验证全局截止时间会强杀剩余 Runtime。 */
+    private static final class DeadlineRuntime implements KernelRuntime {
+
+        private boolean forceClosed;
+
+        @Override
+        public void begin(String runId, TurnObserver observer) {
+        }
+
+        @Override
+        public void prompt(KernelPort.Prompt prompt) {
+            prompt.observer().onFinished(new TurnResult(
+                    TurnResult.Status.FINISHED, "done", null, Usage.EMPTY));
+        }
+
+        @Override
+        public void compact(String sessionId) {
+        }
+
+        @Override
+        public void shutdown(String sessionId) {
+        }
+
+        @Override
+        public void shutdown(String sessionId, Duration grace) {
+            try {
+                Thread.sleep(grace.toMillis());
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        @Override
+        public void forceClose(String sessionId) {
+            forceClosed = true;
+        }
+
+        @Override
+        public void reset() {
+        }
+    }
+
+    /** begin 后阻塞在 prompt 里；用于验证 busy / stop / reap 的并发语义。 */
+    private static final class BlockingRuntime implements KernelRuntime {
+
+        private final CountDownLatch release = new CountDownLatch(1);
+        private final CountDownLatch busy = new CountDownLatch(1);
+        private final AtomicBoolean inFlight = new AtomicBoolean();
+        private volatile TurnObserver observer;
+        private volatile boolean shutDown;
+        private volatile boolean stopped;
+
+        boolean awaitBusy() throws InterruptedException {
+            return busy.await(2, TimeUnit.SECONDS);
+        }
+
+        void release() {
+            release.countDown();
+        }
+
+        @Override
+        public void begin(String runId, TurnObserver observer) {
+            if (!inFlight.compareAndSet(false, true)) {
+                throw new IllegalStateException("已有在途轮次");
+            }
+            this.observer = observer;
+            busy.countDown();
+        }
+
+        @Override
+        public void prompt(KernelPort.Prompt prompt) {
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            TurnObserver current = observer;
+            observer = null;
+            inFlight.set(false);
+            if (current != null) {
+                current.onFinished(new TurnResult(
+                        TurnResult.Status.FINISHED, "done", null, Usage.EMPTY));
+            }
+        }
+
+        @Override
+        public void compact(String sessionId) {
+        }
+
+        @Override
+        public void shutdown(String sessionId) {
+            TurnObserver current = observer;
+            observer = null;
+            inFlight.set(false);
+            shutDown = true;
+            release.countDown();
+            if (current != null) {
+                current.onFinished(TurnResult.failed("shutdown"));
+            }
+        }
+
+        @Override
+        public void stop(String sessionId) {
+            TurnObserver current = observer;
+            observer = null;
+            inFlight.set(false);
+            stopped = true;
+            shutDown = true;
+            release.countDown();
+            if (current != null) {
+                current.onFinished(new TurnResult(
+                        TurnResult.Status.STOPPED, "", "stopped", Usage.EMPTY));
+            }
+        }
+
+        @Override
+        public void reset() {
+            inFlight.set(false);
+        }
+
+        @Override
+        public boolean isBusy() {
+            return inFlight.get();
+        }
     }
 
     private static final class FailingRuntime implements KernelRuntime {

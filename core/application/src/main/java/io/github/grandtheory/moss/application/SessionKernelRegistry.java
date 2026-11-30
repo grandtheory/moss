@@ -1,5 +1,8 @@
 package io.github.grandtheory.moss.application;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -7,10 +10,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.github.grandtheory.moss.application.port.Clock;
 import io.github.grandtheory.moss.application.port.KernelInvalidation;
 import io.github.grandtheory.moss.application.port.KernelPort;
 import io.github.grandtheory.moss.application.port.KernelRuntime;
 import io.github.grandtheory.moss.application.port.KernelRuntimeFactory;
+import io.github.grandtheory.moss.application.port.TurnObserver;
+import io.github.grandtheory.moss.application.port.TurnResult;
 
 /**
  * 会话级 Runtime 注册表：一个 Moss 会话一个 {@link KernelRuntime}。
@@ -23,20 +29,41 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
     private static final Logger log = LoggerFactory.getLogger(SessionKernelRegistry.class);
 
     private final KernelRuntimeFactory factory;
+    private final Clock clock;
     private final Map<String, KernelRuntime> runtimes = new ConcurrentHashMap<>();
     private final Map<String, Long> desiredGenerations = new ConcurrentHashMap<>();
     private final Map<String, Long> runtimeGenerations = new ConcurrentHashMap<>();
+    private final Map<String, Instant> lastUsed = new ConcurrentHashMap<>();
     /** 每个 session 的启动/占用串行化；一轮真正执行时不持有。 */
     private final Map<String, Object> admissionLocks = new ConcurrentHashMap<>();
     private final AtomicBoolean closed = new AtomicBoolean();
 
     public SessionKernelRegistry(KernelRuntimeFactory factory) {
+        this(factory, Clock.system());
+    }
+
+    public SessionKernelRegistry(KernelRuntimeFactory factory, Clock clock) {
         this.factory = factory;
+        this.clock = clock;
     }
 
     @Override
     public void prompt(Prompt prompt) {
         String sessionId = prompt.sessionId();
+        AtomicBoolean stopped = new AtomicBoolean();
+        TurnObserver delegate = prompt.observer();
+        TurnObserver tracked = result -> {
+            // stop/shutdown 先摘 runtime、再收口；迟到的终态不能把 lastUsed 写回来。
+            if (runtimes.containsKey(sessionId)) {
+                lastUsed.put(sessionId, clock.now());
+            }
+            if (result.status() == TurnResult.Status.STOPPED) {
+                stopped.set(true);
+            }
+            log.info("turn finished session={} run={} status={}",
+                    sessionId, prompt.runId(), result.status());
+            delegate.onFinished(result);
+        };
         KernelRuntime runtime;
         // 启动、generation 判定与 begin 串行化；一轮真正执行时不持有锁。
         synchronized (lockFor(sessionId)) {
@@ -67,11 +94,13 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
             } else {
                 startedForDesired = true;
             }
+            boolean[] created = {false};
             try {
                 runtime = runtimes.computeIfAbsent(sessionId, id -> {
                     if (closed.get()) {
                         throw new IllegalStateException("Runtime registry is closed");
                     }
+                    created[0] = true;
                     return factory.start(id);
                 });
             } catch (RuntimeException failure) {
@@ -81,12 +110,17 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
                 throw new KernelSubmissionException("启动 Runtime 失败", failure);
             }
             if (closed.get()) {
-                closeRuntime(sessionId, runtime);
+                // close() 可能已经扫过 map；只强杀本次刚启动的进程，避免误伤复用的在途 Runtime。
+                if (created[0] && runtimes.remove(sessionId, runtime)) {
+                    runtimeGenerations.remove(sessionId);
+                    lastUsed.remove(sessionId);
+                    forceCloseRuntime(sessionId, runtime);
+                }
                 throw new KernelSubmissionException("Runtime registry is closed",
                         new IllegalStateException("closed"));
             }
             try {
-                runtime.begin(prompt.runId(), prompt.observer());
+                runtime.begin(prompt.runId(), tracked);
             } catch (RuntimeException failure) {
                 if (failure instanceof IllegalStateException) {
                     // begin 因并发占用失败：在途轮次还在跑，不能关闭它的 runtime。
@@ -96,6 +130,8 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
                 closeRuntime(sessionId, runtime);
                 throw new KernelSubmissionException("占用 Runtime 失败", failure);
             }
+            lastUsed.put(sessionId, clock.now());
+            log.info("turn submitted session={} run={}", sessionId, prompt.runId());
             // 只有真正占用成功且 Runtime 已对应 desired 才登记；
             // busy 失败或“保留旧 Runtime”都不能覆盖在途轮次的记录。
             if (startedForDesired) {
@@ -105,6 +141,11 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
         try {
             runtime.prompt(prompt);
         } catch (RuntimeException failure) {
+            // stop 可能在 begin 之后、提交之前收口；此时结果已经交给调用方，
+            // 不能再用提交错误覆盖 STOPPED。崩溃/失败仍按原有语义上抛。
+            if (stopped.get()) {
+                return;
+            }
             // 半轮状态不能留给下一条消息；死掉的 runtime 也不要继续复用。
             try {
                 runtime.reset();
@@ -141,11 +182,84 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
         KernelRuntime runtime = runtimes.remove(sessionId);
         runtimeGenerations.remove(sessionId);
         desiredGenerations.remove(sessionId);
+        lastUsed.remove(sessionId);
         // admission lock 不在这里移除：持锁的 prompt 还在启动时换掉锁对象，
         // 会让新 prompt 与它并行进入同一 session；只在 close() 统一清理。
         if (runtime != null) {
             shutdownRuntime(sessionId, runtime);
         }
+    }
+
+    /**
+     * 显式停止：摘除 runtime 与 generation，再让 runtime 把在途轮次收口为 STOPPED。
+     *
+     * <p>不结束 Session；下一轮仍用同一 sessionId 启动新 Runtime 并 resume。
+     */
+    @Override
+    public void stop(String sessionId) {
+        if (closed.get()) {
+            return;
+        }
+        KernelRuntime runtime;
+        synchronized (lockFor(sessionId)) {
+            runtime = runtimes.remove(sessionId);
+            runtimeGenerations.remove(sessionId);
+            desiredGenerations.remove(sessionId);
+            lastUsed.remove(sessionId);
+        }
+        if (runtime != null) {
+            log.info("runtime stopped session={}", sessionId);
+            stopRuntime(sessionId, runtime);
+        }
+    }
+
+    /**
+     * 关闭空闲超过 {@code cutoff} 的 Runtime；返回关闭数。
+     *
+     * <p>只回收空闲进程，不结束 Session，也不清 desired generation：
+     * idle 不是显式停止，之前未生效的模型变更下一次仍要生效。
+     */
+    public int reapIdle(Instant cutoff) {
+        if (closed.get()) {
+            return 0;
+        }
+        int reaped = 0;
+        for (String sessionId : List.copyOf(runtimes.keySet())) {
+            KernelRuntime toClose = null;
+            synchronized (lockFor(sessionId)) {
+                if (closed.get()) {
+                    break;
+                }
+                KernelRuntime runtime = runtimes.get(sessionId);
+                if (runtime == null) {
+                    continue;
+                }
+                Instant last = lastUsed.getOrDefault(sessionId, Instant.MIN);
+                if (last.isAfter(cutoff)) {
+                    continue;
+                }
+                if (runtime.isAlive() && runtime.isBusy()) {
+                    continue;
+                }
+                if (runtimes.remove(sessionId, runtime)) {
+                    runtimeGenerations.remove(sessionId);
+                    lastUsed.remove(sessionId);
+                    toClose = runtime;
+                }
+            }
+            // 进程收尾可能阻塞；锁内只摘除，避免卡住同 Session 的新 submit。
+            if (toClose != null) {
+                reaped++;
+                log.info("runtime reaped session={}", sessionId);
+                shutdownRuntime(sessionId, toClose);
+            }
+        }
+        return reaped;
+    }
+
+    /** 当前注册的 Runtime 数，供 health 使用。 */
+    public int activeRuntimes() {
+        return runtimes.size();
     }
 
     @Override
@@ -156,6 +270,8 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
     /** 只关闭仍是这个实例的 runtime，避免误关同 key 上被重新创建的实例。 */
     private void closeRuntime(String sessionId, KernelRuntime expected) {
         if (runtimes.remove(sessionId, expected)) {
+            runtimeGenerations.remove(sessionId);
+            lastUsed.remove(sessionId);
             shutdownRuntime(sessionId, expected);
         }
     }
@@ -168,9 +284,48 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
         }
     }
 
-    /** 关闭注册表；之后不能再启动新 Runtime。 */
+    private void shutdownRuntime(String sessionId, KernelRuntime runtime, Duration grace) {
+        try {
+            runtime.shutdown(sessionId, grace);
+        } catch (RuntimeException failure) {
+            log.warn("shutdown {} failed within grace: {}", sessionId, failure.getMessage());
+            forceCloseRuntime(sessionId, runtime);
+        }
+    }
+
+    private void forceCloseRuntime(String sessionId, KernelRuntime runtime) {
+        try {
+            runtime.forceClose(sessionId);
+        } catch (RuntimeException failure) {
+            log.warn("force close {} failed: {}", sessionId, failure.getMessage());
+        }
+    }
+
+    private void stopRuntime(String sessionId, KernelRuntime runtime) {
+        try {
+            runtime.stop(sessionId);
+        } catch (RuntimeException failure) {
+            log.warn("stop {} failed: {}", sessionId, failure.getMessage());
+            shutdownRuntime(sessionId, runtime);
+        }
+    }
+
+    /** 关闭注册表；默认给 10s 让 Runtime 收尾。 */
     public void close() {
+        close(Duration.ofSeconds(10));
+    }
+
+    /**
+     * 在全局截止时间内关闭注册表；之后不能再启动新 Runtime。
+     *
+     * <p>剩余时间用完的 Runtime 直接强杀，避免多个卡住的进程把停机拖过宽限期。
+     */
+    public void close(Duration grace) {
+        if (grace == null || grace.isNegative()) {
+            throw new IllegalArgumentException("grace 不能为负数");
+        }
         closed.set(true);
+        long deadline = System.nanoTime() + grace.toNanos();
         while (true) {
             Map.Entry<String, KernelRuntime> entry =
                     runtimes.entrySet().stream().findAny().orElse(null);
@@ -179,11 +334,18 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
             }
             // 按实例条件删除：close 与在途 start 交错时，不能误删刚换上的新 runtime。
             if (runtimes.remove(entry.getKey(), entry.getValue())) {
-                shutdownRuntime(entry.getKey(), entry.getValue());
+                long remaining = deadline - System.nanoTime();
+                if (remaining > 0) {
+                    shutdownRuntime(entry.getKey(), entry.getValue(),
+                            Duration.ofNanos(remaining));
+                } else {
+                    forceCloseRuntime(entry.getKey(), entry.getValue());
+                }
             }
         }
         runtimeGenerations.clear();
         desiredGenerations.clear();
+        lastUsed.clear();
         admissionLocks.clear();
     }
 }
