@@ -6,16 +6,22 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.grandtheory.moss.adapter.dsh.DshProcessLauncher;
 import io.github.grandtheory.moss.adapter.dsh.DshRuntime;
 import io.github.grandtheory.moss.adapter.dsh.DshRuntimeFactory;
 import io.github.grandtheory.moss.adapter.dsh.DshSettings;
+import io.github.grandtheory.moss.adapter.dsh.SameUserLauncher;
+import io.github.grandtheory.moss.adapter.filesystem.PosixWorkspaceFiles;
 import io.github.grandtheory.moss.application.port.KernelRuntime;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
@@ -29,7 +35,7 @@ class DshRuntimeFactoryTest {
 
     @Test
     void writesSessionAndStoragePatchAndStarts() throws Exception {
-        DshRuntimeFactory factory = new DshRuntimeFactory(overrideSettings("happy"), lookup());
+        DshRuntimeFactory factory = factory(overrideSettings("happy"));
         KernelRuntime runtime = factory.start("s_1");
         try {
             String patch = Files.readString(location().patchFile());
@@ -41,6 +47,31 @@ class DshRuntimeFactoryTest {
             // 重复启动不破坏 patch（内容固定、原子替换）。
             factory.start("s_1").shutdown("s_1");
             assertThat(Files.readString(location().patchFile())).isEqualTo(patch);
+        } finally {
+            runtime.shutdown("s_1");
+        }
+    }
+
+    @Test
+    void passesPrincipalUidAndProvisionsBeforeLaunch() throws Exception {
+        DshSettings settings = overrideSettings("happy");
+        AtomicBoolean provisioned = new AtomicBoolean();
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(
+                tempDir.toAbsolutePath(), settings.baseHome(), false);
+        RecordingLauncher launcher = new RecordingLauncher(provisioned);
+        DshRuntimeFactory factory = new DshRuntimeFactory(
+                settings, lookup(), location -> {
+                    files.provision(location);
+                    provisioned.set(true);
+                }, launcher);
+
+        KernelRuntime runtime = factory.start("s_1");
+        try {
+            assertThat(launcher.osUid).isEqualTo(30000);
+            assertThat(launcher.provisionedAtStart).isTrue();
+            assertThat(PosixFilePermissions.toString(
+                    Files.getPosixFilePermissions(location().patchFile())))
+                    .isEqualTo("rw-r--r--");
         } finally {
             runtime.shutdown("s_1");
         }
@@ -135,7 +166,11 @@ class DshRuntimeFactoryTest {
     }
 
     private DshRuntimeFactory factory(DshSettings settings) {
-        return new DshRuntimeFactory(settings, lookup());
+        return new DshRuntimeFactory(
+                settings, lookup(),
+                new PosixWorkspaceFiles(
+                        tempDir.toAbsolutePath(), settings.baseHome(), false),
+                new SameUserLauncher());
     }
 
     private DshSettings defaultSettings(Path baseHome, String profile) {
@@ -160,13 +195,33 @@ class DshRuntimeFactoryTest {
         return sessionId -> Optional.of(location());
     }
 
+    private static final class RecordingLauncher implements DshProcessLauncher {
+        private final AtomicBoolean provisioned;
+        private int osUid;
+        private boolean provisionedAtStart;
+
+        private RecordingLauncher(AtomicBoolean provisioned) {
+            this.provisioned = provisioned;
+        }
+
+        @Override
+        public Process start(List<String> command, Path cwd,
+                              Map<String, String> environment, int osUid) throws java.io.IOException {
+            this.osUid = osUid;
+            this.provisionedAtStart = provisioned.get();
+            return new SameUserLauncher().start(command, cwd, environment, osUid);
+        }
+    }
+
     private RuntimeLocation location() {
         Path root = tempDir.resolve("tenants/t_default/principals/p_1").toAbsolutePath();
         return new RuntimeLocation(
-                "t_default", "p_1", "ws_p_1",
+                "t_default", "p_1", "ws_p_1", 30000, root,
                 root.resolve("workspace"),
                 root.resolve("sessions"),
                 root.resolve("tmp"),
+                root.resolve("home"),
+                root.resolve(".dsh-home"),
                 root.resolve("session-root.patch.yml"));
     }
 }

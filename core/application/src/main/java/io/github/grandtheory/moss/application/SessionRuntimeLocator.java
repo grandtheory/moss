@@ -65,10 +65,10 @@ public final class SessionRuntimeLocator implements RuntimeLocationLookup {
                                 .flatMap(workspace -> agents.find(scope.tenantId(), scope.agentId())
                                         .filter(Agent::active)
                                         .filter(agent -> agent.principalId().equals(scope.principalId()))
-                                        .map(agent -> location(scope, workspace)))));
+                                        .map(agent -> location(scope, workspace, principal)))));
     }
 
-    private RuntimeLocation location(SessionScope scope, Workspace workspace) {
+    private RuntimeLocation location(SessionScope scope, Workspace workspace, Principal principal) {
         Path root = storageRoot.resolve(workspace.relativePath()).normalize();
         if (!root.startsWith(storageRoot)) {
             throw new IllegalStateException("Workspace 路径越界: " + workspace.relativePath());
@@ -77,9 +77,13 @@ public final class SessionRuntimeLocator implements RuntimeLocationLookup {
                 scope.tenantId(),
                 scope.principalId(),
                 scope.workspaceId(),
+                principal.osUid(),
+                root,
                 root.resolve("workspace"),
                 root.resolve("sessions"),
                 root.resolve("tmp"),
+                root.resolve("home"),
+                root.resolve(".dsh-home"),
                 root.resolve("session-root.patch.yml"));
     }
 }

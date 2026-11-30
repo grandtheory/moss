@@ -4,7 +4,7 @@ Moss is a multi-tenant agent framework built on DSH (`@deepseek-ai/dsh`). This r
 
 ## Status
 
-**Bootstrap.** The headless core, the local DSH adapter and PostgreSQL persistence (v3) are in place. Per-Principal file isolation and channel adapters are next. This is not production-ready.
+**Bootstrap.** The headless core, the local DSH adapter, PostgreSQL persistence (v3) and per-Principal file isolation (v4, Linux/`setpriv`) are in place. Channel adapters are next. This is not production-ready.
 
 ## Layout
 
@@ -12,7 +12,7 @@ Moss is a multi-tenant agent framework built on DSH (`@deepseek-ai/dsh`). This r
 core/          framework kernel (Maven multi-module)
   domain/      pure model
   application/ use cases + ports
-  adapters/    DSH runtime and PostgreSQL persistence (implemented)
+  adapters/    DSH runtime, PostgreSQL persistence and POSIX filesystem (implemented)
   harness/     headless CLI + contract tests
 agents/        future: Agent definitions
 channels/      future: Feishu and other channels
@@ -38,7 +38,7 @@ Tenant
 - PostgreSQL is the authority for identity, ownership and session binding; permissions and audit are planned.
 - NAS stores Workspace files and DSH session bytes.
 - DSH is a replaceable execution kernel behind `KernelRuntimeFactory`; the local adapter is implemented in `core/adapters/dsh`.
-- Per-Principal UID is the **designed** hard boundary for file access; it is not implemented yet (see Status), and `bash` currently inherits the gateway UID.
+- Per-Principal UID is the file-access hard boundary (v4): Runtime starts via `setpriv` as the Principal UID, with 700 directories and a private `DSH_HOME`. `--file-isolation=off` exists only for local development and must not be treated as isolation.
 
 Read:
 

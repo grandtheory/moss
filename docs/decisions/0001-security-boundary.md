@@ -96,6 +96,8 @@ POST /moss/tools/authorize
 - 每个 Runtime 用独立进程组/session，Stop/超时/崩溃按进程组清理；
 - 至少设置 `RLIMIT_NPROC`、`RLIMIT_NOFILE`、`RLIMIT_AS`；有 cgroup 时再加内存/CPU 限制。
 
+> v4 只落地文件权限与私有 `HOME`/`TMPDIR`/`DSH_HOME`；独立进程组与 rlimits 属于运行沙箱单元，尚未实现。
+
 #### 3.4 NAS 前提
 
 - NAS 必须支持 UID 映射：`no_squash` 或预 chown；`root_squash` 下 root 进程会被压成 nobody，自己的目录也可能写不了；

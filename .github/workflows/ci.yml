@@ -66,3 +66,9 @@ jobs:
                   f"tests={tests} skipped={skipped}")
           print(f"PostgreSQL tests executed: {tests}")
           PY
+      - name: Prepare isolation probe classpath
+        run: >
+          mvn -B -q -f core/pom.xml -pl harness -am package dependency:copy-dependencies
+          -DoutputDirectory=target/probe-libs -DskipTests
+      - name: Verify per-Principal UID isolation
+        run: sudo env "PATH=$PATH" bash scripts/verify-file-isolation.sh

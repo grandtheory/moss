@@ -39,7 +39,8 @@ Tenant
 **关键区分**：PG 管 Session 的归属与元数据，不存 Session 正文；DSH JSONL 是执行态，不是审计真相；Turn 账本与事件的目标存储是 PG（尚未实现）。
 
 > 上表是**目标权威**。v3 已接入 PostgreSQL：身份、归属与会话绑定以 PG 为准；会话正文仍在
-> DSH JSONL。权限、账本、事件与每 Principal UID 的文件隔离仍未实现。
+> DSH JSONL。v4 已实现每 Principal UID 的文件隔离（Linux + `setpriv`，默认 required）；
+> 权限、账本与事件仍未实现。
 
 ## 3. 三层平面
 
@@ -67,9 +68,9 @@ TurnService
 
 ### 存储面
 
-- NAS 目标：`tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`storages/`、`tmp/`、私有 `.dsh-home/`；v2 只创建前四者（DSH 用共享 baseHome），UID/chown/mode 与私有 `.dsh-home` 由 v4 落地；
+- `tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`storages/`、`tmp/`、`home/`、私有 `.dsh-home/`；v4 创建并修正为 700、owner=`os_uid`（`principals/` 为 711），同时修正 v2/v3 遗留目录；
 - PG：身份、归属与会话绑定（v3 已实现）；权限、账本、事件后续补；
-- 文件隔离由每 Principal 一个 UID + 目录权限负责。
+- 文件隔离由每 Principal 一个 UID + 目录权限负责；Runtime 通过 `setpriv` 以 `os_uid` 启动。
 
 ## 4. 鉴权与隔离
 
@@ -83,14 +84,14 @@ TurnService
 
 `user_id`/`account_id` 只用于渠道认证。
 
-### 4.2 文件隔离（目标态，尚未实现）
+### 4.2 文件隔离（v4 已实现，Linux/required）
 
 - `principals/` 可穿越、不可列；每个 `p_A/` 及其子树只允许 `uid_A`；
 - DSH 以 `uid_A` 运行，不能继承网关 UID，不能是 root；
 - `bash` 访问 `p_B` 由内核返回 `EACCES`，网关不参与；
 - 具体 mode、owner、私有 `HOME`/`TMPDIR`/`DSH_HOME` 与 NAS 挂载前提见 [ADR 0001](../decisions/0001-security-boundary.md) §3。
 
-目标口径：这层保证文件层隔离，不保证网络、进程或资源隔离。**当前所有 Runtime 仍继承网关 UID，本节尚未落地**；验收前不能对外宣称隔离成立。
+目标口径：这层保证文件层隔离，不保证网络、进程或资源隔离。v4 默认 `--file-isolation=required`，无法 `chown`/`setpriv` 时拒绝启动；显式 `off` 只用于本地开发并打印警告。真实 DSH 在私有 `DSH_HOME` + 只读 profile 链接下的完整一轮仍待预发验证。
 
 ### 4.3 Tool Guard（目标契约，尚未实现）
 
@@ -153,14 +154,14 @@ domain ← application ← adapters
 ## 7. 路线
 
 1. Headless harness：创建 Principal/Workspace/Agent，跑一轮 DSH；
-2. 权限闭环：`principal_roles`、每 Principal UID、Tool Guard；
+2. 权限闭环：`principal_roles`、Tool Guard；每 Principal UID 已在 v4 落地；
 3. 生命周期：idle、stop、resume、lease；
 4. 渠道 adapter：飞书；
 5. 运行沙箱：按需、可共用。
 
 ## 8. 目标验收
 
-> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES`、Tool Guard、账本仍是后续交付的验收标准。
+> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES` 已由 v4 的 Linux/CI 探针覆盖；Tool Guard、账本与真实 DSH 在私有 `DSH_HOME` 下的完整一轮仍是后续验收。
 
 - 两个 Principal 的 Workspace / Agent / Session 互不可见；
 - A 的 `bash` 读写 B 的文件返回 `EACCES`；

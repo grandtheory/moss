@@ -51,9 +51,13 @@ class SessionRuntimeLocatorTest {
         RuntimeLocation location = locator().locate("s_1").orElseThrow();
 
         Path root = storageRoot.resolve("tenants/t_default/principals/p_1").toAbsolutePath();
+        assertThat(location.osUid()).isEqualTo(30000);
+        assertThat(location.principalRoot()).isEqualTo(root);
         assertThat(location.workspaceRoot()).isEqualTo(root.resolve("workspace"));
         assertThat(location.sessionsRoot()).isEqualTo(root.resolve("sessions"));
         assertThat(location.tmpRoot()).isEqualTo(root.resolve("tmp"));
+        assertThat(location.homeRoot()).isEqualTo(root.resolve("home"));
+        assertThat(location.dshHome()).isEqualTo(root.resolve(".dsh-home"));
         assertThat(location.patchFile()).isEqualTo(root.resolve("session-root.patch.yml"));
     }
 

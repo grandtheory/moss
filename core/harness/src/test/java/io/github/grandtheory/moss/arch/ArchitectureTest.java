@@ -47,13 +47,19 @@ class ArchitectureTest {
         noClasses()
                 .that().resideInAPackage("..adapter.dsh..")
                 .should().dependOnClassesThat()
-                .resideInAnyPackage("..adapter.postgres..", "..harness..")
+                .resideInAnyPackage("..adapter.postgres..", "..adapter.filesystem..", "..harness..")
                 .allowEmptyShould(true)
                 .check(CLASSES);
         noClasses()
                 .that().resideInAPackage("..adapter.postgres..")
                 .should().dependOnClassesThat()
-                .resideInAnyPackage("..adapter.dsh..", "..harness..")
+                .resideInAnyPackage("..adapter.dsh..", "..adapter.filesystem..", "..harness..")
+                .allowEmptyShould(true)
+                .check(CLASSES);
+        noClasses()
+                .that().resideInAPackage("..adapter.filesystem..")
+                .should().dependOnClassesThat()
+                .resideInAnyPackage("..adapter.dsh..", "..adapter.postgres..", "..harness..")
                 .allowEmptyShould(true)
                 .check(CLASSES);
     }

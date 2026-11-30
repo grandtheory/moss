@@ -12,16 +12,22 @@ import io.github.grandtheory.moss.application.port.KernelRuntime;
 import io.github.grandtheory.moss.application.port.KernelRuntimeFactory;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
+import io.github.grandtheory.moss.application.port.WorkspaceFiles;
 
-/** 本机 DSH 的启动策略：解析归属路径、建目录、写 patch、起子进程。 */
+/** 本机 DSH 的启动策略：解析归属路径、provision 文件边界、写 patch、起子进程。 */
 public final class DshRuntimeFactory implements KernelRuntimeFactory {
 
     private final DshSettings settings;
     private final RuntimeLocationLookup locations;
+    private final WorkspaceFiles workspaceFiles;
+    private final DshProcessLauncher launcher;
 
-    public DshRuntimeFactory(DshSettings settings, RuntimeLocationLookup locations) {
+    public DshRuntimeFactory(DshSettings settings, RuntimeLocationLookup locations,
+                             WorkspaceFiles workspaceFiles, DshProcessLauncher launcher) {
         this.settings = settings;
         this.locations = locations;
+        this.workspaceFiles = workspaceFiles;
+        this.launcher = launcher;
     }
 
     @Override
@@ -30,21 +36,25 @@ public final class DshRuntimeFactory implements KernelRuntimeFactory {
                 .orElseThrow(() -> new IllegalStateException(
                         "找不到 Runtime 路径（会话不存在或归属已停用）: " + sessionId));
         try {
-            // v2 只建目录；UID、mode、chown 属于 v4 的文件系统适配器。
-            Files.createDirectories(location.workspaceRoot());
-            Files.createDirectories(location.sessionsRoot());
-            Files.createDirectories(location.tmpRoot());
-            Files.createDirectories(location.sessionsRoot().getParent().resolve("storages"));
-            Files.createDirectories(location.patchFile().getParent());
+            workspaceFiles.provision(location);
             writeSessionPatch(location);
-            return new DshKernelRuntime(DshRuntime.start(settings, location, sessionId));
+            // patch 由网关写入；DSH 以 Principal UID 运行，必须能读。
+            Files.setPosixFilePermissions(
+                    location.patchFile(), java.nio.file.attribute.PosixFilePermissions
+                            .fromString("rw-r--r--"));
+            return new DshKernelRuntime(DshRuntime.start(settings, location, sessionId, launcher));
         } catch (IOException failure) {
-            throw new IllegalStateException("启动 DSH 失败: " + sessionId, failure);
+            String message = failure.getMessage() != null
+                    && failure.getMessage().contains("无法建立文件隔离")
+                    ? failure.getMessage()
+                    : "启动 DSH 失败: " + sessionId;
+            throw new IllegalStateException(message, failure);
         }
     }
 
     /**
-     * 覆盖 DSH 的 sessions root 与共享 KV 存储根；profile、provider 等沿用共享 DSH_HOME。
+     * 覆盖 DSH 的 sessions root 与共享 KV 存储根；profile 来自共享安装目录，
+     * 子进程 DSH_HOME 是 Principal 私有目录。
      * 行 id 对应 dsh-base / moss-poc；其它 profile 的行 id 不同，见技术设计的限制说明。
      * 内容固定，重复写幂等；原子替换避免并发启动读到半截文件。
      */

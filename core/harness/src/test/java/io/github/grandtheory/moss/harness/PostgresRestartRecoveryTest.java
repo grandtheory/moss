@@ -75,6 +75,7 @@ class PostgresRestartRecoveryTest extends PostgresTestSupport {
                 "--tenant", "t_restart",
                 "--account", "acct_restart",
                 "--storage-root", tempDir.toString(),
+                "--file-isolation", "off",
                 "--db-url", POSTGRES.getJdbcUrl(),
                 "--db-user", POSTGRES.getUsername(),
                 "--db-password", POSTGRES.getPassword()));

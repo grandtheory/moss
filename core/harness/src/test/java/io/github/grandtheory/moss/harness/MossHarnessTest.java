@@ -2,7 +2,11 @@ package io.github.grandtheory.moss.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -10,6 +14,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.grandtheory.moss.adapter.dsh.SameUserLauncher;
+import io.github.grandtheory.moss.adapter.dsh.SetprivLauncher;
+import io.github.grandtheory.moss.adapter.filesystem.PosixWorkspaceFiles;
 import io.github.grandtheory.moss.harness.fake.FakeDshMain;
 
 /** CLI 冒烟：账号进入、起假 DSH、跑一轮、退出码 0。 */
@@ -24,6 +31,7 @@ class MossHarnessTest {
                 "--account", "acct_1",
                 "--storage-root", tempDir.toString(),
                 "--dsh-command", fakeDshScript("happy"),
+                "--file-isolation", "off",
                 "hello"}, Map.of());
 
         assertThat(code).isZero();
@@ -35,6 +43,7 @@ class MossHarnessTest {
                 "--account", "acct_2",
                 "--storage-root", tempDir.toString(),
                 "--dsh-command", fakeDshScript("error"),
+                "--file-isolation", "off",
                 "hello"}, Map.of());
 
         assertThat(code).isNotZero();
@@ -46,9 +55,58 @@ class MossHarnessTest {
                 "--account", "acct_3",
                 "--storage-root", tempDir.toString(),
                 "--db-user", "moss",
+                "--file-isolation", "off",
                 "hello"}, Map.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("数据库配置不完整");
+    }
+
+    @Test
+    void offModePrintsWarning() throws Exception {
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        PrintStream original = System.err;
+        int code;
+        try {
+            System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+            code = MossHarness.run(new String[]{
+                    "--account", "acct_warn",
+                    "--storage-root", tempDir.toString(),
+                    "--dsh-command", fakeDshScript("happy"),
+                    "--file-isolation=off",
+                    "hello"}, Map.of());
+        } finally {
+            System.setErr(original);
+        }
+
+        assertThat(code).isZero();
+        assertThat(captured.toString(StandardCharsets.UTF_8)).contains("文件隔离已关闭");
+    }
+
+    @Test
+    void requiredModeSelectsSetprivAndOffModeStaysSameUser() {
+        assertThat(MossHarness.launcher(true)).isInstanceOf(SetprivLauncher.class);
+        assertThat(MossHarness.launcher(false)).isInstanceOf(SameUserLauncher.class);
+        assertThat(MossHarness.workspaceFiles(tempDir, tempDir, true))
+                .isInstanceOf(PosixWorkspaceFiles.class);
+    }
+
+    @Test
+    void requiredIsolationWithoutPrivilegesFailsClosed() throws Exception {
+        assumeTrue(((Number) Files.getAttribute(tempDir, "unix:uid")).intValue() != 0,
+                "root 下可以建立隔离，不适用本用例");
+
+        assertThatThrownBy(() -> MossHarness.run(new String[]{
+                "--account", "acct_isolation",
+                "--storage-root", tempDir.toString(),
+                "--dsh-command", fakeDshScript("happy"),
+                "hello"}, Map.of()))
+                .satisfies(failure -> {
+                    Throwable cause = failure;
+                    while (cause.getCause() != null) {
+                        cause = cause.getCause();
+                    }
+                    assertThat(cause.getMessage()).contains("无法建立文件隔离");
+                });
     }
 
     /** 用脚本而不是逗号分隔的 classpath，避免 CLI 参数切分依赖测试运行器。 */
