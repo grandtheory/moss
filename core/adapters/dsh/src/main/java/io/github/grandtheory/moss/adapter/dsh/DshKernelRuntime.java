@@ -1,5 +1,7 @@
 package io.github.grandtheory.moss.adapter.dsh;
 
+import java.time.Duration;
+
 import io.github.grandtheory.moss.application.port.KernelPort;
 import io.github.grandtheory.moss.application.port.KernelRuntime;
 import io.github.grandtheory.moss.application.port.TurnObserver;
@@ -36,6 +38,21 @@ public final class DshKernelRuntime implements KernelRuntime {
     @Override
     public void shutdown(String sessionId) {
         runtime.shutdown();
+    }
+
+    @Override
+    public void shutdown(String sessionId, Duration grace) {
+        runtime.shutdown(grace);
+    }
+
+    @Override
+    public void forceClose(String sessionId) {
+        runtime.forceClose();
+    }
+
+    @Override
+    public void stop(String sessionId) {
+        runtime.stop();
     }
 
     @Override

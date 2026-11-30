@@ -4,7 +4,7 @@ Moss is a multi-tenant agent framework built on DSH (`@deepseek-ai/dsh`). This r
 
 ## Status
 
-**Bootstrap.** The headless core, the local DSH adapter, PostgreSQL persistence (v3), per-Principal file isolation (v4, Linux/`setpriv`) and Agent configuration with Session-level model selection (v5, application services; no management entry yet) are in place. Real-DSH cross-model verification is still manual and has not been run. Channel adapters are next. This is not production-ready.
+**Bootstrap.** The headless core, the local DSH adapter, PostgreSQL persistence (v3), per-Principal file isolation (v4, Linux/`setpriv`), Agent configuration with Session-level model selection (v5, application services; no management entry yet) and the in-process host with `moss serve` (v6: idle reaping, explicit stop, graceful SIGTERM shutdown) are in place. Real-DSH cross-model verification is still manual and has not been run. Channel adapters are next. This is not production-ready.
 
 ## Layout
 
@@ -13,7 +13,7 @@ core/          framework kernel (Maven multi-module)
   domain/      pure model
   application/ use cases + ports
   adapters/    DSH runtime, PostgreSQL persistence and POSIX filesystem (implemented)
-  harness/     headless CLI + contract tests
+  harness/     headless CLI, long-running host, composition root, contract tests
 agents/        future: Agent definitions
 channels/      future: Feishu and other channels
 docs/          architecture, decisions, delivery units (start at docs/README.md)
@@ -40,6 +40,7 @@ Tenant
 - DSH is a replaceable execution kernel behind `KernelRuntimeFactory`; the local adapter is implemented in `core/adapters/dsh`.
 - Per-Principal UID is the file-access hard boundary (v4): Runtime starts via `setpriv` as the Principal UID, with 700 directories and a private `DSH_HOME`. `--file-isolation=off` exists only for local development and must not be treated as isolation.
 - Agent configuration (v5): each Agent stores a default model and persona; the provider catalog is a build-time read-only directory (adding a provider needs a release); Session model selection restarts the Runtime and resumes the same DSH session. There is no CLI/HTTP management entry yet.
+- Long-running host (v6): `MossAssembly` is the single composition root for `MossHarness` and `moss serve`; `MossServer` tracks in-flight turns, reaps idle Runtimes, and shuts down within a bounded grace period. DSH still owns session persistence/resume; Moss owns when the process starts and stops. `moss serve` listens on no port and has no control channel yet.
 
 Read:
 

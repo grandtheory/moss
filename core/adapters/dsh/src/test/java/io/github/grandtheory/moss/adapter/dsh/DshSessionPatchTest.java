@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
 
 import io.github.grandtheory.moss.application.port.AgentRuntimeConfig;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
@@ -70,6 +72,53 @@ class DshSessionPatchTest {
         String yaml = DshSessionPatch.render(location(), config, List.of(XIAOMI));
 
         assertThat(yaml).doesNotContain("reasoningEffort:");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void renderedPatchIsValidYaml() {
+        AgentRuntimeConfig config = config(
+                new ModelSelection("test-provider", "test-model", "high"),
+                "强调事实", "少客套");
+
+        String yaml = DshSessionPatch.render(
+                location(), config, List.of(XIAOMI, TEST_PROVIDER));
+
+        List<Map<String, Object>> rows = new Yaml().load(yaml);
+        assertThat(rows).extracting(row -> row.get("id")).containsExactly(
+                "session-persistence-jsonl",
+                "storage-json",
+                "llm-pi-ai",
+                "agent-default-model",
+                "system-prompt");
+
+        Map<String, Object> llm = find(rows, "llm-pi-ai");
+        Map<String, Object> llmConfig = (Map<String, Object>) llm.get("config");
+        Map<String, Object> providers = (Map<String, Object>) llmConfig.get("providers");
+        assertThat(providers).containsKeys("xiaomi", "test-provider");
+        Map<String, Object> testProvider = (Map<String, Object>) providers.get("test-provider");
+        assertThat(testProvider.get("apiKeyEnv")).isEqualTo("TEST_API_KEY");
+
+        Map<String, Object> defaults = find(rows, "agent-default-model");
+        Map<String, Object> defaultConfig = (Map<String, Object>) defaults.get("config");
+        assertThat(defaultConfig)
+                .containsEntry("provider", "test-provider")
+                .containsEntry("model", "test-model")
+                .containsEntry("reasoningEffort", "high");
+
+        Map<String, Object> prompt = find(rows, "system-prompt");
+        Map<String, Object> promptConfig = (Map<String, Object>) prompt.get("config");
+        assertThat(promptConfig)
+                .containsEntry("personaPrefix", "强调事实")
+                .containsEntry("personaSuffix", "少客套");
+    }
+
+    private static Map<String, Object> find(
+            List<Map<String, Object>> rows, String id) {
+        return rows.stream()
+                .filter(row -> id.equals(row.get("id")))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("missing patch row: " + id));
     }
 
     @Test

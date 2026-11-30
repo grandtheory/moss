@@ -1,5 +1,7 @@
 package io.github.grandtheory.moss.application.port;
 
+import java.time.Duration;
+
 /**
  * 应用层对执行内核的最小依赖：提交一轮、压缩、关闭。
  *
@@ -46,4 +48,28 @@ public interface KernelPort {
 
     /** 关闭该会话的 Runtime。 */
     void shutdown(String sessionId);
+
+    /**
+     * 在截止时间内关闭该会话的 Runtime；默认委托无时限版本。
+     *
+     * <p>宿主优雅停机用剩余宽限期调用；实现应在超时后强杀，不得无限等待。
+     */
+    default void shutdown(String sessionId, Duration grace) {
+        shutdown(sessionId);
+    }
+
+    /** 立即强杀该会话的 Runtime；默认委托 {@link #shutdown(String)}。 */
+    default void forceClose(String sessionId) {
+        shutdown(sessionId);
+    }
+
+    /**
+     * 用户显式停止：收口在途轮次为 STOPPED，再关闭 Runtime。
+     *
+     * <p>默认等同 {@link #shutdown(String)}，给不区分停止原因的测试替身；
+     * DSH 适配器覆写为“先收口 STOPPED，再关闭进程”。
+     */
+    default void stop(String sessionId) {
+        shutdown(sessionId);
+    }
 }

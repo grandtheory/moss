@@ -55,15 +55,18 @@ Tenant
 ### 执行面
 
 ```text
-TurnService
-  → KernelPort
-    → SessionKernelRegistry        sessionId → KernelRuntime
-      → KernelRuntimeFactory       启动策略
-        → DshRuntimeFactory        本机 DSH（adapters/dsh）
-        → SandboxRuntimeFactory    后续，可选、可共用
+MossServer / MossHarness（harness 宿主）
+  → TurnGateway
+    → TurnService
+      → KernelPort
+        → SessionKernelRegistry        sessionId → KernelRuntime
+          → KernelRuntimeFactory       启动策略
+            → DshRuntimeFactory        本机 DSH（adapters/dsh）
+            → SandboxRuntimeFactory    后续，可选、可共用
 ```
 
-- `SessionKernelRegistry` 只做注册、复用、关闭；
+- `TurnGateway` 负责身份进入、一轮、stop/endSession；`MossServer` 负责在途计数、idle 回收与优雅停机；
+- `SessionKernelRegistry` 做注册、复用、关闭、idle/stop 生命周期；不自己起调度线程；
 - `KernelRuntimeFactory` 决定本机进程、沙箱或远程 Runtime；
 - 启动前 `AgentRuntimeLookup` 解析 Agent 默认模型 + Session 选择，`ModelProviderCatalog` 提供构建期内置只读 Provider 目录；
 - Runtime 的 cwd 与 `--patch` 只决定默认路径，不是访问控制。
@@ -139,7 +142,7 @@ DSH tools/pre-execute
 - 没有 AgentDefinition 行时回退到部署默认模型 + 空 persona；
 - Session 换模型只写“用户意图”并递增 Runtime generation；在途轮次继续用旧 Runtime，下一次能开始的 prompt 才关闭旧进程（在途期间提交的并发 prompt 按 busy 拒绝），新进程用新模型 `initialize` 后 `session/resume` 同一 Session；
 - DSH SDK 没有 `selectModel`，K1 用重启 + resume，换模型有一次进程重启延迟；
-- 验证状态：应用层与脚本化 DSH 已通过，PG 用例以 CI 为准，真实 DSH 跨模型验证（T9）尚未执行。
+- 验证状态：应用层与脚本化 DSH 已通过，PG 用例以 CI 为准，真实 DSH 跨模型验证（v5 T9）尚未执行。
 
 ## 5. 模块边界
 
@@ -149,7 +152,7 @@ application/       use cases + ports
 adapters/
   dsh/             DSH runtime
   postgres/        JDBC persistence
-harness/           headless CLI + contract tests
+harness/           宿主/一次性 CLI + contract tests
 ```
 
 依赖方向：
@@ -174,7 +177,7 @@ domain ← application ← adapters
 
 1. Headless harness：创建 Principal/Workspace/Agent，跑一轮 DSH；
 2. 权限闭环：`principal_roles`、Tool Guard；每 Principal UID 已在 v4 落地；
-3. 生命周期：idle、stop、resume、lease；
+3. 生命周期：idle、stop、resume 已在 v6 落地；lease 留给 K4 后续；
 4. 渠道 adapter：飞书；
 5. 运行沙箱：按需、可共用。
 
@@ -182,11 +185,11 @@ domain ← application ← adapters
 
 | 编号 | 交付单元 |
 |---|---|
-| K1 | Agent 配置、Provider 目录与 Session 模型选择（v5，本单元） |
+| K1 | Agent 配置、Provider 目录与 Session 模型选择（v5） |
 | K2 | 工具面与 DSH profile/bundle |
 | K3 | 工具治理：白名单、审批、审计 |
-| K4 | 生命周期：idle、stop、resume、lease |
-| K5 | 运行入口与管理面（CLI/HTTP/桌面） |
+| K4 | 生命周期：idle、stop、resume、lease（v6 已交付前三项；lease 后续） |
+| K5 | 运行入口与管理面（CLI/HTTP/桌面；v6 已交付进程内宿主/CLI，远程入口 v7） |
 
 ## 8. 目标验收
 

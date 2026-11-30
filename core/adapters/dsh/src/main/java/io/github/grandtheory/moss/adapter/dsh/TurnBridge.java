@@ -61,6 +61,22 @@ public final class TurnBridge {
         }
     }
 
+    /** 用户显式停止：把在途轮次收口为 STOPPED；之后的迟到事件被忽略。 */
+    public synchronized void stop(String reason) {
+        TurnObserver current = observer;
+        if (current == null) {
+            return;
+        }
+        TurnResult result = new TurnResult(
+                TurnResult.Status.STOPPED, text.toString(), reason, usage());
+        clear();
+        try {
+            current.onFinished(result);
+        } catch (RuntimeException failure) {
+            log.warn("turn observer failed on stop: {}", failure.getMessage());
+        }
+    }
+
     /** 原始 {@code session.event}；只消费一轮需要的类型。 */
     public synchronized void onEvent(JsonNode event) {
         if (observer == null) {
@@ -146,9 +162,13 @@ public final class TurnBridge {
                     ? "DSH turn ended: " + (kind.isBlank() ? "unknown" : kind) : message;
         }
         TurnResult result = new TurnResult(
-                status, text.toString(), error, new Usage(inputTokens, outputTokens));
+                status, text.toString(), error, usage());
         clear();
         current.onFinished(result);
+    }
+
+    private Usage usage() {
+        return new Usage(inputTokens, outputTokens);
     }
 
     /** 真实 DSH 0.2.3 把原因放在 {@code reason.error.message}；兼容旧的 {@code reason.message}。 */

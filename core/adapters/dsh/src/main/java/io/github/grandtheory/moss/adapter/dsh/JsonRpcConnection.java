@@ -61,6 +61,7 @@ public final class JsonRpcConnection implements AutoCloseable {
 
     private final ObjectMapper mapper;
     private final Handler handler;
+    private final OutputStream out;
     private final BufferedWriter writer;
     private final BufferedReader reader;
     private final Thread readerThread;
@@ -72,6 +73,7 @@ public final class JsonRpcConnection implements AutoCloseable {
     public JsonRpcConnection(InputStream in, OutputStream out, ObjectMapper mapper, Handler handler) {
         this.mapper = mapper;
         this.handler = handler;
+        this.out = out;
         this.writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
         this.reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         this.readerThread = Thread.ofVirtual().name("dsh-jsonrpc-reader").start(this::readLoop);
@@ -244,13 +246,15 @@ public final class JsonRpcConnection implements AutoCloseable {
     }
 
     @Override
-    public synchronized void close() {
+    public void close() {
         if (closed.getAndSet(true)) {
             return;
         }
         failPending();
         try {
-            writer.close();
+            // 关底层流而不是 BufferedWriter.close()：后者会先 flush，
+            // 子进程不读 stdin 时会把停机线程卡在写锁上。停机路径宁可丢缓冲。
+            out.close();
         } catch (IOException ignored) {
             // 进程可能已经退出
         }

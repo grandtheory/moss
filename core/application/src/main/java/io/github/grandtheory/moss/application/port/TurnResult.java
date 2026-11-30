@@ -7,7 +7,9 @@ public record TurnResult(Status status, String finalText, String error, Usage us
         FINISHED,
         ABORTED,
         INTERRUPTED,
-        FAILED
+        FAILED,
+        /** 用户显式停止；与内核失败/中断区分。 */
+        STOPPED
     }
 
     public TurnResult {

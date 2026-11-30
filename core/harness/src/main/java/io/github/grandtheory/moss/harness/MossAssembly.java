@@ -1,0 +1,246 @@
+package io.github.grandtheory.moss.harness;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+
+import io.github.grandtheory.moss.adapter.dsh.DshProcessLauncher;
+import io.github.grandtheory.moss.adapter.dsh.DshRuntimeFactory;
+import io.github.grandtheory.moss.adapter.dsh.DshSettings;
+import io.github.grandtheory.moss.adapter.dsh.SameUserLauncher;
+import io.github.grandtheory.moss.adapter.dsh.SetprivLauncher;
+import io.github.grandtheory.moss.adapter.filesystem.PosixWorkspaceFiles;
+import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcAgentDefinitionCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcSessionModelSelectionStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
+import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
+import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
+import io.github.grandtheory.moss.application.AgentCatalogService;
+import io.github.grandtheory.moss.application.AgentDefaults;
+import io.github.grandtheory.moss.application.AgentDefinitionService;
+import io.github.grandtheory.moss.application.PrincipalService;
+import io.github.grandtheory.moss.application.SessionAgentRuntimeLookup;
+import io.github.grandtheory.moss.application.SessionKernelRegistry;
+import io.github.grandtheory.moss.application.SessionRuntimeLocator;
+import io.github.grandtheory.moss.application.SessionService;
+import io.github.grandtheory.moss.application.TenancyService;
+import io.github.grandtheory.moss.application.TurnGateway;
+import io.github.grandtheory.moss.application.TurnService;
+import io.github.grandtheory.moss.application.WorkspaceService;
+import io.github.grandtheory.moss.application.port.AgentCatalog;
+import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
+import io.github.grandtheory.moss.application.port.Clock;
+import io.github.grandtheory.moss.application.port.ModelProviderCatalog;
+import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
+import io.github.grandtheory.moss.application.port.SessionStore;
+import io.github.grandtheory.moss.application.port.TenantStore;
+import io.github.grandtheory.moss.application.port.TransactionRunner;
+import io.github.grandtheory.moss.application.port.UidAllocator;
+import io.github.grandtheory.moss.application.port.WorkspaceFiles;
+import io.github.grandtheory.moss.application.port.WorkspaceStore;
+import io.github.grandtheory.moss.domain.ModelSelection;
+import io.github.grandtheory.moss.domain.Tenant;
+import io.github.grandtheory.moss.domain.TenantStatus;
+import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
+import io.github.grandtheory.moss.harness.memory.InMemoryAgentDefinitionCatalog;
+import io.github.grandtheory.moss.harness.memory.InMemoryPrincipalStore;
+import io.github.grandtheory.moss.harness.memory.InMemorySessionModelSelectionStore;
+import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryTenantStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryWorkspaceStore;
+import io.github.grandtheory.moss.harness.memory.ImmediateTransactions;
+
+/**
+ * 唯一装配点：一次性 CLI 与长驻宿主共用同一套 stores、服务与 Runtime 注册表。
+ *
+ * <p>打开即确保租户存在；PG 模式由本类持有 {@link PostgresDatabase}，关闭顺序固定为
+ * “先停 Runtime，再关连接池”。
+ */
+public final class MossAssembly implements AutoCloseable {
+
+    private final MossConfig config;
+    private final MossServer server;
+    private final SessionKernelRegistry registry;
+    private final IdleRuntimeReaper reaper;
+    private final AgentDefinitionCatalog definitions;
+    private final PostgresDatabase database;
+    private boolean closed;
+
+    private MossAssembly(MossConfig config, MossServer server,
+                         SessionKernelRegistry registry, IdleRuntimeReaper reaper,
+                         AgentDefinitionCatalog definitions, PostgresDatabase database) {
+        this.config = config;
+        this.server = server;
+        this.registry = registry;
+        this.reaper = reaper;
+        this.definitions = definitions;
+        this.database = database;
+    }
+
+    public static MossAssembly open(MossConfig config) {
+        PostgresDatabase openedDatabase = null;
+        try {
+            TenantStore tenantStore;
+            PrincipalStore principalStore;
+            WorkspaceStore workspaceStore;
+            AgentCatalog agentStore;
+            AgentDefinitionCatalog definitionStore;
+            SessionStore sessionStore;
+            SessionModelSelectionStore modelSelectionStore;
+            UidAllocator uidAllocator;
+            TransactionRunner transactions;
+            if (config.database() != null) {
+                openedDatabase = PostgresDatabase.open(config.database());
+                var connections = openedDatabase.connections();
+                tenantStore = new JdbcTenantStore(connections);
+                principalStore = new JdbcPrincipalStore(connections);
+                workspaceStore = new JdbcWorkspaceStore(connections);
+                agentStore = new JdbcAgentCatalog(connections);
+                definitionStore = new JdbcAgentDefinitionCatalog(connections);
+                sessionStore = new JdbcSessionStore(connections);
+                modelSelectionStore = new JdbcSessionModelSelectionStore(connections);
+                uidAllocator = new JdbcUidAllocator(connections);
+                transactions = openedDatabase.transactions();
+            } else {
+                tenantStore = new InMemoryTenantStore();
+                principalStore = new InMemoryPrincipalStore();
+                workspaceStore = new InMemoryWorkspaceStore();
+                agentStore = new InMemoryAgentCatalog();
+                definitionStore = new InMemoryAgentDefinitionCatalog(agentStore);
+                sessionStore = new InMemorySessionStore();
+                modelSelectionStore = new InMemorySessionModelSelectionStore(sessionStore);
+                uidAllocator = new AtomicUidAllocator(30000);
+                transactions = new ImmediateTransactions();
+            }
+            tenantStore.ensure(new Tenant(
+                    config.tenantId(), config.tenantName(), TenantStatus.ACTIVE));
+            UuidIdGenerator ids = new UuidIdGenerator();
+
+            PrincipalService principalService =
+                    new PrincipalService(principalStore, ids, uidAllocator);
+            WorkspaceService workspaceService = new WorkspaceService(workspaceStore);
+            AgentCatalogService agentService = new AgentCatalogService(agentStore);
+            SessionService sessionService = new SessionService(sessionStore, ids, Clock.system());
+            TenancyService tenancy = new TenancyService(
+                    tenantStore, principalService, workspaceService, agentService, sessionService,
+                    transactions);
+
+            SessionRuntimeLocator locator = new SessionRuntimeLocator(
+                    sessionStore, tenantStore, principalStore, workspaceStore, agentStore,
+                    config.storageRoot());
+            DshSettings settings = config.dsh();
+            ModelProviderCatalog providers = providerCatalog(settings);
+            AgentDefaults agentDefaults = new AgentDefaults(
+                    new ModelSelection(settings.provider(), settings.model(), null));
+            AgentDefinitionService definitions = new AgentDefinitionService(
+                    definitionStore, providers, agentDefaults);
+            SessionAgentRuntimeLookup runtimeLookup = new SessionAgentRuntimeLookup(
+                    sessionStore, definitions, modelSelectionStore, providers);
+            WorkspaceFiles workspaceFiles = workspaceFiles(
+                    config.storageRoot(), settings.baseHome(), config.enforceIsolation());
+            DshProcessLauncher launcher = launcher(config.enforceIsolation());
+            SessionKernelRegistry registry = new SessionKernelRegistry(
+                    new DshRuntimeFactory(settings, locator, runtimeLookup, providers,
+                            workspaceFiles, launcher),
+                    Clock.system());
+            TurnService turns = new TurnService(registry, ids, Duration.ofMinutes(10));
+            TurnGateway gateway = new TurnGateway(tenancy, turns, sessionService, registry);
+            IdleRuntimeReaper reaper = new IdleRuntimeReaper(
+                    registry, config.idleTimeout(), config.reapInterval(), Clock.system());
+
+            PostgresDatabase healthDatabase = openedDatabase;
+            BooleanSupplier storesHealthy = healthDatabase == null
+                    ? () -> true
+                    : () -> probe(healthDatabase);
+            MossServer server = new MossServer(
+                    tenancy, gateway, registry, reaper, storesHealthy, config.shutdownGrace());
+            return new MossAssembly(
+                    config, server, registry, reaper, definitionStore, openedDatabase);
+        } catch (RuntimeException | Error failure) {
+            if (openedDatabase != null) {
+                openedDatabase.close();
+            }
+            throw failure;
+        }
+    }
+
+    public MossServer server() {
+        return server;
+    }
+
+    public MossConfig config() {
+        return config;
+    }
+
+    SessionKernelRegistry registry() {
+        return registry;
+    }
+
+    IdleRuntimeReaper reaper() {
+        return reaper;
+    }
+
+    /** 测试用：在宿主装配下写入/读取 Agent 默认配置。 */
+    AgentDefinitionCatalog definitions() {
+        return definitions;
+    }
+
+    @Override
+    public synchronized void close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        try {
+            server.close();
+        } finally {
+            if (database != null) {
+                database.close();
+            }
+        }
+    }
+
+    private static boolean probe(PostgresDatabase database) {
+        try {
+            return database.connections().with(connection -> connection.isValid(2));
+        } catch (RuntimeException failure) {
+            return false;
+        }
+    }
+
+    /**
+     * K1 只内置 Xiaomi 一条 Provider；真实 DSH 启动时其它 provider 不能借用小米端点。
+     *
+     * <p>把任意 {@code --provider} 套进 Xiaomi 描述会把该 provider 的密钥发往小米，
+     * 因此默认命令下不匹配时启动前拒绝。{@code --dsh-command} 是测试/自定义注入，
+     * 不消费 patch，保留 v2 起的任意 provider 行为。
+     */
+    static ModelProviderCatalog providerCatalog(DshSettings settings) {
+        if (settings.usesDefaultCommand()
+                && !StaticModelProviderCatalog.XIAOMI_PROVIDER_ID.equals(settings.provider())) {
+            throw new IllegalArgumentException(
+                    "K1 只内置 xiaomi Provider；--provider=" + settings.provider()
+                            + " 需要部署侧 Provider 描述（后续 Provider 接入单元）");
+        }
+        return new StaticModelProviderCatalog(List.of(
+                StaticModelProviderCatalog.xiaomi(
+                        settings.provider(), settings.model(),
+                        settings.resolvedApiKeyEnvName())));
+    }
+
+    /** 隔离模式到 launcher 的唯一选择点；单测直接钉住，避免 required 静默退化成同 UID。 */
+    static DshProcessLauncher launcher(boolean enforceIsolation) {
+        return enforceIsolation ? new SetprivLauncher() : new SameUserLauncher();
+    }
+
+    static WorkspaceFiles workspaceFiles(
+            java.nio.file.Path storageRoot, java.nio.file.Path sharedDshHome,
+            boolean enforceIsolation) {
+        return new PosixWorkspaceFiles(storageRoot, sharedDshHome, enforceIsolation);
+    }
+}

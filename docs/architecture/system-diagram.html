@@ -169,7 +169,7 @@
   <header class="hero">
     <p class="eyebrow">Moss on DSH · Architecture Baseline</p>
     <h1>Moss 架构底座</h1>
-    <p class="lede">基于 DSH 的多租户 Agent 框架。这是架构基线图，包含规划项与旧原型组件；v3 已落地 PostgreSQL 的身份、归属与会话绑定，v4 已落地每 Principal UID 的文件隔离（Linux/required）；权限、账本与 Tool Guard 仍未落地（见仓库 README 的 Status）。</p>
+    <p class="lede">基于 DSH 的多租户 Agent 框架。这是架构基线图，包含规划项与旧原型组件；v3 已落地 PostgreSQL 的身份、归属与会话绑定，v4 已落地每 Principal UID 的文件隔离（Linux/required），v5 已落地 Agent 配置与 Session 模型选择，v6 已落地进程内宿主与生命周期（MossAssembly / MossServer / TurnGateway / moss serve）；权限、账本与 Tool Guard 仍未落地（见仓库 README 的 Status）。</p>
     <div class="chain" aria-label="归属链路">
       <span>Tenant</span><i>→</i><span>Principal</span><i>→</i><span>Workspace</span><i>→</i><span>Agent</span><i>→</i><span>Session</span><i>→</i><span class="end">Runtime</span>
     </div>
@@ -229,7 +229,7 @@
 
           <rect x="904" y="162" width="316" height="118" rx="11" class="card"/>
           <text x="1062" y="198" class="card-title">一轮编排</text>
-          <text x="1062" y="226" class="card-detail">TurnService</text>
+          <text x="1062" y="226" class="card-detail">TurnGateway · TurnService</text>
           <text x="1062" y="250" class="card-detail">组装 · 派发 · 终态</text>
 
           <rect x="1234" y="162" width="318" height="118" rx="11" class="card"/>
@@ -289,7 +289,7 @@
           <rect x="244" y="524" width="316" height="114" rx="11" class="card"/>
           <text x="402" y="560" class="card-title">SessionKernelRegistry</text>
           <text x="402" y="588" class="card-detail">sessionId → runtime</text>
-          <text x="402" y="612" class="card-detail">注册 · 复用 · 关闭</text>
+          <text x="402" y="612" class="card-detail">注册 · idle · stop · 关闭</text>
 
           <rect x="574" y="524" width="316" height="114" rx="11" class="card"/>
           <text x="732" y="560" class="card-title">KernelRuntimeFactory</text>
@@ -480,6 +480,7 @@
       <p class="k">Boundary 02 · Execution</p>
       <h3>Runtime 是可替换的执行面</h3>
       <p>SessionKernelRegistry 只做注册表，KernelRuntimeFactory 决定本机进程还是 Container。cwd 和 <code>--patch</code> 只决定默认路径，不是沙箱。</p>
+      <p>v6 的 <code>MossAssembly</code> 是唯一组合根，<code>MossServer</code> 在注册表之上管在途计数、idle 回收、stop/endSession 与有界优雅停机；它不改变注册表的职责，也不把 DSH 会话事实搬进 Moss。</p>
     </article>
     <article class="boundary">
       <p class="k">Boundary 03 · Storage</p>

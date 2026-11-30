@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -180,6 +181,44 @@ class DshTurnContractTest {
         } finally {
             registry.close();
         }
+    }
+
+    @Test
+    void shutdownHonorsOneGraceBudgetWhenRuntimeIgnoresShutdown() throws Exception {
+        SessionKernelRegistry registry = registry("ignoreShutdown", Duration.ofSeconds(5));
+        try {
+            CompletableFuture<TurnResult> finished = new CompletableFuture<>();
+            registry.prompt(prompt("s_1", "hello", finished));
+            assertThat(finished.get(5, TimeUnit.SECONDS).status())
+                    .isEqualTo(TurnResult.Status.FINISHED);
+
+            long pid = Long.parseLong(Files.readString(
+                    location().workspaceRoot().resolve("fake-dsh.pid")).trim());
+            List<Long> pids = List.of(pid);
+            long started = System.nanoTime();
+            registry.close(Duration.ofMillis(200));
+            long elapsed = System.nanoTime() - started;
+
+            // 旧实现把 grace 用两遍（RPC 再等进程），这里会超过 2s。
+            assertThat(elapsed).isLessThan(Duration.ofSeconds(2).toNanos());
+            awaitProcessesGone(pids);
+        } finally {
+            registry.close();
+        }
+    }
+
+    private static void awaitProcessesGone(List<Long> pids) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            boolean alive = pids.stream().anyMatch(pid -> ProcessHandle.of(pid)
+                    .map(ProcessHandle::isAlive).orElse(false));
+            if (!alive) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        assertThat(pids).allSatisfy(pid -> assertThat(ProcessHandle.of(pid)
+                .map(ProcessHandle::isAlive).orElse(false)).isFalse());
     }
 
     @Test

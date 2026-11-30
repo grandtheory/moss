@@ -10,6 +10,7 @@ import io.github.grandtheory.moss.domain.Principal;
 import io.github.grandtheory.moss.domain.Session;
 import io.github.grandtheory.moss.domain.SessionScope;
 import io.github.grandtheory.moss.domain.SessionStatus;
+import io.github.grandtheory.moss.domain.TenancyAccessException;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.Workspace;
 
@@ -44,5 +45,19 @@ public final class SessionService {
         sessions.find(sessionId)
                 .ifPresent(session -> sessions.save(new Session(
                         session.sessionId(), session.scope(), SessionStatus.ENDED, clock.now())));
+    }
+
+    /**
+     * 读取仍然可续跑的 Session；长驻宿主不能用调用方手里的旧快照判断。
+     *
+     * <p>会话可能已被 end/外部结束，入口必须回到存储确认，不能拿旧 context 直接开 Runtime。
+     */
+    public Session requireResumable(String sessionId) {
+        Session session = sessions.find(sessionId)
+                .orElseThrow(() -> new TenancyAccessException("Session 不存在: " + sessionId));
+        if (!session.resumable()) {
+            throw new TenancyAccessException("Session 已结束: " + sessionId);
+        }
+        return session;
     }
 }

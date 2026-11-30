@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -359,55 +360,111 @@ public final class DshRuntime implements AutoCloseable {
         return bridge.isBusy();
     }
 
+    /** 用户显式停止：先收口在途轮次为 STOPPED，再关闭进程。 */
+    public void stop() {
+        bridge.stop("turn stopped by request");
+        shutdown();
+    }
+
     public void shutdown() {
+        shutdown(settings.shutdownGrace());
+    }
+
+    /** 在给定截止时间内发送 shutdown 并关闭进程；超时强杀。 */
+    public void shutdown(Duration grace) {
         if (closed.get()) {
             return;
         }
-        captureDescendants();
-        try {
-            rpc.request("shutdown", null, settings.shutdownGrace());
-        } catch (RuntimeException failure) {
-            log.debug("shutdown request failed: {}", failure.getMessage());
-        } finally {
-            close();
+        if (grace == null || grace.isNegative()) {
+            throw new IllegalArgumentException("grace 不能为负数");
         }
+        long deadline = System.nanoTime() + grace.toNanos();
+        captureDescendants();
+        long remaining = deadline - System.nanoTime();
+        if (remaining > 0) {
+            // 单独线程发 shutdown：即使写锁被子进程不读 stdin 卡住，
+            // 主线程到点也能继续强杀，而不是无限等锁。
+            Thread sender = Thread.ofVirtual().name("dsh-shutdown-request").start(() -> {
+                try {
+                    rpc.request("shutdown", null, Duration.ofNanos(remaining));
+                } catch (RuntimeException failure) {
+                    log.debug("shutdown request failed: {}", failure.getMessage());
+                }
+            });
+            try {
+                TimeUnit.NANOSECONDS.timedJoin(sender, remaining);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        // 同一个截止时间：RPC 超时后剩下的时间才用于等进程退出，不能再用一遍 grace。
+        close(Duration.ofNanos(Math.max(0, deadline - System.nanoTime())));
     }
 
     @Override
     public void close() {
+        close(settings.shutdownGrace());
+    }
+
+    public void close(Duration grace) {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
-        try {
-            bridge.fail("DSH runtime 已关闭");
-        } catch (RuntimeException failure) {
-            log.warn("failed to settle in-flight turn: {}", failure.getMessage());
-        }
-        try {
-            failCompactions("DSH runtime 已关闭");
-        } catch (RuntimeException failure) {
-            log.warn("failed to settle compactions: {}", failure.getMessage());
-        }
+        long deadline = System.nanoTime() + grace.toNanos();
+        settle("DSH runtime 已关闭");
         captureDescendants();
         List<ProcessHandle> children = new ArrayList<>(descendants);
 
+        // 先发信号再关连接：即使连接关闭被写锁拖住，子进程也已经被要求退出。
+        process.destroy();
         try {
             rpc.close();
         } catch (RuntimeException failure) {
             log.warn("closing JSON-RPC failed: {}", failure.getMessage());
         }
-        process.destroy();
         try {
-            if (!process.waitFor(settings.shutdownGrace().toMillis(), TimeUnit.MILLISECONDS)) {
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) {
+                process.destroyForcibly();
+            } else if (!process.waitFor(remaining, TimeUnit.NANOSECONDS)) {
                 log.warn("DSH runtime {} did not exit within grace; force killing", process.pid());
                 process.destroyForcibly();
-                process.waitFor(2, TimeUnit.SECONDS);
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             process.destroyForcibly();
         } finally {
             children.forEach(ProcessHandle::destroyForcibly);
+        }
+    }
+
+    /** 立即强杀，不等待进程退出；用于全局停机截止时间已用完。 */
+    public void forceClose() {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
+        settle("DSH runtime 已强制关闭");
+        captureDescendants();
+        List<ProcessHandle> children = new ArrayList<>(descendants);
+        process.destroyForcibly();
+        try {
+            rpc.close();
+        } catch (RuntimeException failure) {
+            log.warn("closing JSON-RPC failed: {}", failure.getMessage());
+        }
+        children.forEach(ProcessHandle::destroyForcibly);
+    }
+
+    private void settle(String reason) {
+        try {
+            bridge.fail(reason);
+        } catch (RuntimeException failure) {
+            log.warn("failed to settle in-flight turn: {}", failure.getMessage());
+        }
+        try {
+            failCompactions(reason);
+        } catch (RuntimeException failure) {
+            log.warn("failed to settle compactions: {}", failure.getMessage());
         }
     }
 
