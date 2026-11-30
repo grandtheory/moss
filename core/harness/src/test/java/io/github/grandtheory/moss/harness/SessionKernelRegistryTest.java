@@ -313,7 +313,8 @@ class SessionKernelRegistryTest {
         @Override
         public void shutdown(String sessionId, Duration grace) {
             try {
-                Thread.sleep(grace.toMillis());
+                // 故意超过给它的预算，保证下一次循环拿到的 remaining <= 0，走强杀路径。
+                Thread.sleep(grace.toMillis() + 50);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }

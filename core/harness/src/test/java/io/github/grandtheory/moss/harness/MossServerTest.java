@@ -272,8 +272,7 @@ class MossServerTest {
             CompletableFuture<TurnResult> turn = CompletableFuture.supplyAsync(
                     () -> server.submit(context, "hang"));
             awaitHealth(server, 1, 1);
-            List<Long> dshPids = fakeDshPids();
-            assertThat(dshPids).isNotEmpty();
+            List<Long> dshPids = List.of(fakeDshPid(context));
 
             long started = System.nanoTime();
             server.close(Duration.ofMillis(100));
@@ -327,12 +326,11 @@ class MossServerTest {
         }
     }
 
-    private static List<Long> fakeDshPids() {
-        return ProcessHandle.current().descendants()
-                .filter(handle -> handle.info().commandLine()
-                        .orElse("").contains(FakeDshMain.class.getName()))
-                .map(ProcessHandle::pid)
-                .toList();
+    private long fakeDshPid(TenancyContext context) throws IOException {
+        Path workspace = lastStorage
+                .resolve("tenants/t_default/principals/" + context.principal().principalId())
+                .resolve("workspace");
+        return Long.parseLong(Files.readString(workspace.resolve("fake-dsh.pid")).trim());
     }
 
     private static void awaitProcessesGone(List<Long> pids) throws InterruptedException {

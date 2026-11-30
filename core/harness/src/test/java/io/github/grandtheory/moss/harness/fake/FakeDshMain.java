@@ -33,6 +33,9 @@ public final class FakeDshMain {
         String scenario = args.length > 0 ? args[0] : "happy";
         boolean records = "record".equals(scenario) || "recordSlow".equals(scenario);
         boolean ignoreShutdown = "ignoreShutdown".equals(scenario);
+        // 让测试能从工作区拿到真实子进程 PID；ProcessHandle 的 commandLine 在 CI 上不一定可读。
+        Files.writeString(Path.of("fake-dsh.pid"),
+                Long.toString(ProcessHandle.current().pid()));
         if (ignoreShutdown) {
             // 模拟卡死的 DSH：收到 SIGTERM 也不退出，逼停机预算走强杀路径。
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {

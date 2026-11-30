@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -191,8 +192,9 @@ class DshTurnContractTest {
             assertThat(finished.get(5, TimeUnit.SECONDS).status())
                     .isEqualTo(TurnResult.Status.FINISHED);
 
-            List<Long> pids = fakeDshPids();
-            assertThat(pids).isNotEmpty();
+            long pid = Long.parseLong(Files.readString(
+                    location().workspaceRoot().resolve("fake-dsh.pid")).trim());
+            List<Long> pids = List.of(pid);
             long started = System.nanoTime();
             registry.close(Duration.ofMillis(200));
             long elapsed = System.nanoTime() - started;
@@ -203,14 +205,6 @@ class DshTurnContractTest {
         } finally {
             registry.close();
         }
-    }
-
-    private static List<Long> fakeDshPids() {
-        return ProcessHandle.current().descendants()
-                .filter(handle -> handle.info().commandLine()
-                        .orElse("").contains(FakeDshMain.class.getName()))
-                .map(ProcessHandle::pid)
-                .toList();
     }
 
     private static void awaitProcessesGone(List<Long> pids) throws InterruptedException {
