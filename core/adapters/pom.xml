@@ -18,6 +18,7 @@
 
   <modules>
     <module>dsh</module>
+    <module>filesystem</module>
     <module>postgres</module>
   </modules>
 </project>

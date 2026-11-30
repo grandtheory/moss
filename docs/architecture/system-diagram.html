@@ -169,7 +169,7 @@
   <header class="hero">
     <p class="eyebrow">Moss on DSH · Architecture Baseline</p>
     <h1>Moss 架构底座</h1>
-    <p class="lede">基于 DSH 的多租户 Agent 框架。这是架构基线图，包含规划项与旧原型组件；v3 已落地 PostgreSQL 的身份、归属与会话绑定，以及 headless core 的 Runtime seam；文件隔离、权限、账本与 Tool Guard 仍未落地（见仓库 README 的 Status）。</p>
+    <p class="lede">基于 DSH 的多租户 Agent 框架。这是架构基线图，包含规划项与旧原型组件；v3 已落地 PostgreSQL 的身份、归属与会话绑定，v4 已落地每 Principal UID 的文件隔离（Linux/required）；权限、账本与 Tool Guard 仍未落地（见仓库 README 的 Status）。</p>
     <div class="chain" aria-label="归属链路">
       <span>Tenant</span><i>→</i><span>Principal</span><i>→</i><span>Workspace</span><i>→</i><span>Agent</span><i>→</i><span>Session</span><i>→</i><span class="end">Runtime</span>
     </div>
@@ -463,7 +463,7 @@
 
         <g>
           <rect x="20" y="778" width="1560" height="30" rx="8" class="layer-frame"/>
-          <text x="36" y="799" class="note">橙色是本次请求路径。文件边界由每 Principal UID + 700 负责（目标）；Tool Guard 只做工具策略/审批/审计；运行沙箱后续再建，可共用。</text>
+          <text x="36" y="799" class="note">橙色是本次请求路径。文件边界由每 Principal UID + 700 负责（v4 已实现，Linux/required）；Tool Guard 只做工具策略/审批/审计；运行沙箱后续再建，可共用。</text>
         </g>
       </svg>
     </div>
@@ -486,10 +486,10 @@
       <h3>NAS 存字节，PG 存事实</h3>
       <p>Workspace 与 DSH JSONL 在 NAS；Turn 账本与事件将存 PG（后续）。DSH JSONL 是执行态，不能拿它当审计真相。</p>
     </article>
-    <article class="boundary open">
-      <p class="k">Still Open · Not Shipped</p>
-      <h3>文件隔离尚未闭合</h3>
-      <p>当前所有 Runtime 继承网关 UID。目标是每 Principal 一个 UID + <code>700</code>，让 <code>bash</code> 越权直接得到 <code>EACCES</code>；Tool Guard 只做工具策略/审批/审计，不 Guard 文件系统；运行沙箱后续再建，可共用。</p>
+    <article class="boundary">
+      <p class="k">Shipped · Linux required</p>
+      <h3>文件隔离已闭合</h3>
+      <p>v4 的 Runtime 以 Principal UID 启动，目录为 <code>700</code>，<code>bash</code> 越权直接得到 <code>EACCES</code>；Linux 探针已验证内核拒绝，真实 DSH 完整一轮待预发。显式 <code>off</code> 仅用于本地开发且不算隔离。Tool Guard 只做工具策略/审批/审计，不 Guard 文件系统；运行沙箱后续再建，可共用。</p>
     </article>
   </section>
 

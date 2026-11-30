@@ -62,7 +62,8 @@ port/
   TenantStore.java  PrincipalStore.java  WorkspaceStore.java
   AgentCatalog.java  SessionStore.java
   KernelPort.java  KernelRuntime.java  KernelRuntimeFactory.java
-  RuntimeLocationLookup.java  会话 → 绝对路径
+  RuntimeLocationLookup.java  会话 → 绝对路径（含 osUid/私有 home/dshHome）
+  WorkspaceFiles.java          每 Principal 的目录/权限 provision
   TransactionRunner.java       一次入口解析的事务边界
   TurnObserver.java  TurnResult.java  Usage.java
   Clock.java  IdGenerator.java  UidAllocator.java
@@ -78,14 +79,24 @@ port/
 ### 当前已实现（`adapters/dsh`）
 
 ```text
-DshSettings.java              版本、profile、provider、model、共享 DSH_HOME、超时、密钥变量名
+DshSettings.java              版本、profile、provider、model、共享安装目录（profile 源）、超时、密钥变量名
 DshRuntime.java               子进程 + 环境 + JSON-RPC 事件分发 + 关闭
 JsonRpcConnection.java        换行分隔的 JSON-RPC 2.0
 JsonRpcException.java         JSON-RPC 错误
 JsonRpcTimeoutException.java  请求超时
 TurnBridge.java               DSH 事件 → TurnResult
 DshKernelRuntime.java         KernelRuntime 实现
-DshRuntimeFactory.java        KernelRuntimeFactory 实现，写 sessions patch
+DshRuntimeFactory.java        KernelRuntimeFactory 实现，provision、写 patch、起进程
+DshProcessLauncher.java       启动身份接口
+SetprivLauncher.java          setpriv --reuid/--regid 切到 Principal UID
+SameUserLauncher.java         显式 off 时保持当前 UID
+Launchers.java                ProcessBuilder 的公共装配
+```
+
+### 当前已实现（`adapters/filesystem`）
+
+```text
+PosixWorkspaceFiles.java      711/700、chown、私有 HOME/TMPDIR/DSH_HOME、profile 只读链接
 ```
 
 ### 当前已实现（`adapters/postgres`）
@@ -105,7 +116,6 @@ db/migration/V1__init.sql     六张表、约束、索引与 UID sequence
 
 ```text
 application/port/
-  WorkspaceFiles.java          目录创建、权限、patch 写入
   ToolAuthorizer.java          工具策略与审批
   ApprovalPort.java            人工审批
   AuditPort.java               账本与事件
@@ -113,11 +123,7 @@ application/port/
 adapters/postgres/
   JdbcAuditStore.java          账本与事件
 
-adapters/filesystem/
-  PosixWorkspaceFiles.java     711/700、chown、私有 HOME/TMPDIR/DSH_HOME
-
 harness/
-  PrincipalIsolationContractTest.java
   ToolGuardContractTest.java
   LeaseContractTest.java
 ```
@@ -147,9 +153,12 @@ DshTurnContractTest.java       脚本化 DSH 进程的端到端
 DshEnvironmentTest.java        子进程环境白名单与密钥注入
 JsonRpcConnectionTest.java     换行帧、超时、EOF
 SessionRuntimeLocatorTest.java 归属链 → 路径
-DshRuntimeFactoryTest.java     patch 内容、命令、profile/key 预检
-MossHarnessTest.java           CLI 退出码（显式注入空环境，避免 MOSS_DB_* 泄漏）
+DshRuntimeFactoryTest.java     patch 内容/mode、命令、profile/key 预检、osUid 与 provision 顺序
+MossHarnessTest.java           CLI 退出码、隔离开关/warn、显式注入空环境
 PostgresSettingsTest.java      连接串凭据拒绝与 toString 脱敏
+PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env
+SetprivLauncherTest.java       UID 切换命令形状
+IsolationProbe.java            Linux root 隔离探针（跨 UID EACCES）
 StoreContractTest.java         内存与 PG 共用的 store 契约
 MemoryStoreContractTest.java   内存实现跑契约
 PostgresMigrationTest.java     迁移、索引、幂等、租户 ensure
@@ -162,7 +171,7 @@ fake/FakeDshMain.java          脚本化 DSH 子进程
 support/                       测试替身（clock / id / uid / fake runtime）
 ```
 
-harness 负责把适配器装进服务并做契约测试；DSH 适配器已实现（CI 用脚本化假进程，本机真实一轮已验证）；PG 适配器已实现（v3），没有数据库配置时回退内存 stores。
+harness 负责把适配器装进服务并做契约测试；DSH 适配器已实现（CI 用脚本化假进程，本机真实一轮已验证）；PG 适配器已实现（v3），没有数据库配置时回退内存 stores；文件系统适配器已实现（v4），Linux CI 用 `scripts/verify-file-isolation.sh` 验证跨 UID 拒绝。
 
 ## 3. 为什么把 `WorkspaceService` 拆开
 
@@ -177,7 +186,8 @@ harness 负责把适配器装进服务并做契约测试；DSH 适配器已实�
 | 关注点 | 层 | 例子 |
 |---|---|---|
 | Session 归属、Workspace 策略 | `application` | `WorkspaceService` |
-| 目录创建、权限、patch 写入 | `adapters/filesystem` | `WorkspaceFiles` |
+| 目录创建、权限、UID provision | `adapters/filesystem` | `WorkspaceFiles` |
+| sessions patch 与子进程启动 | `adapters/dsh` | `DshRuntimeFactory` |
 | PG 查询 | `adapters/postgres` | `JdbcSessionStore` |
 
 这样换 NAS、换容器挂载、换 UID 方案时，不需要改应用层策略。
@@ -190,7 +200,7 @@ harness 负责把适配器装进服务并做契约测试；DSH 适配器已实�
 | `TenantStore` / `PrincipalStore` / `WorkspaceStore` / `AgentCatalog` | 已有；PG 已实现 | `adapters/postgres` | 单库 → 分库/远程管理面 |
 | `SessionStore` | 已有；PG 已实现 | `adapters/postgres` | 内部会话元数据迁移 |
 | `TransactionRunner` | 已有 | `JdbcTransactions` / `ImmediateTransactions` | 事务边界 |
-| `WorkspaceFiles` | 规划 | 规划：`adapters/filesystem` | 本地目录 → NAS/容器挂载 |
+| `WorkspaceFiles` | 已有；v4 实现 | `adapters/filesystem` | 本地目录 → NAS/容器挂载 |
 | `ToolAuthorizer` | 规划 | 未来 `adapters/tool-guard` | 网关端点 / 本地策略 |
 | `ApprovalPort` | 规划 | 未来 `adapters/feishu` | 飞书审批卡 |
 | `AuditPort` | 规划 | 规划：`adapters/postgres` | 账本/事件 |

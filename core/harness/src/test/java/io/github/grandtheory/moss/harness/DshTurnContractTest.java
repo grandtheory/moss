@@ -18,6 +18,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.grandtheory.moss.adapter.dsh.DshRuntimeFactory;
 import io.github.grandtheory.moss.adapter.dsh.DshSettings;
+import io.github.grandtheory.moss.adapter.dsh.SameUserLauncher;
+import io.github.grandtheory.moss.adapter.filesystem.PosixWorkspaceFiles;
 import io.github.grandtheory.moss.application.KernelSubmissionException;
 import io.github.grandtheory.moss.application.SessionKernelRegistry;
 import io.github.grandtheory.moss.application.TenancyContext;
@@ -281,7 +283,11 @@ class DshTurnContractTest {
     }
 
     private DshRuntimeFactory factory(String scenario, Duration requestTimeout) {
-        return new DshRuntimeFactory(settings(scenario, requestTimeout), lookup());
+        DshSettings settings = settings(scenario, requestTimeout);
+        return new DshRuntimeFactory(
+                settings, lookup(),
+                new PosixWorkspaceFiles(tempDir.toAbsolutePath(), settings.baseHome(), false),
+                new SameUserLauncher());
     }
 
     private RuntimeLocationLookup lookup() {
@@ -291,10 +297,12 @@ class DshTurnContractTest {
     private RuntimeLocation location() {
         Path root = tempDir.resolve("tenants/t_default/principals/p_1").toAbsolutePath();
         return new RuntimeLocation(
-                "t_default", "p_1", "ws_p_1",
+                "t_default", "p_1", "ws_p_1", 30000, root,
                 root.resolve("workspace"),
                 root.resolve("sessions"),
                 root.resolve("tmp"),
+                root.resolve("home"),
+                root.resolve(".dsh-home"),
                 root.resolve("session-root.patch.yml"));
     }
 

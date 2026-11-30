@@ -7,8 +7,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import io.github.grandtheory.moss.adapter.dsh.DshProcessLauncher;
 import io.github.grandtheory.moss.adapter.dsh.DshRuntimeFactory;
 import io.github.grandtheory.moss.adapter.dsh.DshSettings;
+import io.github.grandtheory.moss.adapter.dsh.SameUserLauncher;
+import io.github.grandtheory.moss.adapter.dsh.SetprivLauncher;
+import io.github.grandtheory.moss.adapter.filesystem.PosixWorkspaceFiles;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
@@ -34,6 +38,7 @@ import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.TransactionRunner;
 import io.github.grandtheory.moss.application.port.TurnResult;
 import io.github.grandtheory.moss.application.port.UidAllocator;
+import io.github.grandtheory.moss.application.port.WorkspaceFiles;
 import io.github.grandtheory.moss.application.port.WorkspaceStore;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
@@ -80,10 +85,15 @@ public final class MossHarness {
         List<String> words = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             if (args[i].startsWith("--")) {
-                if (i + 1 >= args.length) {
-                    throw new IllegalArgumentException("缺少参数值: " + args[i]);
+                int equals = args[i].indexOf('=');
+                if (equals > 2) {
+                    options.put(args[i].substring(0, equals), args[i].substring(equals + 1));
+                } else {
+                    if (i + 1 >= args.length) {
+                        throw new IllegalArgumentException("缺少参数值: " + args[i]);
+                    }
+                    options.put(args[i], args[++i]);
                 }
-                options.put(args[i], args[++i]);
             } else {
                 words.add(args[i]);
             }
@@ -107,6 +117,16 @@ public final class MossHarness {
                 "--storage-root", System.getProperty("java.io.tmpdir") + "/moss-v2"));
         if (!storageRoot.isAbsolute()) {
             throw new IllegalArgumentException("--storage-root 必须是绝对路径");
+        }
+        String isolation = options.getOrDefault("--file-isolation", "required");
+        boolean enforceIsolation;
+        if ("required".equals(isolation)) {
+            enforceIsolation = true;
+        } else if ("off".equals(isolation)) {
+            enforceIsolation = false;
+            System.err.println("WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离");
+        } else {
+            throw new IllegalArgumentException("--file-isolation 只能是 required 或 off");
         }
 
         Path baseHome = Path.of(options.getOrDefault(
@@ -184,7 +204,11 @@ public final class MossHarness {
             SessionRuntimeLocator locator = new SessionRuntimeLocator(
                     sessionStore, tenantStore, principalStore, workspaceStore, agentStore,
                     storageRoot);
-            registry = new SessionKernelRegistry(new DshRuntimeFactory(settings, locator));
+            WorkspaceFiles workspaceFiles = workspaceFiles(
+                    storageRoot, settings.baseHome(), enforceIsolation);
+            DshProcessLauncher launcher = launcher(enforceIsolation);
+            registry = new SessionKernelRegistry(
+                    new DshRuntimeFactory(settings, locator, workspaceFiles, launcher));
             TurnService turns = new TurnService(registry, ids, Duration.ofMinutes(10));
 
             TenancyContext context = tenancy.enter(
@@ -204,6 +228,16 @@ public final class MossHarness {
                 database.close();
             }
         }
+    }
+
+    /** 隔离模式到 launcher 的唯一选择点；单测直接钉住，避免 required 静默退化成同 UID。 */
+    static DshProcessLauncher launcher(boolean enforceIsolation) {
+        return enforceIsolation ? new SetprivLauncher() : new SameUserLauncher();
+    }
+
+    static WorkspaceFiles workspaceFiles(
+            Path storageRoot, Path sharedDshHome, boolean enforceIsolation) {
+        return new PosixWorkspaceFiles(storageRoot, sharedDshHome, enforceIsolation);
     }
 
     private static String optionOrEnv(

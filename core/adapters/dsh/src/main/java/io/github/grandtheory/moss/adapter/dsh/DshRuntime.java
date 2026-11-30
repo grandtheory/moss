@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -52,6 +53,11 @@ public final class DshRuntime implements AutoCloseable {
      */
     private static final Set<String> SHIPPED_SDK_PROFILES = Set.of("sdk");
     private static final Set<String> SDK_BUNDLES = Set.of("@deepseek-ai/dsh-sdk-app");
+    private static final Pattern ENV_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+    private static final Set<String> PROTECTED_ENV = Set.of(
+            "HOME", "TMPDIR", "DSH_HOME", "npm_config_cache", "PATH",
+            "LD_PRELOAD", "LD_LIBRARY_PATH", "NODE_OPTIONS");
+    private static final long MAX_ENV_FILE_BYTES = 64 * 1024;
     /** DSH 对“没有持久化历史”的固定说法；其它 resume 拒绝必须上抛。 */
     private static final Pattern NO_HISTORY =
             Pattern.compile("session \"[^\"]+\" not found");
@@ -60,6 +66,7 @@ public final class DshRuntime implements AutoCloseable {
 
     private final DshSettings settings;
     private final Process process;
+    private final List<String> secrets;
     private final JsonRpcConnection rpc;
     private final TurnBridge bridge = new TurnBridge();
     private final Map<String, CompletableFuture<Void>> compactions = new ConcurrentHashMap<>();
@@ -67,9 +74,11 @@ public final class DshRuntime implements AutoCloseable {
     private final List<ProcessHandle> descendants = new ArrayList<>();
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    private DshRuntime(DshSettings settings, Process process) {
+    private DshRuntime(DshSettings settings, Process process, Map<String, String> environment,
+                       List<String> userEnvValues) {
         this.settings = settings;
         this.process = process;
+        this.secrets = secretValues(environment, userEnvValues);
         this.rpc = new JsonRpcConnection(
                 process.getInputStream(), process.getOutputStream(), MAPPER,
                 new JsonRpcConnection.Handler() {
@@ -95,26 +104,29 @@ public final class DshRuntime implements AutoCloseable {
                 });
     }
 
-    public static DshRuntime start(DshSettings settings, RuntimeLocation location, String sessionId)
+    public static DshRuntime start(DshSettings settings, RuntimeLocation location,
+                                   String sessionId, DshProcessLauncher launcher)
             throws IOException {
         if (settings.usesDefaultCommand()) {
             validateProfile(settings);
-            String keyName = settings.resolvedApiKeyEnvName();
-            if (keyName != null) {
-                String key = System.getenv(keyName);
-                if (key == null || key.isBlank()) {
-                    throw new IllegalStateException("缺少模型 API key：环境变量 " + keyName + " 未设置");
-                }
+        }
+        ResolvedEnvironment resolved = resolveEnvironment(settings, location, System.getenv());
+        Map<String, String> environment = resolved.variables();
+        String keyName = settings.resolvedApiKeyEnvName();
+        if (settings.usesDefaultCommand() && keyName != null) {
+            String key = environment.get(keyName);
+            if (key == null || key.isBlank()) {
+                throw new IllegalStateException(
+                        "缺少模型 API key：环境变量 " + keyName + " 未设置（可写入 workspace/.env）");
             }
         }
 
-        ProcessBuilder builder = new ProcessBuilder(settings.command(location.patchFile()));
-        builder.directory(location.workspaceRoot().toFile());
-        builder.environment().clear();
-        builder.environment().putAll(environment(settings, location, System.getenv()));
-
-        Process process = builder.start();
-        DshRuntime runtime = new DshRuntime(settings, process);
+        Process process = launcher.start(
+                settings.command(location.patchFile()),
+                location.workspaceRoot(),
+                environment,
+                location.osUid());
+        DshRuntime runtime = new DshRuntime(settings, process, environment, resolved.userValues());
         runtime.drainStderr();
         try {
             runtime.initialize(location);
@@ -171,6 +183,14 @@ public final class DshRuntime implements AutoCloseable {
      */
     public static Map<String, String> environment(
             DshSettings settings, RuntimeLocation location, Map<String, String> source) {
+        return resolveEnvironment(settings, location, source).variables();
+    }
+
+    private record ResolvedEnvironment(Map<String, String> variables, List<String> userValues) {
+    }
+
+    private static ResolvedEnvironment resolveEnvironment(
+            DshSettings settings, RuntimeLocation location, Map<String, String> source) {
         Map<String, String> environment = new LinkedHashMap<>();
         for (String name : INHERITED) {
             String value = source.get(name);
@@ -178,11 +198,13 @@ public final class DshRuntime implements AutoCloseable {
                 environment.put(name, value);
             }
         }
-        environment.put("HOME", location.workspaceRoot().getParent().toString());
-        environment.put("TMPDIR", location.tmpRoot().toString());
-        environment.put("DSH_HOME", settings.baseHome().toString());
-        // HOME 按 Principal 隔离后 npx 会各自缓存；共享一份 npm cache，预热才对所有 Principal 生效。
-        environment.put("npm_config_cache", settings.baseHome().resolve("npm-cache").toString());
+        Map<String, String> runtime = new LinkedHashMap<>();
+        runtime.put("HOME", location.homeRoot().toString());
+        runtime.put("TMPDIR", location.tmpRoot().toString());
+        runtime.put("DSH_HOME", location.dshHome().toString());
+        runtime.put("npm_config_cache", location.dshHome().resolve("npm-cache").toString());
+        environment.putAll(runtime);
+
         String keyName = settings.resolvedApiKeyEnvName();
         if (keyName != null) {
             String key = source.get(keyName);
@@ -190,7 +212,74 @@ public final class DshRuntime implements AutoCloseable {
                 environment.put(keyName, key);
             }
         }
-        return Map.copyOf(environment);
+        List<String> userValues = applyUserEnv(location.workspaceRoot(), environment);
+        // 用户 .env 可以覆盖模型 key，但不能改运行边界。
+        environment.putAll(runtime);
+        return new ResolvedEnvironment(Map.copyOf(environment), List.copyOf(userValues));
+    }
+
+    private static List<String> applyUserEnv(Path workspaceRoot, Map<String, String> environment) {
+        Path file = workspaceRoot.resolve(".env");
+        List<String> userValues = new ArrayList<>();
+        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+            return userValues;
+        }
+        try {
+            if (Files.isSymbolicLink(file) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalStateException(".env 必须是普通文件: " + file);
+            }
+            if (Files.size(file) > MAX_ENV_FILE_BYTES) {
+                throw new IllegalStateException(".env 超过 64 KiB: " + file);
+            }
+            if (!Files.getPosixFilePermissions(file)
+                    .equals(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))) {
+                throw new IllegalStateException(".env 权限必须是 600: " + file);
+            }
+            String content = Files.readString(file, StandardCharsets.UTF_8);
+            if (content.indexOf('\0') >= 0) {
+                throw new IllegalStateException(".env 含 NUL 字符: " + file);
+            }
+            int lineNumber = 0;
+            for (String raw : content.split("\\R", -1)) {
+                lineNumber++;
+                String line = raw.strip();
+                if (line.isEmpty() || line.startsWith("#")) {
+                    continue;
+                }
+                int equals = line.indexOf('=');
+                if (equals <= 0) {
+                    throw new IllegalStateException(
+                            ".env 第 " + lineNumber + " 行不是 KEY=VALUE: " + file);
+                }
+                String key = line.substring(0, equals).strip();
+                String value = unquote(line.substring(equals + 1).strip());
+                if (!ENV_KEY.matcher(key).matches()) {
+                    throw new IllegalStateException(
+                            ".env 第 " + lineNumber + " 行 key 非法: " + key);
+                }
+                if (PROTECTED_ENV.contains(key)) {
+                    continue;
+                }
+                environment.put(key, value);
+                if (!value.isEmpty()) {
+                    userValues.add(value);
+                }
+            }
+            return userValues;
+        } catch (IOException failure) {
+            throw new IllegalStateException("无法读取 .env: " + file, failure);
+        }
+    }
+
+    private static String unquote(String value) {
+        if (value.length() >= 2) {
+            char first = value.charAt(0);
+            char last = value.charAt(value.length() - 1);
+            if ((first == '\'' && last == '\'') || (first == '"' && last == '"')) {
+                return value.substring(1, value.length() - 1);
+            }
+        }
+        return value;
     }
 
     public void begin(String runId, TurnObserver observer) {
@@ -416,7 +505,6 @@ public final class DshRuntime implements AutoCloseable {
     }
 
     private void drainStderr() {
-        List<String> secrets = secretValues();
         Thread.ofVirtual().name("dsh-stderr").start(() -> {
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(process.getErrorStream(), StandardCharsets.UTF_8))) {
@@ -430,16 +518,32 @@ public final class DshRuntime implements AutoCloseable {
         });
     }
 
-    private List<String> secretValues() {
-        List<String> secrets = new ArrayList<>();
+    private List<String> secretValues(Map<String, String> environment,
+                                      List<String> userEnvValues) {
+        Set<String> values = new java.util.LinkedHashSet<>();
         String keyName = settings.resolvedApiKeyEnvName();
-        if (keyName != null) {
-            String value = System.getenv(keyName);
-            if (value != null && value.length() >= 8) {
-                secrets.add(value);
+        for (Map.Entry<String, String> entry : environment.entrySet()) {
+            String key = entry.getKey();
+            String value = entry.getValue();
+            boolean secretName = key.equals(keyName)
+                    || key.endsWith("_KEY")
+                    || key.endsWith("_TOKEN")
+                    || key.endsWith("_SECRET")
+                    || key.endsWith("_PASSWORD");
+            if (secretName && value != null && value.length() >= 8) {
+                values.add(value);
             }
         }
-        return secrets;
+        // 用户 .env 的值不按名字猜，全部纳入脱敏；过短的值无法安全替换，
+        // 会破坏正常日志，按测试方案承诺的下限处理。
+        for (String value : userEnvValues) {
+            if (value.length() >= 4) {
+                values.add(value);
+            }
+        }
+        return values.stream()
+                .sorted(java.util.Comparator.comparingInt(String::length).reversed())
+                .toList();
     }
 
     private static String redact(String line, List<String> secrets) {
