@@ -229,7 +229,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
             String table, char type) {
         return database.connections().with(connection -> {
             try (var statement = connection.prepareStatement("""
-                    SELECT pg_get_constraintdef(oid) FROM pg_constraint c
+                    SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c
                     JOIN pg_class t ON t.oid = c.conrelid
                     WHERE t.relname = ? AND c.contype = ?
                     """)) {
