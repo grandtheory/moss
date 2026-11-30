@@ -40,6 +40,7 @@ Tenant
 
 > 上表是**目标权威**。v3 已接入 PostgreSQL：身份、归属与会话绑定以 PG 为准；会话正文仍在
 > DSH JSONL。v4 已实现每 Principal UID 的文件隔离（Linux + `setpriv`，默认 required）；
+> v5 已接入 Agent 默认配置与 Session 级模型选择，Provider 目录是构建期内置只读目录；
 > 权限、账本与事件仍未实现。
 
 ## 3. 三层平面
@@ -64,6 +65,7 @@ TurnService
 
 - `SessionKernelRegistry` 只做注册、复用、关闭；
 - `KernelRuntimeFactory` 决定本机进程、沙箱或远程 Runtime；
+- 启动前 `AgentRuntimeLookup` 解析 Agent 默认模型 + Session 选择，`ModelProviderCatalog` 提供构建期内置只读 Provider 目录；
 - Runtime 的 cwd 与 `--patch` 只决定默认路径，不是访问控制。
 
 ### 存储面
@@ -122,6 +124,23 @@ DSH tools/pre-execute
 
 后续按需引入，可共用。沙箱内每个 Runtime 仍必须以自己的 `uid_A` 运行；否则文件隔离退化。沙箱只增加网络、资源、进程与挂载隔离，不替代文件权限。
 
+### 4.5 Agent 配置与模型选择（v5 已实现）
+
+配置所有权分三层，Agent 不能越权设置端点或密钥：
+
+| 层 | 可配置 | 权威 |
+|---|---|---|
+| 全局 | Provider 目录（id、api、baseURL、密钥环境变量名、模型清单） | 构建期内置只读目录（新增需发版） |
+| 全局 | 密钥、Provider 凭据 | 部署环境/进程环境；不进目录和 AgentDefinition |
+| 全局 | Harness 身份、安全段 | 不可配，保持 DSH 默认；工具策略在 K3 |
+| Agent | 默认模型（provider/model/effort）、persona prefix/suffix | `agent_definitions` |
+| Session | 当前模型 | `session_model_selections` |
+
+- 没有 AgentDefinition 行时回退到部署默认模型 + 空 persona；
+- Session 换模型只写“用户意图”并递增 Runtime generation；在途轮次继续用旧 Runtime，下一次能开始的 prompt 才关闭旧进程（在途期间提交的并发 prompt 按 busy 拒绝），新进程用新模型 `initialize` 后 `session/resume` 同一 Session；
+- DSH SDK 没有 `selectModel`，K1 用重启 + resume，换模型有一次进程重启延迟；
+- 验证状态：应用层与脚本化 DSH 已通过，PG 用例以 CI 为准，真实 DSH 跨模型验证（T9）尚未执行。
+
 ## 5. 模块边界
 
 ```text
@@ -158,6 +177,16 @@ domain ← application ← adapters
 3. 生命周期：idle、stop、resume、lease；
 4. 渠道 adapter：飞书；
 5. 运行沙箱：按需、可共用。
+
+交付单元编号（v5 文档与 ADR 使用的 K1–K5）：
+
+| 编号 | 交付单元 |
+|---|---|
+| K1 | Agent 配置、Provider 目录与 Session 模型选择（v5，本单元） |
+| K2 | 工具面与 DSH profile/bundle |
+| K3 | 工具治理：白名单、审批、审计 |
+| K4 | 生命周期：idle、stop、resume、lease |
+| K5 | 运行入口与管理面（CLI/HTTP/桌面） |
 
 ## 8. 目标验收
 

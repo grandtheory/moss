@@ -23,9 +23,11 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.github.grandtheory.moss.application.port.AgentRuntimeConfig;
 import io.github.grandtheory.moss.application.port.KernelPort;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 import io.github.grandtheory.moss.application.port.TurnObserver;
+import io.github.grandtheory.moss.domain.ModelProvider;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -75,10 +77,10 @@ public final class DshRuntime implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean();
 
     private DshRuntime(DshSettings settings, Process process, Map<String, String> environment,
-                       List<String> userEnvValues) {
+                       List<String> userEnvValues, String apiKeyEnvName) {
         this.settings = settings;
         this.process = process;
-        this.secrets = secretValues(environment, userEnvValues);
+        this.secrets = secretValues(environment, userEnvValues, apiKeyEnvName);
         this.rpc = new JsonRpcConnection(
                 process.getInputStream(), process.getOutputStream(), MAPPER,
                 new JsonRpcConnection.Handler() {
@@ -105,14 +107,16 @@ public final class DshRuntime implements AutoCloseable {
     }
 
     public static DshRuntime start(DshSettings settings, RuntimeLocation location,
-                                   String sessionId, DshProcessLauncher launcher)
+                                   AgentRuntimeConfig config, String sessionId,
+                                   DshProcessLauncher launcher)
             throws IOException {
         if (settings.usesDefaultCommand()) {
             validateProfile(settings);
         }
-        ResolvedEnvironment resolved = resolveEnvironment(settings, location, System.getenv());
+        ModelProvider provider = config.provider();
+        ResolvedEnvironment resolved = resolveEnvironment(location, provider, System.getenv());
         Map<String, String> environment = resolved.variables();
-        String keyName = settings.resolvedApiKeyEnvName();
+        String keyName = provider.apiKeyEnv();
         if (settings.usesDefaultCommand() && keyName != null) {
             String key = environment.get(keyName);
             if (key == null || key.isBlank()) {
@@ -126,10 +130,11 @@ public final class DshRuntime implements AutoCloseable {
                 location.workspaceRoot(),
                 environment,
                 location.osUid());
-        DshRuntime runtime = new DshRuntime(settings, process, environment, resolved.userValues());
+        DshRuntime runtime = new DshRuntime(
+                settings, process, environment, resolved.userValues(), keyName);
         runtime.drainStderr();
         try {
-            runtime.initialize(location);
+            runtime.initialize(location, config);
             runtime.resumeQuietly(sessionId);
         } catch (RuntimeException failure) {
             runtime.close();
@@ -182,15 +187,15 @@ public final class DshRuntime implements AutoCloseable {
      * 并注入密钥。测试可直接调用它验证白名单。
      */
     public static Map<String, String> environment(
-            DshSettings settings, RuntimeLocation location, Map<String, String> source) {
-        return resolveEnvironment(settings, location, source).variables();
+            RuntimeLocation location, ModelProvider provider, Map<String, String> source) {
+        return resolveEnvironment(location, provider, source).variables();
     }
 
     private record ResolvedEnvironment(Map<String, String> variables, List<String> userValues) {
     }
 
     private static ResolvedEnvironment resolveEnvironment(
-            DshSettings settings, RuntimeLocation location, Map<String, String> source) {
+            RuntimeLocation location, ModelProvider provider, Map<String, String> source) {
         Map<String, String> environment = new LinkedHashMap<>();
         for (String name : INHERITED) {
             String value = source.get(name);
@@ -205,7 +210,7 @@ public final class DshRuntime implements AutoCloseable {
         runtime.put("npm_config_cache", location.dshHome().resolve("npm-cache").toString());
         environment.putAll(runtime);
 
-        String keyName = settings.resolvedApiKeyEnvName();
+        String keyName = provider.apiKeyEnv();
         if (keyName != null) {
             String key = source.get(keyName);
             if (key != null) {
@@ -349,6 +354,11 @@ public final class DshRuntime implements AutoCloseable {
         return !closed.get() && !rpc.isClosed() && process.isAlive();
     }
 
+    /** 当前是否有一轮尚未收口；模型切换时据此避免打断在途轮次。 */
+    public boolean isBusy() {
+        return bridge.isBusy();
+    }
+
     public void shutdown() {
         if (closed.get()) {
             return;
@@ -401,12 +411,15 @@ public final class DshRuntime implements AutoCloseable {
         }
     }
 
-    private void initialize(RuntimeLocation location) {
+    private void initialize(RuntimeLocation location, AgentRuntimeConfig config) {
         ObjectNode params = JsonNodeFactory.instance.objectNode();
         params.put("cwd", location.workspaceRoot().toString());
         params.put("approvalRequests", false);
-        params.put("provider", settings.provider());
-        params.put("model", settings.model());
+        params.put("provider", config.selection().providerId());
+        params.put("model", config.selection().modelId());
+        if (config.selection().reasoningEffort() != null) {
+            params.put("reasoningEffort", config.selection().reasoningEffort());
+        }
         params.putObject("capabilities").put("userQuestions", false);
         rpc.request("initialize", params, settings.requestTimeout());
     }
@@ -519,13 +532,12 @@ public final class DshRuntime implements AutoCloseable {
     }
 
     private List<String> secretValues(Map<String, String> environment,
-                                      List<String> userEnvValues) {
+                                      List<String> userEnvValues, String apiKeyEnvName) {
         Set<String> values = new java.util.LinkedHashSet<>();
-        String keyName = settings.resolvedApiKeyEnvName();
         for (Map.Entry<String, String> entry : environment.entrySet()) {
             String key = entry.getKey();
             String value = entry.getValue();
-            boolean secretName = key.equals(keyName)
+            boolean secretName = key.equals(apiKeyEnvName)
                     || key.endsWith("_KEY")
                     || key.endsWith("_TOKEN")
                     || key.endsWith("_SECRET")

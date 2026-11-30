@@ -8,14 +8,18 @@ import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
 import io.github.grandtheory.moss.application.port.AgentCatalog;
+import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
 import io.github.grandtheory.moss.application.port.SessionStore;
 import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.UidAllocator;
 import io.github.grandtheory.moss.application.port.WorkspaceStore;
 import io.github.grandtheory.moss.domain.Agent;
+import io.github.grandtheory.moss.domain.AgentDefinition;
 import io.github.grandtheory.moss.domain.AgentKind;
 import io.github.grandtheory.moss.domain.AgentStatus;
+import io.github.grandtheory.moss.domain.ModelSelection;
 import io.github.grandtheory.moss.domain.Principal;
 import io.github.grandtheory.moss.domain.PrincipalIdentity;
 import io.github.grandtheory.moss.domain.PrincipalKind;
@@ -47,7 +51,11 @@ abstract class StoreContractTest {
 
         AgentCatalog agents();
 
+        AgentDefinitionCatalog definitions();
+
         SessionStore sessions();
+
+        SessionModelSelectionStore modelSelections();
 
         UidAllocator uids();
     }
@@ -210,6 +218,99 @@ abstract class StoreContractTest {
 
             assertThat(stores.sessions().findOrCreate(scope, "s_contract_2", NOW.plusSeconds(12))
                     .sessionId()).isEqualTo("s_contract_2");
+        }
+    }
+
+    @Test
+    void agentDefinitionRoundTripAndScopedLookup() {
+        try (var stores = fixture()) {
+            stores.tenants().ensure(tenant(stores));
+            Principal principal = stores.principals().saveHumanWithIdentity(
+                    principal(stores, "p_definition"),
+                    identity(stores, "p_definition", "cli", "acct_definition"));
+            stores.workspaces().save(workspace(stores, "ws_definition", principal.principalId()));
+            Agent main = agent(stores, "main@" + principal.principalId(), principal.principalId());
+            stores.agents().save(main);
+
+            AgentDefinition definition = new AgentDefinition(
+                    stores.tenantId(), principal.principalId(), main.agentId(),
+                    new ModelSelection("xiaomi", "mimo-v2.6-flash", "high"),
+                    "偏直接", "按需追问");
+            stores.definitions().save(definition);
+            assertThat(stores.definitions().find(
+                    stores.tenantId(), principal.principalId(), main.agentId()))
+                    .contains(definition);
+
+            // 作用域外查不到：跨租户、跨 Principal。
+            assertThat(stores.definitions().find(
+                    stores.tenantId() + "_other", principal.principalId(), main.agentId()))
+                    .isEmpty();
+            assertThat(stores.definitions().find(
+                    stores.tenantId(), "p_definition_other", main.agentId()))
+                    .isEmpty();
+
+            AgentDefinition updated = new AgentDefinition(
+                    stores.tenantId(), principal.principalId(), main.agentId(),
+                    new ModelSelection("xiaomi", "mimo-v2.6-pro", null),
+                    "更正式", "");
+            stores.definitions().save(updated);
+            assertThat(stores.definitions().find(
+                    stores.tenantId(), principal.principalId(), main.agentId()))
+                    .contains(updated);
+
+            AgentDefinition ghost = new AgentDefinition(
+                    stores.tenantId(), principal.principalId(), "ghost@" + principal.principalId(),
+                    new ModelSelection("xiaomi", "mimo-v2.6-flash", null), "", "");
+            assertThatThrownBy(() -> stores.definitions().save(ghost))
+                    .isInstanceOf(RuntimeException.class);
+            assertThat(stores.definitions().find(
+                    stores.tenantId(), principal.principalId(), main.agentId()))
+                    .contains(updated);
+        }
+    }
+
+    @Test
+    void sessionModelSelectionRoundTripAndIsolation() {
+        try (var stores = fixture()) {
+            stores.tenants().ensure(tenant(stores));
+            Principal principal = stores.principals().saveHumanWithIdentity(
+                    principal(stores, "p_selection"),
+                    identity(stores, "p_selection", "cli", "acct_selection"));
+            stores.workspaces().save(workspace(stores, "ws_selection", principal.principalId()));
+            stores.agents().save(
+                    agent(stores, "main@" + principal.principalId(), principal.principalId()));
+            SessionScope scope = new SessionScope(
+                    stores.tenantId(), principal.principalId(),
+                    "ws_selection", "main@" + principal.principalId());
+            String first = stores.sessions()
+                    .findOrCreate(scope, "s_selection_1", NOW).sessionId();
+
+            // 同一 scope 只会有一个 open session；隔离用另一个 Principal 的 Session。
+            Principal other = stores.principals().saveHumanWithIdentity(
+                    principal(stores, "p_selection_other"),
+                    identity(stores, "p_selection_other", "cli", "acct_selection_other"));
+            stores.workspaces().save(
+                    workspace(stores, "ws_selection_other", other.principalId()));
+            stores.agents().save(
+                    agent(stores, "main@" + other.principalId(), other.principalId()));
+            SessionScope otherScope = new SessionScope(
+                    stores.tenantId(), other.principalId(),
+                    "ws_selection_other", "main@" + other.principalId());
+            String second = stores.sessions()
+                    .findOrCreate(otherScope, "s_selection_2", NOW).sessionId();
+
+            assertThat(stores.modelSelections().find(first)).isEmpty();
+            ModelSelection selection = new ModelSelection("xiaomi", "mimo-v2.6-pro", "high");
+            stores.modelSelections().save(first, selection);
+            assertThat(stores.modelSelections().find(first)).contains(selection);
+            assertThat(stores.modelSelections().find(second)).isEmpty();
+
+            ModelSelection changed = new ModelSelection("test-provider", "test-model", null);
+            stores.modelSelections().save(first, changed);
+            assertThat(stores.modelSelections().find(first)).contains(changed);
+
+            assertThatThrownBy(() -> stores.modelSelections().save("s_unknown_session", changed))
+                    .isInstanceOf(RuntimeException.class);
         }
     }
 

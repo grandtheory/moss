@@ -43,6 +43,18 @@ class ArchitectureTest {
     }
 
     @Test
+    void applicationDoesNotSpawnProcesses() {
+        noClasses()
+                .that().resideInAPackage("..application..")
+                .should().dependOnClassesThat()
+                .haveFullyQualifiedName("java.lang.ProcessBuilder")
+                .orShould().dependOnClassesThat()
+                .haveFullyQualifiedName("java.lang.Process")
+                .allowEmptyShould(true)
+                .check(CLASSES);
+    }
+
+    @Test
     void adaptersDoNotDependOnEachOtherOrHarness() {
         noClasses()
                 .that().resideInAPackage("..adapter.dsh..")

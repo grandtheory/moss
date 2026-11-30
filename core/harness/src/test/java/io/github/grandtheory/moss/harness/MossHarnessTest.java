@@ -50,6 +50,55 @@ class MossHarnessTest {
     }
 
     @Test
+    void cliProviderAndModelBecomeAgentDefaults() throws Exception {
+        int code = MossHarness.run(new String[]{
+                "--account", "acct_defaults",
+                "--storage-root", tempDir.toString(),
+                "--dsh-command", fakeDshScript("record"),
+                "--provider", "xiaomi",
+                "--model", "mimo-v2.6-flash",
+                "--file-isolation", "off",
+                "hello"}, Map.of());
+
+        assertThat(code).isZero();
+        Path log;
+        try (var files = Files.walk(tempDir)) {
+            log = files.filter(path -> path.getFileName().toString()
+                            .equals("dsh-invocations.log"))
+                    .findFirst()
+                    .orElseThrow();
+        }
+        assertThat(Files.readString(log))
+                .contains("initialize provider=xiaomi model=mimo-v2.6-flash");
+    }
+
+    @Test
+    void commandOverrideStillAllowsAnyProvider() throws Exception {
+        int code = MossHarness.run(new String[]{
+                "--account", "acct_override",
+                "--storage-root", tempDir.toString(),
+                "--dsh-command", fakeDshScript("happy"),
+                "--provider", "test-provider",
+                "--model", "test-model",
+                "--file-isolation", "off",
+                "hello"}, Map.of());
+
+        assertThat(code).isZero();
+    }
+
+    @Test
+    void nonXiaomiProviderFailsClosedBeforeLaunching() {
+        assertThatThrownBy(() -> MossHarness.run(new String[]{
+                "--account", "acct_provider",
+                "--storage-root", tempDir.toString(),
+                "--provider", "deepseek-official",
+                "--file-isolation", "off",
+                "hello"}, Map.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("只内置 xiaomi");
+    }
+
+    @Test
     void partialDatabaseConfigFailsBeforeLaunching() {
         assertThatThrownBy(() -> MossHarness.run(new String[]{
                 "--account", "acct_3",

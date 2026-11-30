@@ -1,0 +1,105 @@
+package io.github.grandtheory.moss.adapter.dsh;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import io.github.grandtheory.moss.application.port.AgentRuntimeConfig;
+import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
+import io.github.grandtheory.moss.domain.AgentDefinition;
+import io.github.grandtheory.moss.domain.ModelProvider;
+import io.github.grandtheory.moss.domain.ModelSelection;
+import io.github.grandtheory.moss.domain.ProviderModel;
+
+/** T1：Provider 目录、Agent 默认模型与 persona 都由配置渲染，不写死 Xiaomi。 */
+class DshSessionPatchTest {
+
+    private static final ModelProvider XIAOMI = new ModelProvider(
+            "xiaomi", "Xiaomi MiMo", "openai-completions",
+            "https://api.xiaomimimo.com/v1", "XIAOMI_API_KEY",
+            List.of(new ProviderModel(
+                    "mimo-v2.6-flash", "MiMo Flash", 1_048_576, List.of())));
+
+    private static final ModelProvider TEST_PROVIDER = new ModelProvider(
+            "test-provider", "测试 Provider", "openai-completions",
+            "https://example.test/v1", "TEST_API_KEY",
+            List.of(new ProviderModel(
+                    "test-model", "Test Model", 8_192, List.of("low", "high"))));
+
+    @Test
+    void rendersProviderCatalogAndAgentDefaults() {
+        AgentRuntimeConfig config = config(
+                new ModelSelection("test-provider", "test-model", "high"),
+                "强调事实", "少客套");
+
+        String yaml = DshSessionPatch.render(
+                location(), config, List.of(XIAOMI, TEST_PROVIDER));
+
+        assertThat(yaml)
+                .contains("- id: llm-pi-ai")
+                .contains("\"xiaomi\":")
+                .contains("\"test-provider\":")
+                .contains("apiKeyEnv: \"XIAOMI_API_KEY\"")
+                .contains("apiKeyEnv: \"TEST_API_KEY\"")
+                .contains("reasoningEfforts:")
+                .contains("\"low\": \"low\"")
+                .contains("\"high\": \"high\"");
+        assertThat(yaml)
+                .contains("- id: agent-default-model")
+                .contains("provider: \"test-provider\"")
+                .contains("model: \"test-model\"")
+                .contains("reasoningEffort: \"high\"");
+        assertThat(yaml)
+                .contains("personaPrefix: \"强调事实\"")
+                .contains("personaSuffix: \"少客套\"")
+                .contains(location().sessionsRoot().toString());
+        // Agent 只能追加 persona，不能关闭 Harness 身份或自带密钥/端点。
+        assertThat(yaml).doesNotContain("includeHarnessIdentity", "complete:");
+        assertThat(yaml).containsOnlyOnce("apiKeyEnv: \"XIAOMI_API_KEY\"")
+                .containsOnlyOnce("apiKeyEnv: \"TEST_API_KEY\"");
+    }
+
+    @Test
+    void omitsReasoningEffortWhenUnset() {
+        AgentRuntimeConfig config = config(
+                new ModelSelection("xiaomi", "mimo-v2.6-flash", null), "", "");
+
+        String yaml = DshSessionPatch.render(location(), config, List.of(XIAOMI));
+
+        assertThat(yaml).doesNotContain("reasoningEffort:");
+    }
+
+    @Test
+    void quotesControlCharactersAndBackslashes() {
+        assertThat(DshSessionPatch.quote("a\"b\\c\nd\te\rf"))
+                .isEqualTo("\"a\\\"b\\\\c\\nd\\te\\rf\"");
+        assertThat(DshSessionPatch.quote("x\u0001y")).isEqualTo("\"x\\u0001y\"");
+        assertThat(DshSessionPatch.quote("a\u2028b\u2029c"))
+                .isEqualTo("\"a\\u2028b\\u2029c\"");
+    }
+
+    private static AgentRuntimeConfig config(
+            ModelSelection selection, String prefix, String suffix) {
+        AgentDefinition definition = new AgentDefinition(
+                "t_default", "p_1", "main@p_1", selection, prefix, suffix);
+        ModelProvider provider = selection.providerId().equals(TEST_PROVIDER.providerId())
+                ? TEST_PROVIDER
+                : XIAOMI;
+        return new AgentRuntimeConfig(definition, selection, provider);
+    }
+
+    private static RuntimeLocation location() {
+        Path root = Path.of("/tmp/moss-test/tenants/t_default/principals/p_1");
+        return new RuntimeLocation(
+                "t_default", "p_1", "ws_p_1", 30000, root,
+                root.resolve("workspace"),
+                root.resolve("sessions"),
+                root.resolve("tmp"),
+                root.resolve("home"),
+                root.resolve(".dsh-home"),
+                root.resolve("session-root.patch.yml"));
+    }
+}

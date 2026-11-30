@@ -22,4 +22,13 @@ public interface KernelRuntime extends KernelPort {
     default boolean isAlive() {
         return true;
     }
+
+    /**
+     * 是否有一轮正在执行；注册表在模型切换时用它决定能否关闭。
+     *
+     * <p>默认 false，给只关心启动/提交语义的测试替身；DSH Runtime 覆写为真实状态。
+     */
+    default boolean isBusy() {
+        return false;
+    }
 }

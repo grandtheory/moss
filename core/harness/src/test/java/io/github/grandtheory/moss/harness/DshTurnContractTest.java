@@ -25,6 +25,7 @@ import io.github.grandtheory.moss.application.SessionKernelRegistry;
 import io.github.grandtheory.moss.application.TenancyContext;
 import io.github.grandtheory.moss.application.TurnExecutionException;
 import io.github.grandtheory.moss.application.TurnService;
+import io.github.grandtheory.moss.application.port.AgentRuntimeConfig;
 import io.github.grandtheory.moss.application.port.KernelPort;
 import io.github.grandtheory.moss.application.port.KernelRuntimeFactory;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup;
@@ -284,8 +285,11 @@ class DshTurnContractTest {
 
     private DshRuntimeFactory factory(String scenario, Duration requestTimeout) {
         DshSettings settings = settings(scenario, requestTimeout);
+        AgentRuntimeConfig config = TestAgentRuntimes.config(
+                settings.provider(), settings.model(), settings.resolvedApiKeyEnvName());
         return new DshRuntimeFactory(
-                settings, lookup(),
+                settings, lookup(), TestAgentRuntimes.lookup(config),
+                TestAgentRuntimes.providers(config),
                 new PosixWorkspaceFiles(tempDir.toAbsolutePath(), settings.baseHome(), false),
                 new SameUserLauncher());
     }

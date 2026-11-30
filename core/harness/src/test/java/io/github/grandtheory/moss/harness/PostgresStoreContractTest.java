@@ -7,7 +7,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcAgentDefinitionCatalog;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcSessionModelSelectionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
@@ -15,7 +17,9 @@ import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
 import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
 import io.github.grandtheory.moss.adapter.postgres.PostgresSettings;
 import io.github.grandtheory.moss.application.port.AgentCatalog;
+import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
 import io.github.grandtheory.moss.application.port.SessionStore;
 import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.UidAllocator;
@@ -42,7 +46,10 @@ class PostgresStoreContractTest extends StoreContractTest {
         PrincipalStore principals = new JdbcPrincipalStore(connections);
         WorkspaceStore workspaces = new JdbcWorkspaceStore(connections);
         AgentCatalog agents = new JdbcAgentCatalog(connections);
+        AgentDefinitionCatalog definitions = new JdbcAgentDefinitionCatalog(connections);
         SessionStore sessions = new JdbcSessionStore(connections);
+        SessionModelSelectionStore modelSelections =
+                new JdbcSessionModelSelectionStore(connections);
         UidAllocator uids = new JdbcUidAllocator(connections);
         return new StoreFixture() {
             @Override
@@ -71,8 +78,18 @@ class PostgresStoreContractTest extends StoreContractTest {
             }
 
             @Override
+            public AgentDefinitionCatalog definitions() {
+                return definitions;
+            }
+
+            @Override
             public SessionStore sessions() {
                 return sessions;
+            }
+
+            @Override
+            public SessionModelSelectionStore modelSelections() {
+                return modelSelections;
             }
 
             @Override

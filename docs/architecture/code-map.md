@@ -34,6 +34,7 @@ Principal.java  PrincipalKind.java  PrincipalStatus.java  PrincipalIdentity.java
 Workspace.java  WorkspaceStatus.java
 Agent.java  AgentKind.java  AgentStatus.java
 Session.java  SessionScope.java  SessionStatus.java
+AgentDefinition.java  ModelProvider.java  ProviderModel.java  ModelSelection.java
 TenancyRules.java  TenancyAccessException.java  DomainChecks.java
 ```
 
@@ -42,7 +43,8 @@ TenancyRules.java  TenancyAccessException.java  DomainChecks.java
 - 一个 Principal 只有一个 Workspace；`Workspace.relativePathFor` 是路径的唯一定义，构造时校验；
 - 渠道身份（provider + externalId）由 `PrincipalIdentity` 映射到 Principal，一个 Principal 可绑多个；agent Principal 必须有 owner；
 - Session 的归属是 `(tenant, principal, workspace, agent)`；
-- 停用的 Principal/Workspace/Agent 不能进入路由。
+- 停用的 Principal/Workspace/Agent 不能进入路由；
+- `AgentDefinition` 只有默认模型与 persona；Provider 的 baseURL/密钥名/模型清单在全局 `ModelProvider`，Agent 只能选 id。
 
 ### 当前已实现（`application/`）
 
@@ -53,14 +55,24 @@ AgentCatalogService.java      Principal → 可用 Agent
 SessionService.java           续跑 / 新会话
 TenancyService.java           Tenant → Principal → Workspace → Agent → Session
 TurnService.java              一轮：鉴权 → Runtime → 终态
-SessionKernelRegistry.java    sessionId → KernelRuntime
+SessionKernelRegistry.java    sessionId → KernelRuntime（含 generation 失效）
 SessionRuntimeLocator.java    会话 → Runtime 绝对路径（cwd / sessions / tmp / patch）
 TenancyContext.java           已解析的完整归属链
+AgentDefaults.java            没有定义行时的部署默认模型
+AgentDefinitionService.java   Agent 默认模型/persona；无行回退、越权拒绝
+ModelSelectionValidator.java  provider/model/effort 目录校验（应用层共用）
+SessionModelService.java      Session 级模型选择：校验、持久化、失效
+SessionAgentRuntimeLookup.java 启动前解析定义 + 生效选择 + Provider
 IdentityAlreadyBoundException.java 身份已被其他 Principal 占用
 
 port/
   TenantStore.java  PrincipalStore.java  WorkspaceStore.java
   AgentCatalog.java  SessionStore.java
+  AgentDefinitionCatalog.java   Agent 默认配置
+  ModelProviderCatalog.java     构建期内置只读 Provider 目录
+  SessionModelSelectionStore.java  Session 级模型选择
+  AgentRuntimeConfig.java  AgentRuntimeLookup.java  启动 Runtime 的已解析配置
+  KernelInvalidation.java       下一次 prompt 换新 Runtime
   KernelPort.java  KernelRuntime.java  KernelRuntimeFactory.java
   RuntimeLocationLookup.java  会话 → 绝对路径（含 osUid/私有 home/dshHome）
   WorkspaceFiles.java          每 Principal 的目录/权限 provision
@@ -87,6 +99,8 @@ JsonRpcTimeoutException.java  请求超时
 TurnBridge.java               DSH 事件 → TurnResult
 DshKernelRuntime.java         KernelRuntime 实现
 DshRuntimeFactory.java        KernelRuntimeFactory 实现，provision、写 patch、起进程
+DshSessionPatch.java          per-principal patch：Provider 目录、默认模型、persona
+DshSessionPatchTest.java      同一模块的 patch 渲染与 YAML 转义单测
 DshProcessLauncher.java       启动身份接口
 SetprivLauncher.java          setpriv --reuid/--regid 切到 Principal UID
 SameUserLauncher.java         显式 off 时保持当前 UID
@@ -109,7 +123,9 @@ JdbcConnections.java          thread-bound Connection
 JdbcTransactions.java         TransactionRunner 实现
 JdbcTenantStore.java / JdbcPrincipalStore.java / JdbcWorkspaceStore.java
 JdbcAgentCatalog.java / JdbcSessionStore.java / JdbcUidAllocator.java
+JdbcAgentDefinitionCatalog.java / JdbcSessionModelSelectionStore.java
 db/migration/V1__init.sql     六张表、约束、索引与 UID sequence
+db/migration/V2__agent_config.sql  agent_definitions 与 session_model_selections
 ```
 
 ### 规划中（尚未实现）
@@ -142,6 +158,7 @@ harness/
 MossHarness.java               CLI：账号 → 归属链 → 一轮 DSH
 UuidIdGenerator.java           生产 id
 AtomicUidAllocator.java        进程内 UID 分配（无数据库时用；v4 用于文件隔离）
+StaticModelProviderCatalog.java 构建期内置只读 Provider 目录（K1 只有 Xiaomi）
 memory/                        内存 stores 与 ImmediateTransactions（开发/回退）
 
 ArchitectureTest.java          依赖方向守门
@@ -151,6 +168,8 @@ TurnServiceFailureTest.java
 TurnBridgeTest.java            DSH 事件映射
 DshTurnContractTest.java       脚本化 DSH 进程的端到端
 DshEnvironmentTest.java        子进程环境白名单与密钥注入
+AgentConfigurationTest.java    T1/T3/T4/T5/T6：Provider 扩展、双 Principal、换模型、默认与校验
+TestAgentRuntimes.java         测试用 Agent 配置与 Provider 目录
 JsonRpcConnectionTest.java     换行帧、超时、EOF
 SessionRuntimeLocatorTest.java 归属链 → 路径
 DshRuntimeFactoryTest.java     patch 内容/mode、命令、profile/key 预检、osUid 与 provision 顺序
@@ -199,6 +218,10 @@ harness 负责把适配器装进服务并做契约测试；DSH 适配器已实�
 | `KernelPort` / `KernelRuntime` / `KernelRuntimeFactory` | 已有 | `adapters/dsh`；未来 `adapters/sandbox` | 本机 DSH → 共享沙箱 |
 | `TenantStore` / `PrincipalStore` / `WorkspaceStore` / `AgentCatalog` | 已有；PG 已实现 | `adapters/postgres` | 单库 → 分库/远程管理面 |
 | `SessionStore` | 已有；PG 已实现 | `adapters/postgres` | 内部会话元数据迁移 |
+| `AgentDefinitionCatalog` | 已有（v5）；PG 已实现 | `adapters/postgres` | Agent 默认配置存储 |
+| `SessionModelSelectionStore` | 已有（v5）；PG 已实现 | `adapters/postgres` | Session 模型选择 |
+| `ModelProviderCatalog` | 已有（v5） | `harness.StaticModelProviderCatalog` | 构建期内置只读目录（新增需发版）→ 未来管理面 |
+| `AgentRuntimeLookup` / `KernelInvalidation` | 已有（v5） | `SessionAgentRuntimeLookup` / `SessionKernelRegistry` | 换模型重启 |
 | `TransactionRunner` | 已有 | `JdbcTransactions` / `ImmediateTransactions` | 事务边界 |
 | `WorkspaceFiles` | 已有；v4 实现 | `adapters/filesystem` | 本地目录 → NAS/容器挂载 |
 | `ToolAuthorizer` | 规划 | 未来 `adapters/tool-guard` | 网关端点 / 本地策略 |
@@ -211,12 +234,10 @@ SubAgent 不是新的 core 层，而是 `application` 里的运行期角色：
 
 ```text
 application/SubAgentService.java
-application/port/AgentDefinitionCatalog.java
-domain/AgentDefinition.java
 domain/SubAgentRun.java
 ```
 
-- `AgentDefinition` 描述模型、prompt、skills、工具白名单；
+- `AgentDefinition`（v5 已有）描述默认模型与 persona；skills、工具白名单在后续单元补；
 - `SubAgentRun` 描述一次派生的生命周期；
 - 权限是父 Principal 的子集，不新建 Principal/Workspace；
 - 具体的 Agent 定义放 `moss-agents` 仓库，不放 core。
