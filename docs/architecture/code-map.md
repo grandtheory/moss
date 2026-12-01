@@ -81,13 +81,29 @@ port/
   TransactionRunner.java       一次入口解析的事务边界
   TurnObserver.java  TurnResult.java  Usage.java
   Clock.java  IdGenerator.java  UidAllocator.java
+
+toolguard/
+  ToolGuardService.java         平台授权 + 跨 Principal/外部审批编排
+  ToolCatalog.java  ToolDefinition.java  ToolScope.java  ToolRisk.java
+  ToolPermissionStore.java  ToolGrant.java
+  ToolGuardStore.java           授权只追加；审批可变、单次消费；派发只追加
+  ToolRequest.java  ToolActor.java  ToolDecision.java  ToolAuthorization.java
+  ToolAuthorizationDraft.java  ResourceRef.java  ResourceKind.java
+  ToolApproval.java  ToolApprovalDraft.java  ApprovalState.java
+  TurnLedger.java  ActiveTurn.java
+  ApprovalPort.java             审批通知出口（C2a 为 NOOP）
+  ToolResourceLookup.java       跨 Principal 资源存在性与 owner 校验
+  ToolGuardCredentials.java  IssuedCredential.java
+  WorkspacePathPolicy.java      相对路径 realpath 限制在 workspace 内
+  ToolAuthorizer.java           授权端口
+  ToolGuardException.java       稳定 E_* 原因
 ```
 
 这里才是**框架真正“怎么跑”**的地方：
 
 - `TurnService` 决定一轮的顺序；
 - `SessionService` 决定续跑还是新会话；
-- `ToolAuthorizer`（规划）决定 allow/deny/ask；
+- `ToolGuardService` 决定 allow/deny/ask：平台授权、路径预检、跨边界审批与审计；
 - 端口是框架对外的能力清单，不暴露 JDBC/DSH/HTTP 类型。
 
 ### 当前已实现（`adapters/dsh`）
@@ -126,23 +142,23 @@ JdbcTransactions.java         TransactionRunner 实现
 JdbcTenantStore.java / JdbcPrincipalStore.java / JdbcWorkspaceStore.java
 JdbcAgentCatalog.java / JdbcSessionStore.java / JdbcUidAllocator.java
 JdbcAgentDefinitionCatalog.java / JdbcSessionModelSelectionStore.java
+JdbcToolPermissionStore.java  principal_roles / principal_tool_grants 读取
+JdbcToolGuardStore.java       授权 + 审批同事务写入、单次派发
 db/migration/V1__init.sql     六张表、约束、索引与 UID sequence
 db/migration/V2__agent_config.sql  agent_definitions 与 session_model_selections
+db/migration/V3__tool_guard.sql    principal_roles/grants + 授权/审批/派发事实
 ```
 
 ### 规划中（尚未实现）
 
 ```text
 application/port/
-  ToolAuthorizer.java          工具策略与审批
-  ApprovalPort.java            人工审批
-  AuditPort.java               账本与事件
+  AuditPort.java               事件账本（C2a 只有工具审计事实）
 
 adapters/postgres/
-  JdbcAuditStore.java          账本与事件
+  JdbcAuditStore.java          事件账本
 
 harness/
-  ToolGuardContractTest.java
   LeaseContractTest.java
 ```
 
@@ -162,6 +178,11 @@ MossServe.java                 长驻宿主：装配、信号、health 日志
 MossAssembly.java              唯一组合根（CLI/serve 共用）
 MossServer.java                在途计数、idle reaper、stop/end、优雅停机、health
 MossConfig.java                CLI/serve 共用参数、时长解析、DB 预检
+ToolGuardSettings.java         guard 开关、审批超时、租户审批人
+ToolGuardHttpServer.java       只绑回环的 /moss/tools/* 端点
+ToolGuardTokenRegistry.java    每 Runtime 一个绑定身份的 token
+StaticToolCatalog.java         构建期只读工具目录（C2b 与 DSH profile 对齐）
+StoreToolResourceLookup.java   用现有 stores 校验跨 Principal 资源
 IdleRuntimeReaper.java         周期性调用 SessionKernelRegistry.reapIdle
 UuidIdGenerator.java           生产 id
 AtomicUidAllocator.java        进程内 UID 分配（无数据库时用；v4 用于文件隔离）
@@ -173,7 +194,7 @@ ArchitectureTest.java          依赖方向守门
 HeadlessWalkingSkeletonTest.java
 SessionKernelRegistryTest.java 注册表 stop/reap/generation 清理
 IdleRuntimeReaperTest.java     idle 调度与禁用
-MossServerTest.java            T1–T6：双 Principal、并发、idle、stop、close、health
+MossServerTest.java            双 Principal、并发、idle、stop、close、health、guard 启停
 MossServeTest.java             serve 健康日志格式
 MossServeProcessTest.java     T5 进程级：真实 SIGTERM、退出码、stderr 收尾标记
 MossConfigTest.java            参数默认值、时长解析、fail-closed
@@ -186,8 +207,14 @@ AgentConfigurationTest.java    v5 T1/T3/T4/T5/T6：Provider 扩展、双 Princip
 TestAgentRuntimes.java         测试用 Agent 配置与 Provider 目录
 JsonRpcConnectionTest.java     换行帧、超时、EOF
 SessionRuntimeLocatorTest.java 归属链 → 路径
-DshRuntimeFactoryTest.java     patch 内容/mode、命令、profile/key 预检、osUid 与 provision 顺序
-MossHarnessTest.java           CLI 退出码、隔离开关/warn、显式注入空环境
+DshRuntimeFactoryTest.java     patch 内容/mode、命令、profile/key 预检、osUid 与 provision 顺序、guard 凭据注入/撤销
+MossHarnessTest.java           CLI 退出码、隔离开关/warn、显式注入空环境、guard 需 serve
+ToolGuardServiceTest.java      平台授权、路径、跨 Principal/外部审批、turn 绑定、审计失败/并发恢复
+ToolGuardHttpServerTest.java   回环端点认证、session 绑定、状态码、关闭后拒绝
+ToolGuardTokenRegistryTest.java token 签发前置条件、绑定与撤销
+WorkspacePathPolicyTest.java   相对路径、越界与符号链接逃逸
+TurnLedgerTest.java            单 session 单在途 turn
+PostgresToolGuardStoreTest.java PG 授权/审批/派发事实与权限读取（无 Docker 时跳过）
 PostgresSettingsTest.java      连接串凭据拒绝与 toString 脱敏
 PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env
 SetprivLauncherTest.java       UID 切换命令形状
@@ -238,9 +265,10 @@ harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly`
 | `AgentRuntimeLookup` / `KernelInvalidation` | 已有（v5） | `SessionAgentRuntimeLookup` / `SessionKernelRegistry` | 换模型重启 |
 | `TransactionRunner` | 已有 | `JdbcTransactions` / `ImmediateTransactions` | 事务边界 |
 | `WorkspaceFiles` | 已有；v4 实现 | `adapters/filesystem` | 本地目录 → NAS/容器挂载 |
-| `ToolAuthorizer` | 规划 | 未来 `adapters/tool-guard` | 网关端点 / 本地策略 |
-| `ApprovalPort` | 规划 | 未来 `adapters/feishu` | 飞书审批卡 |
-| `AuditPort` | 规划 | 规划：`adapters/postgres` | 账本/事件 |
+| `ToolAuthorizer` / `ToolPermissionStore` / `ToolGuardStore` / `TurnLedger` | 已有（C2a） | `ToolGuardService`；PG `JdbcTool*`；内存 `InMemory*` | 授权/审批/审计事实与 turn 绑定 |
+| `ApprovalPort` | 已有（C2a，NOOP） | 未来 `adapters/feishu` | 飞书审批卡（C2b） |
+| `ToolGuardCredentials` | 已有（C2a） | `ToolGuardTokenRegistry` | 每 Runtime token 签发/撤销 |
+| `AuditPort` | 规划 | 规划：`adapters/postgres` | 事件账本（非工具审计） |
 
 ## 5. SubAgent 将来放在哪
 
@@ -273,7 +301,7 @@ application/src/main/java/io/github/grandtheory/moss/application/port/
 domain / application / adapters / harness
 ```
 
-为了减少视觉层级，`application` 下只保留 `port/` 一个子包；service 类直接放在 `application` 根，不再多套一层 `service/`。VS Code 可以打开 `Explorer: Compact Folders` 把中间目录折叠成一行。
+为了减少视觉层级，`application` 下默认只保留 `port/` 一个子包；service 类直接放在 `application` 根，不再多套一层 `service/`。C2a 起 `application/toolguard/` 是一个有意保留的内聚子包：工具治理的端口、策略与状态机共同演进，拆到 `port/` 和根目录会打散同一事实。VS Code 可以打开 `Explorer: Compact Folders` 把中间目录折叠成一行。
 
 ## 7. 加代码前的检查
 

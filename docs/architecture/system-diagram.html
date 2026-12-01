@@ -169,7 +169,7 @@
   <header class="hero">
     <p class="eyebrow">Moss on DSH · Architecture Baseline</p>
     <h1>Moss 架构底座</h1>
-    <p class="lede">基于 DSH 的多租户 Agent 框架。这是架构基线图，包含规划项与旧原型组件；v3 已落地 PostgreSQL 的身份、归属与会话绑定，v4 已落地每 Principal UID 的文件隔离（Linux/required），v5 已落地 Agent 配置与 Session 模型选择，v6 已落地进程内宿主与生命周期（MossAssembly / MossServer / TurnGateway / moss serve）；权限、账本与 Tool Guard 仍未落地（见仓库 README 的 Status）。</p>
+    <p class="lede">基于 DSH 的多租户 Agent 框架。这是架构基线图，包含规划项与旧原型组件；v3 已落地 PostgreSQL 的身份、归属与会话绑定，v4 已落地每 Principal UID 的文件隔离（Linux/required），v5 已落地 Agent 配置与 Session 模型选择，v6 已落地进程内宿主与生命周期（MossAssembly / MossServer / TurnGateway / moss serve）；C2a 已落地 Tool Guard 内核（平台授权、跨边界审批、turn 绑定、工具审计），DSH 插件、审批 UI、持久化账本与管理面仍未落地（见仓库 README 的 Status）。</p>
     <div class="chain" aria-label="归属链路">
       <span>Tenant</span><i>→</i><span>Principal</span><i>→</i><span>Workspace</span><i>→</i><span>Agent</span><i>→</i><span>Session</span><i>→</i><span class="end">Runtime</span>
     </div>
@@ -276,7 +276,7 @@
           <path d="M 972 385 H 986" class="arrow-blue"/>
           <path d="M 1220 385 H 1234" class="arrow-blue"/>
 
-          <text x="856" y="472" class="note" text-anchor="middle">权限 principal_roles · 账本关联 · lease（均为规划）</text>
+          <text x="856" y="472" class="note" text-anchor="middle">principal_roles · 工具授权（C2a 已实现）· 持久化账本/事件 · lease（规划）</text>
         </g>
 
         <!-- 04 Runtime 控制层 -->
@@ -474,7 +474,7 @@
     <article class="boundary">
       <p class="k">Boundary 01 · Management</p>
       <h3>PostgreSQL 是归属权威</h3>
-      <p>Tenant、Principal、Workspace、Agent、Session 绑定已在 PG；权限与账本仍是规划。网关按 principal / workspace / session 查询，不靠目录猜身份。</p>
+      <p>Tenant、Principal、Workspace、Agent、Session 绑定已在 PG；C2a 已加入 Principal 角色/工具授权与工具审计事实，持久化账本/事件仍是规划。网关按 principal / workspace / session 查询，不靠目录猜身份。</p>
     </article>
     <article class="boundary">
       <p class="k">Boundary 02 · Execution</p>

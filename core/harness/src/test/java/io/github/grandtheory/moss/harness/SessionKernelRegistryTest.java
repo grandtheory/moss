@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -20,12 +21,16 @@ import org.junit.jupiter.api.Test;
 
 import io.github.grandtheory.moss.application.KernelSubmissionException;
 import io.github.grandtheory.moss.application.SessionKernelRegistry;
+import io.github.grandtheory.moss.application.port.Clock;
 import io.github.grandtheory.moss.application.port.KernelPort;
 import io.github.grandtheory.moss.application.port.KernelRuntime;
 import io.github.grandtheory.moss.application.port.KernelRuntimeFactory;
 import io.github.grandtheory.moss.application.port.TurnObserver;
 import io.github.grandtheory.moss.application.port.TurnResult;
 import io.github.grandtheory.moss.application.port.Usage;
+import io.github.grandtheory.moss.application.toolguard.ActiveTurn;
+import io.github.grandtheory.moss.application.toolguard.TurnLedger;
+import io.github.grandtheory.moss.harness.memory.InMemoryTurnLedger;
 import io.github.grandtheory.moss.harness.support.FakeKernelRuntime;
 import io.github.grandtheory.moss.harness.support.FakeKernelRuntimeFactory;
 import io.github.grandtheory.moss.harness.support.FixedClock;
@@ -269,6 +274,64 @@ class SessionKernelRegistryTest {
                 .isInstanceOf(KernelSubmissionException.class);
     }
 
+    @Test
+    void turnLedgerBindsPromptAndClearsOnFinish() {
+        InMemoryTurnLedger ledger = new InMemoryTurnLedger();
+        AtomicReference<ActiveTurn> duringPrompt = new AtomicReference<>();
+        SessionKernelRegistry registry = new SessionKernelRegistry(
+                sessionId -> new ProbeRuntime(ledger, sessionId, duringPrompt),
+                Clock.system(), ledger);
+
+        registry.prompt(prompt("s_1"));
+
+        assertThat(duringPrompt.get()).isNotNull();
+        assertThat(duringPrompt.get().turnId()).isEqualTo("t_1");
+        assertThat(ledger.current("s_1")).isEmpty();
+        registry.close();
+    }
+
+    @Test
+    void ledgerConflictResetsNewBeginWithoutClosingRuntime() {
+        FakeKernelRuntime runtime = new FakeKernelRuntime("s_1");
+        TurnLedger conflicting = new TurnLedger() {
+            @Override
+            public ActiveTurn begin(String sessionId, String turnId) {
+                throw new IllegalStateException("Session 已有在途 turn");
+            }
+
+            @Override
+            public void end(String sessionId, String turnId) {
+            }
+
+            @Override
+            public Optional<ActiveTurn> current(String sessionId) {
+                return Optional.empty();
+            }
+        };
+        SessionKernelRegistry registry = new SessionKernelRegistry(
+                sessionId -> runtime, Clock.system(), conflicting);
+
+        assertThatThrownBy(() -> registry.prompt(prompt("s_1")))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(runtime.resets()).isEqualTo(1);
+        assertThat(runtime.shutDown()).isFalse();
+        registry.close();
+    }
+
+    @Test
+    void turnLedgerStaysEmptyWhenBeginFails() {
+        InMemoryTurnLedger ledger = new InMemoryTurnLedger();
+        SessionKernelRegistry registry = new SessionKernelRegistry(
+                sessionId -> new BrokenBeginRuntime(), Clock.system(), ledger);
+
+        assertThatThrownBy(() -> registry.prompt(prompt("s_1")))
+                .isInstanceOf(KernelSubmissionException.class);
+
+        assertThat(ledger.current("s_1")).isEmpty();
+        registry.close();
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Long> generations(
             SessionKernelRegistry registry, String field) throws Exception {
@@ -508,6 +571,44 @@ class SessionKernelRegistryTest {
         @Override
         public boolean isBusy() {
             return busy;
+        }
+    }
+
+    /** 在 prompt 被调用时读取 turn ledger，用于验证登记/清理时机。 */
+    private static final class ProbeRuntime implements KernelRuntime {
+
+        private final InMemoryTurnLedger ledger;
+        private final String sessionId;
+        private final AtomicReference<ActiveTurn> duringPrompt;
+
+        private ProbeRuntime(InMemoryTurnLedger ledger, String sessionId,
+                             AtomicReference<ActiveTurn> duringPrompt) {
+            this.ledger = ledger;
+            this.sessionId = sessionId;
+            this.duringPrompt = duringPrompt;
+        }
+
+        @Override
+        public void begin(String runId, TurnObserver observer) {
+        }
+
+        @Override
+        public void prompt(KernelPort.Prompt prompt) {
+            duringPrompt.set(ledger.current(sessionId).orElse(null));
+            prompt.observer().onFinished(new TurnResult(
+                    TurnResult.Status.FINISHED, "done", null, Usage.EMPTY));
+        }
+
+        @Override
+        public void compact(String sessionId) {
+        }
+
+        @Override
+        public void shutdown(String sessionId) {
+        }
+
+        @Override
+        public void reset() {
         }
     }
 

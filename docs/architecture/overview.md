@@ -36,21 +36,22 @@ Tenant
 | Session（字节） | DSH JSONL | NAS |
 | Runtime | 执行 Session 的进程 | 进程内注册表 |
 
-**关键区分**：PG 管 Session 的归属与元数据，不存 Session 正文；DSH JSONL 是执行态，不是审计真相；Turn 账本与事件的目标存储是 PG（尚未实现）。
+**关键区分**：PG 管 Session 的归属与元数据，不存 Session 正文；DSH JSONL 是执行态，不是审计真相；持久化 Turn 账本与事件的目标存储是 PG（尚未实现）。C2a 的 `TurnLedger` 只是进程内的“session → 在途 turn”登记，不承担审计持久化。
 
 > 上表是**目标权威**。v3 已接入 PostgreSQL：身份、归属与会话绑定以 PG 为准；会话正文仍在
 > DSH JSONL。v4 已实现每 Principal UID 的文件隔离（Linux + `setpriv`，默认 required）；
 > v5 已接入 Agent 默认配置与 Session 级模型选择，Provider 目录是构建期内置只读目录；
-> 权限、账本与事件仍未实现。
+> C2a 已落地 `principal_roles`/`principal_tool_grants`、Tool Guard 授权/审批/工具审计与进程内 turn 绑定。
+> 持久化账本、事件与管理面仍未实现。
 
 ## 3. 三层平面
 
 ### 管理面
 
 - Tenant / Principal / Workspace / Agent / Session 绑定；
-- Principal 角色与权限（`principal_roles`）；
+- Principal 角色与工具授权（`principal_roles` / `principal_tool_grants`，C2a）；
 - Session lease/fencing（后续）；
-- Turn 账本与审计。
+- 持久化 Turn 账本与事件（后续）；工具审计事实已由 C2a 落 PG。
 
 ### 执行面
 
@@ -74,7 +75,7 @@ MossServer / MossHarness（harness 宿主）
 ### 存储面
 
 - `tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`storages/`、`tmp/`、`home/`、私有 `.dsh-home/`；v4 创建并修正为 700、owner=`os_uid`（`principals/` 为 711），同时修正 v2/v3 遗留目录；
-- PG：身份、归属与会话绑定（v3 已实现）；权限、账本、事件后续补；
+- PG：身份、归属与会话绑定（v3 已实现）；Principal 角色/工具授权与工具审计事实（C2a 已实现）；持久化账本、事件后续补；
 - 文件隔离由每 Principal 一个 UID + 目录权限负责；Runtime 通过 `setpriv` 以 `os_uid` 启动。
 
 ## 4. 鉴权与隔离
@@ -98,30 +99,36 @@ MossServer / MossHarness（harness 宿主）
 
 目标口径：这层保证文件层隔离，不保证网络、进程或资源隔离。v4 默认 `--file-isolation=required`，无法 `chown`/`setpriv` 时拒绝启动；显式 `off` 只用于本地开发并打印警告。真实 DSH 在私有 `DSH_HOME` + 只读 profile 链接下的完整一轮仍待预发验证。
 
-### 4.3 Tool Guard（目标契约，尚未实现）
+### 4.3 Tool Guard（C2a 内核已实现）
 
-规划中的 Tool Guard 是执行前鉴权，不是文件代理：
+Tool Guard 是执行前的平台鉴权，不是文件代理，也不替代 DSH 自己的审批：
 
 ```text
 DSH tools/pre-execute
-  → moss-tool-guard
+  → moss-tool-guard（C2b 插件）
   → POST /moss/tools/authorize
   → allow / deny / ask
   → allow 后仍由 DSH 直接访问文件系统
 ```
 
-负责：
+边界分工：
 
-- Principal 工具权限；
-- 写操作审批；
-- 路径预检（纵深防御）；
-- 审计与 fail-closed。
+- **平台授权**（Moss）：工具目录 `scope`（`SELF` / `CROSS_PRINCIPAL` / `EXTERNAL`）、角色、`max_risk`、路径预检、审计；
+- **SELF 的自我审批**（DSH）：`SELF` 工具在 Moss 只 allow/deny，永不 ask；用户自己的 bypass/审批规则留在 DSH；
+- **跨边界同意**（Moss）：跨 Principal 或外部资源返回 `ASK`，由资源 owner 或租户审批人决定；调用方不能自批。
+
+传输与身份：
+
+- 只绑回环的内部 HTTP，每个 DSH Runtime 一个随机 token；token 绑定 `tenant/principal/workspace/session/agent`，不能跨身份复用；
+- turn id 由服务端 `TurnLedger` 解析，插件只上报 `sessionId` + `toolCallId`；
+- 未命中的工具、缺失授权、审计写入失败一律 deny；审计只落参数摘要，不落完整参数。
 
 不负责：
 
 - `bash` 沙箱；
 - 文件系统权限；
-- 资源/网络隔离。
+- 资源/网络隔离；
+- 飞书审批卡（C2b）。
 
 ### 4.4 运行沙箱
 
@@ -176,7 +183,7 @@ domain ← application ← adapters
 ## 7. 路线
 
 1. Headless harness：创建 Principal/Workspace/Agent，跑一轮 DSH；
-2. 权限闭环：`principal_roles`、Tool Guard；每 Principal UID 已在 v4 落地；
+2. 权限闭环：每 Principal UID 已在 v4 落地；`principal_roles`/Tool Guard 内核已在 C2a 落地，工具面/profile 对齐与审批 UI 在 C2b；
 3. 生命周期：idle、stop、resume 已在 v6 落地；lease 留给 K4 后续；
 4. 渠道 adapter：飞书；
 5. 运行沙箱：按需、可共用。
@@ -187,13 +194,13 @@ domain ← application ← adapters
 |---|---|
 | K1 | Agent 配置、Provider 目录与 Session 模型选择（v5） |
 | K2 | 工具面与 DSH profile/bundle |
-| K3 | 工具治理：白名单、审批、审计 |
+| K3 | 工具治理：白名单、审批、审计（C2a 内核已交付；审批 UI 与工具面/profile 对齐在 C2b） |
 | K4 | 生命周期：idle、stop、resume、lease（v6 已交付前三项；lease 后续） |
 | K5 | 运行入口与管理面（CLI/HTTP/桌面；v6 已交付进程内宿主/CLI，远程入口 v7） |
 
 ## 8. 目标验收
 
-> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES` 已由 v4 的 Linux/CI 探针覆盖；Tool Guard、账本与真实 DSH 在私有 `DSH_HOME` 下的完整一轮仍是后续验收。
+> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES` 已由 v4 的 Linux/CI 探针覆盖；C2a 已交付 Tool Guard 内核与 turn 绑定。真实 DSH 在私有 `DSH_HOME` 下带 Tool Guard 的完整一轮仍是后续验收。
 
 - 两个 Principal 的 Workspace / Agent / Session 互不可见；
 - A 的 `bash` 读写 B 的文件返回 `EACCES`；

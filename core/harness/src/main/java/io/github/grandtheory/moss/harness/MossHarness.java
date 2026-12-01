@@ -43,6 +43,9 @@ public final class MossHarness {
 
     static int run(String[] args, Map<String, String> environment) {
         MossConfig config = MossConfig.parse(args, environment);
+        if (config.toolGuard().enabled()) {
+            throw new IllegalArgumentException("--tool-guard=on 只支持 moss serve");
+        }
         String accountId = config.accountId();
         if (accountId == null || accountId.isBlank()) {
             throw new IllegalArgumentException("必须提供 --account");

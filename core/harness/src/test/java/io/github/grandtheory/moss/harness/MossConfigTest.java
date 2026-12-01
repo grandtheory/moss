@@ -87,6 +87,32 @@ class MossConfigTest {
                 .hasMessageContaining("--file-isolation");
     }
 
+    @Test
+    void toolGuardDefaultsOffAndParsesApprover() {
+        MossConfig off = MossConfig.parse(
+                new String[]{"--storage-root", tempDir.toString()}, Map.of());
+        assertThat(off.toolGuard().enabled()).isFalse();
+        assertThat(off.toolGuard().approvalTimeout()).isEqualTo(Duration.ofMinutes(5));
+        assertThat(off.toolGuard().tenantApproverPrincipalId()).isNull();
+
+        MossConfig on = MossConfig.parse(new String[]{
+                "--storage-root", tempDir.toString(),
+                "--tool-guard", "on",
+                "--tool-guard-approval-timeout", "2m",
+                "--tool-guard-tenant-approver", "p_admin"
+        }, Map.of());
+        assertThat(on.toolGuard().enabled()).isTrue();
+        assertThat(on.toolGuard().approvalTimeout()).isEqualTo(Duration.ofMinutes(2));
+        assertThat(on.toolGuard().tenantApproverPrincipalId()).isEqualTo("p_admin");
+    }
+
+    @Test
+    void rejectsUnknownToolGuardMode() {
+        assertThatThrownBy(() -> parse("--tool-guard", "maybe"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("--tool-guard");
+    }
+
     private MossConfig parse(String option, String value) {
         return MossConfig.parse(new String[]{
                 "--storage-root", tempDir.toString(), option, value

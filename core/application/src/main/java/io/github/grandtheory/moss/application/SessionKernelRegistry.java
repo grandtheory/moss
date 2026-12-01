@@ -17,6 +17,7 @@ import io.github.grandtheory.moss.application.port.KernelRuntime;
 import io.github.grandtheory.moss.application.port.KernelRuntimeFactory;
 import io.github.grandtheory.moss.application.port.TurnObserver;
 import io.github.grandtheory.moss.application.port.TurnResult;
+import io.github.grandtheory.moss.application.toolguard.TurnLedger;
 
 /**
  * 会话级 Runtime 注册表：一个 Moss 会话一个 {@link KernelRuntime}。
@@ -30,6 +31,7 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
 
     private final KernelRuntimeFactory factory;
     private final Clock clock;
+    private final TurnLedger turns;
     private final Map<String, KernelRuntime> runtimes = new ConcurrentHashMap<>();
     private final Map<String, Long> desiredGenerations = new ConcurrentHashMap<>();
     private final Map<String, Long> runtimeGenerations = new ConcurrentHashMap<>();
@@ -43,8 +45,13 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
     }
 
     public SessionKernelRegistry(KernelRuntimeFactory factory, Clock clock) {
+        this(factory, clock, TurnLedger.NOOP);
+    }
+
+    public SessionKernelRegistry(KernelRuntimeFactory factory, Clock clock, TurnLedger turns) {
         this.factory = factory;
         this.clock = clock;
+        this.turns = turns == null ? TurnLedger.NOOP : turns;
     }
 
     @Override
@@ -53,6 +60,9 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
         AtomicBoolean stopped = new AtomicBoolean();
         TurnObserver delegate = prompt.observer();
         TurnObserver tracked = result -> {
+            // 终态一到就摘掉在途 turn；prompt 线程的 finally 还会再调一次（幂等），
+            // 缩小“runtime 已空闲、ledger 仍占用”的窗口。
+            endTurn(sessionId, prompt.runId());
             // stop/shutdown 先摘 runtime、再收口；迟到的终态不能把 lastUsed 写回来。
             if (runtimes.containsKey(sessionId)) {
                 lastUsed.put(sessionId, clock.now());
@@ -130,6 +140,22 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
                 closeRuntime(sessionId, runtime);
                 throw new KernelSubmissionException("占用 Runtime 失败", failure);
             }
+            try {
+                turns.begin(sessionId, prompt.runId());
+            } catch (RuntimeException failure) {
+                // ledger 还认为上一轮在途：按 busy 处理，腾出 runtime 但不要关闭共享进程；
+                // 不能像真实故障那样关掉正在跑上一轮的 Runtime。
+                try {
+                    runtime.reset();
+                } catch (RuntimeException resetFailure) {
+                    failure.addSuppressed(resetFailure);
+                }
+                if (failure instanceof IllegalStateException) {
+                    throw failure;
+                }
+                closeRuntime(sessionId, runtime);
+                throw new KernelSubmissionException("登记 turn 失败", failure);
+            }
             lastUsed.put(sessionId, clock.now());
             log.info("turn submitted session={} run={}", sessionId, prompt.runId());
             // 只有真正占用成功且 Runtime 已对应 desired 才登记；
@@ -157,6 +183,18 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
                 closeRuntime(sessionId, runtime);
             }
             throw new KernelSubmissionException("提交 turn 失败", failure);
+        } finally {
+            endTurn(sessionId, prompt.runId());
+        }
+    }
+
+    /** ledger 失败不能反过来吞掉/覆盖 turn 的终态。 */
+    private void endTurn(String sessionId, String turnId) {
+        try {
+            turns.end(sessionId, turnId);
+        } catch (RuntimeException failure) {
+            log.warn("turn ledger end failed session={} run={}: {}",
+                    sessionId, turnId, failure.getMessage());
         }
     }
 

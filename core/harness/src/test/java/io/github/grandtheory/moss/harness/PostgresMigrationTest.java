@@ -46,6 +46,8 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "tenants", "principals", "principal_identities",
                     "workspaces", "agents", "sessions",
                     "agent_definitions", "session_model_selections",
+                    "principal_roles", "principal_tool_grants",
+                    "tool_authorizations", "tool_approvals", "tool_dispatches",
                     "flyway_schema_history");
 
             List<String> indexes = database.connections().with(connection -> {
@@ -212,14 +214,81 @@ class PostgresMigrationTest extends PostgresTestSupport {
     }
 
     @Test
+    void migratesToolGuardTablesWithConstraints() {
+        try (var database = open()) {
+            List<String> authorizationForeignKeys = constraintDefinitions(
+                    database, "tool_authorizations", 'f');
+            assertThat(authorizationForeignKeys).isEmpty();
+            assertThat(constraintDefinitions(database, "tool_approvals", 'f'))
+                    .singleElement()
+                    .asString()
+                    .contains("FOREIGN KEY (authorization_id)",
+                            "REFERENCES tool_authorizations(id)");
+            assertThat(constraintDefinitions(database, "tool_dispatches", 'f'))
+                    .singleElement()
+                    .asString()
+                    .contains("REFERENCES tool_authorizations(id)");
+
+            String uniqueAuthorization = database.connections().with(connection -> {
+                try (var statement = connection.prepareStatement("""
+                        SELECT indexdef FROM pg_indexes
+                        WHERE schemaname = 'public' AND indexname = ?
+                        """)) {
+                    statement.setString(1, "tool_authorizations_turn_id_tool_call_id_key");
+                    var rows = statement.executeQuery();
+                    return rows.next() ? rows.getString(1) : null;
+                }
+            });
+            assertThat(uniqueAuthorization).contains("UNIQUE", "turn_id", "tool_call_id");
+
+            List<String> guardIndexes = database.connections().with(connection -> {
+                try (var statement = connection.prepareStatement("""
+                        SELECT indexname FROM pg_indexes
+                        WHERE schemaname = 'public'
+                          AND indexname IN ('tool_authorizations_approval_idx',
+                                            'tool_approvals_authorization_idx')
+                        """)) {
+                    var rows = statement.executeQuery();
+                    List<String> names = new ArrayList<>();
+                    while (rows.next()) {
+                        names.add(rows.getString(1));
+                    }
+                    return names;
+                }
+            });
+            assertThat(guardIndexes).containsExactlyInAnyOrder(
+                    "tool_authorizations_approval_idx", "tool_approvals_authorization_idx");
+
+            List<String> authorizationColumns = database.connections().with(connection -> {
+                try (var statement = connection.prepareStatement("""
+                        SELECT column_name FROM information_schema.columns
+                        WHERE table_schema = 'public' AND table_name = 'tool_authorizations'
+                        """)) {
+                    var rows = statement.executeQuery();
+                    List<String> names = new ArrayList<>();
+                    while (rows.next()) {
+                        names.add(rows.getString(1));
+                    }
+                    return names;
+                }
+            });
+            // 审计只落摘要与路径，不落完整参数/凭据。
+            assertThat(authorizationColumns).contains("args_digest")
+                    .doesNotContain("args", "content", "api_key", "token");
+        }
+    }
+
+    @Test
     void migrationIsIdempotent() {
         try (var first = open()) {
             assertThat(history(first, "1")).isEqualTo(1);
             assertThat(history(first, "2")).isEqualTo(1);
+            assertThat(history(first, "3")).isEqualTo(1);
         }
         try (var second = open()) {
             assertThat(history(second, "1")).isEqualTo(1);
             assertThat(history(second, "2")).isEqualTo(1);
+            assertThat(history(second, "3")).isEqualTo(1);
         }
     }
 
@@ -250,6 +319,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(new JdbcSessionStore(database.connections()).find(sessionId)).isPresent();
             assertThat(history(database, "1")).isEqualTo(1);
             assertThat(history(database, "2")).isEqualTo(1);
+            assertThat(history(database, "3")).isEqualTo(1);
         }
     }
 

@@ -32,6 +32,8 @@
 
 ### 2. Tool Guard 契约（C2 实现）
 
+> **现行契约以 [ADR 0007](0007-tool-guard-contract.md) 为准。** 本节保留 C2 早期的请求体草案：其中“身份/风险由请求体携带”“turn_id 由客户端上报”“write/internal 可 ask”等规则已被 ADR 0007 取代（身份来自 token 绑定、turn 由服务端解析、ask 只来自 `CROSS_PRINCIPAL`/`EXTERNAL`）。本节关于文件边界与 `bash` 不可拦截的结论仍然有效。
+
 DSH 每次工具执行前，`moss-tool-guard` 插件同步调用网关：
 
 ```http
@@ -175,7 +177,7 @@ POST /moss/tools/authorize
 - **文件隔离前移**：C2 前置做每 Principal UID + 目录权限 + 私有 HOME/TMPDIR/DSH_HOME；这是文件隔离的最小交付。
 - **运行沙箱降为后续可选项**：只在需要网络/进程/资源隔离时启用；可以共用，不作为文件隔离的前置，也不默认一 Principal 一 Container。
 - **口径收紧**：当前 core 是架构基线，不是隔离能力版本；文档不能宣称「用户隔离已完成」。
-- **测试新增**：`ToolGuardContractTest`（allow/deny/ask/fail-closed/路径逃逸）、`PrincipalIsolationContractTest`（A 的 bash 读写 B → `EACCES`；UID/目录/私有 HOME）、`LeaseContractTest`（双写拒绝）。
+- **测试新增**：Tool Guard 契约（allow/deny/ask/fail-closed/路径逃逸；C2a 以 `ToolGuardServiceTest`/`ToolGuardHttpServerTest` 落地）、文件隔离（当前由 `PosixWorkspaceFilesTest` 与 Linux `IsolationProbe` 覆盖 A 的 bash 读写 B → `EACCES`、UID/目录/私有 HOME）、`LeaseContractTest`（双写拒绝，规划）。
 - **兼容**：旧的无 workspace 回退路径必须逐步退出；退出前不能用于生产。
 
 ## 备选方案
