@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -26,6 +27,8 @@ import io.github.grandtheory.moss.application.port.AgentRuntimeConfig;
 import io.github.grandtheory.moss.application.port.KernelRuntime;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
+import io.github.grandtheory.moss.application.toolguard.IssuedCredential;
+import io.github.grandtheory.moss.application.toolguard.ToolGuardCredentials;
 import io.github.grandtheory.moss.harness.fake.FakeDshMain;
 
 /** 启动模型：patch 内容、幂等、profile/key 预检、--patch 命令。 */
@@ -79,6 +82,78 @@ class DshRuntimeFactoryTest {
         } finally {
             runtime.shutdown("s_1");
         }
+    }
+
+    @Test
+    void injectsToolGuardCredentialAndRevokesOnce() throws Exception {
+        DshSettings settings = overrideSettings("happy");
+        AgentRuntimeConfig config = TestAgentRuntimes.config(
+                settings.provider(), settings.model(), settings.resolvedApiKeyEnvName());
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(
+                tempDir.toAbsolutePath(), settings.baseHome(), false);
+        RecordingLauncher launcher = new RecordingLauncher(new AtomicBoolean(true));
+        AtomicReference<String> revoked = new AtomicReference<>();
+        ToolGuardCredentials credentials = new ToolGuardCredentials() {
+            @Override
+            public Optional<IssuedCredential> issue(
+                    String sessionId, RuntimeLocation location, AgentRuntimeConfig config) {
+                return Optional.of(new IssuedCredential(
+                        "tok_1", "http://127.0.0.1:43210"));
+            }
+
+            @Override
+            public void revoke(String token) {
+                revoked.set(token);
+            }
+        };
+        DshRuntimeFactory factory = new DshRuntimeFactory(
+                settings, lookup(), TestAgentRuntimes.lookup(config),
+                TestAgentRuntimes.providers(config), location -> files.provision(location),
+                launcher, credentials);
+
+        KernelRuntime runtime = factory.start("s_1");
+        assertThat(launcher.environment)
+                .containsEntry("MOSS_TOOL_GUARD_URL", "http://127.0.0.1:43210")
+                .containsEntry("MOSS_TOOL_GUARD_TOKEN", "tok_1");
+
+        runtime.shutdown("s_1");
+        runtime.shutdown("s_1");
+        assertThat(revoked.get()).isEqualTo("tok_1");
+    }
+
+    @Test
+    void startFailureRevokesIssuedCredential() {
+        DshSettings settings = overrideSettings("happy");
+        AgentRuntimeConfig config = TestAgentRuntimes.config(
+                settings.provider(), settings.model(), settings.resolvedApiKeyEnvName());
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(
+                tempDir.toAbsolutePath(), settings.baseHome(), false);
+        AtomicReference<String> revoked = new AtomicReference<>();
+        ToolGuardCredentials credentials = new ToolGuardCredentials() {
+            @Override
+            public Optional<IssuedCredential> issue(
+                    String sessionId, RuntimeLocation location, AgentRuntimeConfig config) {
+                return Optional.of(new IssuedCredential(
+                        "tok_fail", "http://127.0.0.1:43210"));
+            }
+
+            @Override
+            public void revoke(String token) {
+                revoked.set(token);
+            }
+        };
+        DshProcessLauncher failing = (command, cwd, environment, osUid) -> {
+            throw new java.io.IOException("launch failed");
+        };
+        DshRuntimeFactory factory = new DshRuntimeFactory(
+                settings, lookup(), TestAgentRuntimes.lookup(config),
+                TestAgentRuntimes.providers(config), location -> files.provision(location),
+                failing, credentials);
+
+        assertThatThrownBy(() -> factory.start("s_1"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("启动 DSH 失败");
+        assertThat(revoked.get()).isEqualTo("tok_fail");
     }
 
     @Test
@@ -206,6 +281,7 @@ class DshRuntimeFactoryTest {
         private final AtomicBoolean provisioned;
         private int osUid;
         private boolean provisionedAtStart;
+        private Map<String, String> environment;
 
         private RecordingLauncher(AtomicBoolean provisioned) {
             this.provisioned = provisioned;
@@ -216,6 +292,7 @@ class DshRuntimeFactoryTest {
                               Map<String, String> environment, int osUid) throws java.io.IOException {
             this.osUid = osUid;
             this.provisionedAtStart = provisioned.get();
+            this.environment = Map.copyOf(environment);
             return new SameUserLauncher().start(command, cwd, environment, osUid);
         }
     }

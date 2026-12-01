@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -347,7 +351,46 @@ class MossServerTest {
                 .map(ProcessHandle::isAlive).orElse(false)).isFalse());
     }
 
+    @Test
+    void toolGuardStartsAndStopsWithServer() throws Exception {
+        ToolGuardSettings guard = new ToolGuardSettings(true, Duration.ofMinutes(5), null);
+        try (MossAssembly assembly =
+                     assembly("happy", Duration.ofMinutes(1), Duration.ofSeconds(1), guard)) {
+            MossServer server = assembly.server();
+            assertThat(server.toolGuard()).isNotNull();
+
+            server.start();
+            String baseUrl = server.toolGuard().baseUrl();
+            assertThat(baseUrl).startsWith("http://127.0.0.1:");
+            HttpClient client = HttpClient.newHttpClient();
+            assertThat(get(client, baseUrl + "/moss/tools/approvals/missing").statusCode())
+                    .isEqualTo(401);
+
+            server.close();
+            assertThatThrownBy(() -> get(client, baseUrl + "/moss/tools/approvals/missing"))
+                    .isInstanceOf(IOException.class);
+        }
+    }
+
+    @Test
+    void toolGuardDisabledHasNoServer() {
+        try (MossAssembly assembly =
+                     assembly("happy", Duration.ofMinutes(1), Duration.ofSeconds(1))) {
+            assertThat(assembly.server().toolGuard()).isNull();
+        }
+    }
+
+    private static HttpResponse<String> get(HttpClient client, String url) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create(url)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
     private MossAssembly assembly(String scenario, Duration idleTimeout, Duration shutdownGrace) {
+        return assembly(scenario, idleTimeout, shutdownGrace, ToolGuardSettings.disabled());
+    }
+
+    private MossAssembly assembly(String scenario, Duration idleTimeout, Duration shutdownGrace,
+                                  ToolGuardSettings toolGuard) {
         Path storage = tempDir.resolve("storage-" + sequence.incrementAndGet()).toAbsolutePath();
         lastStorage = storage;
         Path dshBase = tempDir.resolve("dsh-base").toAbsolutePath();
@@ -363,7 +406,8 @@ class MossServerTest {
         MossConfig config = new MossConfig(
                 "t_default", "Default", "cli", null, null,
                 storage, false, dsh, null,
-                idleTimeout, Duration.ofSeconds(1), shutdownGrace, Duration.ofSeconds(1));
+                idleTimeout, Duration.ofSeconds(1), shutdownGrace, Duration.ofSeconds(1),
+                toolGuard);
         return MossAssembly.open(config);
     }
 

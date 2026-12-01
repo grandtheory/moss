@@ -38,6 +38,17 @@ class MossHarnessTest {
     }
 
     @Test
+    void toolGuardRequiresServe() {
+        assertThatThrownBy(() -> MossHarness.run(new String[]{
+                "--account", "acct_guard",
+                "--storage-root", tempDir.toString(),
+                "--tool-guard", "on",
+                "hello"}, Map.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("--tool-guard=on");
+    }
+
+    @Test
     void failedTurnReturnsNonZero() throws Exception {
         int code = MossHarness.run(new String[]{
                 "--account", "acct_2",
@@ -69,7 +80,8 @@ class MossHarnessTest {
                     .orElseThrow();
         }
         assertThat(Files.readString(log))
-                .contains("initialize provider=xiaomi model=mimo-v2.6-flash");
+                .contains("initialize provider=xiaomi model=mimo-v2.6-flash")
+                .contains("approvalRequests=false");
     }
 
     @Test

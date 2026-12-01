@@ -68,7 +68,9 @@ public final class FakeDshMain {
                             JsonNode params = message.path("params");
                             record("initialize provider=" + params.path("provider").asText()
                                     + " model=" + params.path("model").asText()
-                                    + " effort=" + params.path("reasoningEffort").asText(""));
+                                    + " effort=" + params.path("reasoningEffort").asText("")
+                                    + " approvalRequests="
+                                    + params.path("approvalRequests").asBoolean(false));
                         }
                         reply(out, id, JsonNodeFactory.instance.objectNode());
                     }

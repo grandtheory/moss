@@ -4,6 +4,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import io.github.grandtheory.moss.adapter.dsh.DshProcessLauncher;
 import io.github.grandtheory.moss.adapter.dsh.DshRuntimeFactory;
 import io.github.grandtheory.moss.adapter.dsh.DshSettings;
@@ -16,6 +19,8 @@ import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionModelSelectionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcToolGuardStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcToolPermissionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
 import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
 import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
@@ -43,6 +48,12 @@ import io.github.grandtheory.moss.application.port.TransactionRunner;
 import io.github.grandtheory.moss.application.port.UidAllocator;
 import io.github.grandtheory.moss.application.port.WorkspaceFiles;
 import io.github.grandtheory.moss.application.port.WorkspaceStore;
+import io.github.grandtheory.moss.application.toolguard.ApprovalPort;
+import io.github.grandtheory.moss.application.toolguard.ToolGuardCredentials;
+import io.github.grandtheory.moss.application.toolguard.ToolGuardService;
+import io.github.grandtheory.moss.application.toolguard.ToolGuardStore;
+import io.github.grandtheory.moss.application.toolguard.ToolPermissionStore;
+import io.github.grandtheory.moss.application.toolguard.TurnLedger;
 import io.github.grandtheory.moss.domain.ModelSelection;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
@@ -52,6 +63,9 @@ import io.github.grandtheory.moss.harness.memory.InMemoryPrincipalStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionModelSelectionStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryTenantStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryToolGuardStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryToolPermissionStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryTurnLedger;
 import io.github.grandtheory.moss.harness.memory.InMemoryWorkspaceStore;
 import io.github.grandtheory.moss.harness.memory.ImmediateTransactions;
 
@@ -62,6 +76,8 @@ import io.github.grandtheory.moss.harness.memory.ImmediateTransactions;
  * “先停 Runtime，再关连接池”。
  */
 public final class MossAssembly implements AutoCloseable {
+
+    private static final Logger log = LoggerFactory.getLogger(MossAssembly.class);
 
     private final MossConfig config;
     private final MossServer server;
@@ -94,6 +110,8 @@ public final class MossAssembly implements AutoCloseable {
             SessionModelSelectionStore modelSelectionStore;
             UidAllocator uidAllocator;
             TransactionRunner transactions;
+            ToolPermissionStore toolPermissions;
+            ToolGuardStore toolAudit;
             if (config.database() != null) {
                 openedDatabase = PostgresDatabase.open(config.database());
                 var connections = openedDatabase.connections();
@@ -106,6 +124,8 @@ public final class MossAssembly implements AutoCloseable {
                 modelSelectionStore = new JdbcSessionModelSelectionStore(connections);
                 uidAllocator = new JdbcUidAllocator(connections);
                 transactions = openedDatabase.transactions();
+                toolPermissions = new JdbcToolPermissionStore(connections);
+                toolAudit = new JdbcToolGuardStore(connections);
             } else {
                 tenantStore = new InMemoryTenantStore();
                 principalStore = new InMemoryPrincipalStore();
@@ -116,6 +136,8 @@ public final class MossAssembly implements AutoCloseable {
                 modelSelectionStore = new InMemorySessionModelSelectionStore(sessionStore);
                 uidAllocator = new AtomicUidAllocator(30000);
                 transactions = new ImmediateTransactions();
+                toolPermissions = new InMemoryToolPermissionStore();
+                toolAudit = new InMemoryToolGuardStore();
             }
             tenantStore.ensure(new Tenant(
                     config.tenantId(), config.tenantName(), TenantStatus.ACTIVE));
@@ -144,10 +166,27 @@ public final class MossAssembly implements AutoCloseable {
             WorkspaceFiles workspaceFiles = workspaceFiles(
                     config.storageRoot(), settings.baseHome(), config.enforceIsolation());
             DshProcessLauncher launcher = launcher(config.enforceIsolation());
+            TurnLedger turnLedger = new InMemoryTurnLedger();
+            ToolGuardSettings guardSettings = config.toolGuard();
+            if (guardSettings.enabled() && openedDatabase == null) {
+                log.warn("Tool Guard 使用内存 store：审计/审批重启即丢；生产请配置 --db-*");
+            }
+            ToolGuardService toolGuardService = new ToolGuardService(
+                    StaticToolCatalog.defaults(), toolPermissions, toolAudit, turnLedger,
+                    new StoreToolResourceLookup(sessionStore, workspaceStore, agentStore),
+                    ApprovalPort.NOOP, Clock.system(), ids,
+                    guardSettings.approvalTimeout(), guardSettings.tenantApproverPrincipalId());
+            ToolGuardTokenRegistry tokenRegistry = guardSettings.enabled()
+                    ? new ToolGuardTokenRegistry() : null;
+            ToolGuardHttpServer guardServer = tokenRegistry == null
+                    ? null : new ToolGuardHttpServer(toolGuardService, tokenRegistry);
+            ToolGuardCredentials credentials = tokenRegistry == null
+                    ? ToolGuardCredentials.NOOP : tokenRegistry;
+
             SessionKernelRegistry registry = new SessionKernelRegistry(
                     new DshRuntimeFactory(settings, locator, runtimeLookup, providers,
-                            workspaceFiles, launcher),
-                    Clock.system());
+                            workspaceFiles, launcher, credentials),
+                    Clock.system(), turnLedger);
             TurnService turns = new TurnService(registry, ids, Duration.ofMinutes(10));
             TurnGateway gateway = new TurnGateway(tenancy, turns, sessionService, registry);
             IdleRuntimeReaper reaper = new IdleRuntimeReaper(
@@ -158,7 +197,8 @@ public final class MossAssembly implements AutoCloseable {
                     ? () -> true
                     : () -> probe(healthDatabase);
             MossServer server = new MossServer(
-                    tenancy, gateway, registry, reaper, storesHealthy, config.shutdownGrace());
+                    tenancy, gateway, registry, reaper, storesHealthy, config.shutdownGrace(),
+                    guardServer);
             return new MossAssembly(
                     config, server, registry, reaper, definitionStore, openedDatabase);
         } catch (RuntimeException | Error failure) {

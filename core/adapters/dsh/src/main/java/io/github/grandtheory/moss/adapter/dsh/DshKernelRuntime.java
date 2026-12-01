@@ -1,6 +1,7 @@
 package io.github.grandtheory.moss.adapter.dsh;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.grandtheory.moss.application.port.KernelPort;
 import io.github.grandtheory.moss.application.port.KernelRuntime;
@@ -10,9 +11,18 @@ import io.github.grandtheory.moss.application.port.TurnObserver;
 public final class DshKernelRuntime implements KernelRuntime {
 
     private final DshRuntime runtime;
+    private final Runnable onClose;
+    private final AtomicBoolean closedHook = new AtomicBoolean();
 
     public DshKernelRuntime(DshRuntime runtime) {
+        this(runtime, () -> {
+        });
+    }
+
+    public DshKernelRuntime(DshRuntime runtime, Runnable onClose) {
         this.runtime = runtime;
+        this.onClose = onClose == null ? () -> {
+        } : onClose;
     }
 
     @Override
@@ -37,22 +47,44 @@ public final class DshKernelRuntime implements KernelRuntime {
 
     @Override
     public void shutdown(String sessionId) {
-        runtime.shutdown();
+        try {
+            runtime.shutdown();
+        } finally {
+            revokeOnce();
+        }
     }
 
     @Override
     public void shutdown(String sessionId, Duration grace) {
-        runtime.shutdown(grace);
+        try {
+            runtime.shutdown(grace);
+        } finally {
+            revokeOnce();
+        }
     }
 
     @Override
     public void forceClose(String sessionId) {
-        runtime.forceClose();
+        try {
+            runtime.forceClose();
+        } finally {
+            revokeOnce();
+        }
     }
 
     @Override
     public void stop(String sessionId) {
-        runtime.stop();
+        try {
+            runtime.stop();
+        } finally {
+            revokeOnce();
+        }
+    }
+
+    private void revokeOnce() {
+        if (closedHook.compareAndSet(false, true)) {
+            onClose.run();
+        }
     }
 
     @Override

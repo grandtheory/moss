@@ -32,7 +32,8 @@ public record MossConfig(
         Duration idleTimeout,
         Duration reapInterval,
         Duration shutdownGrace,
-        Duration healthInterval) {
+        Duration healthInterval,
+        ToolGuardSettings toolGuard) {
 
     private static final Pattern DURATION = Pattern.compile("^(\\d+)([smh])$");
     private static final Set<String> KNOWN_OPTIONS = Set.of(
@@ -41,7 +42,8 @@ public record MossConfig(
             "--dsh-version", "--dsh-profile", "--dsh-home", "--dsh-command",
             "--provider", "--model", "--api-key-env",
             "--db-url", "--db-user", "--db-password", "--db-pool-size",
-            "--idle-timeout", "--reap-interval", "--shutdown-grace", "--health-interval");
+            "--idle-timeout", "--reap-interval", "--shutdown-grace", "--health-interval",
+            "--tool-guard", "--tool-guard-approval-timeout", "--tool-guard-tenant-approver");
 
     public MossConfig {
         requireText(tenantId, "tenantId");
@@ -57,6 +59,9 @@ public record MossConfig(
         requireDuration(reapInterval, "reapInterval", false);
         requireDuration(shutdownGrace, "shutdownGrace", true);
         requireDuration(healthInterval, "healthInterval", false);
+        if (toolGuard == null) {
+            throw new IllegalArgumentException("toolGuard 不能为空");
+        }
     }
 
     public static MossConfig parse(String[] args, Map<String, String> environment) {
@@ -134,6 +139,19 @@ public record MossConfig(
         PostgresSettings database = completeDb
                 ? new PostgresSettings(dbUrl, dbUser, dbPassword, poolSize) : null;
 
+        boolean toolGuardEnabled;
+        switch (options.getOrDefault("--tool-guard", "off")) {
+            case "off" -> toolGuardEnabled = false;
+            case "on" -> toolGuardEnabled = true;
+            default -> throw new IllegalArgumentException(
+                    "--tool-guard 只能是 off 或 on: " + options.get("--tool-guard"));
+        }
+        String tenantApprover = options.get("--tool-guard-tenant-approver");
+        ToolGuardSettings toolGuard = new ToolGuardSettings(
+                toolGuardEnabled,
+                duration(options, "--tool-guard-approval-timeout", "5m", false),
+                tenantApprover == null || tenantApprover.isBlank() ? null : tenantApprover);
+
         return new MossConfig(
                 options.getOrDefault("--tenant", "t_default"),
                 options.getOrDefault("--tenant-name", "Default"),
@@ -147,7 +165,8 @@ public record MossConfig(
                 duration(options, "--idle-timeout", "30m", true),
                 duration(options, "--reap-interval", "1m", false),
                 duration(options, "--shutdown-grace", "10s", true),
-                duration(options, "--health-interval", "30s", false));
+                duration(options, "--health-interval", "30s", false),
+                toolGuard);
     }
 
     private static List<String> commandOverride(Map<String, String> options) {

@@ -31,6 +31,7 @@ public final class MossServer implements AutoCloseable {
     private final IdleRuntimeReaper reaper;
     private final BooleanSupplier storesHealthy;
     private final Duration shutdownGrace;
+    private final ToolGuardHttpServer toolGuard;
 
     private final AtomicBoolean started = new AtomicBoolean();
     private final AtomicBoolean closing = new AtomicBoolean();
@@ -39,12 +40,24 @@ public final class MossServer implements AutoCloseable {
 
     MossServer(TenancyService tenancy, TurnGateway gateway, SessionKernelRegistry registry,
                IdleRuntimeReaper reaper, BooleanSupplier storesHealthy, Duration shutdownGrace) {
+        this(tenancy, gateway, registry, reaper, storesHealthy, shutdownGrace, null);
+    }
+
+    MossServer(TenancyService tenancy, TurnGateway gateway, SessionKernelRegistry registry,
+               IdleRuntimeReaper reaper, BooleanSupplier storesHealthy, Duration shutdownGrace,
+               ToolGuardHttpServer toolGuard) {
         this.tenancy = tenancy;
         this.gateway = gateway;
         this.registry = registry;
         this.reaper = reaper;
         this.storesHealthy = storesHealthy;
         this.shutdownGrace = shutdownGrace;
+        this.toolGuard = toolGuard;
+    }
+
+    /** 测试用：guard 未启用时为 null。 */
+    ToolGuardHttpServer toolGuard() {
+        return toolGuard;
     }
 
     /** 启动 idle 回收；一次性 CLI 不调用。重复调用幂等。 */
@@ -54,10 +67,16 @@ public final class MossServer implements AutoCloseable {
         }
         if (started.compareAndSet(false, true)) {
             try {
+                if (toolGuard != null) {
+                    toolGuard.start();
+                }
                 reaper.start();
-            } catch (RuntimeException failure) {
+            } catch (RuntimeException | java.io.IOException failure) {
+                if (toolGuard != null) {
+                    toolGuard.close();
+                }
                 started.set(false);
-                throw failure;
+                throw new IllegalStateException("启动 MossServer 失败", failure);
             }
             log.info("moss server started");
         }
@@ -136,6 +155,9 @@ public final class MossServer implements AutoCloseable {
         }
         log.info("server closing inFlight={} grace={}ms", inFlight, grace.toMillis());
         long deadline = System.nanoTime() + grace.toNanos();
+        if (toolGuard != null) {
+            toolGuard.close();
+        }
         reaper.close();
         boolean drained = awaitInFlight(deadline);
         long remainingNanos = Math.max(0, deadline - System.nanoTime());

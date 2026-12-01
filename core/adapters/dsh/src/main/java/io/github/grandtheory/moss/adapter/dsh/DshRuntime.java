@@ -109,14 +109,19 @@ public final class DshRuntime implements AutoCloseable {
 
     public static DshRuntime start(DshSettings settings, RuntimeLocation location,
                                    AgentRuntimeConfig config, String sessionId,
-                                   DshProcessLauncher launcher)
+                                   DshProcessLauncher launcher,
+                                   Map<String, String> extraEnvironment)
             throws IOException {
         if (settings.usesDefaultCommand()) {
             validateProfile(settings);
         }
         ModelProvider provider = config.provider();
         ResolvedEnvironment resolved = resolveEnvironment(location, provider, System.getenv());
-        Map<String, String> environment = resolved.variables();
+        // resolved.variables() 是只读快照；Tool Guard 凭据要合并进来，必须先复制。
+        Map<String, String> environment = new LinkedHashMap<>(resolved.variables());
+        if (extraEnvironment != null && !extraEnvironment.isEmpty()) {
+            environment.putAll(extraEnvironment);
+        }
         String keyName = provider.apiKeyEnv();
         if (settings.usesDefaultCommand() && keyName != null) {
             String key = environment.get(keyName);
