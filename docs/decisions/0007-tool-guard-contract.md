@@ -30,7 +30,7 @@ Moss 运行多个 Principal 的 Agent。DSH 0.2.3-alpha.2 的审批 seam 回答�
    - 调用方不能批准自己的跨 Principal 请求；
    - 批准只对当前 `turnId + toolCallId` 有效，过期/已用/拒绝即失效；
    - 平台授权是上限，审批不能把 deny 变成 allow，也不能扩大长期能力。
-6. **审批通道不在本单元**：C2a 只交付 `ApprovalPort`、状态机和审计；飞书卡与回调是 C2b。没有审批通道时，`ask` 到期即 deny。
+6. **审批通道不在本单元**：C2a 只交付 `ApprovalPort`、状态机和审计；飞书卡与回调是 C2b。没有审批通道时，`ask` 到期即 deny；v7 一期更严格，服务端在 would-be ask 时直接 deny（`E_APPROVAL_NOT_ENABLED`），不创建 pending 审批行。
 7. **审计只追加、不记完整参数**：记录 actor、资源 owner、tool、scope、risk、path、args digest、decision、reason、approval、approver、dispatched 时间；不记录完整参数、密钥或文件内容。授权/审批/派发任一写入失败都 deny。
 8. **不与 DSH 审批重叠**：同一动作只允许一个 gate 返回 ask。DSH 原生工具走 DSH 的 self-consent；Moss 的跨 Principal/外部工具不依赖 DSH `approval/request`。如果将来需要把 DSH 的自审批展示到飞书，那是 C2b 的 DSH approval 适配器，不是 Tool Guard 策略。
 9. **取代关系**：本 ADR 取代 [ADR 0001](0001-security-boundary.md) §2 中 Tool Guard 的请求体身份、客户端上报 turn、风险/ask 规则；ADR 0001 关于文件边界与 `bash` 不可拦截的结论仍然有效。
@@ -47,8 +47,8 @@ Moss 运行多个 Principal 的 Agent。DSH 0.2.3-alpha.2 的审批 seam 回答�
 ## 后果
 
 - 新增 PG 迁移（角色/授权、授权审计、审批、派发），生产启用要求 PG；内存模式只用于开发/测试，重启丢审计。
-- `--tool-guard` 默认关闭；C2b 插件安装后再默认开启。开启前必须为 Principal 配置角色与工具授权，否则全部 deny。
-- 每个 DSH Runtime 启动时签发 token、关闭时撤销；token 泄漏面限制在该 Runtime 的身份范围内。
+- `--tool-guard` 默认关闭；v7 的 DSH 执行插件安装后仍默认关闭，部署显式开启。开启前必须为 Principal 配置角色与工具授权，否则全部 deny。
+- 每个 DSH Runtime 启动时签发 token、关闭时撤销；token 泄漏面限制在该 Runtime 的身份范围内。token 通过环境注入，拿到 `bash`/`plugin_manager` 的 Principal 可以读取并伪造自己会话的 authorize/dispatched 审计；这是 ADR 0001 “Tool Guard 拦不住 bash”的边界，不是跨 Principal 提权。
 - 审批人配置最小化：跨 Principal 默认资源所有者；外部资源用租户管理员 Principal；预授权 ACL、审批人委托不在本单元。
-- C2b 需要实现 `moss-tool-guard` 插件、工具目录与 DSH profile 对齐、飞书审批卡；C2a 的接口形状是它的权威。
+- v7 已实现 `moss-tool-guard` DSH 执行插件与工具目录对齐（一期审批关闭，would-be ask 直接 deny，不进入过期流程）；插件安装在共享 `baseHome/plugins`（0444），Runtime 启动必须等到插件就绪标记，避免 DSH 忽略插件激活失败后裸跑。飞书审批卡与跨边界审批由后续单元实现，C2a 的接口形状仍是权威。
 - 如果 DSH 将来提供多用户资源所有权或可携带参数的外部审批 API，另开 ADR 重评是否替换回环端点。

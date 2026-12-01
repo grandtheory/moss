@@ -172,10 +172,11 @@ public final class MossAssembly implements AutoCloseable {
                 log.warn("Tool Guard 使用内存 store：审计/审批重启即丢；生产请配置 --db-*");
             }
             ToolGuardService toolGuardService = new ToolGuardService(
-                    StaticToolCatalog.defaults(), toolPermissions, toolAudit, turnLedger,
+                    StaticToolCatalog.baseline(), toolPermissions, toolAudit, turnLedger,
                     new StoreToolResourceLookup(sessionStore, workspaceStore, agentStore),
                     ApprovalPort.NOOP, Clock.system(), ids,
-                    guardSettings.approvalTimeout(), guardSettings.tenantApproverPrincipalId());
+                    guardSettings.approvalTimeout(), guardSettings.tenantApproverPrincipalId(),
+                    guardSettings.approvalsEnabled());
             ToolGuardTokenRegistry tokenRegistry = guardSettings.enabled()
                     ? new ToolGuardTokenRegistry() : null;
             ToolGuardHttpServer guardServer = tokenRegistry == null

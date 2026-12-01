@@ -85,6 +85,29 @@ class DshRuntimeFactoryTest {
     }
 
     @Test
+    void guardOffInjectsNoToolGuardEnvironment() throws Exception {
+        DshSettings settings = overrideSettings("happy");
+        AgentRuntimeConfig config = TestAgentRuntimes.config(
+                settings.provider(), settings.model(), settings.resolvedApiKeyEnvName());
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(
+                tempDir.toAbsolutePath(), settings.baseHome(), false);
+        RecordingLauncher launcher = new RecordingLauncher(new AtomicBoolean(true));
+        DshRuntimeFactory factory = new DshRuntimeFactory(
+                settings, lookup(), TestAgentRuntimes.lookup(config),
+                TestAgentRuntimes.providers(config), location -> files.provision(location),
+                launcher);
+
+        KernelRuntime runtime = factory.start("s_1");
+        try {
+            assertThat(launcher.environment).doesNotContainKeys(
+                    "MOSS_TOOL_GUARD_URL", "MOSS_TOOL_GUARD_TOKEN",
+                    "MOSS_TOOL_GUARD_SESSION_ID", "MOSS_TOOL_GUARD_READY_FILE");
+        } finally {
+            runtime.shutdown("s_1");
+        }
+    }
+
+    @Test
     void injectsToolGuardCredentialAndRevokesOnce() throws Exception {
         DshSettings settings = overrideSettings("happy");
         AgentRuntimeConfig config = TestAgentRuntimes.config(
@@ -114,11 +137,57 @@ class DshRuntimeFactoryTest {
         KernelRuntime runtime = factory.start("s_1");
         assertThat(launcher.environment)
                 .containsEntry("MOSS_TOOL_GUARD_URL", "http://127.0.0.1:43210")
-                .containsEntry("MOSS_TOOL_GUARD_TOKEN", "tok_1");
+                .containsEntry("MOSS_TOOL_GUARD_TOKEN", "tok_1")
+                .containsEntry("MOSS_TOOL_GUARD_SESSION_ID", "s_1")
+                .containsKey("MOSS_TOOL_GUARD_READY_FILE");
+        Path plugin = settings.baseHome().resolve("plugins/moss-tool-guard.mjs");
+        assertThat(Files.readString(location().patchFile()))
+                .contains("moss-tool-guard")
+                .contains(plugin.toString());
+        assertThat(plugin).exists();
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(plugin)))
+                .isEqualTo("r--r--r--");
 
         runtime.shutdown("s_1");
         runtime.shutdown("s_1");
         assertThat(revoked.get()).isEqualTo("tok_1");
+    }
+
+    @Test
+    void missingPluginReadinessFailsClosedAndRevokes() {
+        DshSettings settings = overrideSettings("noReady");
+        AgentRuntimeConfig config = TestAgentRuntimes.config(
+                settings.provider(), settings.model(), settings.resolvedApiKeyEnvName());
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(
+                tempDir.toAbsolutePath(), settings.baseHome(), false);
+        AtomicReference<String> revoked = new AtomicReference<>();
+        ToolGuardCredentials credentials = new ToolGuardCredentials() {
+            @Override
+            public Optional<IssuedCredential> issue(
+                    String sessionId, RuntimeLocation location, AgentRuntimeConfig config) {
+                return Optional.of(new IssuedCredential(
+                        "tok_no_ready", "http://127.0.0.1:43210"));
+            }
+
+            @Override
+            public void revoke(String token) {
+                revoked.set(token);
+            }
+        };
+        DshRuntimeFactory factory = new DshRuntimeFactory(
+                settings, lookup(), TestAgentRuntimes.lookup(config),
+                TestAgentRuntimes.providers(config), location -> files.provision(location),
+                new RecordingLauncher(new AtomicBoolean(true)), credentials);
+
+        System.setProperty("moss.toolguard.readyTimeoutMs", "200");
+        try {
+            assertThatThrownBy(() -> factory.start("s_1"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("插件未就绪");
+            assertThat(revoked.get()).isEqualTo("tok_no_ready");
+        } finally {
+            System.clearProperty("moss.toolguard.readyTimeoutMs");
+        }
     }
 
     @Test

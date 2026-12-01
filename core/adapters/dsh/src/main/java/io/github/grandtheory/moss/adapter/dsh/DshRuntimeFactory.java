@@ -2,6 +2,8 @@ package io.github.grandtheory.moss.adapter.dsh;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
 
 import io.github.grandtheory.moss.application.port.AgentRuntimeConfig;
@@ -17,6 +19,13 @@ import io.github.grandtheory.moss.application.toolguard.ToolGuardCredentials;
 
 /** 本机 DSH 的启动策略：解析归属路径、provision 文件边界、写 patch、起子进程。 */
 public final class DshRuntimeFactory implements KernelRuntimeFactory {
+
+    /**
+     * DSH 对插件激活失败只打 warning 并继续执行工具；必须等插件写出就绪标记，
+     * 否则就会出现“插件没加载、工具裸跑”的 fail-open。
+     */
+    private static final long PLUGIN_READY_TIMEOUT_MS = 10_000L;
+    private static final String READY_FILE = "moss-tool-guard.ready";
 
     private final DshSettings settings;
     private final RuntimeLocationLookup locations;
@@ -57,21 +66,32 @@ public final class DshRuntimeFactory implements KernelRuntimeFactory {
         IssuedCredential issued = null;
         try {
             workspaceFiles.provision(location);
+            issued = toolGuard.issue(sessionId, location, config).orElse(null);
+            Path plugin = issued == null
+                    ? null : DshToolGuardPlugin.install(settings.baseHome());
             DshSessionPatch.write(location.patchFile(),
-                    DshSessionPatch.render(location, config, providers.list()));
+                    DshSessionPatch.render(location, config, providers.list(), plugin));
             // patch 由网关写入；DSH 以 Principal UID 运行，必须能读。
             Files.setPosixFilePermissions(
                     location.patchFile(), java.nio.file.attribute.PosixFilePermissions
                             .fromString("rw-r--r--"));
-            issued = toolGuard.issue(sessionId, location, config).orElse(null);
             IssuedCredential credential = issued;
+            Path readyFile = location.tmpRoot().resolve(READY_FILE);
+            if (credential != null) {
+                Files.deleteIfExists(readyFile);
+            }
             Map<String, String> extraEnvironment = credential == null
                     ? Map.of()
                     : Map.of(
                             "MOSS_TOOL_GUARD_URL", credential.baseUrl(),
-                            "MOSS_TOOL_GUARD_TOKEN", credential.token());
+                            "MOSS_TOOL_GUARD_TOKEN", credential.token(),
+                            "MOSS_TOOL_GUARD_SESSION_ID", sessionId,
+                            "MOSS_TOOL_GUARD_READY_FILE", readyFile.toString());
             DshRuntime runtime = DshRuntime.start(
                     settings, location, config, sessionId, launcher, extraEnvironment);
+            if (credential != null) {
+                awaitPluginReady(runtime, readyFile, sessionId);
+            }
             return new DshKernelRuntime(runtime, credential == null
                     ? null
                     : () -> toolGuard.revoke(credential.token()));
@@ -85,6 +105,45 @@ public final class DshRuntimeFactory implements KernelRuntimeFactory {
         } catch (RuntimeException failure) {
             revoke(issued);
             throw failure;
+        }
+    }
+
+    /**
+     * DSH 对 load/apply 失败的插件只 warning，随后照常执行工具；必须看到插件
+     * 自己写出的就绪标记才允许把 Runtime 交给调用方。
+     */
+    private static void awaitPluginReady(DshRuntime runtime, Path readyFile, String sessionId) {
+        long timeoutMs = Long.getLong("moss.toolguard.readyTimeoutMs", PLUGIN_READY_TIMEOUT_MS);
+        long deadline = System.nanoTime() + Duration.ofMillis(timeoutMs).toNanos();
+        boolean ready = false;
+        try {
+            while (System.nanoTime() < deadline) {
+                if (Files.isRegularFile(readyFile)
+                        && Files.readString(readyFile).equals(sessionId)) {
+                    ready = true;
+                    return;
+                }
+                if (!runtime.isAlive()) {
+                    break;
+                }
+                Thread.sleep(50);
+            }
+            throw new IllegalStateException(
+                    "Tool Guard 插件未就绪（DSH 可能忽略了插件加载失败）: " + sessionId);
+        } catch (IOException failure) {
+            throw new IllegalStateException("无法读取 Tool Guard 就绪标记: " + readyFile, failure);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("等待 Tool Guard 插件就绪被中断", interrupted);
+        } finally {
+            if (!ready) {
+                runtime.close();
+            }
+            try {
+                Files.deleteIfExists(readyFile);
+            } catch (IOException ignored) {
+                // 临时标记；清理失败不改变启动结果。
+            }
         }
     }
 

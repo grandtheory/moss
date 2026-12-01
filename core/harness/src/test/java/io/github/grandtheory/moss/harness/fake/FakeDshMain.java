@@ -36,6 +36,13 @@ public final class FakeDshMain {
         // 让测试能从工作区拿到真实子进程 PID；ProcessHandle 的 commandLine 在 CI 上不一定可读。
         Files.writeString(Path.of("fake-dsh.pid"),
                 Long.toString(ProcessHandle.current().pid()));
+        String readyFile = System.getenv("MOSS_TOOL_GUARD_READY_FILE");
+        if (readyFile != null && !readyFile.isBlank() && !"noReady".equals(scenario)) {
+            // 模拟真实插件在 apply() 成功后写就绪标记；DshRuntimeFactory 用它确认插件已加载。
+            Files.writeString(Path.of(readyFile),
+                    System.getenv().getOrDefault("MOSS_TOOL_GUARD_SESSION_ID", ""),
+                    StandardCharsets.UTF_8);
+        }
         if (ignoreShutdown) {
             // 模拟卡死的 DSH：收到 SIGTERM 也不退出，逼停机预算走强杀路径。
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {

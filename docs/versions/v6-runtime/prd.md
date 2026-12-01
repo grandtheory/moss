@@ -41,7 +41,7 @@ TenancyService → TurnService → SessionKernelRegistry → DSH
 
 `moss serve` 是宿主进程的外壳：装配 `MossServer`、安装信号处理、输出生命周期日志；它不监听公网端口。渠道单元再决定是进程内嵌入 `MossServer`，还是加一个传输层适配器。
 
-远程访问（个人电脑通过鉴权访问云端 Agent）不在本单元：按 [ADR 0005](../../decisions/0005-remote-access-boundary.md)，它放在 v7，用 HTTPS + SSE、异步 turn、OIDC/设备码映射到 Principal；v6 保持 `stop`/`endSession` 与终态语义独立，v7 在网关外增加 turnId/事件流，不重写宿主。
+远程访问（个人电脑通过鉴权访问云端 Agent）不在本单元：按 [ADR 0005](../../decisions/0005-remote-access-boundary.md)，它放在 v8，用 HTTPS + SSE、异步 turn、OIDC/设备码映射到 Principal；v6 保持 `stop`/`endSession` 与终态语义独立，v8 在网关外增加 turnId/事件流，不重写宿主。
 
 ## 范围
 
@@ -60,12 +60,12 @@ TenancyService → TurnService → SessionKernelRegistry → DSH
 
 | 不做 | 理由 | 什么时候可能做 |
 |---|---|---|
-| 公网 HTTP/管理 UI/前端 | 传输层与鉴权是独立一层；v6 先把宿主契约定稳 | v7 远程访问 / 管理面单元（见 ADR 0005） |
-| DSH Web Host / Typert API 接入 | 单 owner、进程 token、无 Java 客户端；先 spike 再定 | 远程入口 spike 或 v7 评估 |
+| 公网 HTTP/管理 UI/前端 | 传输层与鉴权是独立一层；v6 先把宿主契约定稳 | v8 远程访问 / 管理面单元（见 ADR 0005） |
+| DSH Web Host / Typert API 接入 | 单 owner、进程 token、无 Java 客户端；先 spike 再定 | 远程入口 spike 或 v8 评估 |
 | 自造 session 存储/压缩/历史 | DSH 已封装；Moss 只存归属与用户意图 | 永不重复实现 |
 | 自造审批/权限/沙箱 | DSH 已有 `approval/request` 与 permission presets | K3 接入 |
 | 自造定时任务/作业队列 | DSH `dsh-schedule` / `dsh-jobs` 已有 | 调度单元复用 |
-| 远程访问的 OIDC/设备码、SSE、配额 | 属于 v7 远程入口；v6 只保留接缝 | v7 |
+| 远程访问的 OIDC/设备码、SSE、配额 | 属于 v8 远程入口；v6 只保留接缝 | v8 |
 | 飞书/其他渠道 | 宿主先稳定，渠道接在 `MossServer` 上 | 渠道单元 |
 | 工具白名单、审批、审计账本 | 属于工具治理，需要审批 UI 一起设计 | K3 |
 | 长期记忆 | DSH 没有内置记忆包，存储另立单元 | 记忆单元 |
@@ -109,4 +109,4 @@ TenancyService → TurnService → SessionKernelRegistry → DSH
 - PG 与内存 stores 已就绪；`moss serve` 无 DB 配置时回退内存，仅用于开发。
 - 文件隔离仍按 v4：单实例、每 Principal UID；`moss serve` 不改变 UID 模型。
 - 运行时只新增日志后端 `logback-classic`（health/生命周期日志输出到 stderr）；不引入 HTTP 服务、调度器、租约组件。YAML 解析只加测试依赖。
-- v7 远程入口按 [ADR 0005](../../decisions/0005-remote-access-boundary.md)：HTTPS + SSE、异步 turn、OIDC/设备码。v6 的 `TurnGateway` 保持阻塞实现，但身份解析、stop 与终态语义独立；v7 在它外面加 turnId/事件/传输，不重写宿主。v6 验收不覆盖网络鉴权。
+- v8 远程入口按 [ADR 0005](../../decisions/0005-remote-access-boundary.md)：HTTPS + SSE、异步 turn、OIDC/设备码。v6 的 `TurnGateway` 保持阻塞实现，但身份解析、stop 与终态语义独立；v8 在它外面加 turnId/事件/传输，不重写宿主。v6 验收不覆盖网络鉴权。

@@ -268,7 +268,7 @@ public final class DshRuntime implements AutoCloseable {
                     throw new IllegalStateException(
                             ".env 第 " + lineNumber + " 行 key 非法: " + key);
                 }
-                if (PROTECTED_ENV.contains(key)) {
+                if (PROTECTED_ENV.contains(key) || key.startsWith("MOSS_TOOL_GUARD_")) {
                     continue;
                 }
                 environment.put(key, value);

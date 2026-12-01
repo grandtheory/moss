@@ -88,7 +88,7 @@ public final class TurnGateway {
 - `submit(context, text)` 调 `TurnService.run`；v6 阻塞到终态，不存 turnId/事件。
 - `stop` / `endSession` 都先走 `requireLiveContext`：按 `sessionId` 从 store 重新加载 Session（`SessionService.requireResumable`，已结束即拒绝），再 `TenancyService.enterAs(tenant, principal)` 复核归属并取得新的 canonical context；最后比对 Session id。这里不单独调用 `requireSessionScope`，因为调用方传入的 workspace/agent 字段不被信任，实际归属以 `enterAs` 重新解析的结果为准。
 - `endSession` 顺序固定：`SessionService.end(sessionId)` → `KernelPort.stop(sessionId)`。先标 ENDED 是为了让并发的新 `enter` 不再复用这条 Session；已经在途的 turn 由 stop 收口。
-- v7 的异步 turn/事件/stop 不重写本类：v7 在它外面加 turnId/事件存储/传输适配器，`stop(context)` 仍复用。
+- v8 的异步 turn/事件/stop 不重写本类：v8 在它外面加 turnId/事件存储/传输适配器，`stop(context)` 仍复用。
 
 ### application/port：KernelPort、TurnResult
 
@@ -408,7 +408,7 @@ parse MossConfig → MossAssembly.open → 创建 health 调度器
 
 ## 开放问题
 
-1. **v7 远程入口是否复用 DSH Host**：本单元不接；v7 先做 spike，比较“Moss API + SSE”与“每 Principal DSH Host + SSO 代理”，再定。ADR 0006 只锁 v6 的集成面。
+1. **v8 远程入口是否复用 DSH Host**：本单元不接；v8 先做 spike，比较“Moss API + SSE”与“每 Principal DSH Host + SSO 代理”，再定。ADR 0006 只锁 v6 的集成面。
 2. **idle 阈值粒度**：v6 是部署级全局配置；如果以后不同租户需要不同空闲策略，再进租户配置。
 3. **stop 对已结束 Session 的语义**：v6 走 `requireLiveContext`（`requireResumable` + `enterAs` 复核 + session id 比对），已结束即拒绝；如果渠道需要幂等 stop，可在渠道层先查状态，不把幂等语义塞进网关。
 4. **health 失败策略**：v6 只报告，不自动关闭宿主；多实例/编排时再由探针决定重启。
