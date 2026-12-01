@@ -30,6 +30,11 @@ final class DshSessionPatch {
 
     static String render(RuntimeLocation location, AgentRuntimeConfig config,
                          List<ModelProvider> providers) {
+        return render(location, config, providers, null);
+    }
+
+    static String render(RuntimeLocation location, AgentRuntimeConfig config,
+                         List<ModelProvider> providers, Path toolGuardPlugin) {
         String sessions = quote(location.sessionsRoot().toAbsolutePath().normalize().toString());
         String storages = quote(location.sessionsRoot().getParent()
                 .resolve("storages").toAbsolutePath().normalize().toString());
@@ -60,6 +65,13 @@ final class DshSessionPatch {
                 .append('\n')
                 .append("    personaSuffix: ").append(quote(config.definition().personaSuffix()))
                 .append('\n');
+        if (toolGuardPlugin != null) {
+            yaml.append("- insert:\n")
+                    .append("    - id: moss-tool-guard\n")
+                    .append("      name: ")
+                    .append(quote(toolGuardPlugin.toAbsolutePath().normalize().toString()))
+                    .append('\n');
+        }
         return yaml.toString();
     }
 

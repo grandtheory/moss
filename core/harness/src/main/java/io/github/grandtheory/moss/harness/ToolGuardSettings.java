@@ -5,6 +5,7 @@ import java.time.Duration;
 /** Tool Guard 的宿主配置；默认关闭。 */
 public record ToolGuardSettings(
         boolean enabled,
+        boolean approvalsEnabled,
         Duration approvalTimeout,
         String tenantApproverPrincipalId) {
 
@@ -15,6 +16,6 @@ public record ToolGuardSettings(
     }
 
     public static ToolGuardSettings disabled() {
-        return new ToolGuardSettings(false, Duration.ofMinutes(5), null);
+        return new ToolGuardSettings(false, false, Duration.ofMinutes(5), null);
     }
 }

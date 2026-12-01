@@ -122,6 +122,38 @@ class DshSessionPatchTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void insertsToolGuardPluginRowWhenConfigured() {
+        Path plugin = Path.of("/tmp/moss-test/plugins/moss-tool-guard.mjs");
+        AgentRuntimeConfig config = config(
+                new ModelSelection("xiaomi", "mimo-v2.6-flash", null), "", "");
+
+        String yaml = DshSessionPatch.render(
+                location(), config, List.of(XIAOMI), plugin);
+
+        List<Map<String, Object>> rows = new Yaml().load(yaml);
+        Map<String, Object> insert = rows.stream()
+                .filter(row -> row.containsKey("insert"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("missing insert row"));
+        List<Map<String, Object>> inserted = (List<Map<String, Object>>) insert.get("insert");
+        assertThat(inserted).hasSize(1);
+        assertThat(inserted.get(0))
+                .containsEntry("id", "moss-tool-guard")
+                .containsEntry("name", plugin.toString());
+    }
+
+    @Test
+    void omitsToolGuardPluginRowWhenAbsent() {
+        AgentRuntimeConfig config = config(
+                new ModelSelection("xiaomi", "mimo-v2.6-flash", null), "", "");
+
+        String yaml = DshSessionPatch.render(location(), config, List.of(XIAOMI));
+
+        assertThat(yaml).doesNotContain("moss-tool-guard");
+    }
+
+    @Test
     void quotesControlCharactersAndBackslashes() {
         assertThat(DshSessionPatch.quote("a\"b\\c\nd\te\rf"))
                 .isEqualTo("\"a\\\"b\\\\c\\nd\\te\\rf\"");

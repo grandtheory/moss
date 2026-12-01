@@ -60,8 +60,8 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
         AtomicBoolean stopped = new AtomicBoolean();
         TurnObserver delegate = prompt.observer();
         TurnObserver tracked = result -> {
-            // 终态一到就摘掉在途 turn；prompt 线程的 finally 还会再调一次（幂等），
-            // 缩小“runtime 已空闲、ledger 仍占用”的窗口。
+            // 终态一到就摘掉在途 turn。DSH 的 session/prompt 只返回受理回执，
+            // 真正的 turn/end 在其后异步到达，所以不能按 prompt 返回时机清理。
             endTurn(sessionId, prompt.runId());
             // stop/shutdown 先摘 runtime、再收口；迟到的终态不能把 lastUsed 写回来。
             if (runtimes.containsKey(sessionId)) {
@@ -164,9 +164,13 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
                 runtimeGenerations.put(sessionId, desiredGeneration);
             }
         }
+        KernelPort.Prompt trackedPrompt = new KernelPort.Prompt(
+                prompt.runId(), prompt.sessionId(), prompt.agentId(), prompt.text(), tracked);
         try {
-            runtime.prompt(prompt);
+            runtime.prompt(trackedPrompt);
         } catch (RuntimeException failure) {
+            // 提交失败时不会有 turn/end 回调；这里必须自己摘掉刚登记的 turn。
+            endTurn(sessionId, prompt.runId());
             // stop 可能在 begin 之后、提交之前收口；此时结果已经交给调用方，
             // 不能再用提交错误覆盖 STOPPED。崩溃/失败仍按原有语义上抛。
             if (stopped.get()) {
@@ -183,8 +187,6 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
                 closeRuntime(sessionId, runtime);
             }
             throw new KernelSubmissionException("提交 turn 失败", failure);
-        } finally {
-            endTurn(sessionId, prompt.runId());
         }
     }
 

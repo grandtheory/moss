@@ -4,7 +4,7 @@ Moss is a multi-tenant agent framework built on DSH (`@deepseek-ai/dsh`). This r
 
 ## Status
 
-**Bootstrap.** The headless core, the local DSH adapter, PostgreSQL persistence (v3), per-Principal file isolation (v4, Linux/`setpriv`), Agent configuration with Session-level model selection (v5, application services; no management entry yet), the in-process host with `moss serve` (v6: idle reaping, explicit stop, graceful SIGTERM shutdown), and the Tool Guard kernel for platform authorization, cross-Principal/external approval, turn binding and tool audit (C2a) are in place. The C2b DSH plugin, approval UI and management surface are not. Real-DSH cross-model verification is still manual and has not been run. Channel adapters are next. This is not production-ready.
+**Bootstrap.** The headless core, the local DSH adapter, PostgreSQL persistence (v3), per-Principal file isolation (v4, Linux/`setpriv`), Agent configuration with Session-level model selection (v5, application services; no management entry yet), the in-process host with `moss serve` (v6: idle reaping, explicit stop, graceful SIGTERM shutdown), the Tool Guard kernel (C2a), and the DSH execution plugin for platform allow/deny (v7) are in place. Approval UI, cross-Principal/external approval and the management surface are not. v7 has a real-DSH contract test for plugin loading and allow/deny, plus a real-DSH headless run with a fake guard; the full `moss serve` + PG audit still needs a PG environment. Real-DSH cross-model verification remains manual and has not been run. Channel adapters are next. This is not production-ready.
 
 ## Layout
 
@@ -40,7 +40,7 @@ Tenant
 - DSH is a replaceable execution kernel behind `KernelRuntimeFactory`; the local adapter is implemented in `core/adapters/dsh`.
 - Per-Principal UID is the file-access hard boundary (v4): Runtime starts via `setpriv` as the Principal UID, with 700 directories and a private `DSH_HOME`. `--file-isolation=off` exists only for local development and must not be treated as isolation.
 - Agent configuration (v5): each Agent stores a default model and persona; the provider catalog is a build-time read-only directory (adding a provider needs a release); Session model selection restarts the Runtime and resumes the same DSH session. There is no CLI/HTTP management entry yet.
-- Long-running host (v6): `MossAssembly` is the single composition root for `MossHarness` and `moss serve`; `MossServer` tracks in-flight turns, reaps idle Runtimes, and shuts down within a bounded grace period. DSH still owns session persistence/resume; Moss owns when the process starts and stops. `moss serve` has no public control channel; with `--tool-guard=on` it opens only a loopback Tool Guard endpoint (`127.0.0.1`, random port) for the DSH plugin.
+- Long-running host (v6) and Tool Guard execution (v7): `MossAssembly` is the single composition root; `MossServer` tracks in-flight turns, reaps idle Runtimes, and shuts down within a bounded grace period. With `--tool-guard=on`, `moss serve` opens a loopback Tool Guard endpoint (`127.0.0.1`, random port), installs the `moss-tool-guard` DSH plugin into each Principal's private `DSH_HOME`, and enforces platform allow/deny on every tool dispatch. Approvals stay off in v7: would-be asks are denied with `E_APPROVAL_NOT_ENABLED`; DSH's own self-consent is not bridged.
 
 Read:
 

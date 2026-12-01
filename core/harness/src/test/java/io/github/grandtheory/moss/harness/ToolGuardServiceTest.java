@@ -100,12 +100,51 @@ class ToolGuardServiceTest {
     }
 
     @Test
-    void pathEscapeMatrixAndSelfNeverAsks() {
+    void pathEscapeMatrixAndSelfNeverAsks() throws Exception {
         assertThat(authorize("read", "sub/../a.txt", null).outcome())
                 .isEqualTo(ToolDecision.Outcome.ALLOW);
         assertThat(authorize("read", "../outside.txt", null).reason()).isEqualTo("E_PATH_ESCAPE");
         assertThat(authorize("read", "/etc/passwd", null).reason()).isEqualTo("E_PATH_ESCAPE");
         assertThat(authorize("read", "link", null).reason()).isEqualTo("E_PATH_ESCAPE");
+
+        Path otherPrincipal = tempDir.resolve("principals/p_b/workspace/a.txt");
+        Files.createDirectories(otherPrincipal.getParent());
+        assertThat(authorize("read", otherPrincipal.toString(), null).reason())
+                .isEqualTo("E_PATH_ESCAPE");
+        assertThat(approvals.count).hasValue(0);
+    }
+
+    @Test
+    void optionalPathIsStillCheckedWhenProvided() {
+        permissions.grantTool("t_default", "p_a", "glob", ToolRisk.READ);
+        permissions.grantTool("t_default", "p_a", "grep", ToolRisk.READ);
+        ToolGuardService baseline = new ToolGuardService(StaticToolCatalog.baseline(),
+                permissions, store, turns, (resource, tenant) -> true, approvals,
+                clock, ids, Duration.ofMinutes(5), "p_admin", false);
+
+        assertThat(baseline.authorize(request("glob", null, null, nextCall())).outcome())
+                .isEqualTo(ToolDecision.Outcome.ALLOW);
+        assertThat(baseline.authorize(request("glob", "src", null, nextCall())).outcome())
+                .isEqualTo(ToolDecision.Outcome.ALLOW);
+        assertThat(baseline.authorize(request("glob", "/etc", null, nextCall())).reason())
+                .isEqualTo("E_PATH_ESCAPE");
+        assertThat(baseline.authorize(request("grep", "../outside", null, nextCall())).reason())
+                .isEqualTo("E_PATH_ESCAPE");
+    }
+
+    @Test
+    void officeInputPathPolicy() {
+        permissions.grantTool("t_default", "p_a", "office_convert", ToolRisk.WRITE);
+        ToolGuardService baseline = new ToolGuardService(StaticToolCatalog.baseline(),
+                permissions, store, turns, (resource, tenant) -> true, approvals,
+                clock, ids, Duration.ofMinutes(5), "p_admin", false);
+
+        assertThat(baseline.authorize(request("office_convert", "sub/a.docx", null, nextCall()))
+                .outcome()).isEqualTo(ToolDecision.Outcome.ALLOW);
+        assertThat(baseline.authorize(request("office_convert", "../outside.docx", null, nextCall()))
+                .reason()).isEqualTo("E_PATH_ESCAPE");
+        assertThat(baseline.authorize(request("office_convert", "/tmp/outside.docx", null, nextCall()))
+                .reason()).isEqualTo("E_PATH_ESCAPE");
         assertThat(approvals.count).hasValue(0);
     }
 
@@ -315,6 +354,64 @@ class ToolGuardServiceTest {
                 actor, "s_a", decision.authorizationId(), callId))
                 .isInstanceOf(ToolGuardException.class)
                 .hasMessage("E_NOT_APPROVED");
+    }
+
+    @Test
+    void baselineCatalogCoversActualDshTools() {
+        permissions.grantTool("t_default", "p_a", "web_fetch", ToolRisk.EXTERNAL);
+        ToolGuardService baseline = new ToolGuardService(StaticToolCatalog.baseline(),
+                permissions, store, turns, (resource, tenant) -> true, approvals,
+                clock, ids, Duration.ofMinutes(5), "p_admin", false);
+
+        assertThat(baseline.authorize(request("read", "a.txt", null, nextCall())).outcome())
+                .isEqualTo(ToolDecision.Outcome.ALLOW);
+        assertThat(baseline.authorize(request("write", "a.txt", null, nextCall())).outcome())
+                .isEqualTo(ToolDecision.Outcome.ALLOW);
+        assertThat(baseline.authorize(request("bash", null, null, nextCall())).outcome())
+                .isEqualTo(ToolDecision.Outcome.ALLOW);
+        assertThat(baseline.authorize(request("web_fetch", null, null, nextCall())).outcome())
+                .isEqualTo(ToolDecision.Outcome.ALLOW);
+
+        permissions.grantTool("t_default", "p_a", "web_fetch", ToolRisk.WRITE);
+        assertThat(baseline.authorize(request("web_fetch", null, null, nextCall())).reason())
+                .isEqualTo("E_RISK_EXCEEDED");
+    }
+
+    @Test
+    void approvalsDisabledTurnsAskIntoDeny() {
+        ToolGuardService closed = new ToolGuardService(StaticToolCatalog.defaults(),
+                permissions, store, turns, (resource, tenant) -> true, approvals,
+                clock, ids, Duration.ofMinutes(5), "p_admin", false);
+
+        String crossCall = nextCall();
+        ToolDecision cross = closed.authorize(new ToolRequest(
+                actor, workspace, "s_a", crossCall, "cross.session.read", null,
+                "sha256:abc", new ResourceRef("p_b", ResourceKind.SESSION, "s_b")));
+        assertThat(cross.outcome()).isEqualTo(ToolDecision.Outcome.DENY);
+        assertThat(cross.reason()).isEqualTo("E_APPROVAL_NOT_ENABLED");
+        assertThat(cross.approvalId()).isNull();
+        ToolAuthorization crossRow = store.findByToolCall("t_1", crossCall).orElseThrow();
+        assertThat(crossRow.decision()).isEqualTo(ToolDecision.Outcome.DENY);
+        assertThat(crossRow.reason()).isEqualTo("E_APPROVAL_NOT_ENABLED");
+        assertThat(crossRow.approvalId()).isNull();
+
+        String externalCall = nextCall();
+        ToolDecision external = closed.authorize(new ToolRequest(
+                actor, workspace, "s_a", externalCall, "external.mail", null,
+                "sha256:abc", null));
+        assertThat(external.outcome()).isEqualTo(ToolDecision.Outcome.DENY);
+        assertThat(external.reason()).isEqualTo("E_APPROVAL_NOT_ENABLED");
+        ToolAuthorization externalRow = store.findByToolCall("t_1", externalCall).orElseThrow();
+        assertThat(externalRow.decision()).isEqualTo(ToolDecision.Outcome.DENY);
+        assertThat(externalRow.reason()).isEqualTo("E_APPROVAL_NOT_ENABLED");
+        assertThat(approvals.count).hasValue(0);
+
+        ToolGuardService noApprover = new ToolGuardService(StaticToolCatalog.defaults(),
+                permissions, store, turns, (resource, tenant) -> true, approvals,
+                clock, ids, Duration.ofMinutes(5), "", false);
+        assertThat(noApprover.authorize(new ToolRequest(
+                actor, workspace, "s_a", nextCall(), "external.mail", null,
+                "sha256:abc", null)).reason()).isEqualTo("E_APPROVAL_NOT_ENABLED");
     }
 
     @Test

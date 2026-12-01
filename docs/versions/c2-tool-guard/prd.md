@@ -49,8 +49,8 @@ Moss 运行多个 Principal 的 Agent。今天 DSH 的审批只能回答“当�
 | 工具面启用/禁用与 DSH profile 对齐（v2.1） | 目录先服务授权；实际暴露由 C2b 插件/profile 对齐 | C2b |
 | 工具执行、agent loop、Session 存储/压缩 | DSH 内核职责 | 永不重复实现 |
 | 沙箱、rlimits、网络隔离 | Tool Guard 不是沙箱；`bash` 的文件边界由 UID/POSIX 负责 | 运行沙箱单元 |
-| 公网 HTTP / 管理面 / 远程入口 | 这是内部端点，不是对外 API | v7 |
-| 异步 turn / 事件流 / lease / 多实例 | 属于 v7 与 K4 | v7 / K4 |
+| 公网 HTTP / 管理面 / 远程入口 | 这是内部端点，不是对外 API | v8 |
+| 异步 turn / 事件流 / lease / 多实例 | 属于 v8 与 K4 | v8 / K4 |
 
 ## 拥有面
 

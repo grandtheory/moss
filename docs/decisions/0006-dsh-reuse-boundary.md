@@ -1,7 +1,8 @@
 # 0006 · DSH 复用边界
 
-- 状态：已接受（所有者确认“收窄 v6”基线，2026-11-30）
+- 状态：已接受（所有者确认“收窄 v6”基线，2026-11-30；远程入口编号顺延为 v8）
 - 日期：2026-11-30
+- 编号注：远程入口原计划 v7；v7 改为工具治理执行面后，本决策中的远程入口编号顺延为 v8，决策内容不变。
 
 ## 背景
 
@@ -19,7 +20,7 @@ DSH 0.2.3-alpha.2 已经提供大量宿主能力：`dsh-sdk-jsonrpc-server`、Se
 3. **Moss 拥有归属与生命周期**：Tenant/Principal/Workspace/Agent/Session 归属、PG 元数据、每 Principal UID、Runtime 何时起停、idle 回收、优雅停机、渠道入口。
 4. **一个 Session 一个 DSH 进程**。SDK 的 `initialize` 只有一条模型路由，`session/resume` 会把初始化路由写成该 Session 的选择；v5 的 per-Session 模型选择要求不同模型在不同进程。SDK 也没有逐会话关闭/取消，进程生命周期只能由 Moss 管。
 5. **以后的调度复用 DSH**：需要 cron/延迟任务时，优先接 `dsh-schedule` / `dsh-jobs`，不在 Moss 里造队列。
-6. **v7 远程入口仍走 Moss API**（[ADR 0005](0005-remote-access-boundary.md)）；“每 Principal 一个 DSH Host + SSO 代理”是 v7 的候选方案，需要 spike 后再定，不是本 ADR 的既成结论。
+6. **v8 远程入口仍走 Moss API**（[ADR 0005](0005-remote-access-boundary.md)）；“每 Principal 一个 DSH Host + SSO 代理”是 v8 的候选方案，需要 spike 后再定，不是本 ADR 的既成结论。
 
 ## 理由
 
@@ -34,4 +35,4 @@ DSH 0.2.3-alpha.2 已经提供大量宿主能力：`dsh-sdk-jsonrpc-server`、Se
 - v6 的范围收窄为：`TurnGateway` + `MossServer` + 进程生命周期 + idle/stop/优雅停机 + health；不新增 HTTP、会话存储、调度器、审批器。
 - SDK 没有逐会话关闭/取消，所以 stop 仍是“关闭进程”；Moss 用 `TurnResult.STOPPED` 区分用户显式停止与内核失败。
 - 如果 DSH 以后发布稳定的外部 Host API（含多用户身份或可嵌入客户端），再评估是否替换 SDK stdio；届时另开 ADR。
-- v7 远程入口不得直接暴露 DSH 进程/路径/密钥；是否复用 DSH Host 由 spike 决定。
+- v8 远程入口不得直接暴露 DSH 进程/路径/密钥；是否复用 DSH Host 由 spike 决定。

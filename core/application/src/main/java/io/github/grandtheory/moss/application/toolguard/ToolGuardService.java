@@ -26,12 +26,22 @@ public final class ToolGuardService implements ToolAuthorizer {
     private final IdGenerator ids;
     private final Duration approvalTimeout;
     private final String tenantApproverPrincipalId;
+    private final boolean approvalsEnabled;
 
     public ToolGuardService(ToolCatalog catalog, ToolPermissionStore permissions,
                             ToolGuardStore store, TurnLedger turns,
                             ToolResourceLookup resources, ApprovalPort approvals,
                             Clock clock, IdGenerator ids, Duration approvalTimeout,
                             String tenantApproverPrincipalId) {
+        this(catalog, permissions, store, turns, resources, approvals, clock, ids,
+                approvalTimeout, tenantApproverPrincipalId, true);
+    }
+
+    public ToolGuardService(ToolCatalog catalog, ToolPermissionStore permissions,
+                            ToolGuardStore store, TurnLedger turns,
+                            ToolResourceLookup resources, ApprovalPort approvals,
+                            Clock clock, IdGenerator ids, Duration approvalTimeout,
+                            String tenantApproverPrincipalId, boolean approvalsEnabled) {
         if (approvalTimeout == null || approvalTimeout.isZero() || approvalTimeout.isNegative()) {
             throw new IllegalArgumentException("approvalTimeout 必须大于 0");
         }
@@ -45,6 +55,7 @@ public final class ToolGuardService implements ToolAuthorizer {
         this.ids = ids;
         this.approvalTimeout = approvalTimeout;
         this.tenantApproverPrincipalId = tenantApproverPrincipalId;
+        this.approvalsEnabled = approvalsEnabled;
     }
 
     @Override
@@ -190,14 +201,16 @@ public final class ToolGuardService implements ToolAuthorizer {
         if (request.resource() != null) {
             return deny(request, turnId, "E_SELF_WITH_RESOURCE");
         }
-        if (definition.requiresPath()) {
-            if (request.path() == null || request.path().isBlank()) {
-                return deny(request, turnId, "E_PATH_REQUIRED");
-            }
-            if (WorkspacePathPolicy.resolveWithin(request.workspaceRoot(), request.path())
-                    .isEmpty()) {
-                return deny(request, turnId, "E_PATH_ESCAPE");
-            }
+        if (definition.requiresPath()
+                && (request.path() == null || request.path().isBlank())) {
+            return deny(request, turnId, "E_PATH_REQUIRED");
+        }
+        // requiresPath=false 的工具（glob/grep）路径可选；一旦显式给了 path，仍然做
+        // workspace 预检，避免用 /etc 这类宿主路径绕过文件边界。
+        if (request.path() != null && !request.path().isBlank()
+                && WorkspacePathPolicy.resolveWithin(request.workspaceRoot(), request.path())
+                        .isEmpty()) {
+            return deny(request, turnId, "E_PATH_ESCAPE");
         }
         return record(request, turnId, definition, ToolDecision.Outcome.ALLOW, null, null, null);
     }
@@ -216,12 +229,18 @@ public final class ToolGuardService implements ToolAuthorizer {
         if (request.path() != null && !request.path().isBlank()) {
             return deny(request, turnId, "E_UNEXPECTED_PATH");
         }
+        if (!approvalsEnabled) {
+            return deny(request, turnId, "E_APPROVAL_NOT_ENABLED");
+        }
         return ask(request, definition, turnId, resource.ownerPrincipalId(),
                 resource.ownerPrincipalId());
     }
 
     private ToolDecision authorizeExternal(ToolRequest request, ToolDefinition definition,
                                            String turnId) {
+        if (!approvalsEnabled) {
+            return deny(request, turnId, "E_APPROVAL_NOT_ENABLED");
+        }
         if (tenantApproverPrincipalId == null || tenantApproverPrincipalId.isBlank()) {
             return deny(request, turnId, "E_NO_APPROVER");
         }

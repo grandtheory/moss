@@ -116,7 +116,9 @@ JsonRpcException.java         JSON-RPC 错误
 JsonRpcTimeoutException.java  请求超时
 TurnBridge.java               DSH 事件 → TurnResult
 DshKernelRuntime.java         KernelRuntime 实现
-DshRuntimeFactory.java        KernelRuntimeFactory 实现，provision、写 patch、起进程
+DshRuntimeFactory.java        KernelRuntimeFactory 实现，provision、写 patch、起进程、等插件就绪
+DshToolGuardPlugin.java       把 moss-tool-guard.mjs 安装到共享 baseHome/plugins（0444）
+resources/dsh/moss-tool-guard.mjs  DSH tools/execute 适配器：authorize + dispatched + 就绪标记
 DshSessionPatch.java          per-principal patch：Provider 目录、默认模型、persona
 DshSessionPatchTest.java      同一模块的 patch 渲染与 YAML 转义单测
 DshProcessLauncher.java       启动身份接口
@@ -178,10 +180,11 @@ MossServe.java                 长驻宿主：装配、信号、health 日志
 MossAssembly.java              唯一组合根（CLI/serve 共用）
 MossServer.java                在途计数、idle reaper、stop/end、优雅停机、health
 MossConfig.java                CLI/serve 共用参数、时长解析、DB 预检
-ToolGuardSettings.java         guard 开关、审批超时、租户审批人
+ToolGuardSettings.java         guard 开关、approvalsEnabled、审批超时、租户审批人
 ToolGuardHttpServer.java       只绑回环的 /moss/tools/* 端点
 ToolGuardTokenRegistry.java    每 Runtime 一个绑定身份的 token
-StaticToolCatalog.java         构建期只读工具目录（C2b 与 DSH profile 对齐）
+StaticToolCatalog.java         构建期只读工具目录；baseline() 读 tool-catalog.json
+resources/tool-catalog.json    38 个 DSH 实际工具及 scope/risk/path 基线
 StoreToolResourceLookup.java   用现有 stores 校验跨 Principal 资源
 IdleRuntimeReaper.java         周期性调用 SessionKernelRegistry.reapIdle
 UuidIdGenerator.java           生产 id
@@ -207,7 +210,11 @@ AgentConfigurationTest.java    v5 T1/T3/T4/T5/T6：Provider 扩展、双 Princip
 TestAgentRuntimes.java         测试用 Agent 配置与 Provider 目录
 JsonRpcConnectionTest.java     换行帧、超时、EOF
 SessionRuntimeLocatorTest.java 归属链 → 路径
-DshRuntimeFactoryTest.java     patch 内容/mode、命令、profile/key 预检、osUid 与 provision 顺序、guard 凭据注入/撤销
+DshRuntimeFactoryTest.java     patch 内容/mode、命令、profile/key 预检、osUid 与 provision 顺序、guard 凭据注入/撤销、插件安装
+DshToolGuardPluginTest.java    插件资源安装、mode、幂等
+ToolGuardPluginNodeTest.java   Node 可用时跑插件 allow/deny/超时/路径/digest 单测
+ToolCatalogBaselineTest.java   38 工具目录与模型可见子集
+src/test/js/moss-tool-guard.test.mjs  插件 Node 契约测试（node:test）
 MossHarnessTest.java           CLI 退出码、隔离开关/warn、显式注入空环境、guard 需 serve
 ToolGuardServiceTest.java      平台授权、路径、跨 Principal/外部审批、turn 绑定、审计失败/并发恢复
 ToolGuardHttpServerTest.java   回环端点认证、session 绑定、状态码、关闭后拒绝
@@ -231,7 +238,7 @@ fake/FakeDshMain.java          脚本化 DSH 子进程
 support/                       测试替身（clock / id / uid / fake runtime）
 ```
 
-harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly` 是 CLI/serve 共用的唯一组合根，`MossServer` 提供在途计数、idle 回收、stop/endSession、健康与优雅停机。DSH 适配器已实现（CI 用脚本化假进程，本机真实一轮已验证）；PG 适配器已实现（v3），没有数据库配置时回退内存 stores；文件系统适配器已实现（v4），Linux CI 用 `scripts/verify-file-isolation.sh` 验证跨 UID 拒绝。
+harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly` 是 CLI/serve 共用的唯一组合根，`MossServer` 提供在途计数、idle 回收、stop/endSession、健康与优雅停机。DSH 适配器已实现（v2 基础适配器在本机真实 DSH 跑通过一轮；v7 的 `DshToolGuardContractTest` 用真实 DSH 进程验证插件加载与 allow/deny，完整 `moss serve` + PG 审计仍待 PG 环境）；PG 适配器已实现（v3），没有数据库配置时回退内存 stores；文件系统适配器已实现（v4），Linux CI 用 `scripts/verify-file-isolation.sh` 验证跨 UID 拒绝。
 
 ## 3. 为什么把 `WorkspaceService` 拆开
 

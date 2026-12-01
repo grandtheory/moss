@@ -43,7 +43,8 @@ public record MossConfig(
             "--provider", "--model", "--api-key-env",
             "--db-url", "--db-user", "--db-password", "--db-pool-size",
             "--idle-timeout", "--reap-interval", "--shutdown-grace", "--health-interval",
-            "--tool-guard", "--tool-guard-approval-timeout", "--tool-guard-tenant-approver");
+            "--tool-guard", "--tool-guard-approvals",
+            "--tool-guard-approval-timeout", "--tool-guard-tenant-approver");
 
     public MossConfig {
         requireText(tenantId, "tenantId");
@@ -146,9 +147,20 @@ public record MossConfig(
             default -> throw new IllegalArgumentException(
                     "--tool-guard 只能是 off 或 on: " + options.get("--tool-guard"));
         }
+        boolean approvalsEnabled;
+        switch (options.getOrDefault("--tool-guard-approvals", "off")) {
+            case "off" -> approvalsEnabled = false;
+            case "on" -> throw new IllegalArgumentException(
+                    "--tool-guard-approvals=on 在 v7 一期尚不可用：审批通道未接入，"
+                            + "跨 Principal/外部工具会按 deny 处理；C2b 再启用");
+            default -> throw new IllegalArgumentException(
+                    "--tool-guard-approvals 只能是 off 或 on: "
+                            + options.get("--tool-guard-approvals"));
+        }
         String tenantApprover = options.get("--tool-guard-tenant-approver");
         ToolGuardSettings toolGuard = new ToolGuardSettings(
                 toolGuardEnabled,
+                approvalsEnabled,
                 duration(options, "--tool-guard-approval-timeout", "5m", false),
                 tenantApprover == null || tenantApprover.isBlank() ? null : tenantApprover);
 

@@ -92,6 +92,7 @@ class MossConfigTest {
         MossConfig off = MossConfig.parse(
                 new String[]{"--storage-root", tempDir.toString()}, Map.of());
         assertThat(off.toolGuard().enabled()).isFalse();
+        assertThat(off.toolGuard().approvalsEnabled()).isFalse();
         assertThat(off.toolGuard().approvalTimeout()).isEqualTo(Duration.ofMinutes(5));
         assertThat(off.toolGuard().tenantApproverPrincipalId()).isNull();
 
@@ -102,8 +103,27 @@ class MossConfigTest {
                 "--tool-guard-tenant-approver", "p_admin"
         }, Map.of());
         assertThat(on.toolGuard().enabled()).isTrue();
+        assertThat(on.toolGuard().approvalsEnabled()).isFalse();
         assertThat(on.toolGuard().approvalTimeout()).isEqualTo(Duration.ofMinutes(2));
         assertThat(on.toolGuard().tenantApproverPrincipalId()).isEqualTo("p_admin");
+    }
+
+    @Test
+    void rejectsApprovalsOnUntilDecisionChannelExists() {
+        assertThatThrownBy(() -> MossConfig.parse(new String[]{
+                "--storage-root", tempDir.toString(),
+                "--tool-guard", "on",
+                "--tool-guard-approvals", "on"
+        }, Map.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("--tool-guard-approvals=on");
+    }
+
+    @Test
+    void rejectsUnknownToolGuardApprovalsMode() {
+        assertThatThrownBy(() -> parse("--tool-guard-approvals", "maybe"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("--tool-guard-approvals");
     }
 
     @Test

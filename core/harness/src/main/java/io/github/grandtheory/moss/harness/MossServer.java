@@ -155,11 +155,12 @@ public final class MossServer implements AutoCloseable {
         }
         log.info("server closing inFlight={} grace={}ms", inFlight, grace.toMillis());
         long deadline = System.nanoTime() + grace.toNanos();
+        reaper.close();
+        boolean drained = awaitInFlight(deadline);
+        // 在途 turn 的工具调用还要用 guard；等 drain 完再停端点。
         if (toolGuard != null) {
             toolGuard.close();
         }
-        reaper.close();
-        boolean drained = awaitInFlight(deadline);
         long remainingNanos = Math.max(0, deadline - System.nanoTime());
         registry.close(Duration.ofNanos(remainingNanos));
         log.info("server closed drained={} remaining={} shutdownGraceLeft={}ms",

@@ -291,6 +291,26 @@ class SessionKernelRegistryTest {
     }
 
     @Test
+    void turnLedgerStaysActiveUntilCoreReportsTurnEnd() {
+        InMemoryTurnLedger ledger = new InMemoryTurnLedger();
+        AtomicReference<TurnObserver> observer = new AtomicReference<>();
+        SessionKernelRegistry registry = new SessionKernelRegistry(
+                sessionId -> new DeferredRuntime(observer), Clock.system(), ledger);
+
+        registry.prompt(prompt("s_1"));
+
+        // DSH 的 session/prompt 只返回受理回执；turn 还没结束时 ledger 必须保持占用，
+        // 否则模型随后的工具调用会被判成没有在途 turn。
+        assertThat(ledger.current("s_1")).isPresent();
+        assertThat(ledger.current("s_1").orElseThrow().turnId()).isEqualTo("t_1");
+
+        observer.get().onFinished(new TurnResult(
+                TurnResult.Status.FINISHED, "done", null, Usage.EMPTY));
+        assertThat(ledger.current("s_1")).isEmpty();
+        registry.close();
+    }
+
+    @Test
     void ledgerConflictResetsNewBeginWithoutClosingRuntime() {
         FakeKernelRuntime runtime = new FakeKernelRuntime("s_1");
         TurnLedger conflicting = new TurnLedger() {
@@ -571,6 +591,38 @@ class SessionKernelRegistryTest {
         @Override
         public boolean isBusy() {
             return busy;
+        }
+    }
+
+    /** prompt 只受理、不自动收口；用于模拟 DSH 的异步 turn。 */
+    private static final class DeferredRuntime implements KernelRuntime {
+
+        private final AtomicReference<TurnObserver> observer;
+
+        private DeferredRuntime(AtomicReference<TurnObserver> observer) {
+            this.observer = observer;
+        }
+
+        @Override
+        public void begin(String runId, TurnObserver observer) {
+            this.observer.set(observer);
+        }
+
+        @Override
+        public void prompt(KernelPort.Prompt prompt) {
+            // 受理回执立即返回；终态由测试显式触发。
+        }
+
+        @Override
+        public void compact(String sessionId) {
+        }
+
+        @Override
+        public void shutdown(String sessionId) {
+        }
+
+        @Override
+        public void reset() {
         }
     }
 

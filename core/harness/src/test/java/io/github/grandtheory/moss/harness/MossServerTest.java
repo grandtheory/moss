@@ -353,7 +353,8 @@ class MossServerTest {
 
     @Test
     void toolGuardStartsAndStopsWithServer() throws Exception {
-        ToolGuardSettings guard = new ToolGuardSettings(true, Duration.ofMinutes(5), null);
+        ToolGuardSettings guard =
+                new ToolGuardSettings(true, false, Duration.ofMinutes(5), null);
         try (MossAssembly assembly =
                      assembly("happy", Duration.ofMinutes(1), Duration.ofSeconds(1), guard)) {
             MossServer server = assembly.server();

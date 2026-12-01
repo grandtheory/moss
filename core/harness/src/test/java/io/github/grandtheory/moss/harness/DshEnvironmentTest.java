@@ -63,6 +63,7 @@ class DshEnvironmentTest {
         Files.writeString(env, """
                 MY_USER_KEY=user-value
                 XIAOMI_API_KEY=user-key
+                MOSS_TOOL_GUARD_TIMEOUT_MS=3600000
                 HOME=/tmp/escape
                 """);
         Files.setPosixFilePermissions(env, PosixFilePermissions.fromString("rw-------"));
@@ -73,6 +74,7 @@ class DshEnvironmentTest {
 
         assertThat(environment).containsEntry("MY_USER_KEY", "user-value");
         assertThat(environment).containsEntry("XIAOMI_API_KEY", "user-key");
+        assertThat(environment).doesNotContainKey("MOSS_TOOL_GUARD_TIMEOUT_MS");
         assertThat(environment.get("HOME")).isEqualTo(location().homeRoot().toString());
     }
 
