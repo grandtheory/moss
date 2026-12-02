@@ -3,6 +3,7 @@
 - 状态：技术设计（2026-12-02）；S0 spike 已通过，核心适配方式锁定为 B1（结果见 [evidence/s0.md](evidence/s0.md)）
 - 需求：[prd.md](prd.md)
 - 界面：[interface.md](interface.md)
+- 测试方案：[test-plan.md](test-plan.md)
 - 前置：v8 PR #9（DSH Desktop 复用 spike）、v7 工具治理执行面、ADR 0001
 
 ## 1. 架构

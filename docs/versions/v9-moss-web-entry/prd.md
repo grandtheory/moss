@@ -1,6 +1,6 @@
 # v9 Moss Web 入口最小切片 · 需求
 
-- 状态：需求草案（待所有者确认）
+- 状态：需求已确认（2026-12-02）
 - 交付单元：`v9-moss-web-entry`
 - 前置：[v8 DSH Desktop 复用 spike](https://github.com/grandtheory/moss/pull/9)（未合并时以 PR 为准；合并后改为相对链接）、[v7 工具治理执行面](../v7-tool-guard-execution/prd.md)、[ADR 0001 安全边界](../../decisions/0001-security-boundary.md)
 - 术语：本文的 **Task** 指 Moss 的一次 Turn（`TurnGateway` / `TurnResult`），不新增 Task 表；**会话**指 Moss `Session`。
