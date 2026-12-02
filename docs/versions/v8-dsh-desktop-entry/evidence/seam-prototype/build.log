@@ -1,0 +1,81 @@
+$ pnpm --filter @deepseek-ai/dsh-desktop run build
+native/system/packages/darwin-x64        | [WARN] Unsupported platform: wanted: {"cpu":["x64"],"os":["darwin"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+native/system/packages/linux-arm64       | [WARN] Unsupported platform: wanted: {"cpu":["arm64"],"os":["linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+native/system/packages/linux-x64         | [WARN] Unsupported platform: wanted: {"cpu":["x64"],"os":["linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+packages/experimental/cua-windows        | [WARN] Unsupported platform: wanted: {"cpu":["any"],"os":["win32","linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+$ tsc -b && pnpm run bundle
+$ tsdown --config-loader native
+ℹ tsdown v0.22.2 powered by rolldown v1.1.1
+ℹ config file: /Users/lijinzhao/Developer/dsh-desktop-upstream/apps/desktop/tsdown.config.ts
+ℹ entry: lib/types/operation-report-worker.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/command-manager-entry.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/main.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/preload-app.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/preload-welcome.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/preload-platform-account.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/preload-mandatory.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/preload-update-dialog.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ Build start
+ℹ [CJS] lib/preload-platform-account.cjs  2.10 kB │ gzip: 0.91 kB
+ℹ [CJS] 1 files, total: 2.10 kB
+ℹ [CJS] lib/preload-mandatory.cjs  1.03 kB │ gzip: 0.47 kB
+ℹ [CJS] 1 files, total: 1.03 kB
+ℹ [CJS] lib/preload-update-dialog.cjs  1.11 kB │ gzip: 0.52 kB
+ℹ [CJS] 1 files, total: 1.11 kB
+✔ Build complete in 22ms
+✔ Build complete in 22ms
+✔ Build complete in 22ms
+ℹ [CJS] lib/preload-welcome.cjs  119.86 kB │ gzip: 30.16 kB
+ℹ [CJS] 1 files, total: 119.86 kB
+✔ Build complete in 24ms
+ℹ [CJS] lib/preload-app.cjs  145.65 kB │ gzip: 37.91 kB
+ℹ [CJS] 1 files, total: 145.65 kB
+✔ Build complete in 24ms
+ℹ [ESM] lib/command-manager-entry.js  24.41 kB │ gzip: 7.36 kB
+ℹ [ESM] 1 files, total: 24.41 kB
+✔ Build complete in 27ms
+ℹ Hint: consider adding deps.onlyBundle option to avoid unintended bundling of dependencies, or set deps.onlyBundle: false to disable this hint.
+See more at https://tsdown.dev/options/dependencies#deps-onlybundle
+Detected dependencies in bundle:
+- zod
+ℹ [ESM] lib/operation-report-worker.js  187.68 kB │ gzip: 42.83 kB
+ℹ [ESM] 1 files, total: 187.68 kB
+✔ Build complete in 37ms
+ℹ Hint: consider adding deps.onlyBundle option to avoid unintended bundling of dependencies, or set deps.onlyBundle: false to disable this hint.
+See more at https://tsdown.dev/options/dependencies#deps-onlybundle
+Detected dependencies in bundle:
+- mime
+- zod
+ℹ [ESM] lib/main.js  1.04 MB
+ℹ [ESM] 1 files, total: 1.04 MB
+✔ Build complete in 65ms
+vite v6.4.3 building for production...
+transforming...
+✓ 36 modules transformed.
+rendering chunks...
+computing gzip size...
+lib/welcome/Montserrat-OFL.txt          4.40 kB │ gzip:  1.98 kB
+lib/welcome/montserrat-light.woff2     61.55 kB
+lib/welcome/montserrat-regular.woff2   62.01 kB
+lib/welcome/montserrat-medium.woff2    62.15 kB
+lib/welcome/brand-font.css              0.55 kB │ gzip:  0.20 kB
+lib/welcome/design-platform.css        30.33 kB │ gzip:  4.14 kB
+lib/welcome/welcome.css                43.57 kB │ gzip:  6.00 kB
+lib/welcome/welcome.js                323.15 kB │ gzip: 94.16 kB
+✓ built in 336ms

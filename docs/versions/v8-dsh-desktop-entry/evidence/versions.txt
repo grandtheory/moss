@@ -1,0 +1,10 @@
+commit 841f76d3c51966375ebed9b25512ebce4ac02079
+node v24.22.3
+pnpm 11.28.5
+arch arm64
+date 2026-12-02T02:37:25+08:00
+electron 44.11.5
+desktop package 0.2.3-alpha.3
+app bundle apps/desktop/.desktop-build/development/Harness Dev.app
+primary runtime apps/desktop/.desktop-build/targets/mac-arm64/runtime/primary-runtime
+build artifacts apps/desktop/lib/main.js, apps/web/dist/index.html
