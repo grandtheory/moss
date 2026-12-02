@@ -1,0 +1,35 @@
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+2026-12-02T11:36:43.082+08:00 INFO  i.g.g.moss.harness.IdleRuntimeReaper - idle reaper started idleTimeout=1800000ms interval=60000ms
+2026-12-02T11:36:43.082+08:00 INFO  i.g.g.moss.harness.MossServer - moss server started
+2026-12-02T11:36:43.099+08:00 INFO  i.g.grandtheory.moss.harness.MossWeb - moss web control listening at http://127.0.0.1:63434
+moss web: profile moss-web installed at /Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web
+$ node --heapsnapshot-near-heap-limit=1 --report-on-fatalerror --import tsx/esm apps/cli/src/bin.ts --profile moss-web --no-open --host 127.0.0.1 --port 0
+moss web: http://127.0.0.1:63458/?token=<redacted>
+[moss-web] workspace.follow
+[moss-web] control request /moss/web/enter
+[moss-web] list
+2026-12-02T11:36:57.898+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web control POST /moss/web/enter
+2026-12-02T11:36:57.912+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web entered tenant=t_default principal=p_36111a1dc522 session=s_c8d55f8fb9d2
+[moss-web] create
+[moss-web] control request /moss/web/session/new
+2026-12-02T11:36:57.955+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web control POST /moss/web/session/new
+2026-12-02T11:36:57.960+08:00 INFO  i.g.g.moss.application.TurnGateway - session ended session=s_c8d55f8fb9d2
+2026-12-02T11:36:57.961+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web entered tenant=t_default principal=p_36111a1dc522 session=s_6e83b6b0d34f
+[moss-web] prompt
+[moss-web] control request /moss/web/prompt
+2026-12-02T11:37:04.981+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web control POST /moss/web/prompt
+2026-12-02T11:39:40.151+08:00 INFO  i.g.g.m.a.SessionKernelRegistry - turn submitted session=s_6e83b6b0d34f run=t_2c97f178d853
+2026-12-02T11:39:44.418+08:00 INFO  i.g.g.m.a.SessionKernelRegistry - turn finished session=s_6e83b6b0d34f run=t_2c97f178d853 status=FINISHED
+[moss-web] create
+[moss-web] control request /moss/web/session/new
+2026-12-02T11:39:52.166+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web control POST /moss/web/session/new
+2026-12-02T11:39:52.166+08:00 INFO  i.g.g.m.a.SessionKernelRegistry - runtime stopped session=s_6e83b6b0d34f
+2026-12-02T11:39:52.296+08:00 INFO  i.g.g.moss.application.TurnGateway - session ended session=s_6e83b6b0d34f
+2026-12-02T11:39:52.296+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web entered tenant=t_default principal=p_36111a1dc522 session=s_aff2a18984ac
+[moss-web] prompt
+[moss-web] control request /moss/web/prompt
+2026-12-02T11:39:54.365+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web control POST /moss/web/prompt
+2026-12-02T11:39:57.075+08:00 INFO  i.g.g.m.a.SessionKernelRegistry - turn submitted session=s_aff2a18984ac run=t_d6241a9df60e
+2026-12-02T11:40:03.516+08:00 INFO  i.g.g.m.a.SessionKernelRegistry - turn finished session=s_aff2a18984ac run=t_d6241a9df60e status=FINISHED
+[moss-web] workspace.follow
+[moss-web] list

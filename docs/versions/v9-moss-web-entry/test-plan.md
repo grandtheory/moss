@@ -1,6 +1,6 @@
 # v9 Moss Web 入口最小切片 · 测试方案
 
-- 状态：测试方案草案（2026-12-02；待所有者确认后进入实现）
+- 状态：测试方案（2026-12-02 已确认；P1/P2 结果已填，P3/P4 待补）
 - 需求：[prd.md](prd.md)
 - 界面：[interface.md](interface.md)
 - 技术设计：[technical-design.md](technical-design.md)
@@ -153,4 +153,23 @@
 
 ## 结果
 
-待第 5 关实现后填写。
+2026-12-02，P1/P2 垂直切片（本机 macOS、JDK 25、Node 24、真实 MiMo）执行：
+
+| 用例 | 结果 | 证据 |
+|---|---|---|
+| T1 配置与绑定 | 通过：默认回环、端口 0、非回环拒绝、账号必填 | `MossWebConfigTest`（6 个用例） |
+| T2 Control 身份与错误 | 通过：401、enter 返回 `s_...`、session/new、prompt、409 忙、cancel、health、空 prompt、404 | `MossWebControlTest`（6 个用例，假 DSH） |
+| T3 当前/新建/Turn | 通过：复用同一会话；new 后旧会话 ENDED、新 id 不同；prompt 走 `TurnGateway` | `MossWebControlTest` |
+| T4 session controller 契约 | 由浏览器 e2e 覆盖（无独立 Node 单测）：list/create/prompt/follow/control/modelCatalog 均被真实客户端调用 | [evidence/p1-p2.md](evidence/p1-p2.md) |
+| T5 workspace 投影 | 由浏览器 e2e 覆盖：输入框随 workspace 成员关系解锁，create 后 upsert | 同上 |
+| T6 浏览器 e2e | 通过：启动、真实模型一轮、新建会话、刷新恢复；401 为 DSH 自带页面 | [evidence/e2e-chat.png](evidence/e2e-chat.png) 等 |
+| T7 Tool Guard | 未执行：v9 内存 permission store 为空，guard on 全 deny；allow/deny 执行面沿用 v7 测试 | 待 P3 |
+| T8 错误映射/脱敏 | 部分：回合失败显示稳定文案；401 页面为 DSH 自带；token 已从证据日志脱敏 | [evidence/p1-p2.md](evidence/p1-p2.md) §4 |
+| T9 界面收敛 | 未执行（P4） | — |
+| T10 回归 | `check_docs` 与 Java 测试通过；全量 `mvn verify` 待第 6 关前执行 | — |
+
+已知环境限制：
+
+- DSH SDK 首次 `npx` 初始化约 2 分 35 秒，默认 60s 超时不够；本机用 `--dsh-init-timeout 240s`。第二次会话一轮 9 秒。
+- PG 审计用例仍因无 Docker 未执行。
+- Node 契约单测依赖 DSH 模块解析器，暂由浏览器 e2e 覆盖。

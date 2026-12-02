@@ -1,0 +1,20 @@
+# moss-web profile: replace the Host session and workspace controllers with
+# Moss-owned plugins, while keeping the unmodified DSH client halves.
+- id: session-controller
+  disabled: true
+
+- id: workspace-controller
+  disabled: true
+
+- insert:
+    - id: moss-session-controller
+      name: ./plugins/moss-session-controller/index.ts
+    - id: moss-workspace-controller
+      name: ./plugins/moss-workspace-controller/index.ts
+
+# Skip the upstream first-run notice: the Moss Web entry is a product surface,
+# not a DSH build the owner is previewing.
+- id: ui-settings-general
+  name: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: 2026-09-28.1
