@@ -5,9 +5,15 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import io.github.grandtheory.moss.application.port.IdGenerator;
 import io.github.grandtheory.moss.application.port.KernelPort;
+import io.github.grandtheory.moss.application.port.TurnEvent;
+import io.github.grandtheory.moss.application.port.TurnObserver;
 import io.github.grandtheory.moss.application.port.TurnResult;
 import io.github.grandtheory.moss.domain.TenancyRules;
 
@@ -19,6 +25,7 @@ import io.github.grandtheory.moss.domain.TenancyRules;
  */
 public final class TurnService {
 
+    private static final Logger log = LoggerFactory.getLogger(TurnService.class);
     private static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(5);
 
     private final KernelPort kernel;
@@ -40,6 +47,19 @@ public final class TurnService {
 
     /** 跑一轮；成功、失败、超时都以 {@link TurnResult} 或异常收口。 */
     public TurnResult run(TenancyContext context, String text) {
+        return run(context, text, event -> {
+        });
+    }
+
+    /**
+     * 跑一轮，并把本轮事件交给 {@code events}。
+     *
+     * <p>事件回调在 Runtime 的读取线程上执行；回调抛错只记日志，不能打断这一轮。
+     */
+    public TurnResult run(TenancyContext context, String text, Consumer<TurnEvent> events) {
+        if (events == null) {
+            throw new IllegalArgumentException("events 不能为 null");
+        }
         TenancyRules.requireRoutable(
                 context.tenant(), context.principal(), context.workspace(), context.agent());
         TenancyRules.requireSessionScope(context.session(), context.tenant(),
@@ -49,12 +69,29 @@ public final class TurnService {
         }
 
         CompletableFuture<TurnResult> finished = new CompletableFuture<>();
+        TurnObserver observer = new TurnObserver() {
+            @Override
+            public void onFinished(TurnResult result) {
+                finished.complete(result);
+            }
+
+            @Override
+            public void onEvent(TurnEvent event) {
+                try {
+                    events.accept(event);
+                } catch (RuntimeException failure) {
+                    // 渠道的写端可能已断开；不能因此中断 Runtime 的事件处理。
+                    log.warn("turn event consumer failed type={}: {}",
+                            event.type(), failure.getMessage());
+                }
+            }
+        };
         KernelPort.Prompt prompt = new KernelPort.Prompt(
                 ids.next("t_"),
                 context.session().sessionId(),
                 context.agent().agentId(),
                 text,
-                finished::complete);
+                observer);
         try {
             kernel.prompt(prompt);
         } catch (RuntimeException failure) {

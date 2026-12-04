@@ -1,301 +1,505 @@
-# v9 Moss Web 入口最小切片 · 技术设计
+# v9 Moss Web 入口最小切片 · 技术设计（v2：标准 DSH Host + Moss 插件）
 
-- 状态：技术设计（2026-12-02）；S0 spike 已通过，核心适配方式锁定为 B1（结果见 [evidence/s0.md](evidence/s0.md)）
+- 状态：技术设计 v2.5（2026-12-02）；P0–P3 已实测并通过自动化 UAT 与循环审计修复；P4/P5 待实现；§15 已定案，见 [ADR 0008](../../decisions/0008-dsh-web-host.md)
 - 需求：[prd.md](prd.md)
 - 界面：[interface.md](interface.md)
 - 测试方案：[test-plan.md](test-plan.md)
 - 前置：v8 PR #9（DSH Desktop 复用 spike）、v7 工具治理执行面、ADR 0001
+- 依据：2026-12-02 只读验证（见 §14）
 
-## 1. 架构
+> v1（替换 Host 的 session/workspace controller）已废弃。v1 的结论与证据仍保留在
+> [evidence/s0.md](evidence/s0.md) 与 git 历史中；本文件取而代之。
 
-### 1.1 目标与约束
+## 1. 结论
 
-- 浏览器加载 DSH Web UI，但身份、当前会话、Turn 和 Tool Guard 都由 Moss 决定。
-- 不 fork DSH 前端；复用 `dsh-web-frontend` 和 DSH client plugin。
-- 首期只做单 Principal、当前会话、新建会话、一轮对话和一次 Tool Guard 审计。
-- 只绑回环；公网/TLS/多 Principal 不在本单元。
+1. **一个 Principal 对应一个 DSH Host（Agent Runtime）**，Host 使用 DSH 标准的
+   `web` 组合（`dsh-base` + `dsh-web-app`）；Web / App / Mobile / 飞书 / CLI
+   都是这个 Host 的客户端。
+2. **不再替换 `session-controller` / `workspace-controller`**。浏览器协议、事件投影、
+   历史分页、`seq` / `cursor` / `rpcId` 全部由 DSH 标准实现负责。
+3. **Moss 在 Host 内以插件形式接入**：身份在启动时固定；Turn 用 `agent/pre-step`
+   授权；工具用 `tools/execute` 治理；生命周期与审计用 `session/*`、`agent/*` 事件。
+4. Turn **由 DSH 执行**，Moss 是策略与审计方。`TurnGateway` 退化为渠道入口 /
+   路由层，不再是 Web 的执行器；飞书/CLI 在迁到同一个 Host 之前仍走现有执行链路。
+5. 多端（Web / App / Mobile / 飞书 / CLI）连同一个 Host，共享当前会话；默认所有
+   客户端是同一个 Principal（Host 的 owner Peer）。
+6. **目标统一，分阶段接入**：v9 先接 Web；飞书/CLI 适配器随后接入同一个 Host，
+   不再保留独立的执行链（见 §3.1）。
+7. **先跑标准，再叠 Moss**：P0 先用 stock `web` profile（`dsh-base` + `dsh-web-app`）
+   跑通标准 UI / Agent / 工具链路，确认 DSH 逻辑不变；之后再装
+   `moss-runtime-plugin` 和 `moss-tool-guard`。
 
-### 1.2 组件图
+## 2. v1 为什么废弃
 
-```text
-浏览器（DSH Web UI）
-  │ HTTP + WebSocket（DSH Web 协议）
-  ▼
-Moss Web Host（Node/TS 进程，DSH profile 组合）
-  ├─ @deepseek-ai/dsh-host-webserver        HTTP/WS 路由
-  ├─ @deepseek-ai/dsh-host-frontend-static  提供 dsh-web-frontend/dist
-  ├─ @deepseek-ai/dsh-host-authentication-token  token→Cookie
-  ├─ @deepseek-ai/dsh-api-gateway           Typert Remote 分发
-  ├─ DSH client plugin roster               聊天/会话/侧栏 UI
-  ├─ moss-session-controller（本单元新增）  Remote session 方法 → Moss
-  └─ moss-workspace-controller（S0 新增）  Remote workspace 投影 → Moss 当前会话
-        │ 回环 HTTP + service token
-        ▼
-Moss Web Control（Java，core/adapters/web 或 harness）
-  ├─ Web token → Principal（TenancyService）
-  ├─ 当前会话 / 新建会话（SessionService / TurnGateway）
-  ├─ 一轮（TurnGateway → SessionKernelRegistry → DshRuntimeFactory）
-  └─ Tool Guard / 审计（v7）
-```
-
-### 1.3 为什么用 DSH profile + 自定义 session controller
-
-DSH Web 客户端的会话层（`@deepseek-ai/dsh-api-session-controller/client`）依赖 `ctx.remote.session.*` 的 Remote 方法；服务端 `SessionController` 是 DSH Host 的 `@Remote` 服务。直接重写 Java Web 协议不现实；fork 客户端会话层也会复制大量状态机。
-
-本设计复用 DSH 的：
-
-- `packages/host/webserver`：HTTP/WS、路由、index injections；
-- `packages/host/frontend-static`：`dsh-web-frontend/dist` 与注入渲染；
-- `packages/host/authentication-token`：token → Cookie、`/api/remote.mux`；
-- `packages/api/gateway`：Typert Remote 分发；
-- `packages/api/session-controller/client`：客户端会话状态机；
-- `packages/bundle/web-app`：Web profile 的 client roster 与启动胶水。
-
-替换 **Host 侧 `session-controller` 行**：新增 `moss-session-controller` 插件，实现 DSH 客户端实际使用的 `session.*` Remote 方法，底层调用 Moss Web Control。这样 UI 和客户端不变，Moss 仍是会话/Turn 的真相源。
-
-S0 发现还需要替换 **`workspace-controller` 行**：DSH Web 客户端的输入框由“当前会话是否属于某个 workspace”决定（`workspace.items[].sessionIds`），而真实 workspace registry 只认识 DSH 会话服务创建的会话。新增 `moss-workspace-controller`，只实现客户端实际读取的 `workspace.follow`，返回一个 workspace，其 `sessionIds` 就是 Moss 当前会话。若不实现，新建会话页的输入框会锁在“选择一个工作区开始”（[evidence/s0.md](evidence/s0.md) §4.6）。
-
-两行替换都保留 DSH 客户端半边：Loader 行被 `disabled` 后，包的 client half 也会从浏览器 roster 消失；因此客户端 bundle 必须作为 Moss Web Host 的构建产物、以原包名继续提供。S0 用同包名本地包 + 原样拷贝 bundle 验证过这条路径，客户端源码零修改。
-
-### 1.4 身份与认证
-
-- `moss web` 启动时配置一个 Web token 和一个 Moss 身份：
-  - `--web-token`（或 `MOSS_WEB_TOKEN`）：进程级 bearer；不写日志；
-  - `--account-provider` / `--account`：复用现有 `MossConfig`，作为 Principal 的渠道身份。
-- 浏览器用 DSH 的 token URL 进入：`GET /?token=...` → 303 + HttpOnly/SameSite=Strict Cookie；后续 HTTP/WS 用 Cookie。
-- `moss-session-controller` 每次调用 Moss Web Control 都带 Web token；Java 端校验并映射到 `TenancyContext`。浏览器不接触 Moss service token。
-- 只有单 Principal；多 Principal 选择/登录页不在本单元。
-
-### 1.5 会话与 Turn
-
-- **当前会话**：`TenancyService.enter(...)` 返回 `TenancyContext`，其中 `Session` 是 Moss `s_...`；`SessionStore.findLatestResumable(scope)` 是当前会话来源。
-- **新建会话**：调用 `TurnGateway.endSession(context)` 结束当前 Session，再 `TenancyService.enter(...)` 创建新 Session；旧会话不可续跑。
-- **一轮**：`TurnGateway.submit(context, text)` 是阻塞实现，返回 `TurnResult`。首期 UI 先显示“进行中”，完成后追加一条 assistant 消息；逐 token 流式不在首期验收。
-- **历史**：只返回当前会话的用户/助手消息；完整历史、分页、搜索不做。
-- **Turn ID**：Moss `t_...` 用于审计；DSH Web 的 `sessionId` 直接使用 Moss `s_...`。
-
-### 1.6 Tool Guard
-
-- Web Host 不直接调用 Tool Guard；一轮仍走 `MossServer`/`TurnGateway`，因此 `SessionKernelRegistry` 的 v7 token、turn ledger、插件就绪检查全部复用。
-- `moss web` 的 `--tool-guard=on` 与 `moss serve` 一致；guard off 时不签发 token、不装插件。
-- 审计仍写 `tool_authorizations` / `tool_dispatches`，`sessionId` 为 Moss `s_...`，`turnId` 为 Moss `t_...`。
-
-### 1.7 生命周期
+v1 的链路是：
 
 ```text
-moss web
-  → 解析配置、打开 MossAssembly（stores / Tool Guard）
-  → 启动 Moss Web Control（回环 HTTP，随机端口 + service token）
-  → 启动 Moss Web Host（Node，DSH profile：moss-web）
-       → DSH webServer 监听 127.0.0.1:0
-       → 加载 frontend + client roster + moss-session-controller
-       → 打印 http://127.0.0.1:<port>/?token=...
-  → 前台等待；SIGINT/SIGTERM 先停 Host，再停 Control/MossServer
+浏览器 → DSH Web Host（替换 controller）→ Moss Control（Java）→ DSH SDK Agent（另一个进程）
 ```
 
-关闭顺序：Web Host 停止接受新请求 → 等在途 turn drain（`MossServer.close(grace)`）→ 关闭 Tool Guard → 关 stores。
+标准 `session-controller` 在 Web Host 进程里，但 Agent 的 session log 在另一个 SDK
+进程里；为了让 UI 看到工具/思考/历史，v1 只能在 Node 插件里重写 DSH 的事件协议
+（seq 连续性、`sourceEventSeqs`、`throughSeq` 游标、`rpcId` 去重）。这些正是标准
+controller 已经解决的问题。
 
-## 2. 数据模型
+只读验证还发现：标准 `web` 组合本来就是 `dsh-base` + `dsh-web-app`，**Agent 一直在
+Web Host 进程里**；v1 的 `moss-web` profile 也声明了同样的 bundle，只是把标准
+controller 换掉后没有使用进程内 Agent，另外又拉了一个 SDK Agent。也就是说，v1 的
+“两个 DSH 进程”是实现选择，不是 DSH 的要求。
 
-### 2.1 不新增表
+## 3. 目标模型
 
-- 身份/Workspace/Agent/Session 继续用现有 stores（内存或 PG）。
-- Tool Guard/审计继续用 v7 的 `tool_authorizations` / `tool_dispatches`。
-- Web token 是进程配置，不落库；Cookie 由 DSH `authentication-token` 管理。
+可视化架构图：[architecture-v2.html](architecture-v2.html)（本地打开；v1/v2 接缝对比也在同一页）。
 
-### 2.2 Web 身份配置
+```text
+Web / App / Mobile ──┐
+飞书适配器 ──────────┼── DSH Remote ──▶  DSH Host（每个 Principal 一个）
+CLI 适配器 ──────────┘                    ├─ 标准 session-controller / workspace / history
+                                           ├─ Agent + session log + tools
+                                           ├─ moss-runtime-plugin（agent/pre-step、生命周期）
+                                           └─ moss-tool-guard（tools/execute）
+                                                    │ 回环 HTTP + service token
+                                                    ▼
+                                           Moss Control（Java）
+                                           ├─ Tenancy / Workspace / Agent
+                                           ├─ Session ledger（采纳 Runtime session id）
+                                           ├─ Turn 授权 / 审计
+                                           └─ Tool Guard / 审计
+```
+
+### 3.1 渠道接入（目标统一，分阶段）
+
+飞书/CLI 目前是服务端适配器，走 `TurnGateway` + SDK Runtime，是现有已验证的链路。
+目标模型里，所有渠道都是同一个 per-Principal Host 的客户端：
+
+- 渠道适配器只做收发：Feishu 收 webhook、CLI 收命令行输入，解析 Principal 后把
+  prompt 提交给同一个 Host，并订阅这一轮事件取回复；适配器不跑 Agent、不持有 session。
+- Host 由 `moss serve` 按 Principal 长驻管理，而不是只由 `moss web` 拉起；渠道适配器
+  通过 DSH Remote、Host 插件路由或 Moss channel API 进入同一个 Agent Runtime。
+- `TurnGateway` 退化为渠道入口/路由：身份解析、Session 查找、把 prompt 送到对应
+  Runtime；不再是唯一的执行入口。
+- 需要明确会话语义：各渠道共享当前会话，还是每渠道独立会话。
+- 渠道统一后，现有 per-session SDK Runtime 退役（或只作为 fallback）。
+
+v9 先接 Web；飞书/CLI 适配器随后接入同一个 Host。如果现在就要一起接，v9 的范围
+需要扩大，另开单元更稳。
+
+约束：
+
+- 一个 Host 进程只服务一个 Principal；**生产目标**是 Host 以该 Principal 的 POSIX
+  UID 启动，文件隔离由 UID + 权限负责（ADR 0001）。v9 尚未实现 Host 降权：默认
+  `required` fail-closed，macOS UAT 用显式 `--file-isolation off`；per-Principal
+  UID / `DSH_HOME` 由部署单元补齐。
+- Host 只绑回环；入口 token 由 DSH `authentication-token` 管理。
+- 不 fork DSH 前端与 Host 协议；Moss 只提供 Host 内插件和 Java Control。
+
+## 4. 一条 Web 消息的完整路径
+
+```text
+1. 浏览器发送 prompt
+   → 标准 session-controller → agent.followup(message)
+
+2. Agent 进入本轮第一步
+   → agent/pre-step waterfall（每个 step 触发一次）
+   → moss-runtime-plugin 对 root session 的每个 step 调
+       POST /moss/web/turn/authorize {sessionId, turn}
+     → allow: 返回 next()
+     → deny:  返回 { kind: 'reject' }，并写审计
+   → 子 agent 的 step 不再调 Control，直接继承 root turn 的授权
+
+3. 模型/工具循环
+   → 模型调用工具时，tools/execute around middleware
+   → moss-tool-guard 调 Control 做 allow/deny 与审计（v7 语义）
+
+4. 事件投影
+   → DSH 标准 session-controller 把 turn/start、step/*、assistant/message
+     （含 reasoning / tool-call）、tool/call、tool/result、turn/end 直接推给浏览器
+
+5. Turn 结束
+   → root session 的 turn/end / session/event 由插件上报 Control
+   → 关闭本轮 turnId、写终态；子会话的 turn/end 不上报
+```
+
+`agent/pre-step` 是 waterfall，`PreStepDecision` 只有 `reject` 或 `enter`。插件对
+root session 的每个 step 都调授权；Control 用 `(sessionId, turn)` 幂等收敛，并返回
+确定性的 `t_...`（由 `sessionId + turn` 派生），不依赖进程内随机 id。拒绝的 UI
+文案由 P4 统一。
+
+## 5. 身份、认证与多客户端
+
+### 5.1 启动时固定身份
+
+- `moss web --account-provider cli --account owner` 解析出 `Tenant → Principal →
+  Workspace → Agent`；Workspace 由现有 `WorkspaceService` provision。
+- Java 启动 DSH Host（**目标**是以该 Principal 的 UID；v9 尚未实现，默认 required
+  fail-closed，macOS UAT 用 `--file-isolation off`），传入：
+  - `MOSS_WEB_CONTROL_URL` / `MOSS_WEB_CONTROL_TOKEN`（回环 Control）；
+  - `MOSS_TENANT_ID` / `MOSS_PRINCIPAL_ID`（诊断用，不作为授权依据）；
+  - DSH 自己的 `DSH_HOME` 与 profile。
+- Control 在启动时固定 `PrincipalContext`（v1 `/enter` 的 `TenancyContext` 已废弃）；插件调 Control 时不带 Principal，Control
+  不接受调用方自报身份。
+- 浏览器入口 token 仍由 DSH `authentication-token` 生成；`GET /?token=...` → 303 +
+  Cookie。Moss 不再额外签发 Web token（v1 的 `--web-token` 取消）。
+
+### 5.2 多客户端
+
+- 多个浏览器客户端共享 Host 的 owner Peer（`authentication-token` 的 shared Peer），
+  可以同时 `follow` 同一个 session；每个客户端有自己的 Remote 连接与事件流。
+- 默认语义：**多端共享当前会话**，像 ChatGPT 多设备。会话列表/历史由 DSH 标准
+  controller 提供。
+- 并发 prompt 进入 Agent inbox，由 DSH 的 queue/steer 语义处理；本单元只验证
+  “两端看到同一轮结果”，不实现跨端互斥 UI。
+- 多 Principal：一个 Principal 一个 Host 进程；不在一个 Host 内混多个 Principal。
+  未来若要在同一 Host 支持非 owner Principal，使用 DSH `remote-access` 的
+  non-owner policy + 自定义 authentication provider，另开单元。
+
+### 5.3 多 Principal 演进边界（本期不做，架构必须保留）
+
+本期只跑一个 Principal，但下面这些不变量让未来可以按“多实例”扩展，而不是重写协议：
+
+1. **一个 Host 只服务一个 Principal**。Host 内只有一份 `PrincipalContext`；
+   不允许把多个 Principal 塞进一个 Host 来省进程。
+2. **身份只来自启动/认证，不来自 Host 或浏览器自报**。Control 的
+   `tenant/provider/account` 在 `moss web` 启动时固定；`runtime/ready`、
+   `session/created`、`turn/authorize` 都不接受调用方自报 Principal。
+3. **Session scope 从 PrincipalContext 派生**。`SessionService.adopt` 校验
+   `(tenant, principal, workspace, agent)`，同一 session id 不能换 Principal。
+4. **Workspace / UID / DSH_HOME 按 Principal 隔离**。共享的只有代码、镜像和
+   Control/DB；Principal 之间不共享可写目录或 Runtime 进程。**v9 状态**：目录按
+   Principal 隔离已实现；Host 的 per-Principal UID / `DSH_HOME` 启动尚未实现，
+   默认 `required` 下 `moss web` fail-closed，macOS UAT 用显式 `off`。
+5. **所有查询/审计带 `tenantId + principalId`**，不引入“当前用户”全局单例。
+
+未来多 Principal 需要新增的是**控制面**，不是 DSH 协议或 Host 插件：
+
+- Principal → Host 的注册表/路由：浏览器 token 先解析到 Principal，再路由到该
+  Principal 的 Host；token 签发与 Host 启动/回收由控制面负责；
+- Host 生命周期/配额/健康聚合；每个 Host 仍只绑回环，入口不暴露给公网；
+- 共享 ledger 用 PG（多进程共享），每个 Principal 的 runtime 目录仍独立。
+
+当前实现里与多 Principal 相关的单例点（`MossWeb` 的单个 `--account`、
+`MossWebControl` 的单份 `identity`、`MossAssembly` 的单租户配置）都属于“一个
+Principal 一份实例”的正常形态；多 Principal 时开多个实例，而不是把这些单例
+改成跨 Principal 的共享 map。
+
+## 6. 会话
+
+### 6.1 谁创建 Session
+
+Web 的 Session 由 DSH 标准 controller 创建，id 为 `session-${uuid}`（见
+`packages/api/session-controller/src/agent.ts`）。插件监听 `session/created`，把
+`sessionId` 上报 Control；Control 以该 id 在 Moss 侧建立 Session ledger 行：
+
+- id = DSH session id；
+- scope = 启动时固定的 Tenant/Principal/Workspace/Agent；
+- status = active；`session/disposed` 时置 ended；
+- 不重复生成 Moss `s_...`，不做 id 映射。
+
+过渡期飞书/CLI 仍由 Moss 生成 `s_...`，并把该 id 传给 SDK runtime；接入同一个
+Host 后也改为采纳 Runtime session id。两种来源的 id 格式不同，但每个会话只有一个
+id；id 格式不是语义。
+
+### 6.2 新建会话与历史
+
+- UI 的“新会话”走 DSH 标准 `session/create`；旧会话保留在 DSH 历史里，不强制结束。
+- 这改变了 v1/界面文档中“新建会话结束旧会话、只显示当前会话”的简化语义；
+  已定案保留 DSH 历史列表（[interface.md](interface.md) §1），旧会话不强制结束。
+- Moss 的 Session ledger 记录所有 Web 会话，供审计/治理查询；当前会话以 DSH
+  `list/create` 为准。
+
+### 6.3 需要核心新增的能力
+
+Control 通过应用层“采纳一个已存在的 session id”登记（P2 已实现）：
+
+- `SessionService.adopt(scope, sessionId, at)`：外部已创建的会话登记到 Moss，幂等；
+  同一 id 已存在时必须属于同一 scope，否则按越权拒绝；
+- `TenancyService.adoptSession` / `requireAdoptedSession` / `endAdoptedSession`：
+  用启动时固定的 PrincipalContext 生成 scope，不经过 `TenancyService.enter` 的
+  “创建 Session”路径，避免先造一个用不上的 Moss session。
+
+这是 `core/application` 的共享面变更（所有者已确认，2026-12-02）；不新增表，
+Session 正文仍由 DSH 保存。端口/默认方法增量见 §8.1.1。
+
+## 7. Turn 与 Tool Guard
+
+### 7.1 Turn 授权
+
+`POST /moss/web/turn/authorize`
+
+```json
+{"sessionId":"session-...","turn":1}
+→ {"allow":true,"turnId":"t_..."}
+→ {"allow":false,"reason":"E_SESSION_ENDED","turnId":"t_..."}
+```
+
+Control 校验：
+
+- session 属于启动时固定的 Principal/Workspace/Agent；
+- Principal/Workspace/Agent 仍可路由；
+- Session ledger 为 active；
+- 同一 `(sessionId, turn)` 幂等，重复请求返回同一个 `t_...`。
+
+拒绝时插件返回 `{kind:'reject'}`；本轮不会进入模型。Turn 审计写入 `web_turns`
+（V4），状态见 §10。
+
+**根会话与子 agent**：DSH 的 `session.header.origin === 'subagent'` 才是子 agent；
+side/fork 会话可能带 `parentSession` 但仍是可正常授权的 root。插件只沿
+`origin === 'subagent'` 的 parent 链上溯；只有 root session 的 step 调 Control
+授权，子 agent 的 step 继承 root turn 的授权，不单独申请。`session/created` 也只
+采纳非 subagent 会话。
+
+### 7.2 Tool Guard
+
+v7 的 `moss-tool-guard.mjs` 不能原样复用：它从 `MOSS_TOOL_GUARD_SESSION_ID` 读取
+root session，假设一个 Runtime 只有一个 session。P3 已实现 Web 适配（`web/src/moss-tool-guard.mjs`）：
+
+- 插件从 `exec.agent` 沿 `session.header.origin === 'subagent'` 的 parent 链找
+  root session，用 root session 调 Control；子 agent 的 `toolCallId` 用
+  `actorSessionId + ':' + callId`（保留 v7 的防撞语义）。side/fork 按 root 处理。
+- Control 的工具授权端点按 **Principal** 服务（`moss web` 一个进程一个 Principal），
+  校验 session 已采纳；不再是 v7 的“一进程一 session” token。
+- 授权时用该 session 的 active turn（`turn/authorize` 时 `TurnLedger.begin`）；
+  allow/deny、`argsDigest`、`/dispatched` 语义保留。
+- Control 把工具授权/派发写 v7 的 `tool_authorizations` / `tool_dispatches`；
+  Turn 自己的 `web_turns` 写授权/终态审计。
+- `--tool-guard=off` 时插件 inert，不拦截工具；开启时用
+  `--web-tool-guard-allow` 显式授予 UAT/运维工具（当前只给 READ 风险上限）。
+
+### 7.3 TurnGateway 的角色
+
+- Web：DSH Host 执行，Moss 只授权/审计；`TurnGateway` 不参与。
+- 飞书/CLI：目标上改为同一个 Host 的渠道适配器；迁移前仍走现有链路，
+  `TurnGateway` 仍是执行入口。
+- 长期角色：`TurnGateway` 退化为渠道入口/路由——身份解析、Session 查找、把
+  prompt 送到对应 Runtime；它不是唯一的执行器。
+- 这是本方案的核心取舍：用 DSH 的标准协议换取 Web 端零重写；Moss 的“唯一内核”
+  在 Web 上体现为“唯一策略/审计源”，渠道统一后所有渠道一致。
+
+## 8. 组件与接口
+
+### 8.1 Java（`core/harness`）
+
+- `MossWeb`：解析配置、解析身份、provision Workspace、安装 profile、启动 DSH
+  Host（v9 为网关 UID，required 下 fail-closed）、打印 URL、生命周期管理。
+- `MossWebControl`：回环 HTTP + service token；端点：
+  - `POST /moss/web/runtime/ready`、`POST /moss/web/runtime/stopped`（P1）
+  - `POST /moss/web/turn/authorize`
+  - `POST /moss/web/session/created`
+  - `POST /moss/web/session/disposed`
+  - `POST /moss/web/turn/ended`（终态/时间；不含用量）
+  - `POST /moss/web/tool/authorize`、`POST /moss/web/tool/dispatched`（P3）
+  - `GET /moss/web/health`
+- Web 的 prompt 由 DSH 直接执行。v1 的 `/moss/web/enter`、`/session`、
+  `/session/new`、`/prompt`、`/cancel` 仍保留在代码里，属于**废弃兼容面**，
+  Web Host 不调用；清理归 v1 清理单元，不在 v9 删。
+- `MossWeb` / `MossWebControl` 是 Web 入口的 Java 包装名；渠道统一后可以改为
+  `MossHost*`，不影响 Host 内插件命名。
+
+### 8.1.1 共享面增量（2026-12-02）
+
+- 新增端口 `application/port/TurnEvent.java`（DSH turn 事件 DTO）与
+  `application/port/WebTurnStore.java`（`web_turns` 读写）。
+- `SessionStore` 新增 default `adopt` / `revive`；`findLatestMossResumable` 改为
+  抽象方法，强制各实现排除 `source='DSH'` 的 Web 会话。
+- `TurnObserver` 新增 default `onEvent`；`WebTurnStore` 新增 default
+  `endedBySessionTurn`（用于 Control/Host 重启后补收口）。
+- `ToolPermissionStore` 新增 default `grantRole` / `grantTool`。
+- `TenancyService` 新增 `adoptSession` / `requireAdoptedSession` /
+  `endAdoptedSession` / `ownsSession` / `ownedSessionStatus`。
+- 新增 `PrincipalContext`、`SessionService.find`。
+- `core/domain` 未改；既有端口方法签名未改。
+
+### 8.2 DSH Host profile（Node/TS）
+
+- `moss-web` profile：`dsh-base` + `dsh-web-app`，叠加：
+  - `moss-runtime-plugin`（本单元新增）：`agent/pre-step`、`session/created`、
+    `session/disposed`、`turn/end`、`agent/status` 事件；调 Control；启动时把 Moss
+    provision 的 Principal 工作区登记进标准 `workspaceRegistry`；
+  - `moss-tool-guard`（v7 适配版，多 session，见 §7.2）；
+  - MiMo provider / `agent-default-model`（从 `moss-poc` 移入 Web profile）；
+  - 显式 `disabled: true` stock `llm-deepseek` / `llm-deepseek-account`，保证模型
+    目录只有平台配置的 MiMo。
+- 不覆盖 `session-controller` / `workspace-controller`。
+- client roster 仍按界面文档收敛（P4），不 fork 客户端。
+
+### 8.3 配置
 
 | 配置 | 作用 | 默认 |
 |---|---|---|
-| `--web-token` / `MOSS_WEB_TOKEN` | 浏览器入口 bearer；必填或启动时生成并打印一次 | 生成 |
 | `--account-provider` | Principal 的 provider | `cli` |
 | `--account` | Principal 的 externalId | 必填 |
-| `--web-host` | 绑定地址 | `127.0.0.1` |
-| `--web-port` | 端口；0 为随机 | `0` |
+| `--web-host` / `--web-port` | DSH Host 绑定 | `127.0.0.1` / `0` |
 | `--tool-guard` | 是否启用 v7 guard | `off` |
+| `--web-tool-guard-allow` | UAT/运维给固定 Principal 的只读工具 allowlist | 空（全部拒绝） |
+| `--dsh-home` / `--dsh-version` | Host 的 DSH 安装与 home（`--dsh-version` 只作用于 SDK runtime） | 现有默认 |
+| `--db-*` | Moss Session ledger / 审计 | 无 PG 时内存 |
+| `--web-module-root` | Moss 仓库根；用于找 `web/src/install-profile.mjs` 与两个插件 | 当前目录 |
+| `--web-dsh-command` / `--web-dsh-cwd` / `--web-dsh-root` | 启动 Host 的命令、工作目录、DSH 根 | `dsh` / 当前目录 / 同 cwd |
+| `--web-profile` | DSH profile 名 | `moss-web` |
+| `--file-isolation` | 文件隔离模式；v9 Web Host 只支持显式 `off` | `required`（Web 下 fail-closed） |
 
-### 2.3 当前/新建会话状态
+`--web-token` 取消；浏览器只使用 DSH 的 launch token。
 
-```text
-(tenantId, principalId, workspaceId, agentId) → SessionScope
-  current = SessionStore.findLatestResumable(scope)
-  new     = end(current) → TenancyService.enter(...) → new current
-```
-
-- 同一 Principal 同时只有一个当前会话；不维护历史列表。
-- `SessionService.requireResumable` 在每次 prompt 前确认会话仍可续跑。
-
-### 2.4 审计
-
-- 复用 v7 字段；`sessionId` = Moss `s_...`，`turnId` = Moss `t_...`。
-- 不落 Web token、Cookie、消息正文、工具参数原文。
-
-## 3. 接口
-
-### 3.1 `moss web` CLI
+## 9. 生命周期
 
 ```text
-moss web --account-provider web --account owner --web-token <secret> \
-         [--web-host 127.0.0.1] [--web-port 0] \
-         [--tool-guard on|off] [--db-*]
+moss web
+  → 解析配置 / 打开 MossAssembly（stores、Tool Guard）
+  → 解析 Principal，provision Workspace
+  → 启动 Moss Web Control（回环，随机端口 + service token）
+  → 安装 moss-web profile（含 moss-runtime-plugin / tool guard / MiMo provider）
+  → 以网关 UID 启动 DSH Host（profile=moss-web，host=127.0.0.1，port=0）
+       → DSH webServer 监听；标准 controller 就绪
+       → moss-runtime-plugin 注册，上报 host ready
+       → 打印 http://127.0.0.1:<port>/?token=...
+  → 前台等待；SIGTERM 先停 Host，再关 Control/Assembly
 ```
 
-- 只允许 `--web-host` 为回环；非回环直接报错。
-- `--web-token` 为空时生成 32 字节 base64url，打印一次，不写日志。
-- 启动后打印 `moss web: http://127.0.0.1:<port>/?token=<redacted>`；实际 token 只给所有者。
+v9 的 Web Host 还没有 per-Principal UID / `DSH_HOME` 启动：默认 `required` 时
+`moss web` fail-closed 拒绝启动；本地 UAT 必须显式 `--file-isolation off`。生产
+隔离由部署单元补齐。
 
-### 3.2 Moss Web Control（Java ↔ Node）
+关闭顺序：Host 停止接受请求 → 插件上报 session disposed / turn ended → Control 关闭
+→ stores 关闭。Host 退出时在途 turn 由 DSH 自己收口。Host 重启后 DSH resume 的
+会话会在 `session/created` 时被 ledger 幂等复活（`ENDED` → `ACTIVE`）。
 
-回环 HTTP，`Authorization: Bearer <service-token>`（进程随机，Node 持有）：
+## 10. 数据模型
 
-```http
-POST /moss/web/enter
-{"webToken":"..."}
-→ 200 {"tenantId":"t_default","principalId":"p_...","sessionId":"s_...",
-       "displayName":"..."}
-→ 401 invalid web token
-→ 403 principal/tenant disabled
+- Tool Guard 复用 v7 的 `tool_authorizations` / `tool_approvals` /
+  `tool_dispatches`；Web turn 新增 `web_turns`（`V4`）。
+- Session ledger 使用现有 `SessionStore`，新增“adopt 外部 id”的写入路径（幂等）。
+  `sessions.source` 区分 `MOSS` / `DSH`：DSH 采纳的会话允许多个 ACTIVE，
+  Moss 自己创建的会话仍保持一个 scope 一个当前会话（`V5` 部分唯一索引）。
+- Turn 审计：Control 从 `(sessionId, dshTurn)` 确定性派生 `t_...`；`web_turns`
+  初始为 `AUTHORIZED`（授权成功）或 `DENIED`（拒绝），结束时写入 DSH
+  `reason.kind` 的原样大写值（`0.2.3-alpha.3` 可能是 `COMPLETED` / `BLOCKED` /
+  `ABORTED` / `ERROR` / `MAX-TOKENS` / `INTERRUPTED` / `FORKED`，未知写
+  `UNKNOWN`）；Control 直接取消可写 `CANCELLED`，会话 dispose 写 `ENDED`。
+  `AUTHORIZED`/`DENIED` 是中间态；查询“在途轮”用未 `ended_at` 的行，不要用固定
+  status 统计。V4 的 CHECK 只保证非空，状态集由应用层写入。
+- 不落 token、Cookie、消息正文、工具参数原文；`args_digest` 只存摘要。
+  `tool_authorizations.path` 只存 workspace 内的相对路径；越界绝对路径或 `..`
+  逃逸落 `null`，不把 host 路径写进审计。
 
-GET /moss/web/session
-→ 200 {"sessionId":"s_...","title":"...","updatedAt":"..."}
+## 11. UI 收敛与品牌
 
-POST /moss/web/session/new
-→ 200 {"sessionId":"s_..."}
+- 隐藏插件管理器/自动化/账号/设置入口：继续用 profile patch / client plugin 配置，
+  不删除仍需复用的 client half；
+- 产品名显示 `Moss`；401/403 使用 Moss 最小页面（若 DSH 的页面无法替换，P4 用
+  `authentication-token` 的入口路由承接）；
+- 工具/思考/步骤的展示由 DSH 客户端原生负责，不再由 Moss 投影。
 
-POST /moss/web/prompt
-{"text":"..."}
-→ 200 {"status":"FINISHED","finalText":"...","usage":{...}}
-→ 200 {"status":"FAILED","error":"E_..."}   // turn 失败也走 200，由 UI 显示
-→ 409 已有在途 turn
+## 12. 错误映射
 
-POST /moss/web/cancel
-→ 200 {"cancelled":true}
-
-GET /moss/web/health
-→ 200 {"ok":true,"sessionId":"s_..."}
-```
-
-- Control 只绑 `127.0.0.1`；service token 不进入浏览器。
-- `enter` 是唯一接受 `webToken` 的端点；后续请求按 Node 持有的 context 标识（sessionId）解析，不接受调用方自报 Principal。
-- 审计/Tool Guard 失败按 v7 语义映射；不泄露内部堆栈。
-
-### 3.3 Moss Web Host（Node/TS）
-
-- 新增 `web/` 包（名字待定，如 `moss-web-host`），TypeScript + `tsdown` 构建；首期可用 `tsx` 运行。
-- 入口 `web/src/host.ts`：
-  - 读取 `MOSS_WEB_CONTROL_URL` / `MOSS_WEB_CONTROL_TOKEN` / `MOSS_WEB_TOKEN`；
-  - 用 DSH `runProfile` 或 Cordis 组合加载 `moss-web` profile；
-  - profile 复用 `dsh-web-app` bundle，覆盖 `session-controller` 行为 `moss-session-controller`；
-  - 打印 URL；SIGTERM 时关闭。
-- `moss-session-controller` 是 DSH 插件，`extends TypertRemoteService`，用 `@Remote` 暴露 `session.*`；方法实现调用 §3.2。
-- 需要 Node 24、DSH 包（`@deepseek-ai/dsh-host-webserver`、`dsh-host-frontend-static`、`dsh-host-authentication-token`、`dsh-api-gateway`、`dsh-web-app`、`dsh-api-session-controller`）与 `tsx`/`tsdown`。
-
-### 3.4 自定义 session controller 方法
-
-首期实现（名称以 DSH `SessionController` 的 `@Remote` 为准）：
-
-| 方法 | 首期行为 |
-|---|---|
-| `list` | 返回当前会话一条 summary；`running` 来自 prompt 状态 |
-| `create` | 调 `/session/new`，返回新 `s_...` |
-| `prompt` | 调 `/prompt`；接受后返回 `{accepted:true}`；最终回复通过 follow/control 事件补 |
-| `follow` | 返回 snapshot：一条 `user/message` + 一条 `assistant/message`（或空会话）；不实现分页 |
-| `control` | 返回 baseline（空 projections）；不推送增量 |
-| `state` | `{cursor, active, running, queue:null, pendingInput:[]}` |
-| `page` / `projections` | 空页/空 projections；隐藏历史 UI 不使用 |
-| `modelCatalog` / `selectModel` / `initializeDefaultModel` | 返回平台唯一模型；选择无操作 |
-| `cancel` | 调 `/cancel` |
-| 其他（`fork`/`search`/`rename`/`attachment`/`openWorkspacePath` 等） | 返回稳定 `unsupported` 错误；对应 UI 已隐藏 |
-
-S0 验证的契约（P1/P2 必须照此实现，细节见 [evidence/s0.md](evidence/s0.md) §4）：
-
-- `follow` 首帧 `{type:'snapshot', header, cursor, records, hasMore:false, projections, assistantStream:{revision:0}}`；`records` 是 `{type:'event', event}` 形式的 `SessionHistoryRecord`，不是裸事件；客户端传 `assistantStream:true`，缺 baseline 会直接抛错。
-- `control` 是永不结束的 stream，首帧 `{type:'baseline', value:{projections:{}}}`。
-- `user/message` 的 `data.source` 必须带 `{kind:'user', rpcId: <prompt.requestId>}`，客户端据此替换本地乐观回显。
-- UI 上的当前模型来自 `projections.values.modelSelection = {lastUsed, next}`；`modelCatalog` 只提供选项。只实现 catalog 时模型座位一直显示“正在加载模型…”。
-- 事件序列：`turn/start` → `user/message` → `step/start` → `assistant/message`（`surfaceOp:'append'`，`data.stream` 为 `block-start`/`text-chunks`/`block-end`/`finish`）→ `step/end` → `turn/end`。
-- 首期不逐 token 流式；prompt 完成后发一条 `assistant/message`，UI 显示最终回复。
-
-### 3.5 Moss workspace 投影
-
-`moss-workspace-controller` 只实现客户端读取的 `workspace.follow`：
-
-```text
-{type:'baseline', value:{items:[{workspaceId, path, title, sessionIds:[currentSessionId], createdAt, updatedAt}],
-                         archivedSessionIds:[], pinnedSessionIds:[]}}
-```
-
-- 新建/切换会话后推送 `{type:'upsert', workspace:{...sessionIds:[newSessionId]}}`。
-- `sessionIds` 恒为当前 Moss 会话；首期不提供多 workspace、归档、置顶。
-- 其余 `workspace.*` 命令可返回稳定 `unsupported`；对应 UI 入口在 P4 隐藏。
-
-### 3.6 DSH Web 认证与 URL
-
-- 复用 `@deepseek-ai/dsh-host-authentication-token`：`GET /?token=<web-token>` → 303 + Cookie；`/api/remote.mux` 用 Cookie。
-- Web Host 只绑 `127.0.0.1`；非回环拒绝。
-- 401 页面由 Moss Web Host 提供最小 HTML；403（Principal 停用）同样。
-- `Moss Web Host` 的 profile 必须隐藏插件管理器/自动化/账号/设置入口（界面第 2 关清单）；通过不注入对应 client plugin 或 profile patch 实现，S0 验证。
-
-### 3.7 错误映射
-
-| 来源 | Web Host 行为 | UI |
+| 来源 | 行为 | UI |
 |---|---|---|
-| 无效/缺失 token | 401 | `访问链接无效或已过期...` |
-| Principal 停用 | 403 | `该身份已停用...` |
-| 已有在途 turn | 409 | 输入框/发送按钮提示等待 |
-| Turn FAILED | `assistant/message` 带错误或 `session/*` 错误 | 对话内错误行，可继续 |
-| Tool Guard deny | 工具失败事件 | `工具未授权（E_...）` |
-| Control 不可达 | 503/连接错误 | DSH 连接提示，不泄露 token |
+| 无效/缺失 launch token | DSH 401 | 界面文档文案（P4） |
+| Principal 启动前停用 | `moss web` 解析身份失败，Host 不启动 | 入口层 403 页面（P4；当前是命令失败） |
+| Principal 运行中停用 | 下一次 turn/tool 授权重新加载归属链并拒绝 | 对话内稳定错误（P4 映射 reason） |
+| Turn 授权拒绝 | `agent/pre-step` `reject` | 对话内稳定错误（P4 映射 reason；`reject` 本身不携带文案） |
+| Tool Guard deny | `tools/execute` 返回失败 | `工具未授权（E_...）`（P4 固定行） |
+| Host/Control 不可达 | DSH 连接提示 | 不泄露 token/堆栈 |
 
-## 4. 分期
+## 13. 分期
 
-### 4.1 S0 适配 spike（已完成，2026-12-02，通过）
+| 阶段 | 内容 |
+|---|---|
+| S1（已完成） | 只读验证：web 组合、多客户端、插件接缝、session id |
+| P0（已完成 2026-12-02） | **基线**：stock web profile（base + web-app）+ MiMo + Principal workspace；标准 UI/Agent/工具跑通，不装 Moss 插件 |
+| P1（已完成 2026-12-02） | `moss-runtime-plugin` 骨架 + 固定身份；Host 启动/健康/关闭 |
+| P2（已完成 2026-12-02） | `session/created` 采纳 + Session ledger；`agent/pre-step` 授权 + turn 审计 |
+| P3（已完成 2026-12-02） | Tool Guard 适配（root session）+ allow/deny/审计；PG `web_turns`/`tool_*` 已实测 |
+| P4 | 多客户端验证、UI 收敛、401/403、错误映射、日志脱敏 |
+| P5 | 测试方案、证据、回归、第 6 关审计 |
 
-在外部 DSH clone 里：
+> 渠道统一（飞书/CLI 适配器接入同一个 per-Principal Host）是后续单元；v9 先接 Web。
 
-执行内容：
+## 14. 只读验证证据（2026-12-02）
 
-1. 建 `moss-web` profile，复用 `dsh-web-app`，替换 `session-controller` 与 `workspace-controller` 两行为桩；
-2. 桩返回一条当前会话、一个 `user/message` + 一个 `assistant/message`，`prompt` 返回固定文本；
-3. 启动 DSH Web Host，浏览器加载 UI，完成“发送 → 显示回复 → 新建会话 → 刷新恢复”；
-4. 记录必须实现的方法、事件形状、client half 的保留方式。
+DSH 基线：版本 `0.2.3-alpha.3-841f76d`（npm 后缀 7 位）/ 提交 `841f76d3`（8 位）。
 
-结果：**通过**（证据 [evidence/s0.md](evidence/s0.md)、[s0-chat.png](evidence/s0-chat.png)、[s0-reload.png](evidence/s0-reload.png)）：
+- 组合：`packages/util/official-bundles/src/bundles.ts` 的 `web` = `dsh-base` +
+  `dsh-web-app`；`packages/bundle/base/cordis.patch.yml` 含 `agent`/`session`/`llm`/
+  `tool-*`；`packages/bundle/web-app/cordis.patch.yml` 含 `session-controller`/
+  `webserver`/`authentication-token`。
+- 我们的 profile：`web/src/install-profile.mjs` 写入的 bundle 列表同样是
+  `dsh-base` + `dsh-web-app`。
+- 多客户端：`packages/host/authentication-token/README.md` 的 shared browser Peer、
+  每个 API Peer 一个 `/api/remote.mux` Socket；`session-controller/src/web/controller.ts`
+  的每调用 `follow` 流。
+- 插件接缝：`packages/core/agent/src/runtime-types.ts` 的 `PreStepDecision` 与
+  `agent/pre-step`；`tools/execute` 的 around middleware；`session-controller/src/index.ts`
+  的 `session/created`、`agent/created`、`agent/status`、`session/event` 事件。
+- Session id：`packages/api/session-controller/src/agent.ts` 的
+  `session-${randomUUID()}`；`commands.ts` 的子会话同理。
 
-- UI 启动、发消息、显示回复、新建会话、刷新恢复当前会话均正常；
-- DSH 客户端源码零修改；客户端 bundle 原样复用；
-- 已确认必须补齐 `/workspace.follow` 投影，同 §3.5；
-- 首期链路实际调用 `modelCatalog`、`workspace.follow`、`list`、`control`、`create`、`follow`、`prompt`；`projections/state/page/selectModel` 暂未触发但保留实现。
+**P0 基线实测（2026-12-02）**：stock `moss-web-baseline` profile 启动成功，浏览器打开标准 UI，
+选择工作区后跑了两轮 `read` 工具调用；对话页展开“已完成”后可见上下文注入、思考正文、工具调用与
+最终回复，轨迹页可见工具入参与结果原文；刷新恢复同一会话，新建会话保留旧会话。会话 id 为
+`session-...`。无头浏览器调不起系统目录选择器，P0 用 profile 内 10 行脚手架插件
+`plugins/p0-workspace/index.mjs` 调标准 `workspaceRegistry.create` 预注册工作区；它不是 Moss
+插件，P1 由 Moss 的 workspace provision 取代。证据见
+[test-plan.md](test-plan.md) T0 与 `evidence/t0-baseline*`。
 
-### 4.2 P1 身份与 Control（A1/A2/A3）
+**P1 骨架实测（2026-12-02）**：`moss web` 在 Host 启动前解析固定 Principal
+（`tenant=t_default principal=p_... workspace=ws_p_...`），用 `PosixWorkspaceFiles` provision
+Principal 工作区，并把路径通过 `MOSS_WORKSPACE_PATH` 交给 Host；`moss-runtime-plugin` 调
+Control `/moss/web/runtime/ready`，再把工作区登记进标准 `workspaceRegistry`。Control health
+返回 `runtimeReady=true`；浏览器 401（无 token）、Host 只绑回环；浏览器直接选中 Moss 工作区，
+`read` 工具与 MiMo 回复正常；SIGTERM 后插件上报 `/runtime/stopped` 再关闭。
+本阶段新增 `PrincipalContext` 与 `TenancyService.resolve`（不建 Session），以及
+`MossAssembly.provisionWorkspace`；`MossWeb` 仍用共享 `--dsh-home` 与
+`--file-isolation off` 做 macOS 验收，per-Principal home/setpriv 留给部署单元。
+证据见 [test-plan.md](test-plan.md) T1 与 `evidence/t1-start*`。
 
-- `MossConfig` 新增 Web 参数；`MossWebControl` 回环服务；
-- Web token → Principal；401/403；单 Principal；
-- 浏览器 token URL → Cookie；当前会话摘要；
-- `moss-session-controller` + `moss-workspace-controller` 的 Node 插件骨架与 client bundle 交付物。
+**P2 Session/Turn 实测（2026-12-02）**：`moss-runtime-plugin` 在 `session/created` 调
+`/moss/web/session/created`，Control 用固定 PrincipalContext 采纳 DSH `session-...`
+（不建 Moss `s_...`）；`agent/pre-step` 先等采纳完成，再调 `/moss/web/turn/authorize`，
+`(sessionId, dshTurn)` 幂等返回 `t_...`；Control 不可达或拒绝时插件 fail-closed 返回
+`{kind:'reject'}`；`turn/end` 调 `/moss/web/turn/ended` 收审计。实测允许轮 completed、
+dispose 后同一会话下一轮 blocked、新会话重新采纳后 completed；刷新恢复历史。
+共享面新增 `SessionService.adopt` 与 `TenancyService.adoptSession` 等（所有者已确认）。
+证据见 [test-plan.md](test-plan.md) T2/T3 与 `evidence/t2-ledger.png`、`t3-deny.png`、
+`t2-t3-session.txt`。
 
-### 4.3 P2 会话与一轮（A4/A5）
+**P3 Tool Guard + PG 审计实测（2026-12-02）**：`moss-tool-guard` 以 Web 模式挂
+`tools/execute`，沿 `origin === 'subagent'` 的 parent 链归 root session；Control 用 active turn 调 v7
+`ToolGuardService`。本地 PG16 上跑通：`read` 授权 ALLOW 并写 `tool_dispatches`，
+`bash` 因未授予返回 `E_TOOL_NOT_GRANTED` 且不 dispatch；`web_turns` 两条
+COMPLETED；`sessions` 两条 DSH ACTIVE（`source='DSH'`），`sessions_one_open_moss`
+只约束 Moss 自有会话。自动化 UAT 复跑后又补了一处审计缺口：会话结束后再发消息时，
+`turn/authorize` 原先在建 turnId 之前就拒绝，导致该轮不进 `web_turns`；现在拒绝路径也
+生成 turnId 并写 `DENIED`，`turn/end` 收口为 `BLOCKED`。证据见 [test-plan.md](test-plan.md)
+T4 与 `evidence/t4-tool-guard.png`、`t4-tool-guard.txt`、`evidence/uat-auto-verify.txt`。
 
-- `list/create/prompt/follow/state` 实现；当前/新建会话；
-- `TurnGateway.submit` 阻塞一轮；最终 assistant 消息；
-- 会话结束/旧标签页提示。
+**循环审计修复（2026-12-02）**：代码侧补齐了子会话不采纳/不单独授权、tool guard
+注入 `sessions`、turn/tool 授权前重新校验 Principal/Workspace/Agent、session dispose
+的 scope 校验、`(sessionId, dshTurn)` 确定性 turnId、DSH 会话重采纳复活、Moss 会话
+查询排除 `source='DSH'`、Host 最小环境（剥离网关 DB/云凭据）、默认 `required`
+fail-closed、DeepSeek provider 禁用等。文档侧同步了 PRD v2、interface v2、ADR 0008、
+测试方案与本节。修复后自动化 UAT 与 PG 审计复跑通过，证据见
+`evidence/uat-postfix.png`、`evidence/uat-auto-verify.txt`。
 
-### 4.4 P3 Tool Guard 与审计（A6）
+## 15. 已定案（2026-12-02）
 
-- `--tool-guard=on` 走 v7；允许/拒绝工具各一次；
-- 审计行断言；guard off 对照。
+1. **Turn 所有权**：Web 由 DSH 执行、Moss 授权/审计；`TurnGateway` 不参与 Web。
+   见 [ADR 0008](../../decisions/0008-dsh-web-host.md)。
+2. **Session id**：采纳 DSH `session-...`；Moss 不生成 `s_...`。
+3. **多端语义**：同一个 Host 的客户端共享 DSH 会话；本期只做 Web。
+4. **旧会话**：新建会话保留 DSH 历史；Host 重启后幂等复活 ledger。
+5. **v1 代码**：v1 的替换 controller 与 Control 端点另开清理单元；v9 只标记废弃。
+6. **渠道接入节奏**：v9 先接 Web，飞书/CLI 随后接入同一 Host。
 
-### 4.5 P4 界面收敛与硬化（A7/A8）
+## 16. 风险
 
-- 隐藏插件管理器/自动化/账号/设置；
-- 401/403 页面、错误映射、日志脱敏；
-- 文档、测试方案、证据。
-
-## 5. 开放问题与风险
-
-1. **Q1：S0 能否在不改 DSH 客户端的情况下跑通？** 已通过（2026-12-02）：只替换 Host 的 session/workspace 两行即可，客户端 bundle 原样复用。B2-lite 不再是当前路径。
-2. **Q2：Node/TS 构建进入 CI 的方式**：`tsx` 运行源码，还是 `tsdown` 产出 `dist` 并由 Maven 调用？当前倾向：首期用 `tsx`/独立 `web/package.json`，CI 增加 Node 构建；正式发布再打包。
-3. **Q3：是否逐 token 流式？** 首期只保证最终 assistant 消息；流式需要扩展 `TurnObserver`/事件端口，属于共享面，另开单元。
-4. **Q4：DSH Web profile 的 client roster 如何最小化？** 通过 profile patch 禁用/不注入插件管理器、自动化、账号、设置。S0 未处理隐藏项（只验证了会话/工作区 seam），留到 P4；注意禁用 Loader 行会同时移除该包的 client half，隐藏 UI 入口时不要误删仍需复用的 client 插件。
-5. **Q5：多 Principal 怎么扩展？** Web token 表/登录页/每 Principal Host；本单元不做，但 Control API 的 `enter` 已按 token→Principal 设计，可扩展。
-6. **Q6：B2-lite 备选**：S0 已通过，不启用。
+- `agent/pre-step` 是每个 step 触发；插件每个 root step 都请求授权，Control 用
+  `(sessionId, turn)` 幂等收敛。子 agent 的 step 必须跳过，否则会用子 turn 号
+  污染 root 的授权/审计。
+- 拒绝的 UI 文案取决于 DSH 对 `PreStepDecision.reject` 的呈现，P4 需实测。
+- Host 每 Principal 一个进程，资源占用与开机成本高于共享 Host；换来的是身份固定，
+  UID 隔离需部署单元补齐（v9 尚未实现，required 下 fail-closed）。
+- DSH 版本升级可能改 `agent/pre-step` / `tools/execute` 契约；锁版本并加契约测试。
+- Web 的 Turn 不再经过 `TurnGateway`：core 是策略/审计源，DSH 是 Web 执行器。
+  该取舍已由 [ADR 0008](../../decisions/0008-dsh-web-host.md) 定案。
+- 过渡期：一个 Principal 可能同时有 Web Host 和 SDK Runtime 两条执行链；这是分阶段
+  接入的代价，需在渠道统一后消除，期间会话/审计要对齐。

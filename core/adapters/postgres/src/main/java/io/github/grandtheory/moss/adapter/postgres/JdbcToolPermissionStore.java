@@ -51,4 +51,39 @@ public final class JdbcToolPermissionStore implements ToolPermissionStore {
             }
         });
     }
+
+    @Override
+    public void grantRole(String tenantId, String principalId, String role) {
+        connections.with(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "INSERT INTO principal_roles (tenant_id, principal_id, role, status) "
+                            + "VALUES (?, ?, ?, 'ACTIVE') "
+                            + "ON CONFLICT (tenant_id, principal_id, role) "
+                            + "DO UPDATE SET status = 'ACTIVE'")) {
+                statement.setString(1, tenantId);
+                statement.setString(2, principalId);
+                statement.setString(3, role);
+                statement.executeUpdate();
+                return null;
+            }
+        });
+    }
+
+    @Override
+    public void grantTool(String tenantId, String principalId, String tool, ToolRisk maxRisk) {
+        connections.with(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "INSERT INTO principal_tool_grants "
+                            + "(tenant_id, principal_id, tool, max_risk) VALUES (?, ?, ?, ?) "
+                            + "ON CONFLICT (tenant_id, principal_id, tool) "
+                            + "DO UPDATE SET max_risk = EXCLUDED.max_risk")) {
+                statement.setString(1, tenantId);
+                statement.setString(2, principalId);
+                statement.setString(3, tool);
+                statement.setString(4, maxRisk.name());
+                statement.executeUpdate();
+                return null;
+            }
+        });
+    }
 }

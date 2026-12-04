@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import io.github.grandtheory.moss.domain.Session;
 import io.github.grandtheory.moss.domain.SessionScope;
+import io.github.grandtheory.moss.domain.SessionStatus;
 
 /**
  * Session 绑定信息；正文由存储面（DSH JSONL）保存。
@@ -20,6 +21,14 @@ public interface SessionStore {
     Optional<Session> findLatestResumable(SessionScope scope);
 
     /**
+     * 该 scope 下最近活跃的 Moss 自建会话。
+     *
+     * <p>DSH 采纳的 Web 会话不能被飞书/CLI 的“当前会话”解析选中；每个实现都必须
+     * 排除 {@code source='DSH'}，不能退化为 {@link #findLatestResumable}。
+     */
+    Optional<Session> findLatestMossResumable(SessionScope scope);
+
+    /**
      * 取该 scope 的未结束会话；没有就用候选 id 创建一条。
      *
      * <p>并发调用只产生一条会话，且返回的是真正落库的那一条。
@@ -27,6 +36,28 @@ public interface SessionStore {
     Session findOrCreate(SessionScope scope, String candidateSessionId, Instant at);
 
     void save(Session session);
+
+    /**
+     * 采纳外部 Runtime 已创建的会话；与 {@link #save} 的区别是来源标记。
+     *
+     * <p>DSH 采纳的会话允许同一 scope 有多个未结束会话；Moss 自己创建的会话仍
+     * 保持“一个 scope 一个当前会话”。默认实现按普通 save 处理，PG 实现会写
+     * {@code source='DSH'}。
+     */
+    default void adopt(Session session) {
+        save(session);
+    }
+
+    /**
+     * 把外部 Runtime 重新出现的已结束会话拉回 ACTIVE。
+     *
+     * <p>默认实现通过 save 覆盖；PG 实现直接更新 source='DSH' 的行。只应在
+     * {@link io.github.grandtheory.moss.application.SessionService#adopt} 的路径调用。
+     */
+    default void revive(String sessionId, Instant at) {
+        find(sessionId).ifPresent(session -> save(new Session(
+                session.sessionId(), session.scope(), SessionStatus.ACTIVE, at)));
+    }
 
     /** 记录一次活动；只更新元数据，不触碰正文。 */
     void touch(String sessionId, Instant at);

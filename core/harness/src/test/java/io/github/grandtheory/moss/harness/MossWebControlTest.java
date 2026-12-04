@@ -1,6 +1,8 @@
 package io.github.grandtheory.moss.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.URI;
@@ -19,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.grandtheory.moss.adapter.dsh.DshSettings;
+import io.github.grandtheory.moss.application.PrincipalContext;
+import io.github.grandtheory.moss.domain.TenancyAccessException;
 import io.github.grandtheory.moss.harness.fake.FakeDshMain;
 
 /** T2/T3：Moss Web Control 的身份、会话、一轮与取消。 */
@@ -31,6 +35,7 @@ class MossWebControlTest {
 
     private MossAssembly assembly;
     private MossWebControl control;
+    private Path guardedWorkspace;
     private final HttpClient http = HttpClient.newHttpClient();
 
     @AfterEach
@@ -74,6 +79,11 @@ class MossWebControlTest {
         HttpResponse<String> first = post("/moss/web/prompt", "{\"text\":\"hello moss\"}");
         assertThat(first.statusCode()).isEqualTo(200);
         assertThat(first.body())
+                // NDJSON：事件行先到，结果行最后。
+                .contains("\"type\":\"event\"")
+                .contains("\"turn/start\"")
+                .contains("\"assistant/message\"")
+                .contains("\"type\":\"result\"")
                 .contains("\"status\":\"FINISHED\"")
                 .contains("\"finalText\":\"hello moss\"");
 
@@ -122,6 +132,193 @@ class MossWebControlTest {
     }
 
     @Test
+    void runtimeReadyBindsHostWithoutCreatingSession() throws Exception {
+        start("record");
+
+        HttpResponse<String> ready = post("/moss/web/runtime/ready",
+                "{\"runtimeId\":\"runtime-test\",\"pid\":4711,\"profile\":\"moss-web\"}");
+        assertThat(ready.statusCode()).isEqualTo(200);
+        assertThat(ready.body())
+                .contains("\"accepted\":true")
+                .contains("\"runtimeId\":\"runtime-test\"")
+                .contains("\"principal\":\"cli/owner\"");
+        assertThat(control.context()).isNull();
+
+        HttpResponse<String> health = get("/moss/web/health");
+        assertThat(health.statusCode()).isEqualTo(200);
+        assertThat(health.body())
+                .contains("\"runtimeReady\":true")
+                .contains("\"runtimeId\":\"runtime-test\"")
+                .doesNotContain("\"sessionId\"");
+        assertThat(health.body()).contains("\"inFlightTurns\":0");
+
+        assertThat(post("/moss/web/runtime/stopped", null).statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/health").body()).contains("\"runtimeReady\":false");
+    }
+
+    @Test
+    void runtimeReadyRequiresAnId() throws Exception {
+        start("record");
+
+        HttpResponse<String> missing = post("/moss/web/runtime/ready", "{}");
+        assertThat(missing.statusCode()).isEqualTo(400);
+        assertThat(missing.body()).contains("E_RUNTIME_ID_REQUIRED");
+    }
+
+    @Test
+    void adoptsDshSessionAndAuthorizesTheSameTurnIdempotently() throws Exception {
+        start("record");
+
+        HttpResponse<String> created = post("/moss/web/session/created",
+                "{\"sessionId\":\"session-test-1\"}");
+        assertThat(created.statusCode()).isEqualTo(200);
+        assertThat(created.body())
+                .contains("\"accepted\":true")
+                .contains("\"sessionId\":\"session-test-1\"")
+                .contains("\"workspaceId\":\"ws_");
+        assertThat(control.context()).isNull();
+
+        HttpResponse<String> first = post("/moss/web/turn/authorize",
+                "{\"sessionId\":\"session-test-1\",\"turn\":3}");
+        HttpResponse<String> again = post("/moss/web/turn/authorize",
+                "{\"sessionId\":\"session-test-1\",\"turn\":3}");
+        assertThat(first.statusCode()).isEqualTo(200);
+        assertThat(first.body())
+                .contains("\"allow\":true")
+                .contains("\"turn\":3")
+                .contains("\"turnId\":\"t_");
+        String turnId = field(first.body(), "turnId");
+        assertThat(field(again.body(), "turnId")).isEqualTo(turnId);
+
+        assertThat(post("/moss/web/session/disposed",
+                "{\"sessionId\":\"session-test-1\"}").statusCode()).isEqualTo(200);
+        HttpResponse<String> denied = post("/moss/web/turn/authorize",
+                "{\"sessionId\":\"session-test-1\",\"turn\":4}");
+        assertThat(denied.statusCode()).isEqualTo(200);
+        assertThat(denied.body())
+                .contains("\"allow\":false")
+                .contains("\"reason\":\"E_SESSION_ENDED\"");
+
+        assertThat(post("/moss/web/turn/ended",
+                "{\"sessionId\":\"session-test-1\",\"turn\":3,\"status\":\"completed\"}")
+                .statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void sessionAndTurnEndpointsRequireTheirIdentifiers() throws Exception {
+        start("record");
+
+        assertThat(post("/moss/web/session/created", "{}").statusCode()).isEqualTo(400);
+        assertThat(post("/moss/web/session/disposed", "{}").statusCode()).isEqualTo(400);
+        assertThat(post("/moss/web/turn/authorize",
+                "{\"sessionId\":\"session-test-1\"}").statusCode()).isEqualTo(400);
+        assertThat(post("/moss/web/turn/ended", "{}").statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void toolGuardAuthorizesAllowedToolAndRecordsTheTurn() throws Exception {
+        startGuarded();
+
+        assertThat(post("/moss/web/session/created",
+                "{\"sessionId\":\"session-guard-1\"}").statusCode()).isEqualTo(200);
+        HttpResponse<String> turn = post("/moss/web/turn/authorize",
+                "{\"sessionId\":\"session-guard-1\",\"turn\":1}");
+        assertThat(turn.body()).contains("\"allow\":true");
+        String turnId = field(turn.body(), "turnId");
+
+        String readPath = guardedWorkspace.resolve("README.md").toString();
+        HttpResponse<String> allowed = post("/moss/web/tool/authorize",
+                "{\"sessionId\":\"session-guard-1\",\"toolCallId\":\"call-1\","
+                        + "\"tool\":\"read\",\"path\":\"" + readPath.replace("\\", "\\\\")
+                        + "\",\"argsDigest\":\"sha256:test\"}");
+        assertThat(allowed.statusCode()).isEqualTo(200);
+        assertThat(allowed.body()).contains("\"decision\":\"allow\"");
+        String authorizationId = field(allowed.body(), "authorizationId");
+
+        HttpResponse<String> dispatched = post("/moss/web/tool/dispatched",
+                "{\"sessionId\":\"session-guard-1\",\"authorizationId\":\"" + authorizationId
+                        + "\",\"toolCallId\":\"call-1\"}");
+        assertThat(dispatched.body()).contains("\"dispatched\":true");
+
+        HttpResponse<String> denied = post("/moss/web/tool/authorize",
+                "{\"sessionId\":\"session-guard-1\",\"toolCallId\":\"call-2\","
+                        + "\"tool\":\"bash\",\"argsDigest\":\"sha256:test\"}");
+        assertThat(denied.statusCode()).isEqualTo(200);
+        assertThat(denied.body())
+                .contains("\"decision\":\"deny\"")
+                .contains("E_TOOL_NOT_GRANTED");
+
+        assertThat(post("/moss/web/turn/ended",
+                "{\"sessionId\":\"session-guard-1\",\"turn\":1,\"status\":\"completed\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.webTurns().find(turnId)).get()
+                .extracting(io.github.grandtheory.moss.application.audit.WebTurn::status)
+                .isEqualTo("COMPLETED");
+
+        HttpResponse<String> afterEnd = post("/moss/web/tool/authorize",
+                "{\"sessionId\":\"session-guard-1\",\"toolCallId\":\"call-3\","
+                        + "\"tool\":\"read\",\"argsDigest\":\"sha256:test\"}");
+        assertThat(afterEnd.body())
+                .contains("\"decision\":\"deny\"")
+                .contains("E_NO_ACTIVE_TURN");
+
+        assertThat(post("/moss/web/session/disposed",
+                "{\"sessionId\":\"session-guard-1\"}").statusCode()).isEqualTo(200);
+        HttpResponse<String> deniedTurn = post("/moss/web/turn/authorize",
+                "{\"sessionId\":\"session-guard-1\",\"turn\":2}");
+        assertThat(deniedTurn.body())
+                .contains("\"allow\":false")
+                .contains("E_SESSION_ENDED");
+        String deniedTurnId = field(deniedTurn.body(), "turnId");
+        assertThat(assembly.webTurns().find(deniedTurnId)).get()
+                .extracting(io.github.grandtheory.moss.application.audit.WebTurn::status)
+                .isEqualTo("DENIED");
+    }
+
+    @Test
+    void reAdoptingAnEndedDshSessionRevivesIt() throws Exception {
+        start("record");
+
+        assertThat(post("/moss/web/session/created",
+                "{\"sessionId\":\"session-revive\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/session/disposed",
+                "{\"sessionId\":\"session-revive\"}").statusCode()).isEqualTo(200);
+
+        assertThat(post("/moss/web/session/created",
+                "{\"sessionId\":\"session-revive\"}").statusCode()).isEqualTo(200);
+        HttpResponse<String> turn = post("/moss/web/turn/authorize",
+                "{\"sessionId\":\"session-revive\",\"turn\":1}");
+        assertThat(turn.body()).contains("\"allow\":true");
+    }
+
+    @Test
+    void cannotDisposeAnotherPrincipalsAdoptedSession() throws Exception {
+        startGuarded();
+        PrincipalContext other = assembly.server().resolve(
+                "t_default", "cli", "other", "Other");
+        assembly.server().adoptSession(other, "session-other");
+
+        HttpResponse<String> denied = post("/moss/web/session/disposed",
+                "{\"sessionId\":\"session-other\"}");
+        assertThat(denied.statusCode()).isEqualTo(403);
+        assertThatCode(() -> assembly.server().requireAdoptedSession(other, "session-other"))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void adoptedSessionCannotMoveToAnotherPrincipal() throws Exception {
+        start("record");
+        PrincipalContext owner = assembly.server().resolve(
+                "t_default", "cli", "owner", "Owner");
+        PrincipalContext other = assembly.server().resolve(
+                "t_default", "cli", "other", "Other");
+
+        assembly.server().adoptSession(owner, "session-shared");
+        assertThatThrownBy(() -> assembly.server().adoptSession(other, "session-shared"))
+                .isInstanceOf(TenancyAccessException.class);
+    }
+
+    @Test
     void healthReportsStoresAndSession() throws Exception {
         start("record");
         post("/moss/web/enter", null);
@@ -146,6 +343,19 @@ class MossWebControlTest {
         assembly = assembly(scenario);
         assembly.server().start();
         control = new MossWebControl(assembly.server(), "t_default", "cli", "owner", "Owner", TOKEN);
+        control.start();
+    }
+
+    private void startGuarded() throws IOException {
+        assembly = assembly("record");
+        assembly.server().start();
+        PrincipalContext identity = assembly.server().resolve(
+                "t_default", "cli", "owner", "Owner");
+        guardedWorkspace = assembly.provisionWorkspace(identity);
+        assembly.grantWebTools("t_default", identity.principal().principalId(), List.of("read"));
+        control = new MossWebControl(assembly.server(), "t_default", "cli", "owner", "Owner",
+                TOKEN, assembly.toolGuardService(), assembly.turnLedger(), assembly.webTurns());
+        control.bind(identity, guardedWorkspace);
         control.start();
     }
 

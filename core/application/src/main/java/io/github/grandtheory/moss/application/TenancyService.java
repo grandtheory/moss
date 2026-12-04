@@ -1,10 +1,13 @@
 package io.github.grandtheory.moss.application;
 
+import java.time.Instant;
+
 import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.TransactionRunner;
 import io.github.grandtheory.moss.domain.Agent;
 import io.github.grandtheory.moss.domain.Principal;
 import io.github.grandtheory.moss.domain.Session;
+import io.github.grandtheory.moss.domain.SessionScope;
 import io.github.grandtheory.moss.domain.TenancyAccessException;
 import io.github.grandtheory.moss.domain.TenancyRules;
 import io.github.grandtheory.moss.domain.Tenant;
@@ -55,6 +58,86 @@ public final class TenancyService {
         });
     }
 
+    /**
+     * 解析固定的 Principal 归属，不创建 Session。
+     *
+     * <p>Host 启动时用它 provision Workspace；Session 由 DSH 创建后采纳。
+     * 与 {@link #enter} 走同一套 Tenant/Principal/Workspace/Agent 校验。
+     */
+    public PrincipalContext resolve(String tenantId, String provider,
+                                    String externalId, String displayName) {
+        return transactions.run(() -> {
+            Tenant tenant = requireTenant(tenantId);
+            return assemblePrincipal(tenant, principals.resolveHuman(
+                    tenantId, provider, externalId, displayName));
+        });
+    }
+
+    /** 采纳 DSH 已创建的 session id；scope 固定为启动时的 Principal。 */
+    public Session adoptSession(PrincipalContext identity, String sessionId) {
+        SessionScope scope = scopeOf(identity);
+        return transactions.run(() -> sessions.adopt(scope, sessionId, Instant.now()));
+    }
+
+    /** 校验会话属于固定身份且仍可续跑；Turn 授权前调用。 */
+    public Session requireAdoptedSession(PrincipalContext identity, String sessionId) {
+        return transactions.run(() -> {
+            requireLiveIdentity(identity);
+            Session session = sessions.requireResumable(sessionId);
+            if (!session.scope().equals(scopeOf(identity))) {
+                throw new TenancyAccessException("Session 归属不匹配: " + sessionId);
+            }
+            return session;
+        });
+    }
+
+    /** DSH 会话结束时同步 ledger；只允许结束固定身份自己的会话。 */
+    public void endAdoptedSession(PrincipalContext identity, String sessionId) {
+        transactions.run(() -> {
+            sessions.find(sessionId).ifPresent(session -> {
+                if (!session.scope().equals(scopeOf(identity))) {
+                    throw new TenancyAccessException("Session 归属不匹配: " + sessionId);
+                }
+            });
+            sessions.end(sessionId);
+            return null;
+        });
+    }
+
+    /** 该 session 是否属于固定身份（不要求仍可续跑）；用于拒绝审计的归属判断。 */
+    public boolean ownsSession(PrincipalContext identity, String sessionId) {
+        return transactions.run(() -> sessions.find(sessionId)
+                .map(session -> session.scope().equals(scopeOf(identity)))
+                .orElse(false));
+    }
+
+    /** 属于固定身份的 session 状态；用于区分“会话已结束”和“身份已停用”的拒绝 reason。 */
+    public java.util.Optional<io.github.grandtheory.moss.domain.SessionStatus> ownedSessionStatus(
+            PrincipalContext identity, String sessionId) {
+        return transactions.run(() -> sessions.find(sessionId)
+                .filter(session -> session.scope().equals(scopeOf(identity)))
+                .map(Session::status));
+    }
+
+    /** 授权前重新读取归属链；停用 Principal/Workspace/Agent 或租户必须拒绝。 */
+    private void requireLiveIdentity(PrincipalContext identity) {
+        Tenant tenant = requireTenant(identity.tenant().tenantId());
+        Principal principal = principals.require(
+                tenant.tenantId(), identity.principal().principalId());
+        Workspace workspace = workspaces.requireActive(
+                tenant.tenantId(), identity.workspace().workspaceId());
+        Agent agent = agents.requireActive(principal, identity.agent().agentId());
+        TenancyRules.requireRoutable(tenant, principal, workspace, agent);
+    }
+
+    private static SessionScope scopeOf(PrincipalContext identity) {
+        return new SessionScope(
+                identity.tenant().tenantId(),
+                identity.principal().principalId(),
+                identity.workspace().workspaceId(),
+                identity.agent().agentId());
+    }
+
     private Tenant requireTenant(String tenantId) {
         Tenant tenant = tenants.find(tenantId)
                 .orElseThrow(() -> new TenancyAccessException("未知租户: " + tenantId));
@@ -63,15 +146,23 @@ public final class TenancyService {
     }
 
     private TenancyContext assemble(Tenant tenant, Principal principal) {
+        PrincipalContext resolved = assemblePrincipal(tenant, principal);
+        // 先确认归属再建会话：停用的 Principal/Workspace/Agent 不能留下新会话。
+        Session session = sessions.resolve(
+                resolved.tenant(), resolved.principal(), resolved.workspace(), resolved.agent());
+        return new TenancyContext(
+                resolved.tenant(), resolved.principal(), resolved.workspace(),
+                resolved.agent(), session);
+    }
+
+    private PrincipalContext assemblePrincipal(Tenant tenant, Principal principal) {
         // 停用的 Principal 不该再落 Workspace/Agent 行；先拒绝，再 provision。
         if (!principal.active()) {
             throw new TenancyAccessException("Principal 已停用: " + principal.principalId());
         }
         Workspace workspace = workspaces.ensureFor(principal);
         Agent agent = agents.ensureMain(principal);
-        // 先确认归属再建会话：停用的 Principal/Workspace/Agent 不能留下新会话。
         TenancyRules.requireRoutable(tenant, principal, workspace, agent);
-        Session session = sessions.resolve(tenant, principal, workspace, agent);
-        return new TenancyContext(tenant, principal, workspace, agent, session);
+        return new PrincipalContext(tenant, principal, workspace, agent);
     }
 }

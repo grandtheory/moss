@@ -2,10 +2,16 @@ package io.github.grandtheory.moss.harness;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.util.Optional;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -23,8 +29,18 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import io.github.grandtheory.moss.application.PrincipalContext;
 import io.github.grandtheory.moss.application.TenancyContext;
+import io.github.grandtheory.moss.application.audit.WebTurn;
+import io.github.grandtheory.moss.application.port.TurnEvent;
 import io.github.grandtheory.moss.application.port.TurnResult;
+import io.github.grandtheory.moss.application.port.WebTurnStore;
+import io.github.grandtheory.moss.application.toolguard.ToolActor;
+import io.github.grandtheory.moss.application.toolguard.ToolDecision;
+import io.github.grandtheory.moss.application.toolguard.ToolGuardException;
+import io.github.grandtheory.moss.application.toolguard.ToolGuardService;
+import io.github.grandtheory.moss.application.toolguard.ToolRequest;
+import io.github.grandtheory.moss.application.toolguard.TurnLedger;
 import io.github.grandtheory.moss.domain.TenancyAccessException;
 
 /**
@@ -48,11 +64,23 @@ public final class MossWebControl implements AutoCloseable {
     private final String accountId;
     private final String displayName;
     private final String serviceToken;
+    private final ToolGuardService toolGuard;
+    private final TurnLedger turnLedger;
+    private final WebTurnStore webTurns;
     private final ObjectMapper mapper = JsonMapper.builder().build();
 
     private final AtomicReference<TenancyContext> context = new AtomicReference<>();
+    private final AtomicReference<PrincipalContext> identity = new AtomicReference<>();
+    private final AtomicReference<RuntimeInfo> runtime = new AtomicReference<>();
+    private final AtomicReference<Path> workspaceRoot = new AtomicReference<>();
+    private final ConcurrentHashMap<String, String> turnIds = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> activeTurns = new ConcurrentHashMap<>();
     private final AtomicBoolean running = new AtomicBoolean();
     private final Object entering = new Object();
+
+    /** Host 上报的最小身份；不创建 Session，Session 在 P2 由 DSH 事件采纳。 */
+    record RuntimeInfo(String runtimeId, long pid, String profile) {
+    }
 
     private HttpServer http;
     private ExecutorService executor;
@@ -67,12 +95,49 @@ public final class MossWebControl implements AutoCloseable {
      */
     public MossWebControl(MossServer server, String tenantId, String provider,
                           String accountId, String displayName, String serviceToken) {
+        this(server, tenantId, provider, accountId, displayName, serviceToken, null, null, null);
+    }
+
+    public MossWebControl(MossServer server, String tenantId, String provider,
+                          String accountId, String displayName, String serviceToken,
+                          ToolGuardService toolGuard, TurnLedger turnLedger,
+                          WebTurnStore webTurns) {
         this.server = server;
         this.tenantId = tenantId;
         this.provider = provider;
         this.accountId = accountId;
         this.displayName = displayName;
         this.serviceToken = serviceToken;
+        this.toolGuard = toolGuard;
+        this.turnLedger = turnLedger;
+        this.webTurns = webTurns;
+    }
+
+    /** {@code moss web} 启动时把解析好的固定身份交给 Control。 */
+    public void bind(PrincipalContext resolved) {
+        identity.set(resolved);
+    }
+
+    /** 同时绑定 Principal 的 workspace 根，Tool Guard 的文件边界以它为准。 */
+    public void bind(PrincipalContext resolved, Path workspace) {
+        identity.set(resolved);
+        workspaceRoot.set(workspace);
+    }
+
+    /** 测试或未显式绑定时按配置解析一次；不创建 Session。 */
+    private PrincipalContext identity() {
+        PrincipalContext current = identity.get();
+        if (current != null) {
+            return current;
+        }
+        synchronized (entering) {
+            current = identity.get();
+            if (current == null) {
+                current = server.resolve(tenantId, provider, accountId, displayName);
+                identity.set(current);
+            }
+            return current;
+        }
     }
 
     public synchronized void start() throws IOException {
@@ -121,6 +186,14 @@ public final class MossWebControl implements AutoCloseable {
             }
             String path = exchange.getRequestURI().getPath();
             switch (path) {
+                case "/moss/web/runtime/ready" -> runtimeReady(exchange);
+                case "/moss/web/runtime/stopped" -> runtimeStopped(exchange);
+                case "/moss/web/session/created" -> sessionCreated(exchange);
+                case "/moss/web/session/disposed" -> sessionDisposed(exchange);
+                case "/moss/web/turn/authorize" -> turnAuthorize(exchange);
+                case "/moss/web/turn/ended" -> turnEnded(exchange);
+                case "/moss/web/tool/authorize" -> toolAuthorize(exchange);
+                case "/moss/web/tool/dispatched" -> toolDispatched(exchange);
                 case "/moss/web/enter" -> enter(exchange);
                 case "/moss/web/session" -> session(exchange);
                 case "/moss/web/session/new" -> newSession(exchange);
@@ -141,6 +214,339 @@ public final class MossWebControl implements AutoCloseable {
         } finally {
             exchange.close();
         }
+    }
+
+    /**
+     * Host 启动后上报自己的 runtime id。P1 只记录身份与健康状态；不创建 Session，
+     * 也不接受 Host 自报 Principal——归属仍由固定的 tenant/provider/account 决定。
+     */
+    private void runtimeReady(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String runtimeId = text(request, "runtimeId");
+        if (runtimeId == null || runtimeId.isBlank()) {
+            error(exchange, 400, "E_RUNTIME_ID_REQUIRED");
+            return;
+        }
+        String profile = text(request, "profile");
+        long pid = request.path("pid").isNumber() ? request.path("pid").asLong() : -1L;
+        runtime.set(new RuntimeInfo(runtimeId, pid, profile));
+        log.info("moss runtime ready id={} pid={} profile={} principal={}/{}",
+                runtimeId, pid, profile, provider, accountId);
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("accepted", true);
+        response.put("runtimeId", runtimeId);
+        response.put("principal", provider + "/" + accountId);
+        json(exchange, 200, response);
+    }
+
+    private void runtimeStopped(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "POST");
+        RuntimeInfo stopped = runtime.getAndSet(null);
+        if (stopped != null) {
+            log.info("moss runtime stopped id={}", stopped.runtimeId());
+        }
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("accepted", true);
+        json(exchange, 200, response);
+    }
+
+    private void sessionCreated(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String sessionId = text(request, "sessionId");
+        if (sessionId == null || sessionId.isBlank()) {
+            error(exchange, 400, "E_SESSION_ID_REQUIRED");
+            return;
+        }
+        io.github.grandtheory.moss.domain.Session adopted =
+                server.adoptSession(identity(), sessionId);
+        log.info("moss web session adopted id={} principal={} workspace={}",
+                adopted.sessionId(), adopted.scope().principalId(), adopted.scope().workspaceId());
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("accepted", true);
+        response.put("sessionId", adopted.sessionId());
+        response.put("workspaceId", adopted.scope().workspaceId());
+        response.put("agentId", adopted.scope().agentId());
+        json(exchange, 200, response);
+    }
+
+    private void sessionDisposed(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String sessionId = text(request, "sessionId");
+        if (sessionId == null || sessionId.isBlank()) {
+            error(exchange, 400, "E_SESSION_ID_REQUIRED");
+            return;
+        }
+        server.endAdoptedSession(identity(), sessionId);
+        turnIds.forEach((key, turnId) -> {
+            if (key.startsWith(sessionId + ":") && turnIds.remove(key, turnId)) {
+                endTurn(sessionId, turnId, "ENDED");
+            }
+        });
+        log.info("moss web session disposed id={}", sessionId);
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("accepted", true);
+        json(exchange, 200, response);
+    }
+
+    /**
+     * 每个 DSH step 都会触发 pre-step；同一个 (session, turn) 必须返回同一个 Moss turnId，
+     * 避免重试/多 step 重复授权。
+     */
+    private void turnAuthorize(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String sessionId = text(request, "sessionId");
+        if (sessionId == null || sessionId.isBlank()) {
+            error(exchange, 400, "E_SESSION_ID_REQUIRED");
+            return;
+        }
+        JsonNode turnNode = request.get("turn");
+        if (turnNode == null || !turnNode.isIntegralNumber() || turnNode.asLong() < 1) {
+            error(exchange, 400, "E_TURN_REQUIRED");
+            return;
+        }
+        long turn = turnNode.asLong();
+        try {
+            server.requireAdoptedSession(identity(), sessionId);
+        } catch (TenancyAccessException denied) {
+            // 拒绝也要有审计：生成 turnId 并落一条 DENIED，后续 turn/end 收口为 BLOCKED。
+            // 只有属于本 Principal 的 session 才写，避免跨 scope 的请求污染别人的审计。
+            String deniedTurnId = turnIds.computeIfAbsent(
+                    sessionId + ":" + turn, key -> turnIdFor(sessionId, turn));
+            PrincipalContext who = identity();
+            java.util.Optional<io.github.grandtheory.moss.domain.SessionStatus> owned =
+                    server.ownedSessionStatus(who, sessionId);
+            if (webTurns != null && owned.isPresent()) {
+                webTurns.authorized(new WebTurn(
+                        deniedTurnId, sessionId,
+                        who.tenant().tenantId(), who.principal().principalId(),
+                        who.workspace().workspaceId(), who.agent().agentId(),
+                        turn, "DENIED", Instant.now(), null));
+            }
+            ObjectNode response = JsonNodeFactory.instance.objectNode();
+            response.put("allow", false);
+            response.put("reason", denyReason(owned));
+            response.put("turnId", deniedTurnId);
+            json(exchange, 200, response);
+            return;
+        }
+        String turnId = turnIds.computeIfAbsent(
+                sessionId + ":" + turn, key -> turnIdFor(sessionId, turn));
+        beginTurn(sessionId, turnId);
+        if (webTurns != null) {
+            PrincipalContext who = identity();
+            webTurns.authorized(new WebTurn(
+                    turnId, sessionId,
+                    who.tenant().tenantId(), who.principal().principalId(),
+                    who.workspace().workspaceId(), who.agent().agentId(),
+                    turn, "AUTHORIZED", Instant.now(), null));
+        }
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("allow", true);
+        response.put("sessionId", sessionId);
+        response.put("turn", turn);
+        response.put("turnId", turnId);
+        json(exchange, 200, response);
+    }
+
+    private void turnEnded(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String sessionId = text(request, "sessionId");
+        if (sessionId == null || sessionId.isBlank()) {
+            error(exchange, 400, "E_SESSION_ID_REQUIRED");
+            return;
+        }
+        JsonNode turnNode = request.get("turn");
+        long turn = turnNode != null && turnNode.isIntegralNumber() ? turnNode.asLong() : -1L;
+        String status = text(request, "status");
+        if (turn >= 1) {
+            String normalized = status == null ? "UNKNOWN" : status.toUpperCase(Locale.ROOT);
+            String turnId = turnIds.remove(sessionId + ":" + turn);
+            if (turnId != null) {
+                endTurn(sessionId, turnId, normalized);
+            } else if (server.ownsSession(identity(), sessionId)) {
+                // Control/Host 重启后 turnIds 为空；DSH resume 会补发 interrupted
+                // turn/end，按 (session_id, dsh_turn) 收口上一进程留下的审计行。
+                activeTurns.remove(sessionId, turnIdFor(sessionId, turn));
+                if (webTurns != null) {
+                    webTurns.endedBySessionTurn(sessionId, turn, normalized, Instant.now());
+                }
+            }
+        }
+        log.info("moss web turn ended session={} turn={} status={}",
+                sessionId, turn, status);
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("accepted", true);
+        json(exchange, 200, response);
+    }
+
+    private void toolAuthorize(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "POST");
+        if (toolGuard == null || turnLedger == null) {
+            error(exchange, 503, "E_GUARD_DISABLED");
+            return;
+        }
+        JsonNode request = body(exchange);
+        String sessionId = text(request, "sessionId");
+        String toolCallId = text(request, "toolCallId");
+        String tool = text(request, "tool");
+        if (sessionId == null || toolCallId == null || tool == null) {
+            error(exchange, 400, "E_TOOL_REQUEST_INCOMPLETE");
+            return;
+        }
+        try {
+            server.requireAdoptedSession(identity(), sessionId);
+        } catch (TenancyAccessException denied) {
+            ObjectNode response = JsonNodeFactory.instance.objectNode();
+            response.put("decision", "deny");
+            response.put("reason", denyReason(server.ownedSessionStatus(identity(), sessionId)));
+            json(exchange, 200, response);
+            return;
+        }
+        Path root = workspaceRoot.get();
+        if (root == null) {
+            error(exchange, 503, "E_WORKSPACE_UNAVAILABLE");
+            return;
+        }
+        ToolRequest toolRequest = new ToolRequest(
+                actor(), root, sessionId, toolCallId, tool,
+                relativeToWorkspace(optionalText(request, "path"), root),
+                optionalText(request, "argsDigest"), null);
+        try {
+            ToolDecision decision = toolGuard.authorize(toolRequest);
+            ObjectNode response = JsonNodeFactory.instance.objectNode();
+            response.put("decision", decision.outcome().name().toLowerCase(Locale.ROOT));
+            if (decision.reason() != null) {
+                response.put("reason", decision.reason());
+            }
+            if (decision.authorizationId() != null) {
+                response.put("authorizationId", decision.authorizationId());
+            }
+            if (decision.approvalId() != null) {
+                response.put("approvalId", decision.approvalId());
+            }
+            log.info("moss web tool authorize session={} tool={} decision={} reason={}",
+                    sessionId, tool, decision.outcome(), decision.reason());
+            json(exchange, 200, response);
+        } catch (ToolGuardException failure) {
+            ObjectNode response = JsonNodeFactory.instance.objectNode();
+            response.put("decision", "deny");
+            response.put("reason", failure.code());
+            json(exchange, statusOfToolGuard(failure.code()), response);
+        }
+    }
+
+    private void toolDispatched(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "POST");
+        if (toolGuard == null) {
+            error(exchange, 503, "E_GUARD_DISABLED");
+            return;
+        }
+        JsonNode request = body(exchange);
+        String sessionId = text(request, "sessionId");
+        String authorizationId = text(request, "authorizationId");
+        String toolCallId = text(request, "toolCallId");
+        if (sessionId == null || authorizationId == null || toolCallId == null) {
+            error(exchange, 400, "E_DISPATCH_INCOMPLETE");
+            return;
+        }
+        try {
+            server.requireAdoptedSession(identity(), sessionId);
+            ToolGuardService.DispatchResult result = toolGuard.dispatched(
+                    actor(), sessionId, authorizationId, toolCallId);
+            log.info("moss web tool dispatched session={} authorization={}",
+                    sessionId, authorizationId);
+            ObjectNode response = JsonNodeFactory.instance.objectNode();
+            response.put("dispatched", result.dispatched());
+            json(exchange, 200, response);
+        } catch (TenancyAccessException denied) {
+            error(exchange, 403, "E_SESSION_ENDED");
+        } catch (ToolGuardException failure) {
+            error(exchange, statusOfToolGuard(failure.code()), failure.code());
+        }
+    }
+
+    /** DSH 工具通常上报绝对路径；Tool Guard 的边界策略要求 workspace 相对路径。 */
+    private static String relativeToWorkspace(String path, Path workspaceRoot) {
+        if (path == null) {
+            return null;
+        }
+        try {
+            Path candidate = Path.of(path);
+            if (!candidate.isAbsolute()) {
+                return path;
+            }
+            Path root = workspaceRoot.toAbsolutePath().normalize();
+            Path normalized = candidate.toAbsolutePath().normalize();
+            return normalized.startsWith(root)
+                    ? root.relativize(normalized).toString()
+                    : path;
+        } catch (RuntimeException invalid) {
+            return path;
+        }
+    }
+
+    private ToolActor actor() {
+        PrincipalContext who = identity();
+        return new ToolActor(
+                who.tenant().tenantId(), who.principal().principalId(),
+                who.workspace().workspaceId(), who.agent().agentId());
+    }
+
+    private synchronized void beginTurn(String sessionId, String turnId) {
+        if (turnLedger == null) {
+            return;
+        }
+        String active = activeTurns.get(sessionId);
+        if (turnId.equals(active)) {
+            return;
+        }
+        if (active != null) {
+            turnLedger.end(sessionId, active);
+        }
+        turnLedger.begin(sessionId, turnId);
+        activeTurns.put(sessionId, turnId);
+    }
+
+    private synchronized void endTurn(String sessionId, String turnId, String status) {
+        if (turnLedger != null) {
+            turnLedger.end(sessionId, turnId);
+        }
+        activeTurns.remove(sessionId, turnId);
+        if (webTurns != null) {
+            webTurns.ended(turnId, status, Instant.now());
+        }
+    }
+
+    private static String denyReason(
+            java.util.Optional<io.github.grandtheory.moss.domain.SessionStatus> owned) {
+        return owned
+                .map(status -> status == io.github.grandtheory.moss.domain.SessionStatus.ENDED
+                        ? "E_SESSION_ENDED" : "E_IDENTITY_DISABLED")
+                .orElse("E_ACCESS_DENIED");
+    }
+
+    /**
+     * 从 {@code (sessionId, dshTurn)} 确定性派生 turnId：Control 重启或同轮重试时
+     * 生成同一个 id，避免 {@code web_turns} 的 (session_id, dsh_turn) 唯一约束冲突。
+     */
+    private static String turnIdFor(String sessionId, long turn) {
+        return "t_" + UUID.nameUUIDFromBytes(
+                (sessionId + ":" + turn).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static int statusOfToolGuard(String code) {
+        return switch (code) {
+            case "E_NOT_FOUND" -> 404;
+            case "E_CONFLICT", "E_DENIED", "E_ALREADY_DISPATCHED",
+                    "E_NOT_APPROVED", "E_NOT_PENDING", "E_APPROVAL_EXPIRED" -> 409;
+            case "E_AUDIT_UNAVAILABLE", "E_INTERNAL" -> 503;
+            default -> 400;
+        };
     }
 
     private void enter(HttpExchange exchange) throws IOException {
@@ -190,28 +596,72 @@ public final class MossWebControl implements AutoCloseable {
             error(exchange, 400, "E_EMPTY_PROMPT");
             return;
         }
+        TenancyContext current = ensureEntered();
         if (!running.compareAndSet(false, true)) {
             error(exchange, 409, "E_TURN_IN_PROGRESS");
             return;
         }
+        Object writeLock = new Object();
         try {
-            TenancyContext current = ensureEntered();
-            TurnResult result = server.submit(current, text);
-            ObjectNode response = JsonNodeFactory.instance.objectNode();
-            response.put("status", result.status().name());
-            if (result.error() != null && !result.error().isBlank()) {
-                response.put("error", result.error());
-            }
-            response.put("finalText", result.finalText());
-            ObjectNode usage = response.putObject("usage");
-            usage.put("inputTokens", result.usage().inputTokens());
-            usage.put("outputTokens", result.usage().outputTokens());
-            json(exchange, 200, response);
+            exchange.getResponseHeaders().set("Content-Type", "application/x-ndjson");
+            // 0 表示 chunked：事件边到边写，浏览器不必等整轮结束。
+            exchange.sendResponseHeaders(200, 0);
+            TurnResult result = server.submit(current, text,
+                    event -> writeEvent(exchange, writeLock, event));
+            writeResult(exchange, writeLock, result.status().name(),
+                    result.finalText(), result.error(), result);
         } catch (TenancyAccessException failure) {
             // 会话被外部结束时 TurnGateway 抛这个；让 UI 显示“请新建会话”。
-            error(exchange, 409, "E_SESSION_ENDED");
+            writeResult(exchange, writeLock, "FAILED", null, "E_SESSION_ENDED", null);
+        } catch (IllegalStateException failure) {
+            writeResult(exchange, writeLock, "FAILED", null, "E_UNAVAILABLE", null);
+        } catch (RuntimeException failure) {
+            log.error("moss web prompt failed", failure);
+            writeResult(exchange, writeLock, "FAILED", null, "E_INTERNAL", null);
         } finally {
             running.set(false);
+        }
+    }
+
+    private void writeEvent(HttpExchange exchange, Object lock, TurnEvent event) {
+        try {
+            writeLine(exchange, lock, "{\"type\":\"event\",\"event\":" + event.json() + "}");
+        } catch (IOException failure) {
+            // 浏览器断开时不能把 Runtime 的读取线程带崩；TurnService 会记下这个失败。
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    private void writeResult(HttpExchange exchange, Object lock, String status,
+                             String finalText, String error, TurnResult result) {
+        ObjectNode body = JsonNodeFactory.instance.objectNode();
+        body.put("type", "result");
+        body.put("status", status);
+        if (finalText != null) {
+            body.put("finalText", finalText);
+        }
+        if (error != null && !error.isBlank()) {
+            body.put("error", error);
+        }
+        if (result != null) {
+            ObjectNode usage = body.putObject("usage");
+            usage.put("inputTokens", result.usage().inputTokens());
+            usage.put("outputTokens", result.usage().outputTokens());
+        }
+        try {
+            writeLine(exchange, lock, mapper.writeValueAsString(body));
+        } catch (IOException failure) {
+            log.debug("moss web prompt result write failed: {}", failure.getMessage());
+        }
+    }
+
+    private static void writeLine(HttpExchange exchange, Object lock, String line)
+            throws IOException {
+        byte[] bytes = (line + "\n").getBytes(StandardCharsets.UTF_8);
+        synchronized (lock) {
+            OutputStream out = exchange.getResponseBody();
+            out.write(bytes);
+            out.flush();
         }
     }
 
@@ -239,6 +689,11 @@ public final class MossWebControl implements AutoCloseable {
         MossServer.Health health = server.health();
         ObjectNode body = JsonNodeFactory.instance.objectNode();
         body.put("ok", health.storesOk() && !health.closing());
+        RuntimeInfo currentRuntime = runtime.get();
+        body.put("runtimeReady", currentRuntime != null);
+        if (currentRuntime != null) {
+            body.put("runtimeId", currentRuntime.runtimeId());
+        }
         TenancyContext current = context.get();
         if (current != null) {
             body.put("sessionId", current.session().sessionId());
@@ -301,6 +756,12 @@ public final class MossWebControl implements AutoCloseable {
     private static String text(JsonNode node, String field) {
         JsonNode value = node.get(field);
         return value == null || !value.isTextual() ? null : value.asText();
+    }
+
+    private static String optionalText(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value == null || !value.isTextual() || value.asText().isBlank()
+                ? null : value.asText();
     }
 
     private void json(HttpExchange exchange, int status, ObjectNode body) throws IOException {

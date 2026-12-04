@@ -1,0 +1,105 @@
+# v9 自动化 UAT + PG 审计核对（2026-12-02 20:09）
+
+## 环境
+- Host: http://127.0.0.1:55962 (token 已脱敏)
+- Control: http://127.0.0.1:55957
+- PG: 127.0.0.1:55432/moss ; guard on ; --web-tool-guard-allow read,glob,grep
+- principal: p_27e6cdd5733d ; workspace: ws_p_27e6cdd5733d
+
+## 会话（PG sessions，source=DSH）
+                  session_id                  | status | source |          created_at           
+----------------------------------------------+--------+--------+-------------------------------
+ session-1f19c886-ad00-45b1-b6a9-74bdd15444c5 | ENDED  | DSH    | 2026-12-02 20:08:44.683356+08
+ session-f405c710-71a7-4d4e-83ec-ecb1421a9b19 | ACTIVE | DSH    | 2026-12-02 20:08:30.241482+08
+ session-5b614739-2062-4312-b0f6-2f7a2704f0b0 | ACTIVE | DSH    | 2026-12-02 20:08:08.89364+08
+(3 行记录)
+
+## 轮次审计（PG web_turns）
+                  session_id                  | dsh_turn |  status   |         authorized_at         |           ended_at            
+----------------------------------------------+----------+-----------+-------------------------------+-------------------------------
+ session-5b614739-2062-4312-b0f6-2f7a2704f0b0 |        1 | COMPLETED | 2026-12-02 20:08:27.247736+08 | 2026-12-02 20:08:29.589391+08
+ session-f405c710-71a7-4d4e-83ec-ecb1421a9b19 |        1 | COMPLETED | 2026-12-02 20:08:33.156548+08 | 2026-12-02 20:08:36.734761+08
+ session-f405c710-71a7-4d4e-83ec-ecb1421a9b19 |        2 | COMPLETED | 2026-12-02 20:08:37.610464+08 | 2026-12-02 20:08:43.993405+08
+ session-1f19c886-ad00-45b1-b6a9-74bdd15444c5 |        1 | COMPLETED | 2026-12-02 20:08:47.607654+08 | 2026-12-02 20:08:53.209819+08
+ session-1f19c886-ad00-45b1-b6a9-74bdd15444c5 |        2 | BLOCKED   | 2026-12-02 20:09:03.51476+08  | 2026-12-02 20:09:03.520214+08
+(5 行记录)
+
+## 工具授权（PG tool_authorizations）
+ tool | decision |       reason       |          created_at           
+------+----------+--------------------+-------------------------------
+ read | ALLOW    |                    | 2026-12-02 20:08:35.16045+08
+ bash | DENY     | E_TOOL_NOT_GRANTED | 2026-12-02 20:08:40.029881+08
+ read | ALLOW    |                    | 2026-12-02 20:08:51.047407+08
+(3 行记录)
+
+## 工具派发（PG tool_dispatches，join 授权）
+ tool | decision |         dispatched_at         
+------+----------+-------------------------------
+ read | ALLOW    | 2026-12-02 20:08:35.16637+08
+ read | ALLOW    | 2026-12-02 20:08:51.051945+08
+(2 行记录)
+
+## 测试
+- mvn -B -f core/pom.xml verify: Tests run: 241, Failures: 0, Errors: 0, Skipped: 24; BUILD SUCCESS
+- node --test web/test/*.test.mjs: tests 9, pass 9, fail 0
+
+## 结论
+- 会话 ledger、每轮授权/结束、工具 allow/deny、工具派发均落 PG。
+- 被拒绝的轮次（结束会话后再发）也落审计：authorize 时 DENIED，turn/end 后收口为 BLOCKED。
+- 消息正文与工具参数原文不落 PG；DSH 会话内容在 DSH_HOME 的 zstd JSONL。
+
+## 循环审计修复后复跑（2026-12-02 20:29）
+- mvn -B -f core/pom.xml verify: Tests run 243, Failures 0, Errors 0, Skipped 24; BUILD SUCCESS
+- node --test web/test/*.test.mjs: tests 10, pass 10, fail 0
+- MossWebControlTest: 14 tests, 0 failures
+- DeepSeek provider: 新 Host 日志 0 次 deepseek；仅 MiMo 默认模型
+
+### 重采纳已结束 DSH 会话（Host 重启场景）
+                  session_id                  | status | source 
+----------------------------------------------+--------+--------
+ session-1f19c886-ad00-45b1-b6a9-74bdd15444c5 | ACTIVE | DSH
+(1 行记录)
+
+### 修复后一轮 PG 审计
+                  session_id                  | dsh_turn |  status   
+----------------------------------------------+----------+-----------
+ session-095a37c9-9f3f-4010-bbd1-5add1be6dd1a |        1 | COMPLETED
+ session-1f19c886-ad00-45b1-b6a9-74bdd15444c5 |        5 | CANCELLED
+ session-1f19c886-ad00-45b1-b6a9-74bdd15444c5 |        2 | BLOCKED
+ session-1f19c886-ad00-45b1-b6a9-74bdd15444c5 |        1 | COMPLETED
+ session-f405c710-71a7-4d4e-83ec-ecb1421a9b19 |        2 | COMPLETED
+(5 行记录)
+
+### 工具授权（修复后仍为 read allow / bash deny）
+     tool      | decision |       reason       |          created_at           
+---------------+----------+--------------------+-------------------------------
+ schedule_list | DENY     | E_TOOL_NOT_GRANTED | 2026-12-02 20:29:14.74853+08
+ list_agents   | DENY     | E_TOOL_NOT_GRANTED | 2026-12-02 20:29:14.745101+08
+ grep          | ALLOW    |                    | 2026-12-02 20:29:14.744646+08
+ glob          | ALLOW    |                    | 2026-12-02 20:29:03.075063+08
+ write         | DENY     | E_TOOL_NOT_GRANTED | 2026-12-02 20:29:03.067876+08
+(5 行记录)
+
+## 循环审计第 2 轮修复后复跑（2026-12-02 21:08，最新 classes）
+
+- 启动：`moss web --file-isolation off`，guard on，`--web-tool-guard-allow read,glob,grep`；
+  Control 记录 `runtimeReady=true`；Host 只绑 `127.0.0.1`。
+- 模型：界面只显示 `MiMo V2.6 Flash`；新 Host 日志 `deepseek` 0 次。
+- 工作区：DSH 注册表只有 1 个 workspace（`bfffe4c0-...`）；界面侧栏也只有
+  1 个 workspace，4 条历史会话可重开（`uat-live-workspace.png`、`uat-live-history.png`）。
+- 入口：无 token `GET /` → 401；带 launch token → 303（设置 Cookie）。
+- 一轮：新会话“你好” → COMPLETED；`read README.md` → ALLOW + dispatch；
+  `bash pwd` → DENY `E_TOOL_NOT_GRANTED`，工具未执行，模型转述拒绝原因。
+- PG 审计（本轮新增）：
+  - `web_turns`：`session-e5feaf2d.../1 COMPLETED`；
+    `session-4a34daa2.../1 COMPLETED`、`/2 COMPLETED`。
+  - `tool_authorizations`：`read ALLOW`、`bash DENY E_TOOL_NOT_GRANTED`。
+  - `sessions`：两条 DSH 会话 `ACTIVE`。
+- 测试：`mvn -B -f core/pom.xml verify` Tests run 243, Failures 0, Errors 0, Skipped 24；
+  `node --test web/test/*.test.mjs` 11 pass（runtime 8 + tool guard 3）；
+  `python3 scripts/check_docs.py` 通过。
+- 证据：`uat-live-workspace.png`、`uat-live-history.png`、`uat-live-hello.png`、
+  `uat-live-read.png`、`uat-live-deny.png`。
+- 说明：本轮未复测 Host 重启后对旧会话再发一轮；旧会话复活已有 20:29 的重采纳
+  证据与单元测试，本轮只验证历史会话在 UI 可见、可在同一 Host 内重开。
+

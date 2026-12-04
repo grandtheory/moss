@@ -2,8 +2,10 @@ package io.github.grandtheory.moss.harness.memory;
 
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import io.github.grandtheory.moss.application.port.SessionStore;
@@ -15,6 +17,7 @@ import io.github.grandtheory.moss.domain.SessionStatus;
 public final class InMemorySessionStore implements SessionStore {
 
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private final Set<String> adopted = ConcurrentHashMap.newKeySet();
 
     @Override
     public Optional<Session> find(String sessionId) {
@@ -30,9 +33,18 @@ public final class InMemorySessionStore implements SessionStore {
     }
 
     @Override
+    public Optional<Session> findLatestMossResumable(SessionScope scope) {
+        return sessions.values().stream()
+                .filter(session -> session.scope().equals(scope))
+                .filter(Session::resumable)
+                .filter(session -> !adopted.contains(session.sessionId()))
+                .max(Comparator.comparing(Session::lastActiveAt));
+    }
+
+    @Override
     public synchronized Session findOrCreate(
             SessionScope scope, String candidateSessionId, Instant at) {
-        return findLatestResumable(scope).orElseGet(() -> {
+        return findLatestMossResumable(scope).orElseGet(() -> {
             Session created = new Session(
                     candidateSessionId, scope, SessionStatus.ACTIVE, at);
             sessions.put(candidateSessionId, created);
@@ -48,6 +60,21 @@ public final class InMemorySessionStore implements SessionStore {
             return;
         }
         sessions.put(session.sessionId(), session);
+    }
+
+    @Override
+    public synchronized void adopt(Session session) {
+        adopted.add(session.sessionId());
+        sessions.put(session.sessionId(), session);
+    }
+
+    @Override
+    public synchronized void revive(String sessionId, Instant at) {
+        Session existing = sessions.get(sessionId);
+        if (existing != null && adopted.contains(sessionId)) {
+            sessions.put(sessionId, new Session(
+                    sessionId, existing.scope(), SessionStatus.ACTIVE, at));
+        }
     }
 
     @Override

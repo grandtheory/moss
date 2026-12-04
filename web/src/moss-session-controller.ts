@@ -12,12 +12,26 @@
  */
 import { randomUUID } from 'node:crypto'
 import { Service, type Context } from '@deepseek-ai/cordis'
-import { createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createMessage } from '@deepseek-ai/dsh-llm'
 import { bindTypertRemote, Remote, RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 
 type Json = Record<string, unknown>
 
 const text = (value: string): Json[] => [{ type: 'text', text: value }]
+
+/** 优先返回已开始但未结束的那一轮；没有则为下一轮编号。 */
+function turnNumber(records: Json[]): number {
+  const ended = new Set(
+    records.filter(event => event['type'] === 'turn/end')
+      .map(event => (event['data'] as Json | undefined)?.['turn']),
+  )
+  const starts = records.filter(event => event['type'] === 'turn/start')
+  for (let index = starts.length - 1; index >= 0; index -= 1) {
+    const turn = (starts[index]['data'] as Json | undefined)?.['turn']
+    if (typeof turn === 'number' && !ended.has(turn)) return turn
+  }
+  return starts.length + 1
+}
 
 interface Follower {
   wake: () => void
@@ -32,6 +46,7 @@ class MossSessionController extends Service {
   private seq = -1
   private records: Json[] = []
   private running = false
+  private pendingRpcId: string | undefined
   private followers = new Set<Follower>()
   private entered: Promise<Json> | undefined
 
@@ -110,8 +125,30 @@ class MossSessionController extends Service {
 
   private push(events: Json[]): void {
     for (const event of events) {
-      this.seq += 1
-      const wire = { ...event, seq: this.seq, time: Date.now() }
+      // Runtime 的 durable user/message 不带 rpcId；补上后客户端才会用它
+      // 去重自己刚发出的乐观消息，否则同一条消息会出现两次。
+      if (event['type'] === 'user/message') {
+        const data = event['data'] as Json | undefined
+        const source = data?.['source'] as Json | undefined
+        if (source?.['kind'] === 'user' && source['rpcId'] === undefined
+          && this.pendingRpcId !== undefined) {
+          source['rpcId'] = this.pendingRpcId
+          this.pendingRpcId = undefined
+        }
+      }
+      // 保留 Runtime 的 seq：事件里的 sourceEventSeqs 引用的是同一套编号，
+      // 重新编号会让客户端判定“引用未来事件”。
+      const rawSeq = event['seq']
+      const seq = typeof rawSeq === 'number' && rawSeq >= 0 ? rawSeq : this.seq + 1
+      // Runtime resume 会重放旧事件；同一个 seq 只保留一次。
+      if (seq <= this.seq) continue
+      this.seq = seq
+      const rawTime = event['time']
+      const wire = {
+        ...event,
+        seq,
+        time: typeof rawTime === 'number' ? rawTime : Date.now(),
+      }
       this.records.push(wire)
       for (const follower of this.followers) {
         follower.queue.push({ type: 'event', event: wire })
@@ -206,10 +243,6 @@ class MossSessionController extends Service {
     throw new RemoteError('gateway/bad-request', 'unsupported in moss web', {})
   }
 
-  private turnNumber(): number {
-    return this.records.filter(event => event['type'] === 'turn/start').length + 1
-  }
-
   private assistantEvents(turn: number, body: string): Json[] {
     const now = Date.now()
     return [
@@ -248,38 +281,94 @@ class MossSessionController extends Service {
     if (prompt.trim() === '') {
       throw new RemoteError('gateway/bad-request', 'empty prompt', {})
     }
-    const rpcId = request['requestId'] as string
-    const turn = this.turnNumber()
     await this.ensureEntered()
+    this.pendingRpcId = request['requestId'] as string | undefined
     this.running = true
-    this.push([
-      { type: 'turn/start', data: { turn } },
-      {
-        type: 'user/message',
-        surfaceOp: 'append',
-        data: createUserMessage({ content: text(prompt), source: { kind: 'user', rpcId } }),
-      },
-    ])
-    void this.runTurn(turn, prompt)
+    void this.runTurn(prompt)
     return { accepted: true }
   }
 
-  private async runTurn(turn: number, prompt: string): Promise<void> {
+  /**
+   * 本轮事件由 Control 以 NDJSON 流式返回，原样转给浏览器。
+   *
+   * DSH 客户端本来就认识 `turn/start`、`step/*`、`assistant/message`（含
+   * reasoning / tool-call）、`tool/call`、`tool/result`、`turn/end`；这里不再合成
+   * 事件，只做转发，工具和思考因此能在 UI 里实时出现。
+   */
+  private async runTurn(prompt: string): Promise<void> {
+    let sawEnd = false
+    let result: Json | undefined
     try {
-      const result = await this.requestControl('/moss/web/prompt', { text: prompt })
-      const status = result['status'] as string | undefined
-      const finalText = result['finalText'] as string | undefined
-      const error = result['error'] as string | undefined
-      if (status === 'FINISHED') {
-        this.push(this.assistantEvents(turn, finalText ?? ''))
-      } else {
-        this.push(this.assistantEvents(turn, `本轮未完成（${status ?? 'UNKNOWN'}）${error ?? ''}`.trim()))
+      const base = process.env.MOSS_WEB_CONTROL_URL
+      const token = process.env.MOSS_WEB_CONTROL_TOKEN
+      if (base === undefined || base === '' || token === undefined || token === '') {
+        throw new Error('moss web control is not configured')
+      }
+      const response = await fetch(`${base}/moss/web/prompt`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ text: prompt }),
+      })
+      if (!response.ok) {
+        const value = await response.json().catch(() => ({})) as Json
+        throw new Error(
+          `moss web control /moss/web/prompt: ${response.status} ${String(value['error'] ?? '')}`.trim(),
+        )
+      }
+      if (response.body === null) {
+        throw new Error('moss web control /moss/web/prompt: empty stream')
+      }
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        let newline = buffer.indexOf('\n')
+        while (newline >= 0) {
+          const line = buffer.slice(0, newline).trim()
+          buffer = buffer.slice(newline + 1)
+          if (line !== '') {
+            const message = JSON.parse(line) as Json
+            if (message['type'] === 'event') {
+              const event = message['event'] as Json
+              if (event['type'] === 'turn/end') sawEnd = true
+              this.push([event])
+            } else if (message['type'] === 'result') {
+              result = message
+            }
+          }
+          newline = buffer.indexOf('\n')
+        }
+      }
+      if (!sawEnd) {
+        this.fallback(turnNumber(this.records), result)
       }
     } catch (failure) {
-      const message = failure instanceof Error ? failure.message : String(failure)
-      this.push(this.assistantEvents(turn, `Moss 回合失败：${message}`))
+      if (!sawEnd) {
+        const message = failure instanceof Error ? failure.message : String(failure)
+        this.push(this.assistantEvents(turnNumber(this.records),
+          `Moss 回合失败：${message}`))
+      }
     } finally {
       this.running = false
+    }
+  }
+
+  /** 内核没有给出 turn/end 时补一条终态，避免 UI 永远停在“进行中”。 */
+  private fallback(turn: number, result: Json | undefined): void {
+    const status = result?.['status'] as string | undefined
+    const finalText = result?.['finalText'] as string | undefined
+    const error = result?.['error'] as string | undefined
+    if (status === 'FINISHED') {
+      this.push(this.assistantEvents(turn, finalText ?? ''))
+    } else {
+      this.push(this.assistantEvents(turn,
+        `本轮未完成（${status ?? 'UNKNOWN'}）${error ?? ''}`.trim()))
     }
   }
 
@@ -303,18 +392,45 @@ class MossSessionController extends Service {
     return { accepted: true }
   }
 
-  private pageRecords(): Json[] {
-    return this.records.map(event => ({ type: 'event', event }))
+  private pageRecords(through?: number): Json[] {
+    const records = through === undefined
+      ? this.records
+      : this.records.filter(event =>
+        typeof event['seq'] !== 'number' || event['seq'] <= through)
+    return records.map(event => ({ type: 'event', event }))
   }
 
   @Remote('page')
   async page(request: Json, _signal?: AbortSignal): Promise<Json> {
-    return { records: this.pageRecords(), hasMore: false, cursor: this.cursor }
+    return this.pageThrough(request['throughSeq'])
   }
 
   @Remote
   async events(request: Json, _signal?: AbortSignal): Promise<Json> {
-    return { records: this.pageRecords(), hasMore: false, cursor: this.cursor }
+    return this.pageThrough(request['throughSeq'])
+  }
+
+  /** 客户端要求“到某个 seq 为止”的页；末尾必须正好落在 throughSeq 上。 */
+  private pageThrough(throughSeq: unknown): Json {
+    if (throughSeq === -1) {
+      return { records: [], hasMore: false, cursor: -1 }
+    }
+    if (throughSeq !== undefined && typeof throughSeq !== 'number') {
+      throw new RemoteError('gateway/bad-request', 'throughSeq must be an integer', {})
+    }
+    if (throughSeq !== undefined && throughSeq > this.cursor) {
+      throw new RemoteError(
+        'gateway/bad-request',
+        `session history cut ${throughSeq} exceeds ${this.cursor}`,
+        {},
+      )
+    }
+    const through = throughSeq as number | undefined
+    return {
+      records: this.pageRecords(through),
+      hasMore: false,
+      cursor: through === undefined ? this.cursor : through,
+    }
   }
 
   @Remote({ mode: 'stream' })

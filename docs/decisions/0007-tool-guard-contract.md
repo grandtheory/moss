@@ -1,6 +1,7 @@
 # 0007 · Tool Guard 的授权、审批与审计边界
 
 - 状态：已接受（所有者确认，2026-12-02）
+- 后续：决策 3 的“每个 Runtime 绑定一个 session”已由 [ADR 0008](0008-dsh-web-host.md) 调整为按 Principal 服务、按采纳 ledger 校验 session（2026-12-02）
 - 日期：2026-12-02
 - 关联：[ADR 0001](0001-security-boundary.md)、[ADR 0005](0005-remote-access-boundary.md)、[ADR 0006](0006-dsh-reuse-boundary.md)
 

@@ -33,13 +33,18 @@ public final class JdbcSessionStore implements SessionStore {
 
     @Override
     public Optional<Session> findLatestResumable(SessionScope scope) {
-        return connections.with(connection -> findLatestIn(connection, scope));
+        return connections.with(connection -> findLatestIn(connection, scope, false));
+    }
+
+    @Override
+    public Optional<Session> findLatestMossResumable(SessionScope scope) {
+        return connections.with(connection -> findLatestIn(connection, scope, true));
     }
 
     @Override
     public Session findOrCreate(SessionScope scope, String candidateSessionId, Instant at) {
         return connections.inTransaction(() -> {
-            Optional<Session> existing = findLatestResumable(scope);
+            Optional<Session> existing = findLatestMossResumable(scope);
             if (existing.isPresent()) {
                 return existing.get();
             }
@@ -52,7 +57,7 @@ public final class JdbcSessionStore implements SessionStore {
             if (created.isPresent()) {
                 return created.get();
             }
-            return findLatestResumable(scope).orElseThrow(() -> new IllegalStateException(
+            return findLatestMossResumable(scope).orElseThrow(() -> new IllegalStateException(
                     "会话插入后既读不到候选 id，也读不到同 scope 的未结束会话"));
         });
     }
@@ -85,6 +90,45 @@ public final class JdbcSessionStore implements SessionStore {
                 statement.setTimestamp(7, Timestamp.from(session.lastActiveAt()));
                 statement.setTimestamp(8, session.status() == SessionStatus.ENDED
                         ? Timestamp.from(session.lastActiveAt()) : null);
+                statement.executeUpdate();
+                return null;
+            }
+        });
+    }
+
+    @Override
+    public void adopt(Session session) {
+        connections.with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    INSERT INTO sessions (
+                        session_id, tenant_id, principal_id, workspace_id, agent_id,
+                        status, created_at, last_active_at, ended_at, source)
+                    VALUES (?, ?, ?, ?, ?, ?, now(), ?, NULL, 'DSH')
+                    ON CONFLICT (session_id) DO NOTHING
+                    """)) {
+                SessionScope scope = session.scope();
+                statement.setString(1, session.sessionId());
+                statement.setString(2, scope.tenantId());
+                statement.setString(3, scope.principalId());
+                statement.setString(4, scope.workspaceId());
+                statement.setString(5, scope.agentId());
+                statement.setString(6, session.status().name());
+                statement.setTimestamp(7, Timestamp.from(session.lastActiveAt()));
+                statement.executeUpdate();
+                return null;
+            }
+        });
+    }
+
+    @Override
+    public void revive(String sessionId, Instant at) {
+        connections.with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    UPDATE sessions SET status = 'ACTIVE', ended_at = NULL, last_active_at = ?
+                    WHERE session_id = ? AND source = 'DSH'
+                    """)) {
+                statement.setTimestamp(1, Timestamp.from(at));
+                statement.setString(2, sessionId);
                 statement.executeUpdate();
                 return null;
             }
@@ -137,14 +181,15 @@ public final class JdbcSessionStore implements SessionStore {
         }
     }
 
-    private static Optional<Session> findLatestIn(Connection connection, SessionScope scope)
-            throws SQLException {
+    private static Optional<Session> findLatestIn(Connection connection, SessionScope scope,
+                                                   boolean mossOnly) throws SQLException {
+        String sourceFilter = mossOnly ? " AND source = 'MOSS'" : "";
         try (var statement = connection.prepareStatement("""
                 SELECT session_id, tenant_id, principal_id, workspace_id, agent_id,
                        status, last_active_at
                 FROM sessions
                 WHERE tenant_id = ? AND principal_id = ? AND workspace_id = ? AND agent_id = ?
-                  AND status <> 'ENDED'
+                  AND status <> 'ENDED'""" + sourceFilter + """
                 ORDER BY last_active_at DESC
                 LIMIT 1
                 """)) {

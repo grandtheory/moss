@@ -1,16 +1,35 @@
-# moss-web profile: replace the Host session and workspace controllers with
-# Moss-owned plugins, while keeping the unmodified DSH client halves.
-- id: session-controller
+# moss-web profile: keep the stock DSH web controllers and Agent, add the
+# Moss runtime plugin plus the MiMo provider. No controller is replaced.
+- id: llm-pi-ai
+  name: '@deepseek-ai/dsh-llm-pi-ai'
+  config:
+    providers:
+      xiaomi:
+        apiKeyEnv: XIAOMI_API_KEY
+        api: openai-completions
+        baseURL: https://api.xiaomimimo.com/v1
+        models:
+          - id: mimo-v2.6-flash
+            name: MiMo V2.6 Flash
+            contextWindow: 1048576
+
+# The Web entry exposes exactly one platform-configured model. Keep the
+# stock DeepSeek provider rows out of the model catalog.
+- id: llm-deepseek
+  disabled: true
+- id: llm-deepseek-account
   disabled: true
 
-- id: workspace-controller
-  disabled: true
+- id: agent-default-model
+  config:
+    provider: xiaomi
+    model: mimo-v2.6-flash
 
 - insert:
-    - id: moss-session-controller
-      name: ./plugins/moss-session-controller/index.ts
-    - id: moss-workspace-controller
-      name: ./plugins/moss-workspace-controller/index.ts
+    - id: moss-runtime-plugin
+      name: ./plugins/moss-runtime-plugin/index.mjs
+    - id: moss-tool-guard
+      name: ./plugins/moss-tool-guard/index.mjs
 
 # Skip the upstream first-run notice: the Moss Web entry is a product surface,
 # not a DSH build the owner is previewing.

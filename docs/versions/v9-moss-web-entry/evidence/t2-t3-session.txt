@@ -1,0 +1,28 @@
+# P2 — session adoption + turn authorization (token redacted)
+# date: 2026-12-02
+# flow: open UI → session/created adopted; prompt → authorize → turn/end completed;
+#       dispose via Control → next prompt turn/end blocked; new session → adopted → completed.
+
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+2026-12-02T15:25:03.057+08:00 INFO  i.g.g.moss.harness.IdleRuntimeReaper - idle reaper started idleTimeout=1800000ms interval=60000ms
+2026-12-02T15:25:03.058+08:00 INFO  i.g.g.moss.harness.MossServer - moss server started
+2026-12-02T15:25:03.075+08:00 INFO  i.g.grandtheory.moss.harness.MossWeb - moss web control listening at http://127.0.0.1:64100
+2026-12-02T15:25:03.085+08:00 INFO  i.g.grandtheory.moss.harness.MossWeb - moss web identity tenant=t_default principal=p_4231e04d6c0d workspace=ws_p_4231e04d6c0d path=/tmp/moss-p2-storage/tenants/t_default/principals/p_4231e04d6c0d/workspace
+moss web: profile moss-web installed at /Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web
+$ node --heapsnapshot-near-heap-limit=1 --report-on-fatalerror --import tsx/esm apps/cli/src/bin.ts --profile moss-web --no-open --host 127.0.0.1 --port 0
+moss web: http://127.0.0.1:64111/?token=<redacted>
+2026-12-02T15:25:05.322+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss runtime ready id=runtime-ac2f0fbd-d0c9-48b6-a954-d85ef82bf3a3 pid=61809 profile=moss-web principal=cli/owner
+[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)
+2026-12-02T15:25:36.009+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web session adopted id=session-b73b74fa-c3df-4072-b727-31bb7351e237 principal=p_4231e04d6c0d workspace=ws_p_4231e04d6c0d
+2026-12-02T15:25:51.555+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web turn ended session=session-b73b74fa-c3df-4072-b727-31bb7351e237 turn=1 status=completed
+2026-12-02T15:26:10.657+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web session disposed id=session-b73b74fa-c3df-4072-b727-31bb7351e237
+2026-12-02T15:26:11.137+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web turn ended session=session-b73b74fa-c3df-4072-b727-31bb7351e237 turn=2 status=blocked
+2026-12-02T15:26:22.585+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web session adopted id=session-682683d1-f67e-4fd9-807e-e74801c469e8 principal=p_4231e04d6c0d workspace=ws_p_4231e04d6c0d
+2026-12-02T15:26:30.232+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web turn ended session=session-682683d1-f67e-4fd9-807e-e74801c469e8 turn=1 status=completed
+2026-12-02T15:26:40.820+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web session disposed id=session-b73b74fa-c3df-4072-b727-31bb7351e237
+2026-12-02T15:26:40.820+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss runtime stopped id=runtime-ac2f0fbd-d0c9-48b6-a954-d85ef82bf3a3
+2026-12-02T15:26:40.820+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web session disposed id=session-682683d1-f67e-4fd9-807e-e74801c469e8
+2026-12-02T15:26:40.851+08:00 WARN  i.g.grandtheory.moss.harness.MossWeb - DSH Web Host exited with 143
+2026-12-02T15:26:40.851+08:00 INFO  i.g.g.moss.harness.MossServer - server closing inFlight=0 grace=10000ms
+2026-12-02T15:26:40.851+08:00 INFO  i.g.g.moss.harness.IdleRuntimeReaper - idle reaper stopped
+2026-12-02T15:26:40.852+08:00 INFO  i.g.g.moss.harness.MossServer - server closed drained=true remaining=0 shutdownGraceLeft=9999ms

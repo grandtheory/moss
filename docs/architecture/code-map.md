@@ -177,9 +177,12 @@ harness/
 ```text
 MossHarness.java               一次性 CLI：账号 → 归属链 → 一轮 DSH
 MossServe.java                 长驻宿主：装配、信号、health 日志
-MossAssembly.java              唯一组合根（CLI/serve 共用）
+MossWeb.java                   v9 Web 入口：Control + profile + stock DSH Host 生命周期
+MossWebControl.java            回环 Control：runtime/session/turn/tool 授权与审计
+MossWebConfig.java             Web 入口参数（--web-* / --file-isolation）
+MossAssembly.java              唯一组合根（CLI/serve/web 共用）
 MossServer.java                在途计数、idle reaper、stop/end、优雅停机、health
-MossConfig.java                CLI/serve 共用参数、时长解析、DB 预检
+MossConfig.java                CLI/serve/web 共用参数、时长解析、DB 预检
 ToolGuardSettings.java         guard 开关、approvalsEnabled、审批超时、租户审批人
 ToolGuardHttpServer.java       只绑回环的 /moss/tools/* 端点
 ToolGuardTokenRegistry.java    每 Runtime 一个绑定身份的 token
@@ -238,7 +241,19 @@ fake/FakeDshMain.java          脚本化 DSH 子进程
 support/                       测试替身（clock / id / uid / fake runtime）
 ```
 
-harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly` 是 CLI/serve 共用的唯一组合根，`MossServer` 提供在途计数、idle 回收、stop/endSession、健康与优雅停机。DSH 适配器已实现（v2 基础适配器在本机真实 DSH 跑通过一轮；v7 的 `DshToolGuardContractTest` 用真实 DSH 进程验证插件加载与 allow/deny，完整 `moss serve` + PG 审计仍待 PG 环境）；PG 适配器已实现（v3），没有数据库配置时回退内存 stores；文件系统适配器已实现（v4），Linux CI 用 `scripts/verify-file-isolation.sh` 验证跨 UID 拒绝。
+harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly` 是 CLI/serve 共用的唯一组合根，v9 起 Web 也通过它装配，`MossServer` 提供在途计数、idle 回收、stop/endSession、健康与优雅停机。DSH 适配器已实现（v2 基础适配器在本机真实 DSH 跑通过一轮；v7 的 `DshToolGuardContractTest` 用真实 DSH 进程验证插件加载与 allow/deny，完整 `moss serve` + PG 审计仍待 PG 环境）；PG 适配器已实现（v3），没有数据库配置时回退内存 stores；文件系统适配器已实现（v4），Linux CI 用 `scripts/verify-file-isolation.sh` 验证跨 UID 拒绝。
+
+### `web/`（v9，Node 运行时资产）
+
+```text
+web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）
+web/src/cordis.patch.yml      MiMo provider、禁用 DeepSeek、插入两个 Moss 插件
+web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计
+web/src/moss-tool-guard.mjs   tools/execute allow/deny、root session 归并、派发标记
+web/test/                     两个插件的 node:test 契约测试（假 Control）
+```
+
+`web/` 不 in-process 依赖 Java；它通过回环 HTTP + service token 调 `MossWebControl`。V1 的 `moss-session-controller.ts` / `moss-workspace-controller.ts` 已不被安装流程引用，待 v1 清理单元删除。
 
 ## 3. 为什么把 `WorkspaceService` 拆开
 

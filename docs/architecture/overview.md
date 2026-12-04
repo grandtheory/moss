@@ -36,7 +36,7 @@ Tenant
 | Session（字节） | DSH JSONL | NAS |
 | Runtime | 执行 Session 的进程 | 进程内注册表 |
 
-**关键区分**：PG 管 Session 的归属与元数据，不存 Session 正文；DSH JSONL 是执行态，不是审计真相；持久化 Turn 账本与事件的目标存储是 PG（尚未实现）。C2a 的 `TurnLedger` 只是进程内的“session → 在途 turn”登记，不承担审计持久化。
+**关键区分**：PG 管 Session 的归属与元数据，不存 Session 正文；DSH JSONL 是执行态，不是审计真相；Turn 账本与事件已在 v3/v9 落到 PG（`tool_authorizations`、`web_turns`）。C2a 的 `TurnLedger` 仍是进程内的“session → 在途 turn”登记，审计持久化由 store 负责。
 
 > 上表是**目标权威**。v3 已接入 PostgreSQL：身份、归属与会话绑定以 PG 为准；会话正文仍在
 > DSH JSONL。v4 已实现每 Principal UID 的文件隔离（Linux + `setpriv`，默认 required）；
@@ -66,6 +66,7 @@ MossServer / MossHarness（harness 宿主）
             → SandboxRuntimeFactory    后续，可选、可共用
 ```
 
+- **Web 入口（v9）不走这条链**：`moss web` 启动一个 Principal 的 stock DSH Host，Turn 由 DSH 执行，Moss 通过 `agent/pre-step` 授权、通过 DSH 事件与 `web_turns` 审计；`TurnGateway` 仍是飞书/CLI 的执行入口。见 [v9 技术设计](../versions/v9-moss-web-entry/technical-design.md) 与 [ADR 0008](../decisions/0008-dsh-web-host.md)。
 - `TurnGateway` 负责身份进入、一轮、stop/endSession；`MossServer` 负责在途计数、idle 回收与优雅停机；
 - `SessionKernelRegistry` 做注册、复用、关闭、idle/stop 生命周期；不自己起调度线程；
 - `KernelRuntimeFactory` 决定本机进程、沙箱或远程 Runtime；

@@ -22,12 +22,13 @@ public record MossWebConfig(
         List<String> dshCommand,
         Path dshCwd,
         Path dshRoot,
-        Path webModuleRoot) {
+        Path webModuleRoot,
+        List<String> toolGuardAllow) {
 
     private static final Set<String> WEB_OPTIONS = Set.of(
             "--web-host", "--web-port", "--web-profile",
             "--web-dsh-command", "--web-dsh-cwd", "--web-dsh-root",
-            "--web-module-root");
+            "--web-module-root", "--web-tool-guard-allow");
 
     public MossWebConfig {
         if (moss == null) {
@@ -60,6 +61,9 @@ public record MossWebConfig(
         }
         if (moss.accountId() == null || moss.accountId().isBlank()) {
             throw new IllegalArgumentException("moss web 需要 --account（Web Principal 的 externalId）");
+        }
+        if (toolGuardAllow == null) {
+            toolGuardAllow = List.of();
         }
     }
 
@@ -115,11 +119,19 @@ public record MossWebConfig(
                 "--web-module-root", environment.getOrDefault("MOSS_WEB_MODULE_ROOT", cwd.toString())))
                 .toAbsolutePath().normalize();
 
+        List<String> allow = new ArrayList<>();
+        for (String part : web.getOrDefault("--web-tool-guard-allow", "").split(",")) {
+            if (!part.isBlank()) {
+                allow.add(part.trim());
+            }
+        }
+
         return new MossWebConfig(
                 MossConfig.parse(rest.toArray(String[]::new), environment),
                 host, port,
                 web.getOrDefault("--web-profile", "moss-web"),
-                List.copyOf(command), dshCwd, dshRoot, moduleRoot);
+                List.copyOf(command), dshCwd, dshRoot, moduleRoot,
+                List.copyOf(allow));
     }
 
     static boolean isLoopback(String host) {

@@ -8,10 +8,12 @@ import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.github.grandtheory.moss.application.PrincipalContext;
 import io.github.grandtheory.moss.application.SessionKernelRegistry;
 import io.github.grandtheory.moss.application.TenancyContext;
 import io.github.grandtheory.moss.application.TenancyService;
 import io.github.grandtheory.moss.application.TurnGateway;
+import io.github.grandtheory.moss.application.port.TurnEvent;
 import io.github.grandtheory.moss.application.port.TurnResult;
 
 /**
@@ -89,11 +91,64 @@ public final class MossServer implements AutoCloseable {
         return tenancy.enter(tenantId, provider, externalId, displayName);
     }
 
+    /** 启动 Host 前解析固定身份；不创建 Session。 */
+    public PrincipalContext resolve(String tenantId, String provider,
+                                    String externalId, String displayName) {
+        requireOpen();
+        return tenancy.resolve(tenantId, provider, externalId, displayName);
+    }
+
+    /** 采纳 DSH 创建的 session id 到 Moss ledger。 */
+    public io.github.grandtheory.moss.domain.Session adoptSession(
+            PrincipalContext identity, String sessionId) {
+        requireOpen();
+        return tenancy.adoptSession(identity, sessionId);
+    }
+
+    /** 校验会话属于固定身份且仍可续跑。 */
+    public io.github.grandtheory.moss.domain.Session requireAdoptedSession(
+            PrincipalContext identity, String sessionId) {
+        requireOpen();
+        return tenancy.requireAdoptedSession(identity, sessionId);
+    }
+
+    /** DSH 会话结束时同步 ledger；只允许结束固定身份自己的会话。 */
+    public void endAdoptedSession(
+            io.github.grandtheory.moss.application.PrincipalContext identity, String sessionId) {
+        requireOpen();
+        tenancy.endAdoptedSession(identity, sessionId);
+    }
+
+    /** 该 session 是否属于固定身份；用于拒绝审计。 */
+    public boolean ownsSession(
+            io.github.grandtheory.moss.application.PrincipalContext identity, String sessionId) {
+        requireOpen();
+        return tenancy.ownsSession(identity, sessionId);
+    }
+
+    /** 属于固定身份的 session 状态；用于区分拒绝 reason。 */
+    public java.util.Optional<io.github.grandtheory.moss.domain.SessionStatus> ownedSessionStatus(
+            io.github.grandtheory.moss.application.PrincipalContext identity, String sessionId) {
+        requireOpen();
+        return tenancy.ownedSessionStatus(identity, sessionId);
+    }
+
     /** 已解析 context 的一轮；在途计数覆盖整个调用。 */
     public TurnResult submit(TenancyContext context, String text) {
         enterFlight();
         try {
             return gateway.submit(context, text);
+        } finally {
+            exitFlight();
+        }
+    }
+
+    /** 同 {@link #submit(TenancyContext, String)}，并把本轮事件交给渠道。 */
+    public TurnResult submit(TenancyContext context, String text,
+                             java.util.function.Consumer<TurnEvent> events) {
+        enterFlight();
+        try {
+            return gateway.submit(context, text, events);
         } finally {
             exitFlight();
         }

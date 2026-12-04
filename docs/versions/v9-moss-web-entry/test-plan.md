@@ -1,175 +1,310 @@
-# v9 Moss Web 入口最小切片 · 测试方案
+# v9 Moss Web 入口最小切片 · 测试方案（v2：标准 DSH Host + Moss 插件）
 
-- 状态：测试方案（2026-12-02 已确认；P1/P2 结果已填，P3/P4 待补）
+- 状态：v2.5（2026-12-02）；T0–T4（guard on）已通过（含自动化 UAT、PG 审计核对与循环审计修复复跑），T4b（guard off 对照）、T5–T8 待实现
 - 需求：[prd.md](prd.md)
 - 界面：[interface.md](interface.md)
 - 技术设计：[technical-design.md](technical-design.md)
-- 前置证据：[S0 适配 spike](evidence/s0.md)
+- 架构图：[architecture-v2.html](architecture-v2.html)
+- 前置：2026-12-02 只读验证（见 technical-design §14）
+
+> v1 测试方案（替换 Host controller）随 v1 方案一起废弃；v1 证据仍保留在 git 历史
+> 与 [evidence/s0.md](evidence/s0.md)。本方案覆盖统一架构下的 Web 首期链路。
+
+## 范围
+
+**本单元做：**
+
+- Web UI ↔ 标准 DSH Host（`dsh-base` + `dsh-web-app`，不替换 controller）；
+- `moss-runtime-plugin`：Session 登记、`agent/pre-step` Turn 授权、终态/审计；
+- `moss-tool-guard`：工具 allow/deny + 审计（多 session 适配）；
+- 一个 Principal 一个 Host；多浏览器客户端共享当前会话。
+
+**本单元不做：**
+
+- 飞书/CLI 适配器接入同一个 Host（下一单元）；
+- 多 Principal、登录/OIDC、公网/TLS；
+- App/Mobile 原生客户端；
+- DSH 标准会话/Agent/工具逻辑的修改。
 
 ## 验收映射
 
 | 验收 | 用例 |
 |---|---|
-| A1 `moss web` 启动、浏览器加载 UI、只绑回环 | T1、T6 |
-| A2 无效/缺失 token 拒绝；有效 token → 配置的 Principal；token 不进日志 | T2、T8 |
-| A3 Principal → Workspace → Agent → Session；刷新同会话 | T3、T6 |
-| A4 新建会话结束旧会话并创建新会话 | T3、T6 |
-| A5 一轮完成，助手回复出现在 UI | T4、T6 |
-| A6 工具调用经 Tool Guard 并可审计 | T7 |
-| A7 不支持的界面入口隐藏/禁用 | T9 |
-| A8 回归与文档 | T10 |
-
-## 用例
-
-### T1 · `moss web` 配置与绑定
-
-- 前置：`MossConfig` 解析；无 Web 参数、显式参数、环境变量三种来源；`--web-port 0`；一个非回环 `--web-host`。
-- 步骤：
-  1. 解析默认配置，检查 `webHost=127.0.0.1`、`webPort=0`、`webToken` 为空时生成且长度符合 32 字节 base64url；
-  2. `--web-host 0.0.0.0` / 局域网地址启动；
-  3. `--web-token` 显式值覆盖环境变量；
-  4. `MOSS_WEB_TOKEN` 读取，空字符串视为未设置。
-- 期望：1 默认只绑回环、token 只打印一次；2 启动立即报错且不监听；3 显式值优先；4 空串生成新 token。
-- 证据：`MossConfigTest`、`MossWebTest`（启动日志断言不含明文 token）。
-
-### T2 · Moss Web Control 身份与错误
-
-- 前置：`MossWebControl` 绑定 `127.0.0.1:0`；测试 Principal `t_default/p_web`；有效/无效 service token；有效/无效 web token；停用 Principal（store 可切换）。
-- 步骤：
-  1. 无 `Authorization`、错 service token 调 `/moss/web/health`；
-  2. `/moss/web/enter` 传有效 web token、错 token、缺失 token；
-  3. 停用 Principal 后 `enter`；
-  4. `GET /moss/web/session`、`POST /session/new`、`POST /prompt`；
-  5. 一轮进行中重复 `prompt`。
-- 期望：1 401；2 200 且返回 `tenantId/principalId/sessionId(prefix s_)/displayName`、401、401；3 403；4 分别返回当前会话、新 `s_...`、`{status:"FINISHED",finalText}`；5 409。
-- 证据：`MossWebControlTest`、`MossWebControlHttpTest`（JDK `HttpClient`）。
-
-### T3 · 会话编排：当前 / 新建 / Turn
-
-- 前置：内存 stores；一个 Principal；假 `TurnGateway` 或脚本化 runtime（返回固定 `TurnResult`）；Control 已 `enter`。
-- 步骤：
-  1. 首次 `enter`，检查 `SessionStore` 有未结束会话；
-  2. 再次 `enter`，检查复用同一 `s_...`；
-  3. `session/new`，检查旧会话 ENDED、新 id 不同、`SessionStore` 当前会话为新 id；
-  4. `prompt` 一轮，检查 `TurnGateway.submit` 只调用一次、`turnId` 形如 `t_...`、返回 `FINISHED`；
-  5. 对已结束会话发 `prompt`。
-- 期望：1/2 成立；3 旧不可续跑、新 id 不同；4 一次提交、最终文本一致；5 409 `E_SESSION_ENDED`（或稳定等价码）。
-- 证据：`MossWebSessionFlowTest`、`MossWebControlTurnTest`。
-
-### T4 · `moss-session-controller` 契约（Node）
-
-- 前置：Node 24；`moss-session-controller` 插件；假 Moss Control HTTP 服务（`node:http`）；假 `ctx` 记录 Remote 调用。
-- 步骤：
-  1. `list` → 一条 summary，`sessionId` 与 Control 一致；
-  2. `create` → 调 `/session/new`，返回新 id；`workspaceId` 被透传或忽略但请求合法；
-  3. `prompt` → 调 `/prompt`，返回 `{accepted:true}`；文本来自 `PromptContentPart[]` 的 text 段；
-  4. `follow` 首帧：`{type:'snapshot', records:[{type:'event',...}], assistantStream:{revision:0}, hasMore:false, projections.values.modelSelection}`；
-  5. `control` 首帧 `{type:'baseline', value:{projections:{}}}` 且未结束；
-  6. `modelCatalog` 返回仅一个平台模型；`selectModel` 返回 `{selected}`；
-  7. Control 不可达 / 500：`prompt`/`list` 返回稳定错误，不打印 token；
-  8. `cancel` → 调 `/cancel`；`updateQueue`、`page`、`projections`、`state` 返回合法空值。
-- 期望：以上全部成立；日志无 web token / service token。
-- 证据：`web/test/moss-session-controller.test.mjs`（`node --test`）。
-
-### T5 · `moss-workspace-controller` 投影（Node）
-
-- 前置：同 T4；假 `sessionController` 暴露 `currentSessionId`。
-- 步骤：
-  1. `follow` 首帧 baseline：一个 workspace，`sessionIds=[currentSessionId]`；
-  2. 切换 `currentSessionId`，下一个 frame 为 `upsert` 且 `sessionIds` 更新；
-  3. 其余 workspace 命令返回稳定 `unsupported` 或空值。
-- 期望：UI 的 workspace 成员关系始终跟当前 Moss 会话一致。
-- 证据：`web/test/moss-workspace-controller.test.mjs`。
-
-### T6 · 浏览器端到端（真实 Moss + 真实模型）
-
-- 前置：JDK 25 + Maven；Node 24 + DSH 安装；`XIAOMI_API_KEY`；`moss web --account-provider web --account owner --tool-guard=off`；Chrome。
-- 步骤：
-  1. 启动 `moss web`，从日志取 URL（token 不得出现在任何 `evidence/*.txt` 明文里）；
-  2. 浏览器打开 URL，确认 303 到干净 URL + Cookie，UI 加载；
-  3. 发送“读一下 workspace 里的 README 第一行”之类固定文本，等待回复；
-  4. 新建会话，确认 id 变化、起始页出现；
-  5. 刷新页面，确认仍为同一会话且有历史；
-  6. 用无 token / 错 token 打开，确认 401 页面。
-- 期望：回复来自真实模型；会话 id 均为 `s_...`；刷新不回退；401 页面文案符合界面文档。
-- 证据：`evidence/e2e-boot.png`、`evidence/e2e-chat.png`、`evidence/e2e-new-session.png`、`evidence/e2e-reload.png`、`evidence/e2e-401.png`、`evidence/e2e-log.txt`（脱敏）。
-
-### T7 · Tool Guard 与审计
-
-- 前置：T6 的 `moss web`，另开 `--tool-guard=on`；平台 grant 允许一个只读工具、拒绝一个未授权工具；内存或 PG 审计 store（无 Docker 时用内存 store）。
-- 步骤：
-  1. guard on，让模型调用允许的工具（如读 workspace 文件）；
-  2. 让模型调用未授权工具（或构造等价请求）；
-  3. 查询审计：`tool_authorizations` 的 allow/deny 行、`tool_dispatches` 行；
-  4. guard off 对照：不产生 guard 审计行。
-- 期望：允许工具真实执行；拒绝工具不执行并返回稳定 reason；审计 `sessionId=s_...`、`turnId=t_...`；guard off 无 guard 行。
-- 证据：`evidence/toolguard-allow.log`、`evidence/toolguard-deny.log`、审计查询输出（脱敏）；复用 v7 `DshToolGuardContractTest` 与 `ToolGuardServiceTest`。
-
-### T8 · 认证、错误映射与日志脱敏
-
-- 前置：`moss web` 的 401/403/409/503 路径；日志采集。
-- 步骤：
-  1. 无 token / 错 token / 过期 cookie；
-  2. 停用 Principal；
-  3. Control 停止后刷新页面；
-  4. 一轮失败（脚本化 runtime 抛错）；
-  5. grep 全部日志与证据。
-- 期望：401/403/503 页面符合界面文档；503 不泄露内部堆栈；日志与证据中无 web token、Cookie、service token、消息正文、工具参数原文。
-- 证据：`evidence/e2e-401.png`、`evidence/e2e-403.png`、`grep` 命令输出为空。
-
-### T9 · 界面收敛（P4 手工清单）
-
-- 前置：T6 的页面；界面文档第 1 节清单。
-- 步骤：逐项检查插件管理器、自动化任务、更多、工作区搜索/视图选项、账号菜单、设置入口、附件/`@`/`/`、右侧边栏布局按钮。
-- 期望：不可见或 disabled；点击不产生未处理错误；保留项（新会话、工作区只读、当前会话、模型、访问模式）可正常操作。
-- 证据：`evidence/ui-convergence.md` 逐项勾选 + 截图。
-
-### T10 · 回归与文档
-
-- 前置：全部实现完成；v9 分支。
-- 步骤：
-  1. `python3 scripts/check_docs.py`；
-  2. `mvn -B -f core/pom.xml verify`；
-  3. `git status` 检查无 `target/`、`node_modules/`、日志、token；
-  4. `git diff origin/main -- core/domain core/application/port` 为空；
-  5. `node --test web/test/*.test.mjs`（或 package script）。
-- 期望：全绿；无生成物入库；共享面零改动；Node 契约用例通过。
-- 证据：命令输出（`evidence/regression.txt`）。
+| A1 `moss web` 启动、浏览器加载标准 UI、只绑回环 | T1、T0 |
+| A2 入口 token 拒绝无效访问；身份在启动时固定 | T1、T6 |
+| A3 Principal → Workspace → Agent；Session 登记到 Moss | T2 |
+| A4 新会话/刷新/历史按 DSH 标准行为 | T2、T5 |
+| A5 一轮完成，工具/思考/步骤由标准 UI 投影 | T0（UI 投影）、T2/T3/T4、自动化 UAT（Moss 路径） |
+| A6 工具经 Tool Guard 并可审计 | T4（guard on）、T4b（guard off 对照） |
+| A7 界面收敛（隐藏不需要的入口） | T7 |
+| A8 回归与文档 | T8 |
 
 ## 环境与数据
 
-- **本机**：macOS（darwin 25.6.0），JDK 25，Maven 3.9+，Node 24.22.3，pnpm 11.28.5，Chrome；Docker 不可用，PG 用例记为未执行，以 CI 为准。
-- **DSH**：`/Users/lijinzhao/Developer/dsh-desktop-upstream`（`0.2.3-alpha.3`，S0 基线 `841f76d3`）；`moss-web` profile 由 `moss web` 生成/复用。
-- **模型**：Xiaomi `mimo-v2.6-flash`，key 只从私有环境/`~/.dsh` 读取，不入库。
-- **数据**：首期内存 stores；需要审计持久化时用现有 PG 表，不新增迁移；测试 Principal `t_default/p_web`。
-- **清理**：JUnit `@TempDir`；Node 测试用 `node:http` 假服务；浏览器进程测试后结束；不保留带 token 的日志。
+- **本机**：macOS（darwin 25.6.0），JDK 25，Maven 3.9+，Node 24.22.3，pnpm 11.28.5，Chrome；Docker/Testcontainers 不可用，依赖容器的 PG 用例记 skipped；本地原生 PG16（`127.0.0.1:55432/moss`）执行 Web 审计用例。
+- **DSH**：版本 `0.2.3-alpha.3-841f76d` / 提交 `841f76d3`；Host profile 使用 `dsh-base` + `dsh-web-app`。
+- **模型**：Xiaomi `mimo-v2.6-flash`，key 只从私有环境读取，不入库、不打印。
+- **数据**：首期内存 stores；Web 审计使用 PG，新增 V4 `web_turns`、V5 `sessions.source`，其余复用现有表。
+- **清理**：JUnit `@TempDir`；Node 插件测试用 `node:http` 假 Control；浏览器进程测试后结束；不保留带 token 的日志。
+
+## 用例
+
+### T0 · 基线：stock DSH Host（P0）
+
+- 前置：DSH clone；profile `moss-web-baseline` = `dsh-base` + `dsh-web-app` + MiMo provider；Principal workspace；**不装任何 Moss 插件**。
+- 步骤：
+  1. 启动 `pnpm dsh --profile moss-web-baseline --no-open --host 127.0.0.1 --port 0`；
+  2. 浏览器打开 URL，发送一条会触发工具的消息；
+  3. 观察思考、工具调用、工具结果、最终回复；
+  4. 新建会话、刷新页面。
+- 期望：标准 DSH 的 UI/Agent/工具/历史全部正常；session id 为 `session-...`；没有 Moss 干预。
+- 证据：`evidence/t0-baseline.png`、`evidence/t0-baseline.txt`。
+
+### T1 · `moss web` 启动与身份固定
+
+- 前置：Java core、profile 安装器、Control；一个 Principal。
+- 步骤：
+  1. `moss web --account-provider cli --account owner ... --file-isolation off` 启动，检查打印的 URL；
+  2. 无 token / 错 token 打开；
+  3. 检查 Host 绑定地址、Principal/Workspace/Agent 解析结果；
+  4. 检查 Host 进程 UID（v9 预期与网关同 UID，仅记录，不作为通过条件）。
+- 期望：只绑回环；URL 打印一次；无 token/错 token 401；Control 固定 `PrincipalContext`，不接受自报 Principal。Host 以 Principal UID 启动是部署单元目标，本机用 `off`，不宣称隔离。
+- 证据：`MossWebConfigTest`、`MossWebControlTest`、`evidence/t1-start.txt`。
+
+### T2 · Session ledger 采纳
+
+- 前置：T1；`moss-runtime-plugin` 已装。
+- 步骤：
+  1. 浏览器打开 UI，标准 `session/create` 创建会话；
+  2. 查 Moss Session ledger；
+  3. 刷新页面；
+  4. 新建会话，检查旧会话状态；
+  5. 关闭/结束会话，检查 `session/disposed`。
+- 期望：ledger 的 id 与 DSH `session-...` 一致；scope 为固定的 Tenant/Principal/Workspace/Agent；active/ended 正确；刷新仍是同一会话；旧会话按 DSH 历史保留。
+- 证据：Control 日志/查询输出、`evidence/t2-ledger.png`。
+
+### T3 · Turn 授权
+
+- 前置：T2；Control `/moss/web/turn/authorize`。
+- 步骤：
+  1. 发送消息，检查 root session/turn 的授权请求；
+  2. 重复同一 `(session, turn)` 请求；
+  3. 停用 Principal / 结束会话后再发；
+  4. 检查审计。
+- 期望：allow 返回 `t_...`；幂等；拒绝时 `agent/pre-step` 返回 `{kind:'reject'}`，模型不执行；审计有记录；UI 有稳定错误。
+- 证据：`web/test/moss-runtime-plugin.test.mjs`（Node 假 Control）、`MossWebControlTest`、`evidence/t3-deny.png`。
+
+### T4 · Tool Guard（多 session）
+
+- 前置：T2；guard on；权限 store 允许一个只读工具、拒绝一个未授权工具。
+- 步骤：
+  1. 让模型调用允许的工具；
+  2. 让模型调用未授权工具；
+  3. 触发一次子 agent 工具调用（如可用）；
+  4. guard off 对照。
+- 期望：允许工具执行；拒绝工具不执行并返回稳定 reason；审计 `sessionId` 为 root session、`turnId` 为 `t_...`；子调用 call id 不撞；guard off 无 guard 行。
+- 证据：`evidence/t4-tool-guard.png`、`evidence/t4-tool-guard.txt`（含审计查询输出）。
+
+### T4b · Guard off 对照
+
+- 前置：T2；guard off（`--web-tool-guard=off` 或等价）；记录 PG 起始计数。
+- 步骤：
+  1. 让模型调用一个 guard on 时会被拒绝的工具（如 `bash`）；
+  2. 查询 `tool_authorizations` / `tool_dispatches` / `web_turns`。
+- 期望：工具按 DSH 正常执行；`tool_authorizations` / `tool_dispatches` 不新增行；`web_turns` 仍记录该轮。
+- 证据：`evidence/t4b-guard-off.txt`（含查询输出）。
+
+### T5 · 多客户端与刷新
+
+- 前置：T2；两个浏览器上下文（同一 launch token）。
+- 步骤：
+  1. 两端同时打开同一 Host；
+  2. 一端发送，观察两端是否看到同一轮；
+  3. 两端并发发送（queue/steer）；
+  4. 刷新/重连。
+- 期望：同一 session id；事件一致；并发按 DSH inbox 语义处理；重连恢复；不出现重复消息。
+- 证据：`evidence/t5-two-clients.png`、日志。
+
+### T6 · 错误映射与脱敏
+
+- 前置：T1/T3/T4 的错误路径。
+- 步骤：
+  1. 无/错 token；
+  2. Principal 启动前停用，重新执行 `moss web`；
+  3. Principal 运行中停用，再发一条消息；
+  4. Control 停止后发消息；
+  5. Host 退出后刷新；
+  6. Turn 拒绝、工具拒绝；
+  7. grep 日志与证据。
+- 期望：启动前停用 → `moss web` 解析身份失败、Host 不启动（命令失败；入口层 403 是 P4 可选包装）；运行中停用 → 下一次 turn 被拒绝、对话内显示稳定错误；无效 token 401；Control 停止 → 对话内错误/连接提示且不泄露堆栈；不出现未定义的 503；持久化日志与证据无 token、Cookie、消息正文、工具参数原文。一次性 stdout 启动 URL 允许带 launch token（否则无法进入），但不得重定向进持久化日志。
+- 证据：截图、`grep` 输出为空。
+
+### T7 · UI 收敛
+
+- 前置：T5 页面；界面文档第 1 节清单。
+- 步骤：按 [interface.md](interface.md) §1 逐行检查：产品名、新会话、插件管理器、自动化任务、更多、工作区标题/新增/切换/重命名/搜索/视图、账号菜单、设置入口、附件/`@`/`/`、右侧布局按钮；另查模型选择器只有 MiMo、工具拒绝文案固定；打开会话列表确认旧会话可重开。
+- 期望：不可见或 disabled；保留项（新会话、工作区只渲染当前一个 Workspace、DSH 历史会话列表与旧会话重开、模型只读、访问模式）正常。
+- 证据：`evidence/t7-ui.md` + 截图。
+
+### T8 · 回归与文档
+
+- 步骤：
+  1. `python3 scripts/check_docs.py`；
+  2. `mvn -B -f core/pom.xml verify`；
+  3. `node --test web/test/*.test.mjs`（插件契约测试）；
+  4. 检查 Host profile 的 `cordis.patch.yml`：没有 `disabled: true` 的 `session-controller` / `workspace-controller`；
+  5. `git status` 无 `target/`、`node_modules/`、日志、token。
+- 期望：全绿；标准 controller 零覆盖；共享面增量按技术设计 §8.1.1 的唯一清单逐项评审：
+  新增端口 `TurnEvent` / `WebTurnStore`；`SessionStore.adopt` / `revive` /
+  `findLatestMossResumable`（改抽象）；`TurnObserver.onEvent`；
+  `WebTurnStore.endedBySessionTurn`；`ToolPermissionStore.grantRole` / `grantTool`；
+  `TenancyService.adoptSession` / `requireAdoptedSession` / `endAdoptedSession` /
+  `ownsSession` / `ownedSessionStatus`；`SessionService.find`、`PrincipalContext`；
+  `core/domain` 未改。
+- 证据：`evidence/t8-regression.txt`。
 
 ## 未覆盖与已知限制
 
-- 跨 Principal、OIDC、公网/TLS、完整历史分页、流式 token：不在本单元（见 PRD「不做」）。
-- 真 DSH 子进程的一轮需要模型 key；CI 用脚本化假进程，真实模型用例本机执行。
-- PG 审计用例在无 Docker 的本机跳过；CI 有 Docker 时补齐。
-- S0 已证明客户端 bundle 可原样复用；T6 仍以同一份 bundle 为准，不引入客户端源码改动。
+- 飞书/CLI 适配器接入同一 Host：下一单元。
+- 多 Principal、OIDC、公网/TLS、App/Mobile 原生：不在本单元。
+- 本机用原生 PG16 执行 Web 审计用例；仅依赖 Testcontainers 的 PG 用例 skipped，CI 有 Docker 时复跑。
+- 子 agent 的 Turn 授权按“继承 root turn”处理；如果 DSH 子 agent 的 turn 生命周期与 root 不一致，T3/T4 需补充实测。
+- Turn 拒绝的 UI 文案取决于 DSH 对 `PreStepDecision.reject` 的呈现，T3 需实测后再定 P4 映射。
 
 ## 结果
 
-2026-12-02，P1/P2 垂直切片（本机 macOS、JDK 25、Node 24、真实 MiMo）执行：
+### T0 · 通过（2026-12-02，P0 基线）
 
-| 用例 | 结果 | 证据 |
-|---|---|---|
-| T1 配置与绑定 | 通过：默认回环、端口 0、非回环拒绝、账号必填 | `MossWebConfigTest`（6 个用例） |
-| T2 Control 身份与错误 | 通过：401、enter 返回 `s_...`、session/new、prompt、409 忙、cancel、health、空 prompt、404 | `MossWebControlTest`（6 个用例，假 DSH） |
-| T3 当前/新建/Turn | 通过：复用同一会话；new 后旧会话 ENDED、新 id 不同；prompt 走 `TurnGateway` | `MossWebControlTest` |
-| T4 session controller 契约 | 由浏览器 e2e 覆盖（无独立 Node 单测）：list/create/prompt/follow/control/modelCatalog 均被真实客户端调用 | [evidence/p1-p2.md](evidence/p1-p2.md) |
-| T5 workspace 投影 | 由浏览器 e2e 覆盖：输入框随 workspace 成员关系解锁，create 后 upsert | 同上 |
-| T6 浏览器 e2e | 通过：启动、真实模型一轮、新建会话、刷新恢复；401 为 DSH 自带页面 | [evidence/e2e-chat.png](evidence/e2e-chat.png) 等 |
-| T7 Tool Guard | 未执行：v9 内存 permission store 为空，guard on 全 deny；allow/deny 执行面沿用 v7 测试 | 待 P3 |
-| T8 错误映射/脱敏 | 部分：回合失败显示稳定文案；401 页面为 DSH 自带；token 已从证据日志脱敏 | [evidence/p1-p2.md](evidence/p1-p2.md) §4 |
-| T9 界面收敛 | 未执行（P4） | — |
-| T10 回归 | `check_docs` 与 Java 测试通过；全量 `mvn verify` 待第 6 关前执行 | — |
+- **环境**：macOS Darwin 25.6.0 arm64；DSH `0.2.3-alpha.3-841f76d`；profile `moss-web-baseline`
+  = `dsh-base` + `dsh-web-app`；模型 `xiaomi/mimo-v2.6-flash`；Host 只绑 `127.0.0.1`。
+- **工作区预注册**：无头浏览器调不起系统目录选择器，P0 在 profile 内放了一个 10 行脚手架插件
+  `plugins/p0-workspace/index.mjs`，启动时调用标准 `workspaceRegistry.create('/tmp/moss-v9-p0-workspace')`。
+  它不是 Moss 插件，也不改 DSH 的会话/Agent/工具逻辑；P1 由 Moss 的 workspace provision 取代。
+- **启动**：`DSH_HOME=~/.config/moss/dsh-poc pnpm dsh --profile moss-web-baseline --no-open
+  --host 127.0.0.1 --port 0`，标准 UI 正常加载，composer 解锁。
+- **会话 id**：`session-fa58a93e-efc9-4e9f-b726-1173e48265c5`、`session-8ddd1dff-ffd9-408f-86bf-f344c757f02c`，
+  符合 DSH 的 `session-...` 格式；落在 `$DSH_HOME/sessions/--private-tmp-moss-v9-p0-workspace--/`。
+- **轮次 1**：提示“读一下 README.md 的第一行，然后原样告诉我”→ `read` 工具调用 → 结果原文 →
+  最终回复 `# P0 workspace`，用时 6 秒。
+- **轮次 2**（推理等级 High）：提示“先想一下 README.md 里可能写了什么，然后读 README.md，告诉我它一共有几行”
+  → `read` 工具调用 → 最终回复“一共 2 行”，用时 15 秒。
+- **投影**：对话页把一轮收进“已完成，用时 N 秒”，展开后依次可见“上下文注入”“思考”（reasoning 正文）、
+  “已读取文件 / `read`”“最终回复”；轨迹页可见 `read` 入参与工具结果原文。思考/工具默认折叠，
+  这是 stock UI 的行为，不是投影缺失。
+- **刷新与会话**：刷新后同一会话历史恢复；新建会话后旧会话保留在侧栏，可重新打开。
+- **证据**：`evidence/t0-baseline.png`（对话）、`evidence/t0-baseline-trajectory.png`（轨迹）、
+  `evidence/t0-baseline-reasoning.png`（展开思考）、`evidence/t0-baseline.txt`（token 已脱敏）。
+- **结论**：stock DSH Host + MiMo 基线成立；没有 Moss 插件介入时，标准 UI 已具备
+  思考/工具/结果/最终回复/历史/多会话能力。P1 可以在这个基线上加 `moss-runtime-plugin`。
 
-已知环境限制：
+### T1 · 通过（2026-12-02，P1 骨架）
 
-- DSH SDK 首次 `npx` 初始化约 2 分 35 秒，默认 60s 超时不够；本机用 `--dsh-init-timeout 240s`。第二次会话一轮 9 秒。
-- PG 审计用例仍因无 Docker 未执行。
-- Node 契约单测依赖 DSH 模块解析器，暂由浏览器 e2e 覆盖。
+- **启动**：`moss web --account owner ...` 装配 Moss → 启动 Control → provision Workspace →
+  安装 `moss-web` profile → 启动 stock Host；Java 进程打印一次 `moss web: http://127.0.0.1:54826/?token=...`。
+- **身份固定**：启动日志 `tenant=t_default principal=p_4d59cfc8b6a3 workspace=ws_p_4d59cfc8b6a3
+  path=/tmp/moss-p1-storage/tenants/t_default/principals/p_4d59cfc8b6a3/workspace`；
+  Control 不接受 Host 自报 Principal（`runtime/ready` 只回显配置的 `cli/owner`）。
+- **Host 健康**：带 service token 请求 Control `/moss/web/health` 得到
+  `{"ok":true,"runtimeReady":true,"runtimeId":"runtime-5a0d6420-...","inFlightTurns":0}`；
+  Host 只监听 `127.0.0.1:54826`（`lsof`）；无 token 打开 Host 返回 401。
+- **插件绑定**：`moss-runtime-plugin` 以 `workspaceRegistry.create` 把 Moss provision 的路径登记进
+  DSH 标准 registry；浏览器打开后工作区直接选中，composer 解锁，无需目录选择器。
+- **标准 Agent 未受影响**：在 P1 工作区放 `README.md`，提示“读一下 README.md” → `read` 工具 →
+  7 秒完成并给出摘要；会话 id 仍为 DSH `session-...`。
+- **关闭**：SIGTERM → 插件上报 `moss runtime stopped id=runtime-5a0d6420-...` → Host 退出 143 →
+  `server closed drained=true remaining=0`。
+- **测试（当时快照）**：`MossWebControlTest` 8 项通过（含 `runtime/ready`、health、缺 id 400）；
+  `node --test web/test/moss-runtime-plugin.test.mjs` 2 项通过（ready/stopped、未配置时 unbound）。
+  当前该测试文件已扩到 14 / 7 项；未配置现在 fail-closed，不再是 unbound。
+- **证据**：`evidence/t1-start.png`、`evidence/t1-start.txt`。
+- **限制**：本次 macOS 验收用 `--file-isolation off`，Host 与网关同 UID，仍用共享
+  `--dsh-home`；per-Principal `.dsh-home`、setpriv/UID 与生产隔离在部署单元验证。
+
+### T2 · 通过（2026-12-02，P2 Session ledger）
+
+- **采纳**：浏览器打开 P2 Host 后，插件上报首个 DSH 会话
+  `session-b73b74fa-c3df-4072-b727-31bb7351e237`；Control 以该 id 落 ledger，
+  scope 为 `principal=p_4231e04d6c0d / workspace=ws_p_4231e04d6c0d / agent=main@p_4231e04d6c0d`，
+  没有生成 Moss `s_...`，也没有预建会话。
+- **刷新**：重载页面恢复同一会话与历史；已采纳的 id 幂等，不产生重复行。
+- **新会话**：点“新会话”得到 `session-682683d1-f67e-4fd9-807e-e74801c469e8`，
+  同样被采纳；旧会话仍保留在 DSH 历史与侧栏。
+- **结束**：Host 收到 SIGTERM 时插件上报 `session/disposed`，两条会话在 ledger 中结束。
+- **重启复活（2026-12-02 修复）**：Host 重启后 DSH resume 的历史会话会再次触发
+  `session/created`，ledger 把同一 DSH 会话从 `ENDED` 幂等拉回 `ACTIVE`；已用
+  Control 直接重采纳验证。
+- **测试（当时快照）**：`MossWebControlTest` 10 项（采纳、幂等授权、dispose 后拒绝、缺参 400）；
+  `node --test` 6 项（采纳/结束上报、root session 归并、fail-closed）。当前为 14 / 11 项。
+- **证据**：`evidence/t2-ledger.png`、`evidence/t2-t3-session.txt`。
+
+### T3 · 通过（2026-12-02，P2 Turn 授权）
+
+- **允许**：第一轮 pre-step 授权返回 `t_...`，模型执行 `read` 并完成，Control 记录
+  `turn ended ... status=completed`。
+- **幂等**：同一 `(session, turn)` 重复请求返回同一 `turnId`（`MossWebControlTest`）；
+  插件按 `agent/pre-step` 的每个 root step 调用，Control 用 `(sessionId, dshTurn)` 收敛。
+- **拒绝**：对已 dispose 的会话再发消息，授权返回 `allow:false/E_SESSION_ENDED`，
+  插件返回 `{kind:'reject'}`；Control 记录 `turn ended ... status=blocked`，模型未执行。
+- **拒绝审计（2026-12-02 补）**：第一轮自动化 UAT 发现拒绝轮只在日志里有 `blocked`，
+  PG `web_turns` 没有对应行；已修 `turnAuthorize` 的拒绝路径，先生成 turnId 并写
+  `DENIED`，`turn/ended` 再收口为 `BLOCKED`。复跑后该会话出现
+  `dsh_turn=2, status=BLOCKED`，见 `evidence/uat-auto-verify.txt`。
+- **fail-closed**：Control 不可达/500 时插件拒绝 step（Node 测试）。
+- **UI**：拒绝后对话里只有一条空的“已完成，用时 1 秒”，没有稳定错误文案；
+  P4 映射 reason（见 `technical-design.md` §12）。
+- **证据**：`evidence/t3-deny.png`、`evidence/t2-t3-session.txt`。
+
+### T4（guard on）· 通过（2026-12-02，P3 Tool Guard + PG 审计）；guard off 待验（T4b）
+
+- **环境**：本地 PG16（`127.0.0.1:55432/moss`），Flyway 已到 V5；guard on；
+  `--web-tool-guard-allow read,glob,grep`；单 Principal。
+- **允许**：模型调用 `read` → Control `tool authorize decision=ALLOW` →
+  `tool dispatched` → 工具执行；`tool_authorizations` 写 ALLOW，
+  `tool_dispatches` 写一条。
+- **拒绝**：模型调用 `bash` → Control `decision=DENY reason=E_TOOL_NOT_GRANTED`；
+  工具体未执行（无 dispatch 行）；UI 显示模型转述的稳定原因。
+- **子 session**：tool guard 沿 `session.header.parentSession` 归到 root，`toolCallId`
+  用 `actorSessionId:callId`，不与 root 撞；runtime 插件对子 session 不采纳、不单独
+  授权、不上报 turn/end。**未在真实 DSH 子 agent 上实测**，只有 Node 契约测试与代码
+  修复；真实子 agent 证据留待 P4/T4 补。
+- **Turn 审计**：`web_turns` 两轮均为 `COMPLETED`，有 authorized/ended 时间；
+  `(session_id, dsh_turn)` 唯一。
+- **PG 多会话**：两条 DSH 会话均为 `ACTIVE`（`source='DSH'`）；
+  `sessions_one_open_moss` 只约束 Moss 自建会话；旧 V1 的唯一索引已由 V5 放宽。
+- **测试**：`MossWebControlTest` 14 项（含 tool allow/deny/dispatch、audit、
+  scope 隔离、会话复活）；`node --test web/test/*.test.mjs` 11 项（runtime 8 + tool guard 3）。
+- **证据**：`evidence/t4-tool-guard.png`、`evidence/t4-tool-guard.txt`
+  （含 `sessions` / `web_turns` / `tool_authorizations` / `tool_dispatches` 查询结果）。
+- **限制**：审批（ask）未启用；`--web-tool-guard-allow` 只授 READ 风险；权限管理
+  仍是运维/UAT 入口，不是产品化角色管理。guard off 对照**未执行**，单列为 T4b
+  待验（只有 `moss-tool-guard.test.mjs` 证明插件 inert）；A6 当前只对 guard on
+  部分签收，不宣称 guard off 的 PG 无审计行。
+
+### T4 · 自动化 UAT（2026-12-02）
+
+- **顺序**：无头 Chrome 打开 Host → 新会话「你好」→ 新会话 `read README.md` →
+  同会话 `bash pwd` → 新会话 `read README.md`；随后停用当前会话再发一条。
+- **结果**：问候完成；`read` 授权 ALLOW 并 dispatch；`bash` 返回
+  `E_TOOL_NOT_GRANTED` 且无 dispatch；新会话仍可读；停用会话后的那一轮被拒绝，
+  PG `web_turns` 记为 `BLOCKED`。
+- **边界**：无 token 打开 Host 返回 401；Control health `runtimeReady=true`；
+  刷新恢复同一会话历史。
+- **测试**：`mvn -B -f core/pom.xml verify` Tests run 243（含 skipped 24）；
+  `node --test web/test/*.test.mjs` 11 项通过。
+- **修复后复跑**：循环审计修复后重启 UAT，新会话一轮完成，`read` 类工具可用、
+  越界路径被 `E_PATH_ESCAPE` 拒绝、未授权工具 `E_TOOL_NOT_GRANTED`；PG `web_turns`
+  正常落行；DeepSeek provider 不再出现在 Host 日志/模型目录。
+- **第 2 轮修复后复跑（21:08，最新 classes）**：`runtimeReady=true`；无 token 401；
+  DSH 注册表与界面侧栏都只有 1 个 Workspace；4 条历史会话可重开；新会话
+  「你好」完成，`read README.md` ALLOW+dispatch，`bash pwd` DENY 且未执行；
+  PG `web_turns` / `tool_authorizations` / `sessions` 均落行；界面模型只有 MiMo。
+- **证据**：`evidence/uat-auto-read.png`、`evidence/uat-auto-deny.png`、
+  `evidence/uat-auto-blocked.png`、`evidence/uat-postfix.png`、
+  `evidence/uat-live-workspace.png`、`evidence/uat-live-history.png`、
+  `evidence/uat-live-hello.png`、`evidence/uat-live-read.png`、
+  `evidence/uat-live-deny.png`、`evidence/uat-auto-verify.txt`
+  （含 `sessions` / `web_turns` / `tool_authorizations` / `tool_dispatches` 查询结果）。
+
+### T5–T8
+
+待 P4 起逐项填写。

@@ -1,0 +1,393 @@
+<title>Moss Agent Runtime 架构</title>
+<style>
+  :root {
+    --bg: #f4f6f7;
+    --surface: #ffffff;
+    --surface-2: #eef2f4;
+    --ink: #16212a;
+    --muted: #5b6a76;
+    --line: #d4dce1;
+    --dsh: #b45309;
+    --dsh-fill: #fff4e5;
+    --dsh-line: #e4b077;
+    --moss: #0f766e;
+    --moss-fill: #e9fbf7;
+    --moss-line: #6cc9bd;
+    --client: #475569;
+    --client-fill: #eef2f6;
+    --client-line: #b7c3ce;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0f151a;
+      --surface: #161f26;
+      --surface-2: #1b262e;
+      --ink: #e7eef3;
+      --muted: #9babb7;
+      --line: #2b3943;
+      --dsh: #f0a35e;
+      --dsh-fill: #2a2118;
+      --dsh-line: #8a5a2c;
+      --moss: #5eead4;
+      --moss-fill: #122c2a;
+      --moss-line: #2f6f68;
+      --client: #aab8c4;
+      --client-fill: #1a242c;
+      --client-line: #3a4a56;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f151a;
+    --surface: #161f26;
+    --surface-2: #1b262e;
+    --ink: #e7eef3;
+    --muted: #9babb7;
+    --line: #2b3943;
+    --dsh: #f0a35e;
+    --dsh-fill: #2a2118;
+    --dsh-line: #8a5a2c;
+    --moss: #5eead4;
+    --moss-fill: #122c2a;
+    --moss-line: #2f6f68;
+    --client: #aab8c4;
+    --client-fill: #1a242c;
+    --client-line: #3a4a56;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    line-height: 1.6;
+  }
+  .page {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 48px 24px 72px;
+  }
+  .eyebrow {
+    color: var(--moss);
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 10px 0 8px;
+    font-size: clamp(30px, 4vw, 44px);
+    line-height: 1.1;
+    letter-spacing: -.02em;
+    text-wrap: balance;
+  }
+  .lead {
+    max-width: 65ch;
+    margin: 0;
+    color: var(--muted);
+    font-size: 16px;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin: 26px 0 10px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch {
+    width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--line);
+    display: inline-block;
+  }
+  .swatch.dsh { background: var(--dsh-fill); border-color: var(--dsh-line); }
+  .swatch.moss { background: var(--moss-fill); border-color: var(--moss-line); }
+  .swatch.client { background: var(--client-fill); border-color: var(--client-line); }
+  figure {
+    margin: 24px 0 0;
+    padding: 18px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  .figure-scroll { overflow-x: auto; }
+  svg { display: block; width: 100%; min-width: 900px; height: auto; }
+  figcaption {
+    margin-top: 12px;
+    color: var(--muted);
+    font-size: 13px;
+    max-width: 80ch;
+  }
+  .box-title { fill: var(--ink); font-family: var(--sans); font-size: 13px; font-weight: 600; }
+  .box-sub { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+  .group-title { fill: var(--ink); font-family: var(--sans); font-size: 15px; font-weight: 600; }
+  .arrow { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+  .arrow-moss { fill: none; stroke: var(--moss-line); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .arrow-dsh { fill: none; stroke: var(--dsh-line); stroke-width: 1.5; }
+  .arrow-label { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+  .divider { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 4; }
+  .dsh-box { fill: var(--dsh-fill); stroke: var(--dsh-line); stroke-width: 1.2; }
+  .moss-box { fill: var(--moss-fill); stroke: var(--moss-line); stroke-width: 1.2; }
+  .client-box { fill: var(--client-fill); stroke: var(--client-line); stroke-width: 1.2; }
+  .neutral-box { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 26px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 18px;
+  }
+  .card h2 {
+    margin: 0 0 8px;
+    font-size: 15px;
+    letter-spacing: -.01em;
+  }
+  .card p { margin: 0; color: var(--muted); font-size: 13.5px; }
+  .decisions {
+    margin-top: 22px;
+    padding: 22px 24px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--moss);
+    border-radius: 10px;
+  }
+  .decisions h2 { margin: 0 0 12px; font-size: 18px; }
+  ol { margin: 0; padding-left: 22px; color: var(--muted); font-size: 14px; }
+  li { margin: 7px 0; }
+  li strong { color: var(--ink); font-weight: 600; }
+  .foot {
+    margin-top: 30px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11.5px;
+  }
+  @media (max-width: 860px) {
+    .cards { grid-template-columns: 1fr; }
+    .page { padding: 32px 16px 56px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { scroll-behavior: auto !important; }
+  }
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+
+<main class="page">
+  <div class="eyebrow">v9 Web 入口 · 技术设计 v2.5 · 2026-12-02</div>
+  <h1>Moss Agent Runtime 架构</h1>
+  <p class="lead">每个 Principal 一个 Agent Runtime（DSH Host）。Web / App / Mobile 与飞书 / CLI 都是它的客户端，统一走 DSH 标准 Remote 协议；Moss 以 Host 内插件的形式做身份、Turn 授权、工具治理与审计，不再替换会话协议。</p>
+
+  <div class="legend">
+    <span><i class="swatch dsh"></i>DSH 标准能力</span>
+    <span><i class="swatch moss"></i>Moss 新增 / 策略</span>
+    <span><i class="swatch client"></i>客户端 / 渠道适配器</span>
+  </div>
+
+  <figure>
+    <div class="figure-scroll">
+      <svg viewBox="0 0 1160 740" role="img" aria-label="统一架构：每个 Principal 一个 DSH Host（Agent Runtime）；Web、App、Mobile 与飞书、CLI 都是它的客户端；Host 内含标准 session-controller、Agent、moss-runtime-plugin 与 moss-tool-guard；插件通过回环 HTTP 调用 Java 的 Moss Control 做 Turn 授权、Session 登记与工具审计。">
+        <defs>
+          <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/>
+          </marker>
+          <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--moss-line)"/>
+          </marker>
+          <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--dsh-line)"/>
+          </marker>
+        </defs>
+
+        <!-- clients -->
+        <rect class="client-box" x="24" y="62" width="250" height="156" rx="10"/>
+        <text class="group-title" x="44" y="92">UI 客户端</text>
+        <text class="box-sub" x="44" y="112">Web · App · Mobile</text>
+        <rect class="neutral-box" x="44" y="124" width="52" height="24" rx="5"/>
+        <text class="box-sub" x="58" y="140">Web</text>
+        <rect class="neutral-box" x="104" y="124" width="48" height="24" rx="5"/>
+        <text class="box-sub" x="117" y="140">App</text>
+        <rect class="neutral-box" x="160" y="124" width="62" height="24" rx="5"/>
+        <text class="box-sub" x="170" y="140">Mobile</text>
+        <text class="box-sub" x="44" y="174">DSH Remote · 标准协议</text>
+        <text class="box-sub" x="44" y="190">多端共享 owner Peer</text>
+
+        <rect class="client-box" x="24" y="286" width="250" height="180" rx="10"/>
+        <text class="group-title" x="44" y="316">服务端渠道</text>
+        <text class="box-sub" x="44" y="336">Feishu · CLI</text>
+        <rect class="neutral-box" x="44" y="348" width="66" height="24" rx="5"/>
+        <text class="box-sub" x="55" y="364">Feishu</text>
+        <rect class="neutral-box" x="118" y="348" width="48" height="24" rx="5"/>
+        <text class="box-sub" x="131" y="364">CLI</text>
+        <text class="box-sub" x="44" y="398">渠道适配器：只收发</text>
+        <text class="box-sub" x="44" y="414">不跑 Agent，不持有 session</text>
+        <text class="box-sub" x="44" y="430">通过同一个 Runtime 提交 prompt</text>
+
+        <text class="arrow-label" x="24" y="508">所有客户端都连同一个 per-Principal Host</text>
+
+        <!-- client -> host -->
+        <line class="arrow" x1="274" y1="140" x2="330" y2="140" marker-end="url(#arrow-muted)"/>
+        <text class="arrow-label" x="304" y="130" text-anchor="middle">Remote</text>
+        <text class="arrow-label" x="304" y="161" text-anchor="middle">标准协议</text>
+        <line class="arrow" x1="274" y1="376" x2="330" y2="376" marker-end="url(#arrow-muted)"/>
+        <text class="arrow-label" x="304" y="366" text-anchor="middle">channel</text>
+        <text class="arrow-label" x="304" y="397" text-anchor="middle">同一 Host</text>
+
+        <!-- DSH Host -->
+        <rect class="dsh-box" x="340" y="40" width="450" height="600" rx="12"/>
+        <text class="group-title" x="360" y="70">Principal Agent Runtime（DSH Host）</text>
+        <text class="box-sub" x="360" y="90">每个 Principal 一个 · 标准 web 组合：dsh-base + dsh-web-app</text>
+
+        <rect class="neutral-box" x="360" y="108" width="200" height="62" rx="8"/>
+        <text class="box-title" x="374" y="130">session-controller</text>
+        <text class="box-sub" x="374" y="148">workspace · history · state</text>
+
+        <rect class="neutral-box" x="578" y="108" width="192" height="62" rx="8"/>
+        <text class="box-title" x="592" y="130">Agent</text>
+        <text class="box-sub" x="592" y="148">session log · tools</text>
+
+        <rect class="moss-box" x="360" y="194" width="410" height="72" rx="8"/>
+        <text class="box-title" x="374" y="216">moss-runtime-plugin</text>
+        <text class="box-sub" x="374" y="234">agent/pre-step · session/created · turn/end</text>
+        <text class="box-sub" x="374" y="250">Turn 授权 · 生命周期上报 · 审计</text>
+
+        <rect class="moss-box" x="360" y="284" width="410" height="62" rx="8"/>
+        <text class="box-title" x="374" y="306">moss-tool-guard</text>
+        <text class="box-sub" x="374" y="324">tools/execute · allow / deny / audit</text>
+
+        <rect class="neutral-box" x="360" y="366" width="410" height="52" rx="8"/>
+        <text class="box-title" x="374" y="388">MiMo / provider</text>
+        <text class="box-sub" x="374" y="405">模型调用由 Runtime 发起</text>
+
+        <rect class="neutral-box" x="360" y="436" width="410" height="52" rx="8"/>
+        <text class="box-title" x="374" y="458">Workspace（部署目标：Principal UID）</text>
+        <text class="box-sub" x="374" y="475">v9 用网关 UID + 路径策略；隔离由部署单元补齐</text>
+
+        <text class="box-sub" x="360" y="518">标准 controller 负责浏览器协议</text>
+        <text class="box-sub" x="360" y="534">工具、思考、步骤原生投影</text>
+        <text class="box-sub" x="360" y="550">不替换 controller，不重写 seq/cursor/rpcId</text>
+        <text class="box-sub" x="360" y="566">1 Principal ↔ 1 Runtime</text>
+
+        <!-- host -> control -->
+        <line class="arrow-moss" x1="770" y1="230" x2="836" y2="268" marker-end="url(#arrow-teal)"/>
+        <text class="arrow-label" x="803" y="216" text-anchor="middle">turn</text>
+        <line class="arrow-moss" x1="770" y1="315" x2="836" y2="350" marker-end="url(#arrow-teal)"/>
+        <text class="arrow-label" x="803" y="301" text-anchor="middle">tool</text>
+        <line class="arrow" x1="770" y1="139" x2="836" y2="190" marker-end="url(#arrow-muted)"/>
+        <text class="arrow-label" x="803" y="124" text-anchor="middle">登记</text>
+
+        <!-- Moss Control -->
+        <rect class="moss-box" x="840" y="40" width="296" height="600" rx="12"/>
+        <text class="group-title" x="860" y="70">Moss Control（Java）</text>
+        <text class="box-sub" x="860" y="90">回环 HTTP · service token</text>
+
+        <rect class="neutral-box" x="860" y="108" width="256" height="52" rx="8"/>
+        <text class="box-title" x="874" y="130">Tenancy / Workspace / Agent</text>
+        <text class="box-sub" x="874" y="148">启动时固定 Principal</text>
+
+        <rect class="neutral-box" x="860" y="172" width="256" height="62" rx="8"/>
+        <text class="box-title" x="874" y="194">Session ledger</text>
+        <text class="box-sub" x="874" y="212">采纳 Runtime session id</text>
+
+        <rect class="neutral-box" x="860" y="246" width="256" height="62" rx="8"/>
+        <text class="box-title" x="874" y="268">Turn 授权 / 审计</text>
+        <text class="box-sub" x="874" y="286">Moss t_... · 幂等 (session, turn)</text>
+
+        <rect class="neutral-box" x="860" y="320" width="256" height="62" rx="8"/>
+        <text class="box-title" x="874" y="342">Tool Guard / 审计</text>
+        <text class="box-sub" x="874" y="360">allow/deny 语义不变；token 按 Principal（ADR 0008）</text>
+
+        <rect class="neutral-box" x="860" y="394" width="256" height="44" rx="8"/>
+        <text class="box-title" x="874" y="416">health / lifecycle</text>
+
+        <text class="box-sub" x="860" y="474">策略 / 审计，不执行 Turn</text>
+        <text class="box-sub" x="860" y="490">所有渠道共用同一套授权</text>
+        <text class="box-sub" x="860" y="506">会话 / 工具 / 审计一个事实源</text>
+
+        <!-- thesis -->
+        <line class="divider" x1="24" y1="652" x2="1136" y2="652"/>
+        <text class="group-title" x="24" y="684">一个 Principal ↔ 一个 Agent Runtime；UI 与渠道都是客户端。</text>
+        <text class="arrow-label" x="24" y="706">v9 先接 Web；飞书 / CLI 适配器随后接入同一个 Host，不再保留独立的执行链。</text>
+      </svg>
+    </div>
+    <figcaption>统一架构：所有渠道进入同一个 per-Principal Host；标准 session-controller 负责浏览器协议与事件投影，Moss 插件在 Host 内做授权与审计。飞书 / CLI 是渠道适配器，不是第二套 Runtime。</figcaption>
+  </figure>
+
+  <figure>
+    <div class="figure-scroll">
+      <svg viewBox="0 0 1160 330" role="img" aria-label="v1 与 v2 的接缝对比：v1 把 Web Host 和 Agent 拆成两个 DSH 进程并替换 session-controller，导致协议重写；v2 把标准 controller 与 Agent 放回同一个 Host，所有渠道都成为它的客户端。">
+        <text class="arrow-label" x="24" y="30">v1（已废弃）</text>
+        <rect class="client-box" x="24" y="48" width="150" height="58" rx="8"/>
+        <text class="box-title" x="40" y="72">浏览器</text>
+        <line class="arrow" x1="174" y1="77" x2="236" y2="77" marker-end="url(#arrow-muted)"/>
+        <rect class="dsh-box" x="240" y="48" width="230" height="58" rx="8"/>
+        <text class="box-title" x="256" y="72">Web Host（替换 controller）</text>
+        <line class="arrow" x1="470" y1="77" x2="532" y2="77" marker-end="url(#arrow-muted)"/>
+        <rect class="moss-box" x="536" y="48" width="180" height="58" rx="8"/>
+        <text class="box-title" x="552" y="72">Java Control</text>
+        <line class="arrow" x1="716" y1="77" x2="778" y2="77" marker-end="url(#arrow-muted)"/>
+        <rect class="dsh-box" x="782" y="48" width="220" height="58" rx="8"/>
+        <text class="box-title" x="798" y="72">SDK Agent（另一个进程）</text>
+        <text class="arrow-label" x="1020" y="72">两个 DSH 进程</text>
+        <text class="arrow-label" x="1020" y="88">协议重写</text>
+
+        <line class="divider" x1="24" y1="150" x2="1136" y2="150"/>
+
+        <text class="arrow-label" x="24" y="186">v2（本方案）</text>
+        <rect class="client-box" x="24" y="204" width="150" height="58" rx="8"/>
+        <text class="box-title" x="40" y="228">Web / 飞书 / CLI</text>
+        <line class="arrow" x1="174" y1="233" x2="236" y2="233" marker-end="url(#arrow-muted)"/>
+        <rect class="dsh-box" x="240" y="204" width="400" height="58" rx="8"/>
+        <text class="box-title" x="256" y="228">DSH Host（标准 controller + Agent + 插件）</text>
+        <line class="arrow-moss" x1="640" y1="233" x2="740" y2="233" marker-end="url(#arrow-teal)"/>
+        <rect class="moss-box" x="744" y="204" width="230" height="58" rx="8"/>
+        <text class="box-title" x="760" y="228">Moss Control（策略 / 审计）</text>
+        <text class="arrow-label" x="990" y="228">一个 DSH 进程</text>
+        <text class="arrow-label" x="990" y="244">标准协议</text>
+      </svg>
+    </div>
+    <figcaption>差别不在 Principal 数量，而在接缝：v1 在传输层替换 DSH，v2 把标准协议留在 Host，所有渠道统一为客户端。</figcaption>
+  </figure>
+
+  <section class="cards" aria-label="职责边界">
+    <div class="card">
+      <h2>DSH Host 负责</h2>
+      <p>会话协议、事件投影、历史分页、模型调用、工具执行、多客户端连接。标准 <code>session-controller</code> 与 <code>workspace-controller</code> 原样保留。</p>
+    </div>
+    <div class="card">
+      <h2>Moss 负责</h2>
+      <p>启动时固定 Principal；<code>agent/pre-step</code> 做 Turn 授权；<code>tools/execute</code> 做工具治理；<code>session/created</code> 登记 Session；审计与用量落到 Java。</p>
+    </div>
+    <div class="card">
+      <h2>不再做</h2>
+      <p>不替换 controller，不重写 <code>seq</code>/<code>cursor</code>/<code>rpcId</code>，不把 Web 的 Turn 拉回 Java，也不为每个渠道造一套 Agent Runtime。</p>
+    </div>
+  </section>
+
+  <section class="decisions" style="border-left-color: var(--dsh);">
+    <h2>分阶段接入</h2>
+    <p class="lead" style="margin-top: 0;">目标架构是统一的；本单元先把 Web 接到 Host。飞书 / CLI 适配器随后接入同一个 Host，之后不再保留独立的 per-session SDK 执行链。<code>TurnGateway</code> 退化为渠道入口 / 路由，不再是执行器。</p>
+  </section>
+
+  <section class="decisions">
+    <h2>已定案（2026-12-02）</h2>
+    <ol>
+      <li><strong>Turn 所有权</strong>：Web 由 DSH 执行、Moss 授权/审计；见 <code>ADR 0008</code>。</li>
+      <li><strong>Session id</strong>：采纳 DSH 的 <code>session-...</code>；PRD 已同步，Moss 不生成 <code>s_...</code>。</li>
+      <li><strong>多端语义</strong>：同一个 Host 的客户端共享 DSH 会话；本期只做 Web。</li>
+      <li><strong>旧会话</strong>：新建会话保留 DSH 历史；Host 重启后 ledger 幂等复活。</li>
+      <li><strong>v1 代码</strong>：替换 controller 与 Control 端点另开清理单元；v9 只标废弃。</li>
+      <li><strong>渠道接入节奏</strong>：v9 先接 Web，飞书 / CLI 随后接入同一 Host。</li>
+    </ol>
+  </section>
+
+  <p class="foot">文档：docs/versions/v9-moss-web-entry/technical-design.md · 只读验证：2026-12-02 · DSH 0.2.3-alpha.3</p>
+</main>
