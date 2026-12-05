@@ -1,0 +1,85 @@
+server:
+  port: ${MOSS_PORTAL_PORT:8080}
+  forward-headers-strategy: framework
+  compression:
+    enabled: false
+  error:
+    whitelabel:
+      enabled: false
+  servlet:
+    session:
+      timeout: ${MOSS_PORTAL_SESSION_IDLE:24h}
+      cookie:
+        name: MOSS_SESSION
+        http-only: true
+        same-site: lax
+        secure: ${MOSS_PORTAL_COOKIE_SECURE:false}
+
+spring:
+  main:
+    web-application-type: servlet
+  threads:
+    virtual:
+      enabled: true
+  security:
+    oauth2:
+      client:
+        registration:
+          grandtheory:
+            provider: grandtheory
+            client-id: ${MOSS_OIDC_CLIENT_ID:moss-web}
+            client-secret: ${MOSS_OIDC_CLIENT_SECRET:}
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: authorization_code
+            redirect-uri: ${MOSS_OIDC_REDIRECT_URI:http://localhost:8080/login/oauth2/code/grandtheory}
+            scope: openid,profile
+        provider:
+          grandtheory:
+            issuer-uri: ${MOSS_OIDC_ISSUER:https://id.staging.skillmasterai.com}
+
+moss:
+  portal:
+    tenant-id: ${MOSS_TENANT_ID:t_default}
+    tenant-name: ${MOSS_TENANT_NAME:Default}
+    allowed-sub: ${MOSS_PORTAL_ALLOWED_SUB:}
+    required-role: ${MOSS_PORTAL_REQUIRED_ROLE:moss}
+    audience: ${MOSS_PORTAL_AUDIENCE:moss}
+    base-url: ${MOSS_PORTAL_BASE_URL:http://localhost:8080}
+    session-absolute: ${MOSS_PORTAL_SESSION_ABSOLUTE:7d}
+    host:
+      profile: ${MOSS_PORTAL_HOST_PROFILE:moss-web}
+      command: ${MOSS_PORTAL_HOST_COMMAND:dsh}
+      cwd: ${MOSS_PORTAL_HOST_CWD:${user.dir}}
+      root: ${MOSS_PORTAL_HOST_ROOT:${user.dir}}
+      module-root: ${MOSS_PORTAL_WEB_ROOT:${user.dir}}
+      bind: ${MOSS_PORTAL_HOST_BIND:127.0.0.1}
+      port: ${MOSS_PORTAL_HOST_PORT:0}
+      idle: ${MOSS_PORTAL_HOST_IDLE:30m}
+      reap-interval: ${MOSS_PORTAL_HOST_REAP:1m}
+      start-timeout: ${MOSS_PORTAL_HOST_TIMEOUT:240s}
+      tool-guard-allow: ${MOSS_PORTAL_TOOL_GUARD_ALLOW:read,glob,grep}
+      max-active: ${MOSS_PORTAL_HOST_MAX_ACTIVE:5}
+      max-starting: ${MOSS_PORTAL_HOST_MAX_STARTING:2}
+    storage:
+      root: ${MOSS_PORTAL_STORAGE_ROOT:${user.home}/.moss/portal}
+      file-isolation: ${MOSS_PORTAL_FILE_ISOLATION:required}
+    dsh:
+      version: ${MOSS_DSH_VERSION:0.2.3-alpha.3}
+      profile: ${MOSS_DSH_PROFILE:moss-poc}
+      provider: ${MOSS_PROVIDER:xiaomi}
+      model: ${MOSS_MODEL:mimo-v2.6-flash}
+      base-home: ${MOSS_DSH_HOME:${user.home}/.config/moss/dsh-uat}
+      api-key-env: ${MOSS_API_KEY_ENV:XIAOMI_API_KEY}
+      request-timeout: ${MOSS_DSH_INIT_TIMEOUT:60s}
+      shutdown-grace: ${MOSS_DSH_SHUTDOWN_TIMEOUT:10s}
+      command: ${MOSS_DSH_COMMAND:}
+    db:
+      url: ${MOSS_DB_URL:}
+      user: ${MOSS_DB_USER:}
+      password: ${MOSS_DB_PASSWORD:}
+      pool-size: ${MOSS_DB_POOL_SIZE:10}
+    tool-guard:
+      enabled: ${MOSS_PORTAL_TOOL_GUARD:off}
+      approvals-enabled: false
+      approval-timeout: 5m
+      tenant-approver: ${MOSS_PORTAL_TOOL_GUARD_APPROVER:}

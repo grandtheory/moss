@@ -1,0 +1,177 @@
+package io.github.grandtheory.moss.portal.config;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+import io.github.grandtheory.moss.adapter.dsh.DshSettings;
+import io.github.grandtheory.moss.adapter.postgres.PostgresSettings;
+import io.github.grandtheory.moss.harness.MossConfig;
+import io.github.grandtheory.moss.harness.ToolGuardSettings;
+
+/** {@code moss.portal.*} 配置；OIDC client 配置由 Spring Security 自己绑定。 */
+@ConfigurationProperties(prefix = "moss.portal")
+public record MossPortalProperties(
+        @DefaultValue("t_default") String tenantId,
+        @DefaultValue("Default") String tenantName,
+        String allowedSub,
+        @DefaultValue("moss") String requiredRole,
+        @DefaultValue("moss") String audience,
+        @DefaultValue("http://localhost:8080") String baseUrl,
+        @DefaultValue("7d") Duration sessionAbsolute,
+        @DefaultValue Host host,
+        @DefaultValue Storage storage,
+        @DefaultValue Dsh dsh,
+        @DefaultValue Db db,
+        @DefaultValue ToolGuard toolGuard) {
+
+    public MossPortalProperties {
+        host = host == null
+                ? new Host(null, null, null, null, null, null, 0, null, null, null, null, 5, 2)
+                : host;
+        storage = storage == null ? new Storage(null, null) : storage;
+        dsh = dsh == null ? new Dsh(null, null, null, null, null, null, null, null, null) : dsh;
+        db = db == null ? new Db(null, null, null, 10) : db;
+        toolGuard = toolGuard == null
+                ? new ToolGuard(false, false, null, null) : toolGuard;
+    }
+
+    public String requireAllowedSub() {
+        if (allowedSub == null || allowedSub.isBlank()) {
+            throw new IllegalStateException(
+                    "moss.portal.allowed-sub 必填：M1 只允许一个测试 Principal");
+        }
+        return allowedSub;
+    }
+
+    public MossConfig toMossConfig() {
+        boolean enforceIsolation = switch (storage.fileIsolation()) {
+            case "required" -> true;
+            case "off" -> false;
+            default -> throw new IllegalStateException(
+                    "moss.portal.storage.file-isolation 只能是 required 或 off: "
+                            + storage.fileIsolation());
+        };
+        DshSettings dshSettings = new DshSettings(
+                dsh.version(), dsh.profile(), dsh.provider(), dsh.model(),
+                dsh.baseHome(), dsh.apiKeyEnv(), dsh.requestTimeout(),
+                dsh.shutdownGrace(), dsh.command());
+        PostgresSettings database = database();
+        ToolGuardSettings guard = new ToolGuardSettings(
+                toolGuard.enabled(), toolGuard.approvalsEnabled(),
+                toolGuard.approvalTimeout(), toolGuard.tenantApprover());
+        return new MossConfig(
+                tenantId, tenantName, "grandtheory", null, null,
+                storage.root(), enforceIsolation, dshSettings, database,
+                host.idle(), host.reapInterval(), Duration.ofSeconds(10),
+                Duration.ofSeconds(30), guard);
+    }
+
+    private PostgresSettings database() {
+        boolean any = notBlank(db.url()) || notBlank(db.user()) || notBlank(db.password());
+        if (!any) {
+            return null;
+        }
+        if (!notBlank(db.url()) || !notBlank(db.user()) || db.password() == null) {
+            throw new IllegalStateException(
+                    "数据库配置不完整：url / user / password 必须同时提供");
+        }
+        return new PostgresSettings(
+                db.url(), db.user(), db.password(), db.poolSize());
+    }
+
+    private static boolean notBlank(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    public record Host(
+            @DefaultValue("moss-web") String profile,
+            List<String> command,
+            Path cwd,
+            Path root,
+            Path moduleRoot,
+            @DefaultValue("127.0.0.1") String bind,
+            @DefaultValue("0") int port,
+            @DefaultValue("30m") Duration idle,
+            @DefaultValue("1m") Duration reapInterval,
+            @DefaultValue("240s") Duration startTimeout,
+            List<String> toolGuardAllow,
+            @DefaultValue("5") int maxActive,
+            @DefaultValue("2") int maxStarting) {
+
+        public Host {
+            profile = profile == null || profile.isBlank() ? "moss-web" : profile;
+            command = command == null || command.isEmpty() ? List.of("dsh") : List.copyOf(command);
+            Path cwdDefault = Path.of("").toAbsolutePath().normalize();
+            cwd = cwd == null ? cwdDefault : cwd.toAbsolutePath().normalize();
+            root = root == null ? cwdDefault : root.toAbsolutePath().normalize();
+            moduleRoot = moduleRoot == null ? cwdDefault : moduleRoot.toAbsolutePath().normalize();
+            bind = bind == null || bind.isBlank() ? "127.0.0.1" : bind;
+            idle = idle == null ? Duration.ofMinutes(30) : idle;
+            reapInterval = reapInterval == null ? Duration.ofMinutes(1) : reapInterval;
+            startTimeout = startTimeout == null ? Duration.ofSeconds(240) : startTimeout;
+            toolGuardAllow = toolGuardAllow == null ? List.of() : List.copyOf(toolGuardAllow);
+            if (maxActive < 1 || maxStarting < 1) {
+                throw new IllegalArgumentException("host.max-active / max-starting 必须大于 0");
+            }
+        }
+    }
+
+    public record Storage(
+            @DefaultValue("${user.home}/.moss/portal") Path root,
+            @DefaultValue("required") String fileIsolation) {
+
+        public Storage {
+            Path fallback = Path.of(System.getProperty("user.home"), ".moss", "portal");
+            root = root == null ? fallback : root.toAbsolutePath().normalize();
+            fileIsolation = fileIsolation == null || fileIsolation.isBlank()
+                    ? "required" : fileIsolation;
+        }
+    }
+
+    public record Dsh(
+            @DefaultValue("0.2.3-alpha.3") String version,
+            @DefaultValue("moss-poc") String profile,
+            @DefaultValue("xiaomi") String provider,
+            @DefaultValue("mimo-v2.6-flash") String model,
+            @DefaultValue("${user.home}/.config/moss/dsh-uat") Path baseHome,
+            @DefaultValue("XIAOMI_API_KEY") String apiKeyEnv,
+            @DefaultValue("60s") Duration requestTimeout,
+            @DefaultValue("10s") Duration shutdownGrace,
+            List<String> command) {
+
+        public Dsh {
+            version = version == null || version.isBlank() ? "0.2.3-alpha.3" : version;
+            profile = profile == null || profile.isBlank() ? "moss-poc" : profile;
+            provider = provider == null || provider.isBlank() ? "xiaomi" : provider;
+            model = model == null || model.isBlank() ? "mimo-v2.6-flash" : model;
+            Path fallback = Path.of(System.getProperty("user.home"), ".config", "moss", "dsh-uat");
+            baseHome = baseHome == null ? fallback : baseHome.toAbsolutePath().normalize();
+            apiKeyEnv = apiKeyEnv == null || apiKeyEnv.isBlank() ? "XIAOMI_API_KEY" : apiKeyEnv;
+            requestTimeout = requestTimeout == null ? Duration.ofSeconds(60) : requestTimeout;
+            shutdownGrace = shutdownGrace == null ? Duration.ofSeconds(10) : shutdownGrace;
+            command = command == null ? List.of() : List.copyOf(command);
+        }
+    }
+
+    public record Db(
+            String url,
+            String user,
+            String password,
+            @DefaultValue("10") int poolSize) {
+    }
+
+    public record ToolGuard(
+            @DefaultValue("off") boolean enabled,
+            @DefaultValue("false") boolean approvalsEnabled,
+            @DefaultValue("5m") Duration approvalTimeout,
+            String tenantApprover) {
+
+        public ToolGuard {
+            approvalTimeout = approvalTimeout == null ? Duration.ofMinutes(5) : approvalTimeout;
+        }
+    }
+}

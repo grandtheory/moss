@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{portal/fragments :: head(${title})}"></head>
+<body>
+<main class="stage">
+  <section class="shell" th:attr="aria-label=${title}">
+    <aside th:replace="~{portal/fragments :: brand(${brandText})}"></aside>
+    <div class="state-center">
+      <div class="state-icon danger" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 8v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="16.5" r="1.2" fill="currentColor"/><path d="M10.3 4.2L3.4 18a2 2 0 001.8 2.9h13.6a2 2 0 001.8-2.9L13.7 4.2a2 2 0 00-3.4 0z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      </div>
+      <h1 th:text="${title}">登录没有完成</h1>
+      <p class="lede" th:text="${message}">登录服务暂时不可达，或这次登录已经失效。请重试；如果一直失败，联系管理员。</p>
+      <div class="actions">
+        <form th:if="${hostFailed}" th:action="@{/portal/enter}" method="post">
+          <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+          <button class="btn primary" type="submit">重试进入</button>
+        </form>
+        <a th:if="${proxyFailed}" class="btn primary" th:href="@{/}">返回工作台</a>
+        <a th:if="${serverFailed or clientFailed}" class="btn primary" th:href="@{/portal}">返回控制页</a>
+        <a th:unless="${hostFailed or proxyFailed or serverFailed or clientFailed}" class="btn primary"
+           th:href="@{/oauth2/authorization/grandtheory}">重试登录</a>
+        <form th:action="@{/logout}" method="post">
+          <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+          <button class="btn ghost" type="submit">退出</button>
+        </form>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

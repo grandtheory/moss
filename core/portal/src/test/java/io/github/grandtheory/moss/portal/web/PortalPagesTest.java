@@ -1,0 +1,367 @@
+package io.github.grandtheory.moss.portal.web;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import org.hamcrest.Matchers;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.security.oauth2.core.oidc.user.OidcUserAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import io.github.grandtheory.moss.application.PrincipalContext;
+import io.github.grandtheory.moss.harness.MossAssembly;
+import io.github.grandtheory.moss.portal.host.HostManager;
+import io.github.grandtheory.moss.portal.host.HostState;
+import io.github.grandtheory.moss.portal.host.HostStatus;
+import io.github.grandtheory.moss.portal.security.MossOidcUser;
+
+@SpringBootTest(properties = {
+        "moss.portal.allowed-sub=prn_test",
+        "moss.portal.storage.file-isolation=off",
+        "moss.portal.storage.root=${java.io.tmpdir}/moss-portal-test",
+        "moss.portal.tool-guard.enabled=false"
+})
+@AutoConfigureMockMvc
+@Import(PortalPagesTest.FakeClient.class)
+class PortalPagesTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private MossAssembly assembly;
+
+    @MockitoBean
+    private HostManager hosts;
+
+    @BeforeEach
+    void hostStatusDefaultsToNew() {
+        when(hosts.status(anyString())).thenReturn(HostStatus.of(HostState.NEW));
+    }
+
+    @Test
+    void rootRedirectsToGrandTheory() throws Exception {
+        mockMvc.perform(get("/"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/oauth2/authorization/grandtheory"));
+    }
+
+    @Test
+    void publicErrorPagesRender() throws Exception {
+        mockMvc.perform(get("/403"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("没有 Moss 访问权限")));
+        mockMvc.perform(get("/logged-out"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("已退出 Moss")));
+    }
+
+    @Test
+    void entryRendersProductCopyAndNoTechnicalIds() throws Exception {
+        MossOidcUser user = user();
+        String html = mockMvc.perform(get("/portal").with(authentication(auth(user))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("<title>Moss 控制页</title>")
+                .contains("你好，林知远")
+                .contains("个人工作区")
+                .contains("公司账号")
+                .contains("pill state-new")
+                .contains("name=\"_csrf\"")
+                .doesNotContain("Principal")
+                .doesNotContain("Workspace")
+                .doesNotContain("Agent")
+                .doesNotContain("Grand Theory")
+                .doesNotContain("prn_");
+    }
+
+    @Test
+    void errorPageOffersAHostRetryWithoutLosingTheSession() throws Exception {
+        String html = mockMvc.perform(get("/error?from=host")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("工作台没有启动")
+                .contains("重试进入")
+                .contains("name=\"_csrf\"");
+    }
+
+    @Test
+    void proxyErrorPageOffersReturnToWorkbench() throws Exception {
+        String html = mockMvc.perform(get("/error?from=proxy")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("工作台暂时不可用")
+                .contains("返回工作台");
+    }
+
+    @Test
+    void serverErrorsDoNotMasqueradeAsLoginFailures() throws Exception {
+        String html = mockMvc.perform(get("/error")
+                        .requestAttr("jakarta.servlet.error.status_code", 500))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("服务暂时不可用")
+                .doesNotContain("登录没有完成");
+    }
+
+    @Test
+    void missingPagesDoNotMasqueradeAsLoginFailures() throws Exception {
+        String html = mockMvc.perform(get("/error")
+                        .requestAttr("jakarta.servlet.error.status_code", 404))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("页面没有找到")
+                .contains("返回控制页")
+                .doesNotContain("登录没有完成");
+    }
+
+    @Test
+    void forbiddenPageHasNoDeadLink() throws Exception {
+        String html = mockMvc.perform(get("/403"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html)
+                .doesNotContain("href=\"#\"")
+                .doesNotContain("换账号")
+                .contains("重新登录");
+    }
+
+    @Test
+    void crossOriginProxyPostIsRejected() throws Exception {
+        mockMvc.perform(post("/workbench/api/echo")
+                        .with(authentication(auth(user())))
+                        .header("Origin", "https://evil.example"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("origin_denied"));
+    }
+
+    @Test
+    void logoutClearsTheSessionAndLandsOnTheLoggedOutPage() throws Exception {
+        mockMvc.perform(post("/logout")
+                        .with(authentication(auth(user())))
+                        .with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/logged-out"));
+    }
+
+    @Test
+    void hostStatusStartsAsNew() throws Exception {
+        mockMvc.perform(get("/portal/host-status")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("NEW"));
+    }
+
+    @Test
+    void rootRequiresAuthentication() throws Exception {
+        mockMvc.perform(get("/"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/oauth2/authorization/grandtheory"));
+    }
+
+    @Test
+    void rootStartsTheHostAndWaitsOnTheStartingPage() throws Exception {
+        when(hosts.ensureStarted(any(), any()))
+                .thenReturn(HostStatus.of(HostState.STARTING));
+
+        mockMvc.perform(get("/").with(authentication(auth(user()))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/portal/starting"));
+    }
+
+    @Test
+    void legacyAppEntryRedirectsToTheControlPage() throws Exception {
+        mockMvc.perform(get("/app"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/portal"));
+    }
+
+    @Test
+    void legacyAppPathsRedirectToTheRootPath() throws Exception {
+        mockMvc.perform(get("/app/assets/app.js"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/assets/app.js"));
+    }
+
+    @Test
+    void controlPageTrailingSlashAndUnknownChildrenReturnToTheControlPage() throws Exception {
+        mockMvc.perform(get("/portal/").with(authentication(auth(user()))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/portal"));
+        mockMvc.perform(get("/portal/unknown").with(authentication(auth(user()))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/portal"));
+    }
+
+    @Test
+    void legacyAppRedirectKeepsTheQueryString() throws Exception {
+        mockMvc.perform(get("/app/assets/app.js?v=2026"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/assets/app.js?v=2026"));
+    }
+
+    @Test
+    void legacyWebSocketPathExplainsTheNewEndpoint() throws Exception {
+        mockMvc.perform(get("/app/api/remote.mux")
+                        .header("Upgrade", "websocket")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(Matchers.containsString("/api/remote.mux")));
+    }
+
+    @Test
+    void portalCssIsServedExplicitlyAtTheRoot() throws Exception {
+        mockMvc.perform(get("/portal.css"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("text/css"));
+    }
+
+    @Test
+    void legacyWorkbenchAliasRedirectsToTheRoot() throws Exception {
+        mockMvc.perform(get("/workbench").with(authentication(auth(user()))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/"));
+    }
+
+    @Test
+    void apiRequestsGetA401JsonInsteadOfARedirect() throws Exception {
+        mockMvc.perform(get("/api/echo"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(jsonPath("$.error").value("unauthorized"));
+    }
+
+    @Test
+    void authorizationRequestUsesPkce() throws Exception {
+        mockMvc.perform(get("/oauth2/authorization/grandtheory"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", Matchers.allOf(
+                        Matchers.containsString("client_id=moss-web"),
+                        Matchers.containsString("response_type=code"),
+                        Matchers.containsString("code_challenge="),
+                        Matchers.containsString("code_challenge_method=S256"),
+                        Matchers.containsString("redirect_uri="))));
+    }
+
+    @Test
+    void enterStartsAHostAndWaitsOnTheStartingPage() throws Exception {
+        when(hosts.ensureStarted(any(), any()))
+                .thenReturn(HostStatus.of(HostState.STARTING));
+
+        mockMvc.perform(post("/portal/enter")
+                        .with(authentication(auth(user())))
+                        .with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/portal/starting"));
+    }
+
+    @Test
+    void enterGoesStraightToTheWorkbenchWhenAlreadyReady() throws Exception {
+        when(hosts.ensureStarted(any(), any()))
+                .thenReturn(HostStatus.of(HostState.READY));
+
+        mockMvc.perform(post("/portal/enter")
+                        .with(authentication(auth(user())))
+                        .with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/"));
+    }
+
+    @Test
+    void entryFallsBackWhenTheNameIsMissing() throws Exception {
+        String html = mockMvc.perform(get("/portal").with(authentication(auth(user(null)))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("你好")
+                .contains("当前账号")
+                .doesNotContain("prn_");
+    }
+
+    private MossOidcUser user() {
+        return user("林知远");
+    }
+
+    private MossOidcUser user(String name) {
+        PrincipalContext identity = assembly.server().resolve(
+                "t_default", "grandtheory", "prn_test", "林知远");
+        OidcIdToken idToken = new OidcIdToken(
+                "id-token", Instant.now(), Instant.now().plusSeconds(600),
+                Map.of("sub", "prn_test"));
+        OidcUser delegate = new DefaultOidcUser(
+                List.of(new OidcUserAuthority(idToken)), idToken);
+        Jwt access = Jwt.withTokenValue("access-token")
+                .header("alg", "none")
+                .claim("sub", "prn_test")
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(600))
+                .build();
+        return new MossOidcUser(delegate, identity, access, name);
+    }
+
+    private static org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken auth(
+            MossOidcUser user) {
+        return new org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken(
+                user, user.getAuthorities(), "grandtheory");
+    }
+
+    @TestConfiguration
+    static class FakeClient {
+        @Bean
+        ClientRegistrationRepository clientRegistrationRepository() {
+            ClientRegistration registration = ClientRegistration.withRegistrationId("grandtheory")
+                    .clientId("moss-web")
+                    .clientSecret("test")
+                    .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+                    .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                    .redirectUri("{baseUrl}/login/oauth2/code/grandtheory")
+                    .scope("openid", "profile")
+                    .authorizationUri("http://localhost:1/oauth2/authorize")
+                    .tokenUri("http://localhost:1/oauth2/token")
+                    .jwkSetUri("http://localhost:1/oauth2/jwks")
+                    .userInfoUri("http://localhost:1/userinfo")
+                    .userNameAttributeName("sub")
+                    .issuerUri("http://localhost:1")
+                    .build();
+            return new InMemoryClientRegistrationRepository(registration);
+        }
+    }
+}

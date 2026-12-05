@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{portal/fragments :: head('没有 Moss 访问权限')}"></head>
+<body>
+<main class="stage">
+  <section class="shell" aria-label="没有 Moss 访问权限">
+    <aside th:replace="~{portal/fragments :: brand('你的身份已确认，但还没有 Moss 的访问权限。')}"></aside>
+    <div class="state-center">
+      <div class="state-icon warn" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><rect x="5" y="10" width="14" height="10" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10V7.5a3.5 3.5 0 017 0V10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </div>
+      <h1>没有 Moss 访问权限</h1>
+      <p class="lede">请联系管理员开通 Moss 访问权限。身份已确认，无需再填密码。</p>
+      <div class="actions">
+        <a class="btn primary" th:href="@{/oauth2/authorization/grandtheory}">重新登录</a>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>
