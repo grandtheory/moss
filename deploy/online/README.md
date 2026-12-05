@@ -71,9 +71,19 @@ gh workflow run online-deploy.yml --ref main -f sha=<40hex>
 # 负向测试：非 main ref、无 Online Build，都应在 upload 前失败
 ```
 
-工作流只部署同时满足“Online Build 成功 + CI 成功 + SHA 是 main 祖先”的提交。正常流程下后两道门不可构造（Build 只在 main、且同 SHA 的 CI push 成功后才产出），它们是防止旧 artifact/异常流程的防御门。主机脚本先做 sha256 比对，`moss-online.sh`、`moss-online-host-check.sh` 与 `moss-online-bootstrap.sh` 三个都必须与 dispatch ref 一致；改了它们要先合入 `main` 并在主机上重跑 bootstrap。
+工作流只部署同时满足“Online Build 成功 + CI 成功 + SHA 是 main 祖先”的提交。正常流程下后两道门不可构造（Build 只在 main、且同 SHA 的 CI push 成功后才产出），它们是防止旧 artifact/异常流程的防御门。主机脚本先做 sha256 比对，`moss-online.sh`、`moss-online-host-check.sh` 与 `moss-online-bootstrap.sh` 三个都必须与 **dispatch ref（`main`）** 一致；它们始终由 main 的 workflow 校验，改了它们要先合入 `main` 并在主机上重跑 bootstrap。
 
-回滚到**依赖集不同**的旧 SHA 时，deploy 会以“profile dependency set changed”拒绝；需要先在主机上用该 SHA 的 checkout 重跑 bootstrap 切换依赖，再 dispatch。
+回滚到**依赖集不同**的旧 SHA 时，deploy 会以“profile dependency set changed”拒绝。主机上的脚本必须留在 `main`（否则 sha256 门禁失败），依赖则要取自目标 SHA 的 `web/src`：
+
+```bash
+# 在主机上的 main checkout 里
+git fetch origin && git checkout main && git pull --ff-only
+git checkout <old-sha> -- web/src
+sudo bash deploy/online/bootstrap.sh
+git checkout HEAD -- web/src
+```
+
+bootstrap 用 main 的脚本与 unit、目标 SHA 的 `web/src` 重装共享 profile；完成后再 dispatch 那个旧 SHA。
 
 ## 登录准入
 

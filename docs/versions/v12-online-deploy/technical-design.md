@@ -84,8 +84,8 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
   5. 健康探测 `http://127.0.0.1:<port>/portal.css` 与 `/portal` 302；
   6. 失败：切回上一 release 并重启；首次部署失败则停止 unit 并移除 `current`。
   7. 保留 `current` + 最近 5 个非 current release。
-- **回滚**：再次 dispatch 旧 SHA（必须仍有 Online Build 且在 main 上）；不做“无构建的本地回滚”。
-- **生产主机**：`deploy/online/bootstrap.sh` 建 `moss` 用户、目录、unit、nginx site 和共享 profile（不装系统包、不渲染密钥）；`host-check.sh` 与 v11 同构，增加 `setpriv`（含清 caps 参数）可切 UID、共享 profile 权限与依赖标记、unit ambient caps、nginx 与当前 `portal.env` 的端口/域名一致性检查；`deploy.sh` 在切换前再用 `incoming/portal.env` 对 nginx 做一次一致性检查。
+- **回滚**：再次 dispatch 旧 SHA（必须仍有 Online Build 且在 main 上）；不做“无构建的本地回滚”。若旧 SHA 的依赖集不同，先用 **main 的 checkout** 与**该 SHA 的 `web/src`** 在主机上重跑 bootstrap（主机脚本保持与 dispatch ref 一致），再 dispatch。
+- **生产主机**：`deploy/online/bootstrap.sh` 建 `moss` 用户、目录、unit、nginx site 和共享 profile（不装系统包、不渲染密钥）；`host-check.sh` 与 v11 同构，增加 `setpriv`（含清 caps 参数）可切 UID、共享 profile 权限与依赖标记、unit ambient caps、nginx 与当前 `portal.env` 的端口/域名一致性检查、`openssl` 证书域名检查（缺 `-checkhost` 时跳过）；`deploy.sh` 在切换前再用 `incoming/portal.env` 对 nginx 做一次一致性检查。
 - **TLS**：`moss.grandtheory.cn` 用 acme.sh 的阿里云 DNS-01（`dns_ali`）签发，证书装到 `/etc/moss/tls/{fullchain.pem,privkey.pem}`；nginx 保留 `/.well-known/acme-challenge/`，作为 HTTP-01 的回退。
 - **nginx**：新增 `/etc/nginx/conf.d/moss-prod.conf`，`server_name moss.grandtheory.cn`，反代 `127.0.0.1:<port>`，保留 WebSocket/SSE 配置；不触碰 0.23 的 8643。
 

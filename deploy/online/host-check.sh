@@ -130,16 +130,30 @@ if [ -d "$DSH_HOME/profiles" ]; then
   fi
 fi
 if [ -d "$profile_dir" ]; then
-  # The profile subtree is what Principal UIDs actually read; a group/other
-  # writable file there lets one Principal rewrite code shared by all.
+  # D3 promises the profile subtree carries no write bit at all (0555/0444,
+  # owner included) and that Principal UIDs can read and enter all of it.
   # -type f -o -type d: a symlink's own mode is 0777 on Linux and carries no
   # write semantics; node_modules/.bin is full of them.
-  writable="$(find "$profile_dir" \( -type f -o -type d \) -perm /022 \
+  writable="$(find "$profile_dir" \( -type f -o -type d \) -perm /222 \
     -print -quit 2>/dev/null || true)"
   if [ -z "$writable" ]; then
-    ok "shared profile subtree is not group/other writable"
+    ok "shared profile subtree has no write bits"
   else
-    bad "shared profile subtree is group/other writable: $writable"
+    bad "shared profile subtree is writable: $writable"
+  fi
+  unreadable="$(find "$profile_dir" \( -type f -o -type d \) ! -perm -004 \
+    -print -quit 2>/dev/null || true)"
+  if [ -z "$unreadable" ]; then
+    ok "shared profile subtree is other-readable"
+  else
+    bad "shared profile subtree is not other-readable: $unreadable"
+  fi
+  notraverse="$(find "$profile_dir" -type d ! -perm -001 \
+    -print -quit 2>/dev/null || true)"
+  if [ -z "$notraverse" ]; then
+    ok "shared profile directories are other-enterable"
+  else
+    bad "shared profile directory is not other-enterable: $notraverse"
   fi
   pmode="$(stat -c '%a' "$profile_dir" 2>/dev/null || true)"
   if [ -n "$pmode" ] && [ $(( 8#$pmode & 0005 )) -eq 5 ]; then
@@ -210,8 +224,7 @@ if [ -r "$CERT" ] && [ -r "$KEY" ]; then
   if [ -n "${env_host:-}" ]; then
     if ! openssl x509 -help 2>&1 | grep -q -- '-checkhost'; then
       ok "TLS hostname check skipped (openssl lacks -checkhost)"
-    elif openssl x509 -in "$CERT" -noout -checkhost "$env_host" 2>/dev/null \
-        | grep -q 'does match'; then
+    elif openssl x509 -in "$CERT" -noout -checkhost "$env_host" >/dev/null 2>&1; then
       ok "TLS certificate covers $env_host"
     else
       bad "TLS certificate does not cover $env_host"
