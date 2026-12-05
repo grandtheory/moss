@@ -1,6 +1,6 @@
 # v9 Moss Web 入口最小切片 · 测试方案（v2：标准 DSH Host + Moss 插件）
 
-- 状态：v2.5（2026-12-02）；T0–T4（guard on）已通过（含自动化 UAT、PG 审计核对与循环审计修复复跑），T4b（guard off 对照）、T5–T8 待实现
+- 状态：v2.6（2026-12-05）；本 PR 按 P0–P3 最小切片收口：T0–T4（guard on）已通过（含自动化 UAT、PG 审计核对与循环审计修复复跑）；T4b（guard off 对照）与 T5–T8（多客户端、错误映射、UI 收敛、回归清单）未执行，随 P4 单元交付
 - 需求：[prd.md](prd.md)
 - 界面：[interface.md](interface.md)
 - 技术设计：[technical-design.md](technical-design.md)

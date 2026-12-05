@@ -1,6 +1,6 @@
 # v9 Moss Web 入口最小切片 · 需求
 
-- 状态：需求 v2 已确认（2026-12-02；DSH Web Host 架构见 [ADR 0008](../../decisions/0008-dsh-web-host.md)）
+- 状态：需求 v2 已确认（2026-12-02；DSH Web Host 架构见 [ADR 0008](../../decisions/0008-dsh-web-host.md)）；2026-12-05 收口决定：本单元按 P0–P3 最小切片交付，T4b/T5–T8（含 A7 UI 收敛）随 P4 单元，不在本 PR 验收
 - 交付单元：`v9-moss-web-entry`
 - 前置：[v8 DSH Desktop 复用 spike](https://github.com/grandtheory/moss/pull/9)（未合并时以 PR 为准；合并后改为相对链接）、[v7 工具治理执行面](../v7-tool-guard-execution/prd.md)、[ADR 0001 安全边界](../../decisions/0001-security-boundary.md)、[ADR 0008 DSH Web Host](../../decisions/0008-dsh-web-host.md)
 
