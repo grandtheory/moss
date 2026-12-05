@@ -1,0 +1,442 @@
+# Put a built jar on the pre-release host as an isolated preview instance.
+#
+# Merges build (`staging-build.yml`); this workflow only ships an artifact
+# that already exists. A manual dispatch must start from the protected
+# `staging` branch; a rollback may name an older SHA that already has a Build.
+#
+# **A preview is not a stable release.** Each instance owns its directory,
+# port, DSH home and nginx include; `destroy` and `cleanup` remove exactly
+# those. The host is shared with SkillMaster, so nothing here writes under
+# /opt/skillmaster, /etc/skillmaster or /srv/skillmaster.
+name: Staging Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy, destroy, list or cleanup"
+        required: true
+        default: deploy
+        type: choice
+        options:
+          - deploy
+          - destroy
+          - list
+          - cleanup
+      instance:
+        description: "Instance slug; defaults to the first 7 characters of the SHA"
+        required: false
+        default: ""
+      sha:
+        description: "Optional 40-character SHA (rollback to an existing Build, or a negative test with no Build); default is the dispatch commit"
+        required: false
+        default: ""
+      cleanup_days:
+        description: "Only for cleanup: remove instances older than this many days"
+        required: false
+        default: "3"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  staging:
+    name: Staging
+    environment: staging
+    runs-on: ubuntu-latest
+    concurrency:
+      group: moss-staging-deploy
+      cancel-in-progress: false
+    env:
+      ACTION: ${{ inputs.action }}
+      INSTANCE_INPUT: ${{ inputs.instance }}
+      CLEANUP_DAYS: ${{ inputs.cleanup_days }}
+      SHA: ${{ inputs.sha || github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check the dispatch
+        run: |
+          set -euo pipefail
+          case "$ACTION" in
+            deploy|destroy|list|cleanup) ;;
+            *) echo "::error::unknown action '$ACTION'" >&2; exit 1 ;;
+          esac
+          if [ "$GITHUB_REF" != "refs/heads/staging" ]; then
+            echo "::error::dispatch this workflow from the staging branch (was $GITHUB_REF)" >&2
+            exit 1
+          fi
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character commit SHA (was '$SHA')" >&2
+            exit 1
+          fi
+          if [ -n "$INSTANCE_INPUT" ] \
+              && ! [[ "$INSTANCE_INPUT" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]]; then
+            echo "::error::instance must match ^[a-z0-9][a-z0-9-]{0,30}$" >&2
+            exit 1
+          fi
+
+      - name: Resolve the deployment target
+        env:
+          STAGING_HOST: ${{ vars.STAGING_DEPLOY_HOST }}
+          STAGING_USER: ${{ vars.STAGING_DEPLOY_USER }}
+          STAGING_KEY: ${{ secrets.STAGING_DEPLOY_KEY }}
+          STAGING_KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -n "$STAGING_HOST" ] || missing="$missing STAGING_DEPLOY_HOST"
+          [ -n "$STAGING_USER" ] || missing="$missing STAGING_DEPLOY_USER"
+          [ -n "$STAGING_KEY" ] || missing="$missing STAGING_DEPLOY_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::the staging environment does not define:$missing" >&2
+            exit 1
+          fi
+          if ! [[ "$STAGING_HOST" =~ ^[A-Za-z0-9.-]+$ ]]; then
+            echo "::error::STAGING_DEPLOY_HOST is not a hostname" >&2
+            exit 1
+          fi
+          if ! [[ "$STAGING_USER" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::STAGING_DEPLOY_USER is not a username" >&2
+            exit 1
+          fi
+          key="$RUNNER_TEMP/moss_staging_deploy_key"
+          (umask 077; printf '%s\n' "$STAGING_KEY" > "$key")
+          opts="-i $key -o BatchMode=yes -o ConnectTimeout=15"
+          if [ -n "${STAGING_KNOWN_HOSTS:-}" ]; then
+            known="$RUNNER_TEMP/moss_staging_known_hosts"
+            (umask 077; printf '%s\n' "$STAGING_KNOWN_HOSTS" > "$known")
+            opts="$opts -o UserKnownHostsFile=$known -o StrictHostKeyChecking=yes"
+          else
+            opts="$opts -o StrictHostKeyChecking=accept-new"
+          fi
+          {
+            echo "DEPLOY_HOST=$STAGING_HOST"
+            echo "DEPLOY_USER=$STAGING_USER"
+            echo "DEPLOY_KEY=$key"
+            echo "SSH_OPTS=$opts"
+          } >> "$GITHUB_ENV"
+
+      - name: Require the Build this commit passed
+        id: build
+        if: env.ACTION == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/staging-build.yml/runs?head_sha=$SHA&per_page=50")" \
+            || { echo "::error::could not list Staging Build runs" >&2; exit 1; }
+          run_id=""
+          while read -r candidate; do
+            [ -n "$candidate" ] || continue
+            head="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$candidate" --jq '.head_sha')"
+            [ "$head" = "$SHA" ] || continue
+            conclusion="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$candidate/jobs" \
+              --jq '.jobs[] | select(.name == "Build") | .conclusion')"
+            if [ "$conclusion" = "success" ]; then
+              run_id="$candidate"
+              break
+            fi
+          done < <(printf '%s' "$runs" | python3 -c \
+            'import json,sys; print("\n".join(str(r["id"]) for r in json.load(sys.stdin).get("workflow_runs", [])))')
+          if [ -z "$run_id" ]; then
+            echo "::error::no successful Build for $SHA; push the commit to staging first" >&2
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "using Build run $run_id for $SHA"
+
+      - name: Download the portal jar
+        if: env.ACTION == 'deploy'
+        uses: actions/download-artifact@v4
+        with:
+          name: moss-portal-jar
+          run-id: ${{ steps.build.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: dist
+
+      - name: Download the web runtime assets
+        if: env.ACTION == 'deploy'
+        uses: actions/download-artifact@v4
+        with:
+          name: moss-web-src
+          run-id: ${{ steps.build.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: dist
+
+      # Every business value is read from a `STAGING_*` name. GitHub falls back
+      # to repository-level variables for names an environment does not define,
+      # so distinct names make an omission empty instead of silently pointing
+      # at production.
+      - name: Render the instance environment
+        if: env.ACTION == 'deploy'
+        env:
+          BASE_DOMAIN: ${{ vars.STAGING_BASE_DOMAIN }}
+          HTTPS_PORT: ${{ vars.STAGING_HTTPS_PORT }}
+          OIDC_ISSUER: ${{ vars.STAGING_OIDC_ISSUER }}
+          OIDC_CLIENT_ID: ${{ vars.STAGING_OIDC_CLIENT_ID }}
+          OIDC_CLIENT_SECRET: ${{ secrets.STAGING_OIDC_CLIENT_SECRET }}
+          ALLOWED_SUB: ${{ vars.STAGING_ALLOWED_SUB }}
+          DB_URL: ${{ vars.STAGING_DB_URL }}
+          DB_USER: ${{ vars.STAGING_DB_USER }}
+          DB_PASSWORD: ${{ secrets.STAGING_DB_PASSWORD }}
+          DSH_PROFILE: ${{ vars.STAGING_DSH_PROFILE }}
+          MODEL: ${{ vars.STAGING_MODEL }}
+          PROVIDER: ${{ vars.STAGING_PROVIDER }}
+          MODEL_API_KEY: ${{ secrets.STAGING_MODEL_API_KEY }}
+          TOOL_GUARD_ALLOW: ${{ vars.STAGING_TOOL_GUARD_ALLOW }}
+          TENANT_ID: ${{ vars.STAGING_TENANT_ID }}
+          AUDIENCE: ${{ vars.STAGING_AUDIENCE }}
+          REQUIRED_ROLE: ${{ vars.STAGING_REQUIRED_ROLE }}
+          TLS_CERT: ${{ vars.STAGING_TLS_CERT }}
+          TLS_KEY: ${{ vars.STAGING_TLS_KEY }}
+          SESSION_IDLE: ${{ vars.STAGING_SESSION_IDLE }}
+          SESSION_ABSOLUTE: ${{ vars.STAGING_SESSION_ABSOLUTE }}
+        run: |
+          set -euo pipefail
+          HTTPS_PORT="${HTTPS_PORT:-443}"
+          missing=""
+          for name in BASE_DOMAIN OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
+                      ALLOWED_SUB DB_URL DB_USER DB_PASSWORD DSH_PROFILE MODEL PROVIDER \
+                      MODEL_API_KEY TOOL_GUARD_ALLOW; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::these staging variables/secrets are not set:$missing" >&2
+            exit 1
+          fi
+
+          id="${INSTANCE_INPUT:-${SHA:0:7}}"
+          if ! [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]]; then
+            echo "::error::instance must match ^[a-z0-9][a-z0-9-]{0,30}$ (was '$id')" >&2
+            exit 1
+          fi
+          if ! [[ "$BASE_DOMAIN" =~ ^[a-z0-9][a-z0-9.-]*[a-z0-9]$ ]] \
+              || printf '%s' "$BASE_DOMAIN" | grep -q '\.\.'; then
+            echo "::error::STAGING_BASE_DOMAIN is not a hostname (was '$BASE_DOMAIN')" >&2
+            exit 1
+          fi
+          if ! [[ "$HTTPS_PORT" =~ ^[0-9]{1,5}$ ]] \
+              || [ "$HTTPS_PORT" -lt 1 ] || [ "$HTTPS_PORT" -gt 65535 ]; then
+            echo "::error::STAGING_HTTPS_PORT must be 1..65535 (was '$HTTPS_PORT')" >&2
+            exit 1
+          fi
+          HTTPS_PORT=$((10#$HTTPS_PORT))
+          if ! [[ "$DSH_PROFILE" =~ ^[A-Za-z0-9._-]+$ ]] \
+              || [ "$DSH_PROFILE" = "." ] || [ "$DSH_PROFILE" = ".." ]; then
+            echo "::error::STAGING_DSH_PROFILE is not a profile name" >&2
+            exit 1
+          fi
+          cert="${TLS_CERT:-/etc/moss/tls/fullchain.pem}"
+          key="${TLS_KEY:-/etc/moss/tls/privkey.pem}"
+          for path in "$cert" "$key"; do
+            if ! [[ "$path" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+              echo "::error::TLS paths must be absolute and plain (was '$path')" >&2
+              exit 1
+            fi
+          done
+          tenant="${TENANT_ID:-t_staging_$id}"
+          if ! [[ "$tenant" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::STAGING_TENANT_ID is not a tenant id" >&2
+            exit 1
+          fi
+          public="https://moss-$id.$BASE_DOMAIN"
+          if [ "$HTTPS_PORT" != "443" ]; then public="$public:$HTTPS_PORT"; fi
+          dir="/srv/moss/staging/instances/$id"
+
+          mkdir -p deploy
+          (umask 077
+           line() {
+             local k="$1" v="${2-}"
+             v="${v//\\/\\\\}"
+             v="${v//\"/\\\"}"
+             printf '%s="%s"\n' "$k" "$v"
+           }
+           {
+             line MOSS_OIDC_ISSUER "$OIDC_ISSUER"
+             line MOSS_OIDC_CLIENT_ID "$OIDC_CLIENT_ID"
+             line MOSS_OIDC_CLIENT_SECRET "$OIDC_CLIENT_SECRET"
+             line MOSS_OIDC_REDIRECT_URI "$public/login/oauth2/code/grandtheory"
+             line MOSS_PORTAL_ALLOWED_SUB "$ALLOWED_SUB"
+             line MOSS_PORTAL_BASE_URL "$public"
+             line MOSS_PORTAL_COOKIE_SECURE "true"
+             line MOSS_PORTAL_FILE_ISOLATION "off"
+             line SERVER_ADDRESS "127.0.0.1"
+             line MOSS_PORTAL_HOST_BIND "127.0.0.1"
+             line MOSS_PORTAL_HOST_PORT "0"
+             line MOSS_PORTAL_HOST_COMMAND "dsh"
+             line MOSS_PORTAL_HOST_PROFILE "$DSH_PROFILE"
+             line MOSS_DSH_PROFILE "$DSH_PROFILE"
+             line MOSS_PORTAL_WEB_ROOT "$dir"
+             line MOSS_PORTAL_HOST_CWD "$dir/work"
+             line MOSS_PORTAL_HOST_ROOT "$dir/work"
+             line MOSS_PORTAL_STORAGE_ROOT "$dir/storage"
+             line MOSS_DSH_HOME "$dir/dsh-home"
+             line MOSS_PROVIDER "$PROVIDER"
+             line MOSS_MODEL "$MODEL"
+             line MOSS_API_KEY_ENV "XIAOMI_API_KEY"
+             line XIAOMI_API_KEY "$MODEL_API_KEY"
+             line MOSS_DB_URL "$DB_URL"
+             line MOSS_DB_USER "$DB_USER"
+             line MOSS_DB_PASSWORD "$DB_PASSWORD"
+             line MOSS_TENANT_ID "$tenant"
+             line MOSS_PORTAL_TOOL_GUARD_ALLOW "$TOOL_GUARD_ALLOW"
+             [ -z "${AUDIENCE:-}" ] || line MOSS_PORTAL_AUDIENCE "$AUDIENCE"
+             [ -z "${REQUIRED_ROLE:-}" ] || line MOSS_PORTAL_REQUIRED_ROLE "$REQUIRED_ROLE"
+             [ -z "${SESSION_IDLE:-}" ] || line MOSS_PORTAL_SESSION_IDLE "$SESSION_IDLE"
+             [ -z "${SESSION_ABSOLUTE:-}" ] || line MOSS_PORTAL_SESSION_ABSOLUTE "$SESSION_ABSOLUTE"
+           } > deploy/instance.env)
+          chmod 600 deploy/instance.env
+
+          {
+            echo "INSTANCE=$id"
+            echo "PUBLIC_URL=$public"
+            echo "TLS_CERT=$cert"
+            echo "TLS_KEY=$key"
+            echo "HTTPS_PORT=$HTTPS_PORT"
+            echo "BASE_DOMAIN=$BASE_DOMAIN"
+            echo "DSH_PROFILE=$DSH_PROFILE"
+            echo "INSTANCE_DIR=$dir"
+          } >> "$GITHUB_ENV"
+
+      # The host executes its installed copy, not this checkout. Refuse to run
+      # a stale copy: a deploy with the previous layout would reopen the
+      # moss-to-root symlink path even though the repository is fixed. This is
+      # a read-only SSH check, so it runs after Build and required-variable
+      # validation; destroy/list/cleanup also compare (their other steps skip).
+      - name: Check the host scripts
+        run: |
+          set -euo pipefail
+          check() {
+            local local_path=$1 remote_path=$2 want got
+            want="$(sha256sum "$local_path" | awk '{print $1}')"
+            if ! got="$(ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+                 "command -v sha256sum >/dev/null && sha256sum '$remote_path' | cut -d' ' -f1")"; then
+              echo "::error::could not read $remote_path on the host (SSH or sha256sum failed)" >&2
+              exit 1
+            fi
+            if [ "$want" != "$got" ]; then
+              echo "::error::$remote_path on the host does not match this commit; run deploy/staging/bootstrap.sh" >&2
+              exit 1
+            fi
+          }
+          check deploy/staging/preview.sh /usr/local/sbin/moss-preview.sh
+          check deploy/staging/host-check.sh /usr/local/sbin/moss-host-check.sh
+          echo "host scripts match this commit"
+
+      - name: Check the host
+        if: env.ACTION == 'deploy'
+        run: |
+          set -euo pipefail
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "MOSS_TLS_CERT='$TLS_CERT' MOSS_TLS_KEY='$TLS_KEY' MOSS_DSH_PROFILE='$DSH_PROFILE' /usr/local/sbin/moss-host-check.sh"
+
+      - name: Upload the instance files
+        if: env.ACTION == 'deploy'
+        run: |
+          set -euo pipefail
+          # Root-owned: the moss-run candidate must not be able to replace a
+          # directory or file here with a symlink that the next root step
+          # (install/cp/chown) would follow.
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "if [ -L '$INSTANCE_DIR' ]; then echo 'refusing symlink $INSTANCE_DIR' >&2; exit 1; fi; \
+             install -d -o root -g root -m 755 '$INSTANCE_DIR'"
+          # --chown: -a preserves the runner's numeric uid; these files must be
+          # root-owned on the host (instance.env carries every secret).
+          rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/*.jar "$DEPLOY_USER@$DEPLOY_HOST:$INSTANCE_DIR/incoming-$SHA.jar"
+          rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/web-src.tar.gz "$DEPLOY_USER@$DEPLOY_HOST:$INSTANCE_DIR/web-src.tar.gz"
+          rsync -az --chown=root:root -e "ssh $SSH_OPTS" deploy/instance.env "$DEPLOY_USER@$DEPLOY_HOST:$INSTANCE_DIR/instance.env"
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "chmod 600 '$INSTANCE_DIR/instance.env'"
+
+      - name: Deploy the instance
+        if: env.ACTION == 'deploy'
+        run: |
+          set -euo pipefail
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "/usr/local/sbin/moss-preview.sh deploy '$INSTANCE' '$SHA' '$BASE_DOMAIN' '$HTTPS_PORT' '$TLS_CERT' '$TLS_KEY'"
+          {
+            echo "### Staging instance"
+            echo ""
+            echo "- instance: \`$INSTANCE\`"
+            echo "- commit: \`$SHA\`"
+            echo "- url: $PUBLIC_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Destroy the instance
+        if: env.ACTION == 'destroy'
+        run: |
+          set -euo pipefail
+          id="${INSTANCE_INPUT:?destroy requires an instance}"
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "/usr/local/sbin/moss-preview.sh destroy '$id'"
+
+      - name: List the instances
+        if: env.ACTION == 'list'
+        run: |
+          set -euo pipefail
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "/usr/local/sbin/moss-preview.sh list" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up old instances
+        if: env.ACTION == 'cleanup'
+        run: |
+          set -euo pipefail
+          if ! [[ "$CLEANUP_DAYS" =~ ^[0-9]+$ ]]; then
+            echo "::error::cleanup_days must be numeric (was '$CLEANUP_DAYS')" >&2
+            exit 1
+          fi
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "/usr/local/sbin/moss-preview.sh cleanup '$CLEANUP_DAYS'" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # A failure before the deploy script runs must not leave the rendered
+      # secrets or a never-succeeded directory on the host. The script cleans
+      # its own failed generation once it has started.
+      - name: Remove an early failed instance
+        if: (failure() || cancelled()) && env.ACTION == 'deploy' && env.INSTANCE_DIR != ''
+        continue-on-error: true
+        run: |
+          # Only remove a directory that never carried state. A created-at
+          # file, an nginx include or any live unit means a generation may be
+          # serving; deleting its files would break it. Refuse symlinks in the
+          # path itself: with an old layout an intermediate link could point
+          # outside /srv, and rm -rf would follow it.
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "$INSTANCE_DIR" "$INSTANCE" <<'REMOTE'
+          set -u
+          dir=$1
+          id=$2
+          case "$id" in
+            ''|*[!a-z0-9-]*) echo "refusing unexpected id $id" >&2; exit 0 ;;
+          esac
+          if [ "$dir" != "/srv/moss/staging/instances/$id" ]; then
+            echo "refusing unexpected path $dir" >&2
+            exit 0
+          fi
+          for p in /srv /srv/moss /srv/moss/staging /srv/moss/staging/instances "$dir"; do
+            if [ -L "$p" ]; then
+              echo "refusing symlink $p" >&2
+              exit 0
+            fi
+          done
+          [ -e "$dir" ] || exit 0
+          rm -f "$dir/instance.env"
+          if [ -f "$dir/created-at" ] \
+             || [ -f "/etc/nginx/conf.d/moss-previews/$id.conf" ] \
+             || systemctl list-units --full --plain \
+                  --state=active,activating,deactivating --no-legend 'moss-preview-*' \
+                | grep -Eq "^[[:space:]]*moss-preview-$id-[0-9]+[.]service"; then
+            echo "leaving $dir in place"
+          elif [ "$(stat -c %U "$dir" 2>/dev/null)" = root ]; then
+            rm -rf "$dir"
+          else
+            echo "refusing to remove non-root directory $dir" >&2
+          fi
+          REMOTE
+
+      - name: Remove the rendered secrets and key
+        if: always()
+        run: |
+          rm -f deploy/instance.env "$RUNNER_TEMP/moss_staging_deploy_key" \
+            "$RUNNER_TEMP/moss_staging_known_hosts"
