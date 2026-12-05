@@ -28,7 +28,7 @@ need_cmd() {
 }
 
 for cmd in java node dsh nginx curl rsync sha256sum ss flock systemctl \
-           setpriv chown runuser tar; do
+           setpriv chown runuser tar openssl; do
   need_cmd "$cmd"
 done
 
@@ -132,11 +132,20 @@ fi
 if [ -d "$profile_dir" ]; then
   # The profile subtree is what Principal UIDs actually read; a group/other
   # writable file there lets one Principal rewrite code shared by all.
-  writable="$(find "$profile_dir" -perm /022 -print -quit 2>/dev/null || true)"
+  # -type f -o -type d: a symlink's own mode is 0777 on Linux and carries no
+  # write semantics; node_modules/.bin is full of them.
+  writable="$(find "$profile_dir" \( -type f -o -type d \) -perm /022 \
+    -print -quit 2>/dev/null || true)"
   if [ -z "$writable" ]; then
     ok "shared profile subtree is not group/other writable"
   else
     bad "shared profile subtree is group/other writable: $writable"
+  fi
+  pmode="$(stat -c '%a' "$profile_dir" 2>/dev/null || true)"
+  if [ -n "$pmode" ] && [ $(( 8#$pmode & 0005 )) -eq 5 ]; then
+    ok "shared profile is other-readable ($pmode)"
+  else
+    bad "shared profile must be other-readable (mode ${pmode:-unknown})"
   fi
 fi
 
@@ -198,8 +207,10 @@ fi
 
 if [ -r "$CERT" ] && [ -r "$KEY" ]; then
   ok "TLS certificate $CERT"
-  if [ -n "${env_host:-}" ] && command -v openssl >/dev/null 2>&1; then
-    if openssl x509 -in "$CERT" -noout -checkhost "$env_host" 2>/dev/null \
+  if [ -n "${env_host:-}" ]; then
+    if ! openssl x509 -help 2>&1 | grep -q -- '-checkhost'; then
+      ok "TLS hostname check skipped (openssl lacks -checkhost)"
+    elif openssl x509 -in "$CERT" -noout -checkhost "$env_host" 2>/dev/null \
         | grep -q 'does match'; then
       ok "TLS certificate covers $env_host"
     else

@@ -14,7 +14,7 @@ v12 要把门户部署到生产，红线段 3 要求文件隔离靠每 Principal
 1. **portal 以 `moss` 用户运行，持有最小 AmbientCapabilities**：`CAP_SETUID`、`CAP_SETGID`、`CAP_CHOWN`、`CAP_FOWNER`、`CAP_DAC_OVERRIDE`、`CAP_KILL`；`NoNewPrivileges=true`，文件系统硬化。若预发验证发现 ambient caps 下 `setpriv` 不可用，回退 `User=root` + 同样的硬化；不允许静默退回同 UID。
 2. **每个 Principal 的 DSH host 以数字 UID 启动**：portal 先 `PosixWorkspaceFiles.provision`（0700 目录、`profiles` 符号链接、`chown -R`），再以 `setpriv --reuid=<osUid> --regid=<osUid> --clear-groups --inh-caps=-all --ambient-caps=-all -- dsh ...` 启动 `dsh web`；`DSH_HOME` 指向该 Principal 的 `.dsh-home`，不是 portal 的共享 home。**非 0 → 非 0 的 UID 切换不会清 capabilities**，不显式清 inheritable/ambient 会让子进程保留 portal 的 `CAP_DAC_OVERRIDE/CHOWN/KILL`，文件隔离失效（预发实测 `CapEff=0xeb` → 清后 `0`）。
 3. **共享 profile 只读**：`/opt/moss/prod/dsh-home/profiles/moss-web` root 所有、不可 group/other 写；Principal 的 `.dsh-home/profiles` 是指向它的符号链接；可写状态落在 Principal 自己的目录。
-4. **fail-closed**：`setpriv`/`chown` 缺失、共享 profile 不可读/不可遍历、UID < 30000 在 portal 启动时拒绝；Principal UID 与 portal UID 相同、目录越界或含符号链接组件在首次启动 Host 时拒绝。任一条满足都不降级。
+4. **fail-closed**：`setpriv`/`chown` 缺失、共享 profile 不可读/不可遍历、`package.json` 与 `.moss-deps` 不一致、UID < 30000 在 portal 启动时拒绝；Principal UID 与 portal UID 相同、目录越界或含符号链接组件在首次启动 Host 时拒绝。任一条满足都不降级。
 5. **准入按 Grand Theory 授权开放**：portal 不再要求 `allowed-sub` 单值。任何通过 GT 校验（`aud=moss`、human、`roles` 含 `moss`）的账号都可登录，首次登录自动建 Principal 并分配 UID；`allowed-sub` 保留为可选应急收窄。GT 的 `access_grant` 是唯一授权来源。
 
 ## 后果

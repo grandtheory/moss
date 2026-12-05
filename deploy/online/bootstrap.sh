@@ -131,6 +131,7 @@ if [ "$need_install" = 1 ]; then
     sleep 1
   done
   kill -KILL -- "-$dsh_pid" 2>/dev/null || true
+  wait "$dsh_pid" 2>/dev/null || true
   if [ "$ready" != 1 ]; then
     tail -n 40 "$log" >&2 || true
     rm -f "$log"

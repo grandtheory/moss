@@ -6,7 +6,7 @@
 
 ## 一次性主机准备（所有者）
 
-1. 安装运行时：Java 25、Node 24、`dsh`（确保 `dsh` 在系统 PATH）、nginx、`curl`、`rsync` ≥ 3.1、`flock`、`iproute2`（`ss`）、`runuser`、`setpriv`、`setsid`、`tar`。
+1. 安装运行时：Java 25、Node 24、`dsh`（确保 `dsh` 在系统 PATH）、nginx、`curl`、`rsync` ≥ 3.1、`flock`、`iproute2`（`ss`）、`runuser`、`setpriv`、`setsid`、`tar`、`openssl`（证书域名检查；缺 `-checkhost` 时该项跳过）。
 2. DNS：`moss.grandtheory.cn` A 记录指向 `106.15.67.224`。
 3. 证书：用 acme.sh 的阿里云 DNS 方式签发，装到 `/etc/moss/tls/{fullchain.pem,privkey.pem}`（`/etc/moss/tls` 0700 root）：
 
@@ -73,6 +73,8 @@ gh workflow run online-deploy.yml --ref main -f sha=<40hex>
 
 工作流只部署同时满足“Online Build 成功 + CI 成功 + SHA 是 main 祖先”的提交。正常流程下后两道门不可构造（Build 只在 main、且同 SHA 的 CI push 成功后才产出），它们是防止旧 artifact/异常流程的防御门。主机脚本先做 sha256 比对，`moss-online.sh`、`moss-online-host-check.sh` 与 `moss-online-bootstrap.sh` 三个都必须与 dispatch ref 一致；改了它们要先合入 `main` 并在主机上重跑 bootstrap。
 
+回滚到**依赖集不同**的旧 SHA 时，deploy 会以“profile dependency set changed”拒绝；需要先在主机上用该 SHA 的 checkout 重跑 bootstrap 切换依赖，再 dispatch。
+
 ## 登录准入
 
 - 默认开放：任何通过 GT 校验（`iss`、`aud=moss`、human、`roles` 含 `moss`）的账号都可登录；首次登录自动建 Principal 并分配 UID。**谁能用由 GT 的 `access_grant` 决定**，Moss 不维护名单。
@@ -91,7 +93,7 @@ gh workflow run online-deploy.yml --ref main -f sha=<40hex>
 - 每个 Principal 的目录在 `/srv/moss/prod/storage/tenants/<tenant>/principals/<principal>`，由 `PosixWorkspaceFiles` 建 0700 并 `chown -R <osUid>`；中间 `tenants/<tenant>` 归 `moss`。DSH Host 用 `setpriv --reuid=<osUid> --regid=<osUid> --clear-groups --inh-caps=-all --ambient-caps=-all` 启动，`DSH_HOME` 是该 Principal 的 `.dsh-home`。
 - 非 0 → 非 0 的 UID 切换不会自动清 caps；必须显式清 inheritable/ambient，否则子进程保留 `CAP_DAC_OVERRIDE/CHOWN/KILL`。
 - 共享 profile `/opt/moss/prod/dsh-home/profiles/moss-web` root 所有：`profiles` 顶层 0755，profile 子树 0555/0444（owner 也无写位），other 可读可进入；Principal 的 `.dsh-home/profiles` 是只读符号链接。
-- 启动前校验（`MossRuntimeConfig` 委托 `MossIsolation`）：`setpriv`/`chown` 在 PATH、portal UID < 30000、共享 profile 与 `.moss-prewarmed` 存在且 other 可遍历。任一不满足 portal 拒绝启动，不降级为同 UID。
+- 启动前校验（`MossRuntimeConfig` 委托 `MossIsolation`）：`setpriv`/`chown` 在 PATH、portal UID < 30000、共享 profile 与 `.moss-prewarmed` 存在且 other 可遍历、`package.json` 与 `.moss-deps` 的 sha256 一致。任一不满足 portal 拒绝启动，不降级为同 UID。
 
 T5 手工验证（用 T4 的两个真实账号，不依赖 harness）：
 

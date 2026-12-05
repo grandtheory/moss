@@ -69,7 +69,7 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
 2. `DshWebHost.start` 增加 `DshProcessLauncher` 与 `RuntimeLocation`（携带 osUid/dshHome/workspaceRoot）：
    - `installProfile` 仍安装到**共享** baseHome；存在 `.moss-prewarmed` 标记时跳过（部署负责预热/刷新），否则按首次安装处理；
    - `startProcess` 在隔离模式设 `DSH_HOME=<principal>/.dsh-home`、`HOME/TMPDIR` 与 Principal 目录、cwd 用 workspace，用 `SetprivLauncher` 启动 `dsh web`；`file-isolation=off` 时用 `SameUserLauncher`，`DSH_HOME` 回到共享 baseHome、继承 `HOME/TMPDIR`、cwd 用 `settings.cwd`（保持 staging 行为）。
-3. `MossRuntimeConfig` 删除 `enforceIsolation` 的抛异常分支，委托 `MossIsolation.requireReady`：`required` 时校验 `setpriv`/`chown` 可用、当前 UID < 30000、共享 profile 与预热标记存在且 other 可遍历，否则 fail-closed。
+3. `MossRuntimeConfig` 删除 `enforceIsolation` 的抛异常分支，委托 `MossIsolation.requireReady`：`required` 时校验 `setpriv`/`chown` 可用、当前 UID < 30000、共享 profile 与预热标记存在且 other 可遍历、`package.json` 与 `.moss-deps` 的 sha256 一致，否则 fail-closed。
 4. `DshHostLauncher` 传入 `guardEnabled` 与 Principal 身份不变；`DshCookieJar`/WebSocket 代理路径不变。
 
 ### D5 · 生产发布模型
@@ -112,7 +112,7 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
 
 ## 4. 失败与安全
 
-- `setpriv`/`chown` 缺失、共享 profile 不可读或不可遍历、UID < 30000：portal 启动时 fail-closed；Principal UID 与 portal UID 相同、目录越界/含符号链接：首次启动 Host 时 fail-closed。均不降级为同 UID。
+- `setpriv`/`chown` 缺失、共享 profile 不可读或不可遍历、`package.json` 与 `.moss-deps` 不一致、UID < 30000：portal 启动时 fail-closed；Principal UID 与 portal UID 相同、目录越界/含符号链接：首次启动 Host 时 fail-closed。均不降级为同 UID。
 - `setpriv` 切换后必须清掉 inheritable/ambient caps（见 D1）；否则子进程保留 portal 的能力，文件隔离失效。
 - 准入开放后，任何在 GT 获得 `moss` 角色的 human 都能首次建档并获得独立 UID 目录；撤权在 GT 侧完成，最长一个 access token 生命周期（10 分钟）后生效。
 - 并发 Host 超过 `max-active` 时返回容量失败，不排队、不共享 Host；空闲回收释放槽位。
