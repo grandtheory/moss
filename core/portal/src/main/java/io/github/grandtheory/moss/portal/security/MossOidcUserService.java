@@ -52,8 +52,7 @@ public final class MossOidcUserService implements
                     "invalid_token", "Grand Theory access token 校验失败", null));
         }
         String sub = access.getSubject();
-        if (sub == null || sub.isBlank()
-                || !properties.requireAllowedSub().equals(sub)) {
+        if (!properties.admits(sub)) {
             throw new OAuth2AuthenticationException(new OAuth2Error(
                     "access_denied", "这个账号没有 Moss 的访问权限", null));
         }

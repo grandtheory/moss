@@ -1,0 +1,42 @@
+[Unit]
+Description=Moss portal (production)
+Documentation=file:/srv/moss/prod/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=moss
+Group=moss
+WorkingDirectory=/srv/moss/prod
+EnvironmentFile=/etc/moss/prod/portal.env
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# The portal switches to each Principal's numeric UID before starting a DSH
+# host. These capabilities are the minimum for setpriv, chown -R and stopping
+# children that no longer share its UID; children drop every capability when
+# the kernel applies the UID change.
+AmbientCapabilities=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_KILL
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_KILL
+NoNewPrivileges=true
+
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# Only the Principal storage is writable: a compromised portal must not be able
+# to rewrite releases, `current` or the incoming upload area.
+ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
+
+Restart=on-failure
+RestartSec=2
+
+ExecStart=@JAVA@ -jar /srv/moss/prod/current/portal.jar
+
+[Install]
+WantedBy=multi-user.target

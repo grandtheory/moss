@@ -1,0 +1,118 @@
+# Build the production artifact from `main`, only after CI is green.
+#
+# A push to `main` starts this workflow. It first waits for the `CI` run of the
+# same commit to succeed, so an artifact never exists for an unverified SHA.
+# A manual dispatch rebuilds the current `main` head; branch dispatches are
+# refused.
+#
+# Build and deploy stay separate. This workflow uploads a jar and the web
+# runtime sources bound to one SHA; `online-deploy.yml` is the hand-started
+# decision to put that SHA on the production host.
+name: Online Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: online-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ github.sha }}
+    steps:
+      # A skipped job looks green in the UI; fail visibly instead.
+      - name: Refuse a non-main dispatch
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Online Build only runs for main (was $GITHUB_REF)" >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      # The artifact is only a release candidate once this exact commit passed
+      # CI. Waiting here keeps the SHA association unambiguous (unlike a
+      # workflow_run trigger, whose run metadata points at the default branch
+      # head at scheduling time).
+      - name: Wait for CI on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 2700))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            rows="$(gh api \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=50" \
+              --jq '.workflow_runs[] | select(.head_sha == "'"$SHA"'") | [.id, .event, .status, .conclusion] | @tsv')" \
+              || { echo "::error::could not list CI runs" >&2; exit 1; }
+            found=0
+            while IFS=$'\t' read -r id event status conclusion; do
+              [ -n "$id" ] || continue
+              [ "$event" = push ] || continue
+              if [ "$status" != completed ]; then continue; fi
+              if [ "$conclusion" = success ]; then
+                found=1
+                echo "CI $id is green for $SHA"
+                break
+              fi
+              echo "::error::CI $id for $SHA concluded $conclusion" >&2
+              exit 1
+            done <<< "$rows"
+            if [ "$found" = 1 ]; then break; fi
+            sleep 20
+          done
+          if [ "$found" != 1 ]; then
+            echo "::error::CI did not succeed for $SHA within 45 minutes" >&2
+            exit 1
+          fi
+
+      - name: Package the portal
+        run: mvn -B -ntp -f core/pom.xml -pl portal -am clean package -DskipTests
+
+      - name: Assert the portal jar exists
+        run: |
+          set -euo pipefail
+          jar="$(ls core/portal/target/moss-portal-*.jar 2>/dev/null | head -1 || true)"
+          if [ -z "$jar" ]; then
+            echo "::error::no portal jar at this commit (core/portal was not built)"
+            exit 1
+          fi
+          echo "portal jar: $jar"
+
+      - name: Pack the web runtime assets
+        run: tar -czf web-src.tar.gz -C web src
+
+      - name: Upload the portal jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-online-jar
+          path: core/portal/target/moss-portal-*.jar
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Upload the web runtime assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-online-web
+          path: web-src.tar.gz
+          if-no-files-found: error
+          overwrite: true

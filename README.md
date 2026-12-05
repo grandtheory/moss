@@ -4,7 +4,7 @@ Moss is a multi-tenant agent framework built on DSH (`@deepseek-ai/dsh`). This r
 
 ## Status
 
-**Bootstrap.** The headless core, the local DSH adapter, PostgreSQL persistence (v3), per-Principal file isolation (v4, Linux/`setpriv`), Agent configuration with Session-level model selection (v5, application services; no management entry yet), the in-process host with `moss serve` (v6: idle reaping, explicit stop, graceful SIGTERM shutdown), the Tool Guard kernel (C2a), the DSH execution plugin for platform allow/deny (v7), the v9 Web entry (`moss web`: one Principal per stock DSH Host, session adoption, turn authorization, tool guard, PG audit), and the v10 portal (`core/portal`: Grand Theory OIDC login, `sub → Principal`, lazy Host manager, root-path HTTP/WS/SSE BFF (internal `/workbench/` prefix), `portal_events` audit) are in place. Approval UI, cross-Principal/external approval, UI convergence (P4), per-Principal Host UID/`DSH_HOME`, and the management surface are not. v9 has local PG-backed UAT evidence; the default `required` file isolation is fail-closed for the Web Host until the deployment unit implements per-Principal UID. Channel adapters are next. This is not production-ready.
+**Bootstrap.** The headless core, the local DSH adapter, PostgreSQL persistence (v3), per-Principal file isolation (v4, Linux/`setpriv`), Agent configuration with Session-level model selection (v5, application services; no management entry yet), the in-process host with `moss serve` (v6: idle reaping, explicit stop, graceful SIGTERM shutdown), the Tool Guard kernel (C2a), the DSH execution plugin for platform allow/deny (v7), the v9 Web entry (`moss web`: one Principal per stock DSH Host, session adoption, turn authorization, tool guard, PG audit), the v10 portal (`core/portal`: Grand Theory OIDC login, `sub → Principal`, lazy Host manager, root-path HTTP/WS/SSE BFF (internal `/workbench/` prefix), `portal_events` audit), the v11 staging pipeline, and the v12 online pipeline are in place. v12 also launches each Web Host with its Principal UID/`DSH_HOME` (portal as `moss` + ambient caps, caps cleared across `setpriv`) and opens admission to any Grand Theory principal holding the `moss` role. Approval UI, cross-Principal/external approval, UI convergence (P4), and the management surface are not. v9 has local PG-backed UAT evidence; the v12 production path is a single-host pilot. Channel adapters are next. This is not production-ready.
 
 ## Layout
 
@@ -20,6 +20,7 @@ docs/          architecture, decisions, delivery units (start at docs/README.md)
 .dev-sop/      project SOP: profile, audit, release
 scripts/       repository checks
 deploy/staging/ pre-release host layout and scripts (no secrets)
+deploy/online/  production host layout and scripts (no secrets)
 ```
 
 The kernel is versioned as a unit. Agents and channels graft onto `core` through explicit contracts; they do not fork it.
