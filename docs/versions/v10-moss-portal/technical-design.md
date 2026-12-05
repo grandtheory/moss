@@ -242,7 +242,7 @@ sub (prn_...)  ──provider=grandtheory──▶  Principal
   2. `sub` 必须等于 `moss.portal.allowed-sub`（启动时必填，空则 fail-fast）；
   3. 两项都在 `TenancyService.resolve` **之前**检查，避免给未授权用户 provision；
   4. `resolve` 后再由 `TenancyRules.requireRoutable` 检查 Principal/Workspace/Agent 状态。
-- M2：去掉单 `allowed-sub`，改为按 `moss` 角色 + 平台授权进入；`HostManager` 已按 `principalId` 建 map，不需要改协议。
+- M2（v12 已实现）：去掉单 `allowed-sub` 必填，改为按 `moss` 角色 + 平台授权进入；`allowed-sub` 保留为可选应急收窄。契约见 [v12 技术设计 D8](../v12-online-deploy/technical-design.md)。`HostManager` 已按 `principalId` 建 map，不需要改协议。
 
 ## 7. Host 管理器
 
@@ -463,7 +463,7 @@ CREATE INDEX portal_events_event_idx
 | 配置 | 默认 | 说明 |
 |---|---|---|
 | `moss.portal.tenant-id` | `t_default` | Moss 租户 |
-| `moss.portal.allowed-sub` | 必填 | M1 唯一测试 Principal 的 `sub`；空则启动失败 |
+| `moss.portal.allowed-sub` | 可选 | 空=按 GT 授权开放；非空=只放行该 `sub`（应急收窄，v12 起） |
 | `moss.portal.required-role` | `moss` | access token 必须包含 |
 | `moss.portal.audience` | `moss` | access token `aud` |
 | `moss.portal.base-url` | `http://localhost:8080` | 公开 origin；Cookie/Origin/重写 |

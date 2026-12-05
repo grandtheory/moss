@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.github.grandtheory.moss.application.PrincipalContext;
+import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 
 /**
  * {@code moss web}：启动 Moss 宿主、Moss Web Control 与 DSH Web Host 的外壳。
@@ -47,13 +48,6 @@ public final class MossWeb {
     static int run(String[] args, Map<String, String> environment)
             throws InterruptedException {
         MossWebConfig config = MossWebConfig.parse(args, environment);
-        if (config.moss().enforceIsolation()) {
-            // v9/v10 的 Web Host 还没有 per-Principal UID/DSH_HOME 启动；required 下
-            // 同 UID 运行等于静默绕过文件隔离红线，宁可 fail-closed。
-            throw new IllegalStateException(
-                    "moss web: 当前版本未实现 per-Principal UID/DSH_HOME 的 Host 启动；"
-                            + "本地 UAT 请显式使用 --file-isolation off，生产隔离由部署单元补齐");
-        }
         MossAssembly assembly = MossAssembly.open(config.moss());
         MossWebControl control = null;
         DshWebHost host = null;
@@ -79,7 +73,8 @@ public final class MossWeb {
                     config.moss().identityProvider(),
                     config.moss().accountId(),
                     "Moss Web");
-            Path workspaceRoot = assembly.provisionWorkspace(identity);
+            RuntimeLocation location = assembly.provisionWorkspace(identity);
+            Path workspaceRoot = location.workspaceRoot();
             log.info("moss web identity tenant={} principal={} workspace={} path={}",
                     identity.tenant().tenantId(), identity.principal().principalId(),
                     identity.workspace().workspaceId(), workspaceRoot);
@@ -93,7 +88,8 @@ public final class MossWeb {
             host = DshWebHost.start(
                     config.moss(),
                     hostSettings(config, hostTimeout(environment)),
-                    identity, workspaceRoot, control, serviceToken, guardEnabled);
+                    identity, location, control, serviceToken, guardEnabled,
+                    assembly.dshProcessLauncher());
             System.out.println("moss web: " + host.launchUrl());
             System.out.flush();
 

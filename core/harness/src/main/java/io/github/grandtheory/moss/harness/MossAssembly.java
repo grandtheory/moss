@@ -2,6 +2,8 @@ package io.github.grandtheory.moss.harness;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
 import org.slf4j.Logger;
@@ -100,6 +102,10 @@ public final class MossAssembly implements AutoCloseable {
     private final ToolPermissionStore toolPermissions;
     private final WebTurnStore webTurns;
     private final PortalAuditService portalAudit;
+    private final WorkspaceFiles workspaceFiles;
+    private final DshProcessLauncher launcher;
+    private final Set<String> provisioned = ConcurrentHashMap.newKeySet();
+    private final Object provisionLock = new Object();
     private boolean closed;
 
     private MossAssembly(MossConfig config, MossServer server,
@@ -107,7 +113,8 @@ public final class MossAssembly implements AutoCloseable {
                          AgentDefinitionCatalog definitions, PostgresDatabase database,
                          ToolGuardService toolGuardService, TurnLedger turnLedger,
                          ToolPermissionStore toolPermissions, WebTurnStore webTurns,
-                         PortalAuditService portalAudit) {
+                         PortalAuditService portalAudit, WorkspaceFiles workspaceFiles,
+                         DshProcessLauncher launcher) {
         this.config = config;
         this.server = server;
         this.registry = registry;
@@ -119,6 +126,8 @@ public final class MossAssembly implements AutoCloseable {
         this.toolPermissions = toolPermissions;
         this.webTurns = webTurns;
         this.portalAudit = portalAudit;
+        this.workspaceFiles = workspaceFiles;
+        this.launcher = launcher;
     }
 
     public static MossAssembly open(MossConfig config) {
@@ -233,7 +242,8 @@ public final class MossAssembly implements AutoCloseable {
                     guardServer);
             return new MossAssembly(
                     config, server, registry, reaper, definitionStore, openedDatabase,
-                    toolGuardService, turnLedger, toolPermissions, webTurns, portalAudit);
+                    toolGuardService, turnLedger, toolPermissions, webTurns, portalAudit,
+                    workspaceFiles, launcher);
         } catch (RuntimeException | Error failure) {
             if (openedDatabase != null) {
                 openedDatabase.close();
@@ -247,15 +257,17 @@ public final class MossAssembly implements AutoCloseable {
     }
 
     /**
-     * Host 启动前 provision Principal 的 Workspace，并返回 Host 的工作目录。
+     * Host 启动前 provision Principal 的 Workspace，并返回 Principal 的 RuntimeLocation。
      *
-     * <p>目录边界仍由 {@link PosixWorkspaceFiles} 决定；这里只按固定身份构造一次
-     * RuntimeLocation。一次 {@code moss web} 只服务一个 Principal。
+     * <p>目录边界仍由 {@link PosixWorkspaceFiles} 决定。进程内每个 Principal 只
+     * provision 一次：隔离模式下 provision 含递归 {@code chown}，不能每次页面
+     * 请求都跑一遍。目录一旦建好，其祖先由 root/portal 所有，其他 UID 无法替换。
      */
-    public java.nio.file.Path provisionWorkspace(PrincipalContext identity) {
-        java.nio.file.Path root = config.storageRoot()
+    public RuntimeLocation provisionWorkspace(PrincipalContext identity) {
+        java.nio.file.Path storageRoot = config.storageRoot();
+        java.nio.file.Path root = storageRoot
                 .resolve(identity.workspace().relativePath()).normalize();
-        if (!root.startsWith(config.storageRoot())) {
+        if (!root.startsWith(storageRoot)) {
             throw new IllegalStateException(
                     "Workspace 路径越界: " + identity.workspace().relativePath());
         }
@@ -271,9 +283,22 @@ public final class MossAssembly implements AutoCloseable {
                 root.resolve("home"),
                 root.resolve(".dsh-home"),
                 root.resolve("session-root.patch.yml"));
-        new PosixWorkspaceFiles(config.storageRoot(), config.dsh().baseHome(),
-                config.enforceIsolation()).provision(location);
-        return location.workspaceRoot();
+        String key = location.tenantId() + "/" + location.principalId()
+                + "/" + location.osUid();
+        if (!provisioned.contains(key)) {
+            synchronized (provisionLock) {
+                if (!provisioned.contains(key)) {
+                    workspaceFiles.provision(location);
+                    provisioned.add(key);
+                }
+            }
+        }
+        return location;
+    }
+
+    /** 与 {@code DshRuntime} 相同的 launcher 选择；portal 的 Host 启动也必须用它。 */
+    public DshProcessLauncher dshProcessLauncher() {
+        return launcher;
     }
 
     public MossConfig config() {

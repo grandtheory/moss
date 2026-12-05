@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.grandtheory.moss.application.PrincipalContext;
 import io.github.grandtheory.moss.application.audit.PortalAuditService;
+import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 import io.github.grandtheory.moss.application.audit.PortalEventType;
 import io.github.grandtheory.moss.domain.Agent;
 import io.github.grandtheory.moss.domain.AgentKind;
@@ -36,9 +37,9 @@ class HostManagerTest {
                 launcher, properties(Duration.ofMinutes(30), Duration.ofMinutes(1)), audit(events));
         try {
             PrincipalContext identity = identity();
-            manager.ensureStarted(identity, Path.of("/tmp"));
+            manager.ensureStarted(identity, location());
             awaitState(manager, "p_test", HostState.READY);
-            manager.ensureStarted(identity, Path.of("/tmp"));
+            manager.ensureStarted(identity, location());
             awaitState(manager, "p_test", HostState.READY);
 
             assertThat(launcher.launched).hasValue(1);
@@ -61,10 +62,10 @@ class HostManagerTest {
                 properties(Duration.ofMinutes(30), Duration.ofMinutes(1), 1),
                 audit(events));
         try {
-            manager.ensureStarted(identity("p_first"), Path.of("/tmp"));
+            manager.ensureStarted(identity("p_first"), location());
             awaitState(manager, "p_first", HostState.READY);
 
-            HostStatus rejected = manager.ensureStarted(identity("p_second"), Path.of("/tmp"));
+            HostStatus rejected = manager.ensureStarted(identity("p_second"), location());
 
             assertThat(rejected.state()).isEqualTo(HostState.FAILED);
             assertThat(rejected.reason()).isEqualTo("capacity");
@@ -77,7 +78,7 @@ class HostManagerTest {
             assertThat(launcher.launched).hasValue(1);
 
             // 重试仍满：不能因为 map 里已有 FAILED 占位就绕过 max-active。
-            HostStatus retried = manager.ensureStarted(identity("p_second"), Path.of("/tmp"));
+            HostStatus retried = manager.ensureStarted(identity("p_second"), location());
             assertThat(retried.state()).isEqualTo(HostState.FAILED);
             assertThat(retried.reason()).isEqualTo("capacity");
             assertThat(launcher.launched).hasValue(1);
@@ -94,7 +95,7 @@ class HostManagerTest {
         HostManager manager = new HostManager(
                 launcher, properties(Duration.ofMillis(100), Duration.ofSeconds(1)), audit(events));
         try {
-            manager.ensureStarted(identity(), Path.of("/tmp"));
+            manager.ensureStarted(identity(), location());
             awaitState(manager, "p_test", HostState.READY);
             awaitState(manager, "p_test", HostState.NEW, Duration.ofSeconds(3));
             assertThat(events.events())
@@ -171,13 +172,22 @@ class HostManagerTest {
                         false, false, Duration.ofMinutes(5), null));
     }
 
+    private static RuntimeLocation location() {
+        Path root = Path.of("/tmp");
+        return new RuntimeLocation(
+                "t_default", "p_test", "w_test", 30001,
+                root, root.resolve("workspace"), root.resolve("sessions"),
+                root.resolve("tmp"), root.resolve("home"), root.resolve(".dsh-home"),
+                root.resolve("session-root.patch.yml"));
+    }
+
     private static final class FakeLauncher implements HostLauncher {
 
         private final AtomicInteger launched = new AtomicInteger();
 
         @Override
         public HostRuntime launch(
-                PrincipalContext identity, Path workspaceRoot, boolean guardEnabled) {
+                PrincipalContext identity, RuntimeLocation location, boolean guardEnabled) {
             launched.incrementAndGet();
             return new HostRuntime(null, null, null);
         }

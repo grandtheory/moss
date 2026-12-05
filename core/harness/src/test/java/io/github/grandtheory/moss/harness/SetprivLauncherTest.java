@@ -18,7 +18,8 @@ class SetprivLauncherTest {
 
         assertThat(wrapped).containsExactly(
                 "setpriv", "--reuid=31001", "--regid=31001",
-                "--clear-groups", "--", "npx", "--version");
+                "--clear-groups", "--inh-caps=-all", "--ambient-caps=-all",
+                "--", "npx", "--version");
     }
 
     @Test
