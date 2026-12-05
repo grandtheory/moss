@@ -1,0 +1,70 @@
+# A merge to `staging` builds the candidate; it does not put it on a host.
+#
+# Build and deploy are separate decisions. This workflow answers "does this
+# merge produce a portal jar and the web runtime assets?" and uploads them;
+# `staging-deploy.yml` answers "put this build on the pre-release host" and is
+# started by hand.
+name: Staging Build
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - name: Package the portal
+        run: mvn -B -ntp -f core/pom.xml -pl portal -am clean package -DskipTests
+
+      # A missing jar would otherwise surface as a deploy that downloads an
+      # empty artifact. Fail here, where the message names the reason.
+      - name: Assert the portal jar exists
+        run: |
+          set -euo pipefail
+          jar="$(ls core/portal/target/moss-portal-*.jar 2>/dev/null | head -1 || true)"
+          if [ -z "$jar" ]; then
+            echo "::error::no portal jar at this commit (core/portal was not built)"
+            exit 1
+          fi
+          echo "portal jar: $jar"
+
+      - name: Pack the web runtime assets
+        run: tar -czf web-src.tar.gz -C web src
+
+      - name: Upload the portal jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-portal-jar
+          path: core/portal/target/moss-portal-*.jar
+          if-no-files-found: error
+          # A re-run of this job reuses the run id; without this the second
+          # attempt fails on the name the first one left behind.
+          overwrite: true
+
+      - name: Upload the web runtime assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-web-src
+          path: web-src.tar.gz
+          if-no-files-found: error
+          overwrite: true
