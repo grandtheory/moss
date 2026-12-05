@@ -22,14 +22,18 @@ class PostgresPortalEventStoreTest extends PostgresTestSupport {
     void appendsLoginAndHostEvents() {
         try (var database = open()) {
             JdbcPortalEventStore store = new JdbcPortalEventStore(database.connections());
-            store.append(event("pe_1", "p_test", "prn_test", PortalEventType.LOGIN_SUCCEEDED, "ok"));
-            store.append(event("pe_2", "p_test", null, PortalEventType.HOST_STARTED, "ready"));
-            store.append(event("pe_3", null, null, PortalEventType.LOGIN_DENIED, "access_denied"));
+            store.append(event("pe_1", "t_append", "p_test", "prn_test",
+                    PortalEventType.LOGIN_SUCCEEDED, "ok"));
+            store.append(event("pe_2", "t_append", "p_test", null,
+                    PortalEventType.HOST_STARTED, "ready"));
+            store.append(event("pe_3", "t_append", null, null,
+                    PortalEventType.LOGIN_DENIED, "access_denied"));
 
             List<String> rows = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement(
                         "SELECT id, principal_id, subject, event, detail FROM portal_events "
-                                + "ORDER BY created_at, id")) {
+                                + "WHERE tenant_id = ? ORDER BY created_at, id")) {
+                    statement.setString(1, "t_append");
                     var result = statement.executeQuery();
                     List<String> values = new ArrayList<>();
                     while (result.next()) {
@@ -54,18 +58,21 @@ class PostgresPortalEventStoreTest extends PostgresTestSupport {
     void rejectsADuplicateEventId() {
         try (var database = open()) {
             JdbcPortalEventStore store = new JdbcPortalEventStore(database.connections());
-            store.append(event("pe_dup", "p_test", null, PortalEventType.LOGOUT, "logout"));
+            store.append(event("pe_dup", "t_dup", "p_test", null,
+                    PortalEventType.LOGOUT, "logout"));
 
             Throwable failure = catchThrowable(() -> store.append(
-                    event("pe_dup", "p_test", null, PortalEventType.LOGOUT, "logout")));
+                    event("pe_dup", "t_dup", "p_test", null,
+                            PortalEventType.LOGOUT, "logout")));
             assertThat(failure).hasMessage("数据库操作失败");
             assertThat(failure.getCause().getMessage()).contains("duplicate key");
         }
     }
 
     private static PortalEvent event(
-            String id, String principalId, String subject, PortalEventType type, String detail) {
+            String id, String tenantId, String principalId, String subject,
+            PortalEventType type, String detail) {
         return new PortalEvent(
-                id, "t_default", principalId, "grandtheory", subject, type, detail, AT);
+                id, tenantId, principalId, "grandtheory", subject, type, detail, AT);
     }
 }
