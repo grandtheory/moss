@@ -48,7 +48,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "agent_definitions", "session_model_selections",
                     "principal_roles", "principal_tool_grants",
                     "tool_authorizations", "tool_approvals", "tool_dispatches",
-                    "portal_events", "flyway_schema_history");
+                    "web_turns", "portal_events", "flyway_schema_history");
 
             List<String> indexes = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
