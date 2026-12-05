@@ -147,8 +147,23 @@
 ## 结果
 
 - 2026-12-05：T0 本地通过（`bash -n`、`shellcheck` 0 告警、两份 workflow YAML 解析、`check_docs.py`、`mvn -B -f core/pom.xml verify` 退出 0）；workflow 的两个 run 块单独 `bash -n` 通过。
-- T1–T11：**未执行**。需要 `staging` 分支及保护、GitHub Environment `staging`、预发主机与模板/证书、Moss RDS `moss_staging`、域名与 Grand Theory client 就绪后由所有者执行。未执行项不冒充通过。
+- 2026-12-05 预发执行（staging `7e901d3`，预发机 `106.15.158.236`；`*.staging.grandtheory.cn` DNS 与 Let's Encrypt 证书已就绪）：
+  - **T1 通过**：直推 `refs/heads/staging` 被远端拒绝（`GH006 ... Changes must be made through a pull request`、`Required status check "verify" is expected`）；保护为 `enforce_admins=true`、`verify` 必需、禁 force push/删除。按所有者要求 approval 数为 0（单账号仓库无法自批）。
+  - **T2 通过**：Build `47501345099`、`47530000938` 产出 jar 与 `web-src.tar.gz`，内容与 SHA 已核对。
+  - **T3 未执行**：需要一次故意缺 jar 的构建，本轮未做。
+  - **T4 通过**：以无 Build 的 `9bbca67` dispatch deploy，在 `Require the Build` 阶段失败（run `47533003752`），未上传任何文件。
+  - **T5 通过**：t5 部署（run `47508538034`、`47530055845`）；`/portal.css` 200、`/portal` 302、unit active、端口仅 `127.0.0.1`；所有者在真实浏览器完成飞书 → Grand Theory → Moss → DSH 工作台登录（Q4/Q7 已满足）。
+  - **T6 通过（方向调整）**：t5 与 t6 并存（端口 18501/18500，tenant `t_staging_t5`/`t_staging_t6`），两个 URL 均 200/302；销毁方向改为删 t6、t5 不受影响（保留所有者正在使用的 t5）。
+  - **T7 通过**：`t7bad` 坏 DB 首次创建失败且无残留（run `47532020375`）；对运行中的 t5 用坏 DB 重部署失败后回滚，旧 generation `1796480594`、include/env/目录保留，新 unit 清理（run `47532475980`）。
+  - **T8 部分通过**：`list` 正常（run `47531762728`）；运行中实例被 cleanup 跳过（run `47531841820`）；停掉并 aging 的 t6 被 cleanup 删除。**未执行**：创建到上限的第 5 个实例（需 4 次约 30MB 上传）、destroy 后重建（同为上传成本）。
+  - **T9 通过**：部署日志无密钥值；`instance.env` 为 `600 root:root`；删除 `STAGING_MODEL` 后 dispatch 在 `Render the instance environment` 失败（run `47532920326`），未上传、未建实例；变量已恢复。
+  - **T10 通过**：PR #12 仅改 `.github/workflows`、`deploy/staging`、`docs/decisions`、`docs/versions/v11-staging-pipeline`、`README.md`，无 `core/` 代码。
+  - **T11 通过**：`moss-host-check.sh` 全绿（命令、`moss` 用户/PATH、模板、目录权限、nginx、证书、java/node/dsh）；每次 Deploy 都重跑 bootstrap。
+- 未执行项不冒充通过。
 
 ## 已知问题
 
-暂无。
+- 单账号仓库无法满足 1 approval；按所有者要求 `staging` 的 required approvals 改为 0（`verify` 仍必需，`enforce_admins=true` 不变）。
+- T3、T8 的容量上限与 destroy 后重建未执行；前者需要故意破坏构建，后两者各需一次约 30MB 的 runner → 预发机上传。
+- DSH 首屏在冷缓存下要拉约 11MB（gzip 后约 3.2MB）客户端插件；已用 nginx gzip 压缩，长期方案是桌面/移动端预置客户端资源（见 v8 spike）。
+- `/manifest.webmanifest` 现在返回 401（不再触发登录跳转），PWA manifest 未投递；由 PR #14 修复登录绕路，PWA 安装能力另行评估。
