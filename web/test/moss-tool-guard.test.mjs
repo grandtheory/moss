@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { apply, inject, name } from '../src/moss-tool-guard.mjs'
 
 const servers = []
+const originalHome = process.env.HOME
 
 afterEach(async () => {
   delete process.env.MOSS_WEB_CONTROL_URL
@@ -12,6 +13,8 @@ afterEach(async () => {
   delete process.env.MOSS_WEB_TOOL_GUARD
   delete process.env.MOSS_WORKSPACE_PATH
   delete process.env.MOSS_TOOL_GUARD_TIMEOUT_MS
+  if (originalHome === undefined) delete process.env.HOME
+  else process.env.HOME = originalHome
   await Promise.all(servers.splice(0).map(server => new Promise(resolve => server.close(resolve))))
 })
 
@@ -64,6 +67,8 @@ async function configured() {
   process.env.MOSS_WEB_CONTROL_URL = control.url
   process.env.MOSS_WEB_CONTROL_TOKEN = 'service-token'
   process.env.MOSS_WEB_TOOL_GUARD = 'on'
+  process.env.HOME = '/tmp/moss-workspace'
+  process.env.MOSS_WORKSPACE_PATH = '/tmp/moss-workspace'
   const fake = fakeContext()
   apply(fake.ctx)
   return { control, ...fake }
@@ -108,6 +113,47 @@ test('authorizes the root session and marks dispatch', async () => {
     authorizationId: 'auth-1',
     toolCallId: 'session-child:call-1',
   })
+})
+
+test('normalizes ~/ paths to workspace-relative before authorization', async () => {
+  const { control, handlers } = await configured()
+  const session = { id: 'session-root', header: {} }
+  const execute = (tool, args) => handlers.get('tools/execute')({
+    name: tool,
+    arguments: args,
+    callId: 'call-tilde',
+    agent: { session },
+    signal: new AbortController().signal,
+  }, async () => 'ok')
+
+  await execute('read', { file_path: '~/notes/today.md' })
+  await execute('write', { file_path: '~' })
+  await execute('write', { file_path: '~/' })
+  await execute('write', { file_path: '~/../escape.txt' })
+  await execute('custom', { path: '~/a.txt' })
+  await execute('office_convert', { input: '~/doc.docx' })
+  await execute('document_render', { input: '~/report.docx' })
+
+  assert.deepEqual(
+    control.requests.filter(request => request.path === '/moss/web/tool/authorize')
+      .map(request => request.body.path),
+    ['notes/today.md', null, null, '../escape.txt', 'a.txt', 'doc.docx', 'report.docx'])
+})
+
+test('reports no path for ~ when HOME is not the workspace', async () => {
+  const { control, handlers } = await configured()
+  process.env.HOME = '/home/moss'
+  const session = { id: 'session-root', header: {} }
+
+  await handlers.get('tools/execute')({
+    name: 'read',
+    arguments: { file_path: '~/notes/today.md' },
+    callId: 'call-tilde-off',
+    agent: { session },
+    signal: new AbortController().signal,
+  }, async () => 'ok')
+
+  assert.equal(control.requests[0].body.path, null)
 })
 
 test('does not call the tool when Control denies', async () => {

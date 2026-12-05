@@ -6,7 +6,7 @@
 
 ## 一次性主机准备（所有者）
 
-1. 安装运行时：Java 25、Node 24、`dsh`（确保 `dsh` 在系统 PATH）、nginx、`curl`、`rsync` ≥ 3.1、`flock`、`iproute2`（`ss`）、`runuser`、`setpriv`、`setsid`、`tar`、`openssl`（证书域名检查；缺 `-checkhost` 时该项跳过）。
+1. 安装运行时：Java 25、Node 24.22.3+（或 26.13.1+，DSH 0.2.3 的 `engines`）、`dsh` 与 `pnpm`（确保 `dsh`/`pnpm` 在系统 PATH）、nginx、`curl`、`rsync` ≥ 3.1、`flock`、`iproute2`（`ss`）、`runuser`、`setpriv`、`setsid`、`cmp`、`mktemp`、`tar`、`openssl`（证书域名检查；缺 `-checkhost` 时该项跳过）。
 2. DNS：`moss.grandtheory.cn` A 记录指向 `106.15.67.224`。
 3. 证书：用 acme.sh 的阿里云 DNS 方式签发，装到 `/etc/moss/tls/{fullchain.pem,privkey.pem}`（`/etc/moss/tls` 0700 root）：
 
@@ -26,7 +26,7 @@
    sudo bash deploy/online/bootstrap.sh
    ```
 
-   bootstrap 幂等：建 `moss` 用户、`/srv/moss/prod`（含 `storage/`）、`/opt/moss/prod`、unit、nginx site；安装共享 DSH profile（安装后约 111 MB，首次下载缓存峰值可能到 GB 级）并写 `.moss-prewarmed` 与 `.moss-deps` 标记。**依赖集变化**（`install-profile.mjs` 改了依赖）时必须重跑 bootstrap，部署会拒绝而不是静默使用旧 `node_modules`；只改插件文件时部署会自动刷新。安装中断后重跑会因 `.moss-deps` 缺失/不匹配而重新安装。
+   bootstrap 幂等：建 `moss` 用户、`/srv/moss/prod`（含 `storage/`）、`/opt/moss/prod`、unit、nginx site；用 `dsh plugin install`（pnpm，stdin 关闭）安装共享 DSH profile 的依赖（安装后约 111 MB，首次下载缓存峰值可能到 GB 级），再启动一次 dsh 验证，最后写 `.moss-prewarmed` 与 `.moss-deps` 标记。bootstrap 会在 `install-profile.mjs` 之后补 `strictDepBuilds: false`，所以回滚到旧 SHA 也能安装；安装期间临时给 `moss` 写权限，任何退出路径都会恢复 root 属主与只读位。**依赖集变化**（`install-profile.mjs` 改了依赖）时必须重跑 bootstrap，部署会拒绝而不是静默使用旧 `node_modules`；只改插件文件时部署会自动刷新。安装中断后重跑会因 `.moss-deps` 缺失/不匹配而重新安装。
 
 5. 检查主机：
 
@@ -34,7 +34,7 @@
    sudo bash deploy/online/host-check.sh
    ```
 
-6. 数据库：Moss RDS（PG17）上的 `moss` 库与角色 `moss_prod`（DDL + DML，Flyway 与运行共用），RDS 白名单加 `172.16.1.220/32`。`PROD_DB_URL` 必须是 JDBC URL，例如 `jdbc:postgresql://<host>:5432/moss`。
+6. 数据库：Moss RDS（PG17）上的 `moss_prod` 库与角色 `moss_prod`（DDL + DML，Flyway 与运行共用），RDS 白名单加 `172.16.1.220/32`。`PROD_DB_URL` 必须是 JDBC URL，例如 `jdbc:postgresql://<host>:5432/moss_prod`。不要复用旧的 `moss` 库（线上 0.23 的 schema 在里面）。
 
 ## GitHub `production` Environment
 
@@ -83,7 +83,7 @@ sudo bash deploy/online/bootstrap.sh
 git checkout HEAD -- web/src
 ```
 
-bootstrap 用 main 的脚本与 unit、目标 SHA 的 `web/src` 重装共享 profile；完成后再 dispatch 那个旧 SHA。
+bootstrap 用 main 的脚本与 unit、目标 SHA 的 `web/src` 重装共享 profile（pnpm 的 `strictDepBuilds: false` 由 bootstrap 自己补，不依赖旧 SHA 的脚本）；完成后再 dispatch 那个旧 SHA。
 
 ## 登录准入
 
@@ -102,7 +102,8 @@ bootstrap 用 main 的脚本与 unit、目标 SHA 的 `web/src` 重装共享 pro
 - portal 以 `moss` 运行，带 `CAP_SETUID/SETGID/CHOWN/FOWNER/DAC_OVERRIDE/KILL`；`NoNewPrivileges=true`、`ProtectSystem=strict`、`PrivateTmp=true`。
 - 每个 Principal 的目录在 `/srv/moss/prod/storage/tenants/<tenant>/principals/<principal>`，由 `PosixWorkspaceFiles` 建 0700 并 `chown -R <osUid>`；中间 `tenants/<tenant>` 归 `moss`。DSH Host 用 `setpriv --reuid=<osUid> --regid=<osUid> --clear-groups --inh-caps=-all --ambient-caps=-all` 启动，`DSH_HOME` 是该 Principal 的 `.dsh-home`。
 - 非 0 → 非 0 的 UID 切换不会自动清 caps；必须显式清 inheritable/ambient，否则子进程保留 `CAP_DAC_OVERRIDE/CHOWN/KILL`。
-- 共享 profile `/opt/moss/prod/dsh-home/profiles/moss-web` root 所有：`profiles` 顶层 0755，profile 子树 0555/0444（owner 也无写位），other 可读可进入；Principal 的 `.dsh-home/profiles` 是只读符号链接。
+- 共享 profile `/opt/moss/prod/dsh-home/profiles/moss-web` root 所有：`profiles` 顶层 0755，profile 子树 0555/0444（owner 也无写位），other 可读可进入。DSH 每次启动都会重写 `cordis.yml`，所以 Principal 的 `.dsh-home/profiles` 不是整目录符号链接，而是**每 Principal 一份 overlay**：`cordis.yml` 与 `.plugin-manager` 是 Principal UID 可写的真实文件/目录，`node_modules`、`plugins`、`package.json`、`cordis.patch.yml` 等其余条目符号链接到共享 profile。`PosixWorkspaceFiles` 负责建立与迁移（旧的整目录符号链接会被替换）；共享 profile 仍是只读。
+- DSH 以 `HOME=<principal>/workspace` 启动（XDG、`DSH_AGENTS_HOME` 与 TMPDIR 仍在 Principal 的 `home/`、`tmp/`）。因此模型和用户在 DSH 里写 `~/x` 都落在该 Principal 的 workspace，与 shell 的 cwd 一致；Tool Guard 只在 `HOME == MOSS_WORKSPACE_PATH` 时把 `~/` 归一化为 workspace 相对路径，保证“授权检查的路径”与“实际写入的路径”是同一个（staging 的 `file-isolation=off` 继承 `HOME`，`~` 按无路径上报，需要路径的工具会被拒绝）。
 - 启动前校验（`MossRuntimeConfig` 委托 `MossIsolation`）：`setpriv`/`chown` 在 PATH、portal UID < 30000、共享 profile 与 `.moss-prewarmed` 存在且 other 可遍历、`package.json` 与 `.moss-deps` 的 sha256 一致。任一不满足 portal 拒绝启动，不降级为同 UID。
 
 T5 手工验证（用 T4 的两个真实账号，不依赖 harness）：

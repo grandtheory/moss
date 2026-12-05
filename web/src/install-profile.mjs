@@ -60,7 +60,18 @@ writeFileSync(join(profileDir, 'package.json'), `${JSON.stringify({
   },
   dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
 }, null, 2)}\n`)
-writeFileSync(join(profileDir, 'pnpm-workspace.yaml'), 'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n')
+writeFileSync(join(profileDir, 'pnpm-workspace.yaml'), [
+  'packages:',
+  '  - .',
+  '',
+  'nodeLinker: hoisted',
+  'autoInstallPeers: false',
+  '# pnpm 11+ treats an unapproved dependency build script as a failure by',
+  '# default. DSH 0.2.3 does not need protobufjs\'s postinstall, and the profile',
+  '# install is non-interactive, so keep ignored builds non-fatal.',
+  'strictDepBuilds: false',
+  '',
+].join('\n'))
 writeFileSync(join(profileDir, 'cordis.yml'), '# Composed from bundle patches and cordis.patch.yml; do not edit.\n[]\n')
 
 for (const plugin of ['moss-runtime-plugin', 'moss-tool-guard']) {

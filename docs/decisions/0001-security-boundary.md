@@ -93,7 +93,7 @@ POST /moss/tools/authorize
 
 #### 3.3 运行环境
 
-- `HOME`、`TMPDIR`、`DSH_HOME` 都指向 `p_A/` 下的私有目录，mode `700`；不共享可写目录；
+- `HOME`、`TMPDIR`、`DSH_HOME` 都指向 `p_A/` 下的私有目录，mode `700`；不共享可写目录。隔离模式下 `HOME` 具体指向 `p_A/workspace`（`~` 即该 Principal 自己的空间），缓存/XDG 状态留在 `p_A/home`；见 [ADR 0012](0012-principal-profile-overlay-and-home.md)；
 - `bash` 访问 `p_B` 时由内核返回 `EACCES`，不需要网关参与；
 - 每个 Runtime 用独立进程组/session，Stop/超时/崩溃按进程组清理；
 - 至少设置 `RLIMIT_NPROC`、`RLIMIT_NOFILE`、`RLIMIT_AS`；有 cgroup 时再加内存/CPU 限制。

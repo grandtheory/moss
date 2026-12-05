@@ -3,6 +3,7 @@ package io.github.grandtheory.moss.harness;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
@@ -54,10 +55,17 @@ public final class IsolationProbe {
         }
         Path storage = Path.of(args[0]).toAbsolutePath();
         Path shared = Path.of(args[1]).toAbsolutePath();
-        Files.createDirectories(shared.resolve("profiles"));
+        Path profiles = shared.resolve("profiles");
+        Files.createDirectories(profiles);
         // 显式 755，避免 umask 002 让共享目录变成 group 可写而误报。
-        Files.setPosixFilePermissions(shared.resolve("profiles"),
+        Files.setPosixFilePermissions(profiles,
                 PosixFilePermissions.fromString("rwxr-xr-x"));
+        Path sharedProfile = profiles.resolve("moss-web");
+        Files.createDirectories(sharedProfile.resolve("node_modules"));
+        Files.createDirectories(sharedProfile.resolve("plugins"));
+        Files.writeString(sharedProfile.resolve("package.json"), "{}\n");
+        Files.writeString(sharedProfile.resolve("cordis.yml"), "root: {}\n");
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), "[]\n");
         RuntimeLocation a = location(storage, "p_a", UID_A);
         RuntimeLocation b = location(storage, "p_b", UID_B);
         PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, true);
@@ -69,6 +77,28 @@ public final class IsolationProbe {
                 java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
 
         files.provision(a);
+        Path overlay = a.dshHome().resolve("profiles/moss-web");
+        require(!Files.isSymbolicLink(overlay)
+                        && Files.isDirectory(overlay, LinkOption.NOFOLLOW_LINKS),
+                "profile overlay 不是真实目录");
+        require(uidOf(overlay) == UID_A, "profile overlay owner 不是 " + UID_A);
+        require(modeOf(overlay).equals("rwx------"), "profile overlay 不是 700");
+        Path overlayCordis = overlay.resolve("cordis.yml");
+        require(!Files.isSymbolicLink(overlayCordis)
+                        && Files.isRegularFile(overlayCordis, LinkOption.NOFOLLOW_LINKS),
+                "cordis.yml 不是普通文件");
+        require(uidOf(overlayCordis) == UID_A, "cordis.yml owner 不是 " + UID_A);
+        require(modeOf(overlayCordis).equals("rw-------"), "cordis.yml 不是 600");
+        require(uidOf(overlay.resolve(".plugin-manager")) == UID_A,
+                ".plugin-manager owner 不是 " + UID_A);
+        require(Files.isSymbolicLink(overlay.resolve("node_modules"))
+                        && Files.readSymbolicLink(overlay.resolve("node_modules"))
+                                .equals(sharedProfile.resolve("node_modules")),
+                "node_modules 没有链接到共享 profile");
+        require(uidOf(sharedProfile.resolve("package.json")) == 0,
+                "chown 跟随了共享 profile 的符号链接");
+        require(modeOf(sharedProfile.resolve("package.json")).equals("rw-r--r--"),
+                "共享 profile 权限被改动");
         Map<Path, String> first = snapshot(a);
         files.provision(b);
         files.provision(a);
@@ -113,7 +143,6 @@ public final class IsolationProbe {
         require(actualUid.equals(String.valueOf(UID_A)),
                 "Runtime UID 是 " + actualUid + "，不是 " + UID_A);
 
-        Path profiles = shared.resolve("profiles");
         chown(profiles, UID_A);
         boolean rejected = false;
         try {

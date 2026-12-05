@@ -470,8 +470,15 @@ public final class MossWebControl implements AutoCloseable {
         }
     }
 
-    /** DSH 工具通常上报绝对路径；Tool Guard 的边界策略要求 workspace 相对路径。 */
-    private static String relativeToWorkspace(String path, Path workspaceRoot) {
+    /**
+     * DSH 工具通常上报绝对路径；Tool Guard 的边界策略要求 workspace 相对路径。
+     *
+     * <p>这里只做字面前缀裁剪，<b>不</b> normalize：`dir-link/../outside` 必须把
+     * `..` 和符号链接原样留给 {@code WorkspacePathPolicy} 做物理 resolve，否则
+     * 绝对路径会先被 lexical normalize 成“看起来在 workspace 内”。不在 workspace
+     * 字面之下的绝对路径原样返回，由策略按绝对路径拒绝。
+     */
+    static String relativeToWorkspace(String path, Path workspaceRoot) {
         if (path == null) {
             return null;
         }
@@ -481,10 +488,19 @@ public final class MossWebControl implements AutoCloseable {
                 return path;
             }
             Path root = workspaceRoot.toAbsolutePath().normalize();
-            Path normalized = candidate.toAbsolutePath().normalize();
-            return normalized.startsWith(root)
-                    ? root.relativize(normalized).toString()
-                    : path;
+            Path absolute = candidate.toAbsolutePath();
+            int rootCount = root.getNameCount();
+            if (absolute.getNameCount() <= rootCount) {
+                return path;
+            }
+            for (int i = 0; i < rootCount; i++) {
+                if (!absolute.getName(i).equals(root.getName(i))) {
+                    return path;
+                }
+            }
+            // Path.relativize() normalizes and would erase `dir-link/..`; subpath()
+            // keeps the components for WorkspacePathPolicy's physical resolve.
+            return absolute.subpath(rootCount, absolute.getNameCount()).toString();
         } catch (RuntimeException invalid) {
             return path;
         }

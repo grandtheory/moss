@@ -50,6 +50,7 @@
 - 前置：T3；GT 生产 `moss-web` client；两个飞书账号都已获 GT 的 `moss` 角色授权；`MOSS_PORTAL_ALLOWED_SUB` 留空。
 - 步骤：账号 A 打开 `https://moss.grandtheory.cn/portal` 登录，进入工作台并发一条消息；退出/换浏览器；账号 B 用同样步骤登录并进入工作台；各自再登录一次。
 - 期望：两个账号都登录成功；首次登录各自建立不同的 Principal 与 UID；工作台各自加载、消息得到回复；第二次登录复用同一 Principal，不重复建档；`journalctl -u moss-portal` 有两个 principal 的 host ready/session 记录。
+- `~` 用例：在工作台让 Moss 把一行文本写到 `~/tilde-check.txt`，并在 `bash` 里执行 `pwd`；期望文件出现在该 Principal 的 `workspace/tilde-check.txt`（不是 `home/tilde-check.txt`），`pwd` 输出为 `workspace`。
 
 ### T5 · 按 Principal UID 隔离
 
@@ -60,9 +61,9 @@
   3. `ps -o pid,user,args -C node` 或 `/proc/<pid>/status` 记录两个 dsh 进程的 UID，必须不同且 ≥ 30000；同时确认两个进程的 `CapEff=0`；
   4. `stat -c '%U %a' /srv/moss/prod/storage/tenants/<tenant>/principals/<principal>` 两目录 owner 不同（中间 `tenants/<tenant>` 归 `moss`）；
   5. 以 `p_second` 的 UID 尝试读 `p_owner` 的 `.dsh-home`/workspace（`sudo -u '#<uid>' cat ...`）；
-  6. 检查 `.dsh-home/profiles` 是指向共享 profile 的符号链接，共享目录 root 所有、group/other 不可写、other 可读可进入；
+  6. 检查 `.dsh-home/profiles/<profile>` 是真实目录：`cordis.yml` 是 0600 普通文件、`.plugin-manager` 是真实目录，`node_modules`/`plugins`/`package.json`/`cordis.patch.yml` 是指向共享 profile 的符号链接；共享目录 root 所有、group/other 不可写、other 可读可进入；
   7. 负例：把 `setpriv` 从 PATH 移除（或改名临时目录）后触发 host 启动。
-- 期望：2/3/4 两个 UID 不同且 ≥ 30000；子进程 `CapEff=0`；5 返回 Permission denied；6 链接与权限符合；7 启动失败并报“无法建立文件隔离”，**不得**同 UID 启动。
+- 期望：2/3/4 两个 UID 不同且 ≥ 30000；子进程 `CapEff=0`；5 返回 Permission denied；6 overlay 与权限符合；7 启动失败并报“无法建立文件隔离”，**不得**同 UID 启动。
 
 ### T6 · 坏配置回滚
 
@@ -109,7 +110,7 @@
 
 - **生产机**：`moss-prod` `106.15.67.224` / `172.16.1.220`；2c4G；`skillmaster-ops` 已停，0.23 继续运行。
 - **域名/证书**：`moss.grandtheory.cn` → `106.15.67.224`；Let's Encrypt 证书 `/etc/moss/tls/`。
-- **数据库**：Moss RDS `pgm-uf69a3f22715q642` 上的 `moss` 库，角色 `moss_prod`；白名单 `172.16.1.220/32`。
+- **数据库**：Moss RDS `pgm-uf69a3f22715q642` 上的 `moss_prod` 库，角色 `moss_prod`；白名单 `172.16.1.220/32`。不复用旧的 `moss` 库（0.23 的 `moss`/`ledger`/`channel` schema 在里面）。
 - **Grand Theory 生产**：`moss-web` client（redirect `https://moss.grandtheory.cn/login/oauth2/code/grandtheory`、`aud=moss`、角色 `moss`）；给两个测试账号授 `moss` 角色（`access_grant`）。准入开放时 `MOSS_PORTAL_ALLOWED_SUB` 留空；应急收窄时填一个 sub。
 - **GitHub**：`production` Environment（host/user/key、DB、OIDC、模型密钥；`PROD_HOST_MAX_ACTIVE` 未设置时生产默认 10）；`main` 的 Online Build。
 - **清理**：回滚/删除测试 release；撤销测试账号的 `moss` 授权；不触碰 0.23。

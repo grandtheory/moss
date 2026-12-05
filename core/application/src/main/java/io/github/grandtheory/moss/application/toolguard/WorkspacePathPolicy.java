@@ -27,10 +27,10 @@ public final class WorkspacePathPolicy {
             return Optional.empty();
         }
         Path root = workspaceRoot.toAbsolutePath().normalize();
-        Path candidate = root.resolve(relative).normalize();
-        if (candidate.equals(root) || !candidate.startsWith(root)) {
-            return Optional.empty();
-        }
+        // Do not normalize `..` before resolving: `link/../x` must be resolved the
+        // way the kernel/DSH resolves it (symlink first, then `..`), otherwise the
+        // guard can authorize <ws>/x while the writer reaches a path outside.
+        Path candidate = root.resolve(relative);
         try {
             Path realRoot = root.toRealPath();
             Path existing = candidate;

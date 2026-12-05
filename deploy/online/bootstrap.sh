@@ -27,9 +27,23 @@ PROFILE="${MOSS_DSH_PROFILE:-moss-web}"
 CERT="${MOSS_TLS_CERT:-/etc/moss/tls/fullchain.pem}"
 KEY="${MOSS_TLS_KEY:-/etc/moss/tls/privkey.pem}"
 PREWARM_TIMEOUT="${MOSS_PREWARM_TIMEOUT:-300}"
+SERVICE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 die() { echo "bootstrap: $*" >&2; exit 1; }
 ok() { printf 'ok   %s\n' "$*"; }
+
+# 依赖安装期间共享 profile 会临时改成 moss 可写；任何退出路径（包括 die）都必须
+# 把 root 属主和只读位恢复，避免安装失败后门户能启动在可变 profile 上。
+PROFILE_WRITABLE=0
+restore_profile_ownership() {
+  if [ "$PROFILE_WRITABLE" = 1 ]; then
+    chown -R root:root "$DSH_HOME" 2>/dev/null || true
+    chmod -R a+rX "$DSH_HOME/profiles" 2>/dev/null || true
+    chmod -R a-w "$DSH_HOME/profiles" 2>/dev/null || true
+    chmod 755 "$DSH_HOME" "$DSH_HOME/profiles" 2>/dev/null || true
+  fi
+}
+trap restore_profile_ownership EXIT
 
 if ! [[ "$DOMAIN" =~ ^[a-z0-9][a-z0-9.-]*[a-z0-9]$ ]] \
     || printf '%s' "$DOMAIN" | grep -q '\.\.'; then
@@ -67,6 +81,11 @@ install -d -o root -g root -m 700 /etc/moss/tls
 
 JAVA="$(command -v java || true)"
 [ -n "$JAVA" ] || die "java is not on PATH"
+# The install runs as moss; root's PATH is not enough (nvm/corepack under root's
+# home is often not executable by moss). Use the same PATH as the systemd unit.
+runuser -u moss -- env PATH="$SERVICE_PATH" \
+  sh -c 'command -v dsh >/dev/null && command -v pnpm >/dev/null && command -v node >/dev/null' \
+  || die "dsh/pnpm/node are not reachable by user moss with the service PATH"
 install -m 644 "$HERE/moss-portal.service.in" /etc/systemd/system/moss-portal.service.tmp
 sed -i "s|@JAVA@|$JAVA|g" /etc/systemd/system/moss-portal.service.tmp
 mv -f /etc/systemd/system/moss-portal.service.tmp /etc/systemd/system/moss-portal.service
@@ -93,6 +112,16 @@ src="$REPO/web/src"
 install -d -o root -g root -m 755 "$DSH_HOME" "$DSH_HOME/profiles"
 node "$src/install-profile.mjs" \
   --home "$DSH_HOME" --profile "$PROFILE" --source "$src"
+# Bootstrap owns the pnpm build policy. Rolling back to an older SHA checks out
+# that SHA's web/src, whose install-profile predates `strictDepBuilds: false`;
+# merge it here so the dependency install still works on pnpm 11+.
+workspace_yaml="$profile_dir/pnpm-workspace.yaml"
+if grep -Eq '^strictDepBuilds:' "$workspace_yaml"; then
+  grep -Eq '^strictDepBuilds:[[:space:]]*false([[:space:]]|$)' "$workspace_yaml" \
+    || die "profile pnpm-workspace.yaml sets strictDepBuilds to something other than false"
+else
+  printf '\nstrictDepBuilds: false\n' >> "$workspace_yaml"
+fi
 after="$(sha256sum "$profile_dir/package.json" | cut -d' ' -f1)"
 deps_marker="$profile_dir/.moss-deps"
 marker_hash=""
@@ -109,12 +138,28 @@ if [ "$need_install" = 1 ]; then
   # access, so restore the owner write bit for the install and drop it again
   # afterwards.
   rm -f "$deps_marker"
+  PROFILE_WRITABLE=1
   chown -R moss:moss "$DSH_HOME"
   chmod -R u+w "$DSH_HOME"
-  echo "installing DSH profile dependencies (may take a few minutes)…"
   log="$(mktemp)"
-  setsid runuser -u moss -- env DSH_HOME="$DSH_HOME" \
-    dsh --profile "$PROFILE" --no-open --host 127.0.0.1 --port 0 >"$log" 2>&1 &
+  # Booting dsh alone does not install the profile's dependencies; the plugin
+  # manager does, through pnpm. Do it explicitly so `.moss-deps` means a real
+  # node_modules tree, not just a profile that happened to boot from the
+  # globally installed bundles.
+  echo "installing DSH profile dependencies (may take a few minutes)…"
+  # CI=1 would make pnpm default to --frozen-lockfile; the dependency-change and
+  # rollback flows rewrite package.json, so the lockfile must be allowed to move.
+  if ! runuser -u moss -- env PATH="$SERVICE_PATH" CI=1 DSH_HOME="$DSH_HOME" \
+      dsh plugin --profile "$PROFILE" install --no-frozen-lockfile \
+      </dev/null >"$log" 2>&1; then
+    tail -n 40 "$log" >&2 || true
+    rm -f "$log"
+    die "DSH profile dependency install failed (see output above)"
+  fi
+  : > "$log"
+  setsid runuser -u moss -- env PATH="$SERVICE_PATH" DSH_HOME="$DSH_HOME" \
+    dsh --profile "$PROFILE" --no-open --host 127.0.0.1 --port 0 \
+    </dev/null >"$log" 2>&1 &
   dsh_pid=$!
   ready=0
   deadline=$((SECONDS + PREWARM_TIMEOUT))
@@ -149,6 +194,7 @@ touch "$profile_dir/.moss-prewarmed"
 chmod -R a-w "$DSH_HOME/profiles"
 chmod 755 "$DSH_HOME" "$DSH_HOME/profiles"
 chmod -R a+rX "$profile_dir"
+PROFILE_WRITABLE=0
 
 [ -r "$CERT" ] && [ -r "$KEY" ] \
   || die "TLS certificate pair missing ($CERT, $KEY); install it before bootstrap"
