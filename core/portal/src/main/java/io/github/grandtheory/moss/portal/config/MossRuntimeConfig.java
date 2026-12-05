@@ -21,15 +21,20 @@ public class MossRuntimeConfig {
 
     @Bean(destroyMethod = "close")
     public MossAssembly mossAssembly(MossPortalProperties properties) {
-        properties.requireAllowedSub();
         MossConfig config = properties.toMossConfig();
-        if (config.enforceIsolation()) {
-            throw new IllegalStateException(
-                    "moss portal: 当前版本未实现 per-Principal UID/DSH_HOME 的 Host 启动；"
-                            + "M1 staging 必须显式设置 moss.portal.storage.file-isolation=off，"
-                            + "生产隔离由部署单元补齐");
+        if (properties.singlePrincipalOnly()) {
+            log.warn("moss portal admission is narrowed to allowed-sub={}",
+                    properties.allowedSub());
+        } else {
+            log.info("moss portal admission is open to Grand Theory principals holding the "
+                    + "'{}' role", properties.requiredRole());
         }
-        log.warn("moss portal file isolation is off: Host 与 portal 同 UID，不能宣称隔离");
+        MossIsolation.requireReady(config, properties.host().profile());
+        if (config.enforceIsolation()) {
+            log.info("moss portal file isolation is required: each Host runs as its Principal UID");
+        } else {
+            log.warn("moss portal file isolation is off: Host 与 portal 同 UID，不能宣称隔离");
+        }
         if (properties.db().url() == null || properties.db().url().isBlank()) {
             log.warn("moss portal 未配置数据库：portal_events 使用内存存储，重启即丢");
         }

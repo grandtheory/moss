@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Check the production host before a deploy. Prints one line per item and
+# exits non-zero if anything required is missing.
+#
+#   sudo deploy/online/host-check.sh
+#
+# The deploy passes MOSS_DSH_PROFILE; the other defaults match the runbook.
+set -euo pipefail
+
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
+
+ROOT=/srv/moss/prod
+STORAGE="$ROOT/storage"
+OPT=/opt/moss/prod
+DSH_HOME="$OPT/dsh-home"
+ENV_FILE=/etc/moss/prod/portal.env
+PROFILE="${MOSS_DSH_PROFILE:-moss-web}"
+CERT="${MOSS_TLS_CERT:-/etc/moss/tls/fullchain.pem}"
+KEY="${MOSS_TLS_KEY:-/etc/moss/tls/privkey.pem}"
+SERVICE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+missing=0
+ok() { printf 'ok   %s\n' "$*"; }
+bad() { printf 'FAIL %s\n' "$*" >&2; missing=$((missing + 1)); }
+
+need_cmd() {
+  if command -v "$1" >/dev/null 2>&1; then ok "command $1"; else bad "command $1 is missing"; fi
+}
+
+for cmd in java node dsh nginx curl rsync sha256sum ss flock systemctl \
+           setpriv chown runuser tar; do
+  need_cmd "$cmd"
+done
+
+if command -v rsync >/dev/null 2>&1; then
+  version="$(rsync --version | awk 'NR==1 {print $3}')"
+  if [ "$(printf '%s\n%s\n' 3.1.0 "$version" | sort -V | head -n1)" = "3.1.0" ]; then
+    ok "rsync $version"
+  else
+    bad "rsync >= 3.1 is required for --chown (found ${version:-unknown})"
+  fi
+fi
+
+if id moss >/dev/null 2>&1; then ok "user moss"; else bad "user moss is missing (run bootstrap.sh)"; fi
+
+if id moss >/dev/null 2>&1; then
+  if runuser -u moss -- env -i PATH="$SERVICE_PATH" sh -c \
+      'cd / && command -v java >/dev/null && command -v node >/dev/null && command -v dsh >/dev/null'; then
+    ok "java, node and dsh are on the moss service PATH"
+  else
+    bad "java, node or dsh is not reachable by user moss with PATH=$SERVICE_PATH"
+  fi
+fi
+
+# setpriv must be able to switch to a principal UID; this also proves the
+# deploy host's util-linux is new enough for --clear-groups.
+if command -v setpriv >/dev/null 2>&1; then
+  if uid="$(setpriv --reuid=31000 --regid=31000 --clear-groups -- id -u 2>/dev/null)" \
+      && [ "$uid" = 31000 ]; then
+    ok "setpriv can switch to a principal UID"
+  else
+    bad "setpriv --reuid/--regid does not switch UID on this host"
+  fi
+fi
+
+for d in "$ROOT" "$ROOT/releases" "$ROOT/incoming" "$STORAGE" \
+         "$DSH_HOME/profiles" "$OPT/dsh-root" /etc/moss/prod /etc/moss/tls \
+         /etc/nginx/conf.d; do
+  if [ -d "$d" ]; then ok "dir $d"; else bad "dir $d is missing (run bootstrap.sh)"; fi
+done
+
+for p in "$ROOT" "$ROOT/releases" "$ROOT/incoming"; do
+  if [ -L "$p" ]; then
+    bad "$p is a symlink"
+  elif [ "$(stat -c '%U:%G %a' "$p" 2>/dev/null)" = "root:root 755" ]; then
+    ok "$p is root:root 0755"
+  else
+    bad "$p must be root:root 0755 (re-run bootstrap.sh)"
+  fi
+done
+
+if [ -L "$STORAGE" ]; then
+  bad "$STORAGE is a symlink"
+elif [ "$(stat -c '%U:%G %a' "$STORAGE" 2>/dev/null)" = "moss:moss 711" ]; then
+  ok "$STORAGE is moss:moss 0711"
+else
+  bad "$STORAGE must be moss:moss 0711 (re-run bootstrap.sh)"
+fi
+
+profile_dir="$DSH_HOME/profiles/$PROFILE"
+if [ -d "$profile_dir/node_modules" ]; then
+  ok "DSH shared profile $PROFILE"
+else
+  bad "DSH shared profile $PROFILE has no node_modules; re-run bootstrap.sh"
+fi
+if [ -f "$profile_dir/.moss-prewarmed" ]; then
+  ok "shared profile prewarm marker"
+else
+  bad "shared profile marker $profile_dir/.moss-prewarmed is missing (run bootstrap.sh)"
+fi
+if [ -d "$DSH_HOME/profiles" ]; then
+  mode="$(stat -c '%a' "$DSH_HOME/profiles" 2>/dev/null || true)"
+  # 555 or 755: group/other must not be able to write the shared profile.
+  if [ -n "$mode" ] && [ $(( 8#$mode & 0022 )) -eq 0 ]; then
+    ok "shared profiles are not group/other writable ($mode)"
+  else
+    bad "shared profiles must not be group/other writable (mode ${mode:-unknown})"
+  fi
+  # Principal UIDs are not the owner; they need other read+traverse.
+  if [ -n "$mode" ] && [ $(( 8#$mode & 0005 )) -eq 5 ]; then
+    ok "shared profiles are other-readable ($mode)"
+  else
+    bad "shared profiles must be other-readable (mode ${mode:-unknown})"
+  fi
+fi
+
+# The unit's capabilities are what makes setpriv work without running portal as
+# root. A unit edited without them must fail here, before a deploy.
+if command -v systemctl >/dev/null 2>&1; then
+  caps="$(systemctl show -p AmbientCapabilities --value moss-portal.service 2>/dev/null || true)"
+  if printf '%s' "$caps" | grep -Eiq 'cap_setuid'; then
+    ok "moss-portal.service has ambient CAP_SETUID"
+  else
+    bad "moss-portal.service is missing AmbientCapabilities=CAP_SETUID (re-run bootstrap.sh)"
+  fi
+fi
+
+# nginx and portal.env are rendered from different places; a port or hostname
+# mismatch would pass the loopback health check and fail on the public URL.
+if [ -f "$ENV_FILE" ] && [ -s "$ENV_FILE" ]; then
+  env_port="$(sed -n 's/^MOSS_PORTAL_PORT="\{0,1\}\([0-9][0-9]*\)"\{0,1\}$/\1/p' \
+    "$ENV_FILE" | head -1)"
+  env_base="$(sed -n 's/^MOSS_PORTAL_BASE_URL="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' \
+    "$ENV_FILE" | head -1)"
+  if [ -n "$env_port" ]; then
+    if grep -Eq "proxy_pass http://127\\.0\\.0\\.1:$env_port;" \
+        /etc/nginx/conf.d/moss-prod.conf 2>/dev/null; then
+      ok "nginx proxies to portal env port $env_port"
+    else
+      bad "nginx does not proxy to MOSS_PORTAL_PORT=$env_port (re-run bootstrap.sh with MOSS_PROD_PORT=$env_port)"
+    fi
+  fi
+  if [ -n "$env_base" ]; then
+    env_host="${env_base#https://}"
+    env_host="${env_host%%/*}"
+    if grep -Eq "^[[:space:]]*server_name[[:space:]]+$env_host;" \
+        /etc/nginx/conf.d/moss-prod.conf 2>/dev/null; then
+      ok "nginx server_name matches $env_host"
+    else
+      bad "nginx server_name does not match MOSS_PORTAL_BASE_URL host $env_host"
+    fi
+  fi
+fi
+
+if [ -f /etc/nginx/conf.d/moss-prod.conf ]; then
+  ok "nginx site /etc/nginx/conf.d/moss-prod.conf"
+else
+  bad "nginx site /etc/nginx/conf.d/moss-prod.conf is missing (run bootstrap.sh)"
+fi
+
+if [ -f /etc/systemd/system/moss-portal.service ]; then
+  ok "systemd unit moss-portal.service"
+else
+  bad "systemd unit moss-portal.service is missing (run bootstrap.sh)"
+fi
+
+if [ -r "$CERT" ] && [ -r "$KEY" ]; then
+  ok "TLS certificate $CERT"
+else
+  bad "TLS certificate pair is missing or unreadable ($CERT, $KEY)"
+fi
+
+if command -v java >/dev/null 2>&1; then
+  version="$(java -version 2>&1 | awk -F[\".] 'NR==1 {print $2}')"
+  if [ "${version:-0}" -ge 25 ] 2>/dev/null; then
+    ok "java $version"
+  else
+    bad "java 25 is required (found ${version:-unknown})"
+  fi
+fi
+
+if command -v node >/dev/null 2>&1; then ok "node $(node -v)"; fi
+if command -v dsh >/dev/null 2>&1; then ok "dsh present"; fi
+
+if systemctl is-active --quiet nginx; then ok "nginx is running"; else bad "nginx is not running"; fi
+if nginx -t >/dev/null 2>&1; then ok "nginx configuration"; else bad "nginx -t failed"; fi
+
+if [ "$missing" -ne 0 ]; then
+  echo "$missing required item(s) missing" >&2
+  exit 1
+fi
+echo "host check passed"

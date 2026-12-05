@@ -351,7 +351,7 @@ class MossWebControlTest {
         assembly.server().start();
         PrincipalContext identity = assembly.server().resolve(
                 "t_default", "cli", "owner", "Owner");
-        guardedWorkspace = assembly.provisionWorkspace(identity);
+        guardedWorkspace = assembly.provisionWorkspace(identity).workspaceRoot();
         assembly.grantWebTools("t_default", identity.principal().principalId(), List.of("read"));
         control = new MossWebControl(assembly.server(), "t_default", "cli", "owner", "Owner",
                 TOKEN, assembly.toolGuardService(), assembly.turnLedger(), assembly.webTurns());

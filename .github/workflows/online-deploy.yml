@@ -1,0 +1,357 @@
+# Put an already-built `main` commit on the production host.
+#
+# The only accepted source is `main`, and the named SHA must have both a
+# successful Online Build and a green CI run. This workflow uploads that
+# artifact and runs the host's installed deploy script; it never builds.
+#
+# `production` is the approval gate. Rollback is another dispatch with an
+# older SHA that still has an Online Build.
+name: Online Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "40-character main commit SHA (default: this dispatch's commit)"
+        required: false
+        default: ""
+      notes:
+        description: "Short note shown in the run summary"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  deploy:
+    name: Deploy
+    environment: production
+    runs-on: ubuntu-latest
+    concurrency:
+      group: moss-online-deploy
+      cancel-in-progress: false
+    env:
+      SHA: ${{ inputs.sha || github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check the dispatch
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::dispatch this workflow from main (was $GITHUB_REF)" >&2
+            exit 1
+          fi
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character commit SHA (was '$SHA')" >&2
+            exit 1
+          fi
+
+      - name: Resolve the deployment target
+        env:
+          PROD_HOST: ${{ vars.PROD_DEPLOY_HOST }}
+          PROD_USER: ${{ vars.PROD_DEPLOY_USER }}
+          PROD_KEY: ${{ secrets.PROD_DEPLOY_KEY }}
+          PROD_KNOWN_HOSTS: ${{ secrets.PROD_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -n "$PROD_HOST" ] || missing="$missing PROD_DEPLOY_HOST"
+          [ -n "$PROD_USER" ] || missing="$missing PROD_DEPLOY_USER"
+          [ -n "$PROD_KEY" ] || missing="$missing PROD_DEPLOY_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::the production environment does not define:$missing" >&2
+            exit 1
+          fi
+          if ! [[ "$PROD_HOST" =~ ^[A-Za-z0-9.-]+$ ]]; then
+            echo "::error::PROD_DEPLOY_HOST is not a hostname" >&2
+            exit 1
+          fi
+          if ! [[ "$PROD_USER" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::PROD_DEPLOY_USER is not a username" >&2
+            exit 1
+          fi
+          key="$RUNNER_TEMP/moss_prod_deploy_key"
+          (umask 077; printf '%s\n' "$PROD_KEY" > "$key")
+          opts="-i $key -o BatchMode=yes -o ConnectTimeout=15"
+          if [ -n "${PROD_KNOWN_HOSTS:-}" ]; then
+            known="$RUNNER_TEMP/moss_prod_known_hosts"
+            (umask 077; printf '%s\n' "$PROD_KNOWN_HOSTS" > "$known")
+            opts="$opts -o UserKnownHostsFile=$known -o StrictHostKeyChecking=yes"
+          else
+            opts="$opts -o StrictHostKeyChecking=accept-new"
+          fi
+          {
+            echo "DEPLOY_HOST=$PROD_HOST"
+            echo "DEPLOY_USER=$PROD_USER"
+            echo "DEPLOY_KEY=$key"
+            echo "SSH_OPTS=$opts"
+          } >> "$GITHUB_ENV"
+
+      # A SHA must already have both halves of the gate. Both lookups fail
+      # before anything is uploaded, so a rejected dispatch leaves the host
+      # untouched.
+      - name: Require Online Build and green CI for the SHA
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          successful_job() {
+            local workflow=$1 job=$2 runs run ids
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$SHA&per_page=50")" \
+              || { echo "::error::could not list $workflow runs" >&2; return 1; }
+            ids="$(printf '%s' "$runs" | python3 -c \
+              'import json,sys; print("\n".join(str(r["id"]) for r in json.load(sys.stdin).get("workflow_runs", [])))')"
+            while read -r run; do
+              [ -n "$run" ] || continue
+              head="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.head_sha')"
+              [ "$head" = "$SHA" ] || continue
+              conclusion="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
+                --jq ".jobs[] | select(.name == \"$job\") | .conclusion")"
+              if [ "$conclusion" = "success" ]; then
+                echo "$run"
+                return 0
+              fi
+            done <<< "$ids"
+            return 1
+          }
+          build_run="$(successful_job online-build.yml Build)" \
+            || { echo "::error::no successful Online Build for $SHA; wait for the build or rebuild it" >&2; exit 1; }
+          ci_run="$(successful_job ci.yml verify)" \
+            || { echo "::error::CI is not green for $SHA; online deploy requires a passing CI run" >&2; exit 1; }
+          # A build can be dispatched from any branch. Production only accepts a
+          # commit that is already on main; a branch SHA with its own Build and
+          # green CI must not reach the host.
+          compare="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq '.status')" \
+            || { echo "::error::could not compare $SHA with main" >&2; exit 1; }
+          case "$compare" in
+            ahead|identical) ;;
+            *) echo "::error::$SHA is not on main (compare=$compare); online deploy only accepts main commits" >&2
+               exit 1 ;;
+          esac
+          echo "build_run=$build_run" >> "$GITHUB_OUTPUT"
+          echo "ci_run=$ci_run" >> "$GITHUB_OUTPUT"
+          echo "using Online Build $build_run and CI $ci_run for $SHA (on main)"
+
+      - name: Download the portal jar
+        uses: actions/download-artifact@v4
+        with:
+          name: moss-online-jar
+          run-id: ${{ steps.gate.outputs.build_run }}
+          github-token: ${{ github.token }}
+          path: dist
+
+      - name: Download the web runtime assets
+        uses: actions/download-artifact@v4
+        with:
+          name: moss-online-web
+          run-id: ${{ steps.gate.outputs.build_run }}
+          github-token: ${{ github.token }}
+          path: dist
+
+      # Every business value reads a `PROD_*` name. An omitted production
+      # variable stays empty instead of falling back to a repository-level
+      # value meant for another environment.
+      - name: Render the production environment
+        env:
+          BASE_URL: ${{ vars.PROD_BASE_URL }}
+          PORT: ${{ vars.PROD_PORT }}
+          OIDC_ISSUER: ${{ vars.PROD_OIDC_ISSUER }}
+          OIDC_CLIENT_ID: ${{ vars.PROD_OIDC_CLIENT_ID }}
+          OIDC_CLIENT_SECRET: ${{ secrets.PROD_OIDC_CLIENT_SECRET }}
+          ALLOWED_SUB: ${{ vars.PROD_ALLOWED_SUB }}
+          DB_URL: ${{ vars.PROD_DB_URL }}
+          DB_USER: ${{ vars.PROD_DB_USER }}
+          DB_PASSWORD: ${{ secrets.PROD_DB_PASSWORD }}
+          DSH_PROFILE: ${{ vars.PROD_DSH_PROFILE }}
+          MODEL: ${{ vars.PROD_MODEL }}
+          PROVIDER: ${{ vars.PROD_PROVIDER }}
+          MODEL_API_KEY: ${{ secrets.PROD_MODEL_API_KEY }}
+          TOOL_GUARD_ALLOW: ${{ vars.PROD_TOOL_GUARD_ALLOW }}
+          TENANT_ID: ${{ vars.PROD_TENANT_ID }}
+          AUDIENCE: ${{ vars.PROD_AUDIENCE }}
+          REQUIRED_ROLE: ${{ vars.PROD_REQUIRED_ROLE }}
+          SESSION_IDLE: ${{ vars.PROD_SESSION_IDLE }}
+          SESSION_ABSOLUTE: ${{ vars.PROD_SESSION_ABSOLUTE }}
+          HOST_MAX_ACTIVE: ${{ vars.PROD_HOST_MAX_ACTIVE }}
+        run: |
+          set -euo pipefail
+          BASE_URL="${BASE_URL:-https://moss.grandtheory.cn}"
+          PORT="${PORT:-18700}"
+          missing=""
+          for name in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
+                      DB_URL DB_USER DB_PASSWORD DSH_PROFILE MODEL \
+                      PROVIDER MODEL_API_KEY; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::these production variables/secrets are not set:$missing" >&2
+            exit 1
+          fi
+          if ! [[ "$BASE_URL" =~ ^https://[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$ ]]; then
+            echo "::error::PROD_BASE_URL must be https://<host> without a path (was '$BASE_URL')" >&2
+            exit 1
+          fi
+          if ! [[ "$PORT" =~ ^[0-9]{1,5}$ ]] || [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then
+            echo "::error::PROD_PORT must be 1..65535 (was '$PORT')" >&2
+            exit 1
+          fi
+          PORT=$((10#$PORT))
+          if ! [[ "$DSH_PROFILE" =~ ^[A-Za-z0-9._-]+$ ]] \
+              || [ "$DSH_PROFILE" = "." ] || [ "$DSH_PROFILE" = ".." ]; then
+            echo "::error::PROD_DSH_PROFILE is not a profile name" >&2
+            exit 1
+          fi
+          tenant="${TENANT_ID:-t_prod}"
+          if ! [[ "$tenant" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::PROD_TENANT_ID is not a tenant id" >&2
+            exit 1
+          fi
+          if [ -n "${HOST_MAX_ACTIVE:-}" ] \
+              && { ! [[ "$HOST_MAX_ACTIVE" =~ ^[0-9]+$ ]] || [ "$HOST_MAX_ACTIVE" -lt 1 ]; }; then
+            echo "::error::PROD_HOST_MAX_ACTIVE must be a positive integer (was '$HOST_MAX_ACTIVE')" >&2
+            exit 1
+          fi
+
+          mkdir -p deploy
+          (umask 077
+           line() {
+             local k="$1" v="${2-}"
+             v="${v//\\/\\\\}"
+             v="${v//\"/\\\"}"
+             printf '%s="%s"\n' "$k" "$v"
+           }
+           {
+             line MOSS_OIDC_ISSUER "$OIDC_ISSUER"
+             line MOSS_OIDC_CLIENT_ID "$OIDC_CLIENT_ID"
+             line MOSS_OIDC_CLIENT_SECRET "$OIDC_CLIENT_SECRET"
+             line MOSS_OIDC_REDIRECT_URI "$BASE_URL/login/oauth2/code/grandtheory"
+             # 留空 = 按 GT 的 moss 授权开放多 Principal；填一个 sub 仅作应急收窄。
+             [ -z "${ALLOWED_SUB:-}" ] || line MOSS_PORTAL_ALLOWED_SUB "$ALLOWED_SUB"
+             line MOSS_PORTAL_BASE_URL "$BASE_URL"
+             line MOSS_PORTAL_COOKIE_SECURE "true"
+             line MOSS_PORTAL_FILE_ISOLATION "required"
+             line SERVER_ADDRESS "127.0.0.1"
+             line MOSS_PORTAL_PORT "$PORT"
+             line MOSS_PORTAL_HOST_BIND "127.0.0.1"
+             line MOSS_PORTAL_HOST_PORT "0"
+             line MOSS_PORTAL_HOST_COMMAND "dsh"
+             line MOSS_PORTAL_HOST_PROFILE "$DSH_PROFILE"
+             line MOSS_PORTAL_HOST_MAX_ACTIVE "${HOST_MAX_ACTIVE:-10}"
+             line MOSS_DSH_PROFILE "$DSH_PROFILE"
+             line MOSS_PORTAL_HOST_CWD "/srv/moss/prod"
+             line MOSS_PORTAL_HOST_ROOT "/opt/moss/prod/dsh-root"
+             line MOSS_PORTAL_WEB_ROOT "/srv/moss/prod/current"
+             line MOSS_PORTAL_STORAGE_ROOT "/srv/moss/prod/storage"
+             line MOSS_DSH_HOME "/opt/moss/prod/dsh-home"
+             line MOSS_PROVIDER "$PROVIDER"
+             line MOSS_MODEL "$MODEL"
+             line MOSS_API_KEY_ENV "XIAOMI_API_KEY"
+             line XIAOMI_API_KEY "$MODEL_API_KEY"
+             line MOSS_DB_URL "$DB_URL"
+             line MOSS_DB_USER "$DB_USER"
+             line MOSS_DB_PASSWORD "$DB_PASSWORD"
+             line MOSS_TENANT_ID "$tenant"
+             line MOSS_PORTAL_TOOL_GUARD_ALLOW "${TOOL_GUARD_ALLOW:-read,glob,grep}"
+             [ -z "${AUDIENCE:-}" ] || line MOSS_PORTAL_AUDIENCE "$AUDIENCE"
+             [ -z "${REQUIRED_ROLE:-}" ] || line MOSS_PORTAL_REQUIRED_ROLE "$REQUIRED_ROLE"
+             [ -z "${SESSION_IDLE:-}" ] || line MOSS_PORTAL_SESSION_IDLE "$SESSION_IDLE"
+             [ -z "${SESSION_ABSOLUTE:-}" ] || line MOSS_PORTAL_SESSION_ABSOLUTE "$SESSION_ABSOLUTE"
+           } > deploy/portal.env)
+          chmod 600 deploy/portal.env
+
+          {
+            echo "PUBLIC_URL=$BASE_URL"
+            echo "DSH_PROFILE=$DSH_PROFILE"
+          } >> "$GITHUB_ENV"
+
+      # The host executes its installed copy. A stale copy would apply an old
+      # layout to a new artifact; compare before anything is written.
+      - name: Check the host scripts
+        run: |
+          set -euo pipefail
+          check() {
+            local local_path=$1 remote_path=$2 want got
+            want="$(sha256sum "$local_path" | awk '{print $1}')"
+            if ! got="$(ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+                 "command -v sha256sum >/dev/null && sha256sum '$remote_path' | cut -d' ' -f1")"; then
+              echo "::error::could not read $remote_path on the host (SSH or sha256sum failed)" >&2
+              exit 1
+            fi
+            if [ "$want" != "$got" ]; then
+              echo "::error::$remote_path on the host does not match this commit; run deploy/online/bootstrap.sh on the host" >&2
+              exit 1
+            fi
+          }
+          check deploy/online/deploy.sh /usr/local/sbin/moss-online.sh
+          check deploy/online/host-check.sh /usr/local/sbin/moss-online-host-check.sh
+          check deploy/online/bootstrap.sh /usr/local/sbin/moss-online-bootstrap.sh
+
+      - name: Check the host
+        run: |
+          set -euo pipefail
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "MOSS_DSH_PROFILE='$DSH_PROFILE' /usr/local/sbin/moss-online-host-check.sh"
+
+      - name: Upload the release files
+        run: |
+          set -euo pipefail
+          incoming="/srv/moss/prod/incoming/$SHA"
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "set -e; [ ! -L '/srv/moss/prod/incoming' ] || { echo 'refusing symlink incoming' >&2; exit 1; }; \
+             install -d -o root -g root -m 700 '$incoming'"
+          rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/*.jar "$DEPLOY_USER@$DEPLOY_HOST:$incoming/portal.jar"
+          rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/web-src.tar.gz "$DEPLOY_USER@$DEPLOY_HOST:$incoming/web-src.tar.gz"
+          rsync -az --chown=root:root -e "ssh $SSH_OPTS" deploy/portal.env "$DEPLOY_USER@$DEPLOY_HOST:$incoming/portal.env"
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "chmod 600 '$incoming/portal.env'"
+
+      - name: Deploy the release
+        run: |
+          set -euo pipefail
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "MOSS_DSH_PROFILE='$DSH_PROFILE' /usr/local/sbin/moss-online.sh deploy '$SHA'"
+          {
+            echo "### Production release"
+            echo ""
+            echo "- commit: \`$SHA\`"
+            echo "- url: $PUBLIC_URL"
+            if [ -n "${{ inputs.notes }}" ]; then
+              echo "- notes: ${{ inputs.notes }}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Before the deploy script runs, a failed upload can leave an incoming
+      # directory that is not referenced by `current`. Never remove a SHA that
+      # is actually serving.
+      - name: Remove an unused incoming directory
+        if: failure() || cancelled()
+        continue-on-error: true
+        run: |
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "$SHA" <<'REMOTE'
+          set -u
+          sha=$1
+          case "$sha" in
+            ''|*[!0-9a-f]*) echo "refusing unexpected sha $sha" >&2; exit 0 ;;
+          esac
+          [ "${#sha}" -eq 40 ] || exit 0
+          current="$(basename "$(readlink -f /srv/moss/prod/current 2>/dev/null || true)")"
+          if [ "$current" = "$sha" ]; then
+            echo "$sha is current; keeping incoming" >&2
+            exit 0
+          fi
+          dir="/srv/moss/prod/incoming/$sha"
+          if [ -L /srv/moss/prod/incoming ] || [ -L "$dir" ]; then
+            echo "refusing symlink under incoming" >&2
+            exit 0
+          fi
+          if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
+          REMOTE
+
+      - name: Report the rollback
+        if: failure()
+        run: |
+          echo "::warning::deploy failed; the host script restores the previous release, env and unit when one exists. Check journalctl -u moss-portal and /srv/moss/prod." >&2

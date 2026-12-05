@@ -92,7 +92,7 @@ MossServer / MossHarness（harness 宿主）
 
 `user_id`/`account_id` 只用于渠道认证。
 
-v10 起，Web 入口的渠道身份是 Grand Theory 的 `sub`：`provider=grandtheory`，`externalId=sub`。Grand Theory 是公司唯一 IdP；Moss 只做 OIDC client，不接飞书、不建员工账号。M1 只允许一个测试 `sub`，多 Principal 在 M2。
+v10 起，Web 入口的渠道身份是 Grand Theory 的 `sub`：`provider=grandtheory`，`externalId=sub`。Grand Theory 是公司唯一 IdP；Moss 只做 OIDC client，不接飞书、不建员工账号。v10 M1 只允许一个测试 `sub`；v12 起按 GT 的 `moss` 角色开放多 Principal，`allowed-sub` 只作应急收窄。
 
 ### 4.2 文件隔离（v4 已实现，Linux/required）
 
@@ -100,7 +100,7 @@ v10 起，Web 入口的渠道身份是 Grand Theory 的 `sub`：`provider=grandt
 - DSH 以 `uid_A` 运行，不能继承网关 UID，不能是 root；
 - `bash` 访问 `p_B` 由内核返回 `EACCES`，网关不参与；
 - 具体 mode、owner、私有 `HOME`/`TMPDIR`/`DSH_HOME` 与 NAS 挂载前提见 [ADR 0001](../decisions/0001-security-boundary.md) §3。
-- **v10 M1 staging 例外**：Host 与 portal 同 UID（`MOSS_PORTAL_FILE_ISOLATION=off`），只用于单测试 Principal；不能当隔离验收，M2 恢复 per-Principal UID/`DSH_HOME`。
+- **v10 M1 staging 例外**：Host 与 portal 同 UID（`MOSS_PORTAL_FILE_ISOLATION=off`），只用于预发测试；不能当隔离验收。v12 生产门户已恢复 per-Principal UID/`DSH_HOME`（portal 以 `moss` + ambient caps 运行，`setpriv` 切 UID 时清 inheritable/ambient caps）。
 
 目标口径：这层保证文件层隔离，不保证网络、进程或资源隔离。v4 默认 `--file-isolation=required`，无法 `chown`/`setpriv` 时拒绝启动；显式 `off` 只用于本地开发并打印警告。真实 DSH 在私有 `DSH_HOME` + 只读 profile 链接下的完整一轮仍待预发验证。
 

@@ -14,6 +14,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,7 +28,9 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.github.grandtheory.moss.adapter.dsh.DshProcessLauncher;
 import io.github.grandtheory.moss.application.PrincipalContext;
+import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 
 /**
  * 一个 Principal 的 stock DSH Web Host 子进程。
@@ -39,6 +42,8 @@ public final class DshWebHost implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(DshWebHost.class);
     private static final Pattern DSH_URL = Pattern.compile("^dsh web: (http://\\S+)$");
+    /** 部署脚本预热的共享 profile 目录标记；存在则 portal 不再安装插件。 */
+    public static final String PREWARMED_MARKER = ".moss-prewarmed";
     private static final Object PROFILE_LOCK = new Object();
     private static final Set<String> INSTALLED = ConcurrentHashMap.newKeySet();
 
@@ -50,17 +55,26 @@ public final class DshWebHost implements AutoCloseable {
         this.launchUrl = launchUrl;
     }
 
+    /**
+     * 启动一个 Principal 的 DSH Web Host。
+     *
+     * <p>{@code launcher} 决定子进程身份：隔离要求下是 {@code SetprivLauncher}，
+     * 以 {@code location.osUid()} 运行且 {@code DSH_HOME} 指向该 Principal 的
+     * {@code .dsh-home}；显式 off 时是 {@code SameUserLauncher}。隔离模式下不得
+     * 退化为同 UID，launcher 自己负责 fail-closed。
+     */
     public static DshWebHost start(
             MossConfig moss,
             DshWebHostSettings settings,
             PrincipalContext identity,
-            Path workspaceRoot,
+            RuntimeLocation location,
             MossWebControl control,
             String serviceToken,
-            boolean guardEnabled) throws IOException, InterruptedException {
+            boolean guardEnabled,
+            DshProcessLauncher launcher) throws IOException, InterruptedException {
         installProfile(moss, settings);
         Process process = startProcess(
-                moss, settings, identity, workspaceRoot, control, serviceToken, guardEnabled);
+                moss, settings, identity, location, control, serviceToken, guardEnabled, launcher);
         AtomicReference<String> url = new AtomicReference<>();
         CountDownLatch ready = new CountDownLatch(1);
         Thread output = Thread.ofVirtual().start(() -> pump(process, url, ready));
@@ -159,6 +173,16 @@ public final class DshWebHost implements AutoCloseable {
             if (INSTALLED.contains(key)) {
                 return;
             }
+            // 部署侧预热的共享 profile 由部署脚本按 release 刷新，并在目录里写
+            // 标记；此时 portal 以 `moss` 运行，不能也不需要在 root 所有的目录里
+            // 安装插件。
+            Path prewarmed = moss.dsh().baseHome()
+                    .resolve("profiles").resolve(settings.profile())
+                    .resolve(PREWARMED_MARKER);
+            if (Files.isRegularFile(prewarmed)) {
+                INSTALLED.add(key);
+                return;
+            }
             Path script = settings.moduleRoot().resolve("web/src/install-profile.mjs");
             if (!Files.isRegularFile(script)) {
                 throw new IllegalStateException("找不到 Web profile 安装脚本: " + script
@@ -210,31 +234,39 @@ public final class DshWebHost implements AutoCloseable {
             MossConfig moss,
             DshWebHostSettings settings,
             PrincipalContext identity,
-            Path workspaceRoot,
+            RuntimeLocation location,
             MossWebControl control,
             String serviceToken,
-            boolean guardEnabled) throws IOException {
+            boolean guardEnabled,
+            DshProcessLauncher launcher) throws IOException {
         List<String> command = new ArrayList<>(settings.command());
         command.addAll(List.of(
                 "--profile", settings.profile(),
                 "--no-open",
                 "--host", settings.host(),
                 "--port", Integer.toString(settings.port())));
-        ProcessBuilder builder = new ProcessBuilder(command)
-                .directory(settings.cwd().toFile())
-                .redirectErrorStream(false);
-        Map<String, String> env = builder.environment();
+        Map<String, String> env = new LinkedHashMap<>(System.getenv());
         HostEnvironment.scrub(env);
-        env.put("DSH_HOME", moss.dsh().baseHome().toString());
+        // Principal 的可写状态只能落在自己的目录；共享 profile 通过
+        // `.dsh-home/profiles` 符号链接只读访问。
+        env.put("HOME", location.homeRoot().toString());
+        env.put("TMPDIR", location.tmpRoot().toString());
+        env.put("DSH_HOME", location.dshHome().toString());
+        env.put("npm_config_cache",
+                location.dshHome().resolve("npm-cache").toString());
         env.put("MOSS_WEB_CONTROL_URL", control.baseUrl());
         env.put("MOSS_WEB_CONTROL_TOKEN", serviceToken);
         env.put("MOSS_WEB_PROFILE", settings.profile());
         env.put("MOSS_RUNTIME_ID", "runtime-" + java.util.UUID.randomUUID());
         env.put("MOSS_TENANT_ID", identity.tenant().tenantId());
         env.put("MOSS_PRINCIPAL_ID", identity.principal().principalId());
-        env.put("MOSS_WORKSPACE_PATH", workspaceRoot.toString());
+        env.put("MOSS_WORKSPACE_PATH", location.workspaceRoot().toString());
         env.put("MOSS_WEB_TOOL_GUARD", guardEnabled ? "on" : "off");
-        return builder.start();
+        // 隔离模式下 Principal 只在自有的 workspace 里有权限；显式 off 时保留
+        // 原有 cwd（staging 行为不变）。
+        Path cwd = moss.enforceIsolation() ? location.workspaceRoot() : settings.cwd();
+        return launcher.start(
+                List.copyOf(command), cwd, env, location.osUid());
     }
 
     private static boolean awaitRuntimeReady(

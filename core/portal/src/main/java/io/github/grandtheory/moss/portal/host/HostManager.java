@@ -1,6 +1,5 @@
 package io.github.grandtheory.moss.portal.host;
 
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +20,7 @@ import org.springframework.web.socket.WebSocketSession;
 
 import io.github.grandtheory.moss.application.PrincipalContext;
 import io.github.grandtheory.moss.application.audit.PortalAuditService;
+import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 import io.github.grandtheory.moss.application.audit.PortalEventType;
 import io.github.grandtheory.moss.portal.config.MossPortalProperties;
 
@@ -59,7 +59,7 @@ public final class HostManager {
 
     /** 触发启动（异步）；同一 Principal 并发调用只起一个 Host。 */
     public HostStatus ensureStarted(
-            PrincipalContext identity, Path workspaceRoot) {
+            PrincipalContext identity, RuntimeLocation location) {
         String principalId = identity.principal().principalId();
         PrincipalHost audited = null;
         String auditReason = null;
@@ -76,7 +76,7 @@ public final class HostManager {
                 }
             } else {
                 host = hosts.computeIfAbsent(principalId, PrincipalHost::new);
-                if (host.ensureStarted(identity, workspaceRoot)) {
+                if (host.ensureStarted(identity, location)) {
                     audited = host;
                     auditReason = "busy";
                 }
@@ -196,7 +196,7 @@ public final class HostManager {
         }
 
         /** @return true 表示因启动槽位已满而拒绝，调用方需在锁外写审计。 */
-        private synchronized boolean ensureStarted(PrincipalContext identity, Path workspaceRoot) {
+        private synchronized boolean ensureStarted(PrincipalContext identity, RuntimeLocation location) {
             if (state == HostState.READY
                     || state == HostState.STARTING
                     || state == HostState.STOPPING) {
@@ -214,7 +214,7 @@ public final class HostManager {
                 boolean failed = false;
                 try {
                     started = launcher.launch(
-                            identity, workspaceRoot,
+                            identity, location,
                             properties.toolGuard().enabled());
                     synchronized (PrincipalHost.this) {
                         if (state != HostState.STARTING) {

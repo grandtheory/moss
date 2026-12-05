@@ -13,7 +13,9 @@
  *     --profile moss-web \
  *     --source <this directory>
  */
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync,
+} from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -63,9 +65,17 @@ writeFileSync(join(profileDir, 'cordis.yml'), '# Composed from bundle patches an
 
 for (const plugin of ['moss-runtime-plugin', 'moss-tool-guard']) {
   const pluginDir = join(pluginsDir, plugin)
-  rmSync(pluginDir, { recursive: true, force: true })
-  mkdirSync(pluginDir, { recursive: true })
-  cpSync(join(source, `${plugin}.mjs`), join(pluginDir, 'index.mjs'))
+  // Swap the directory in one rename so a running Host never loads a
+  // half-written plugin; the old tree is removed after the swap.
+  const staging = join(pluginsDir, `.${plugin}.new-${process.pid}`)
+  const backup = join(pluginsDir, `.${plugin}.old-${process.pid}`)
+  rmSync(staging, { recursive: true, force: true })
+  mkdirSync(staging, { recursive: true })
+  cpSync(join(source, `${plugin}.mjs`), join(staging, 'index.mjs'))
+  rmSync(backup, { recursive: true, force: true })
+  if (existsSync(pluginDir)) renameSync(pluginDir, backup)
+  renameSync(staging, pluginDir)
+  rmSync(backup, { recursive: true, force: true })
 }
 
 // Read the checked-in template so the rows stay in one place.
