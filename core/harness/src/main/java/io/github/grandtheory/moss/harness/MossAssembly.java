@@ -15,6 +15,7 @@ import io.github.grandtheory.moss.adapter.dsh.SetprivLauncher;
 import io.github.grandtheory.moss.adapter.filesystem.PosixWorkspaceFiles;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentDefinitionCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcPortalEventStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionModelSelectionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
@@ -26,6 +27,7 @@ import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
 import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
 import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
 import io.github.grandtheory.moss.application.AgentCatalogService;
+import io.github.grandtheory.moss.application.audit.PortalAuditService;
 import io.github.grandtheory.moss.application.AgentDefaults;
 import io.github.grandtheory.moss.application.AgentDefinitionService;
 import io.github.grandtheory.moss.application.PrincipalService;
@@ -42,6 +44,7 @@ import io.github.grandtheory.moss.application.port.AgentCatalog;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.Clock;
 import io.github.grandtheory.moss.application.port.ModelProviderCatalog;
+import io.github.grandtheory.moss.application.port.PortalEventStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
@@ -64,6 +67,7 @@ import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentDefinitionCatalog;
+import io.github.grandtheory.moss.harness.memory.InMemoryPortalEventStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryPrincipalStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionModelSelectionStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
@@ -95,13 +99,15 @@ public final class MossAssembly implements AutoCloseable {
     private final TurnLedger turnLedger;
     private final ToolPermissionStore toolPermissions;
     private final WebTurnStore webTurns;
+    private final PortalAuditService portalAudit;
     private boolean closed;
 
     private MossAssembly(MossConfig config, MossServer server,
                          SessionKernelRegistry registry, IdleRuntimeReaper reaper,
                          AgentDefinitionCatalog definitions, PostgresDatabase database,
                          ToolGuardService toolGuardService, TurnLedger turnLedger,
-                         ToolPermissionStore toolPermissions, WebTurnStore webTurns) {
+                         ToolPermissionStore toolPermissions, WebTurnStore webTurns,
+                         PortalAuditService portalAudit) {
         this.config = config;
         this.server = server;
         this.registry = registry;
@@ -112,6 +118,7 @@ public final class MossAssembly implements AutoCloseable {
         this.turnLedger = turnLedger;
         this.toolPermissions = toolPermissions;
         this.webTurns = webTurns;
+        this.portalAudit = portalAudit;
     }
 
     public static MossAssembly open(MossConfig config) {
@@ -158,6 +165,11 @@ public final class MossAssembly implements AutoCloseable {
             tenantStore.ensure(new Tenant(
                     config.tenantId(), config.tenantName(), TenantStatus.ACTIVE));
             UuidIdGenerator ids = new UuidIdGenerator();
+            PortalEventStore portalEventStore = openedDatabase == null
+                    ? new InMemoryPortalEventStore()
+                    : new JdbcPortalEventStore(openedDatabase.connections());
+            PortalAuditService portalAudit = new PortalAuditService(
+                    portalEventStore, ids, Clock.system());
 
             PrincipalService principalService =
                     new PrincipalService(principalStore, ids, uidAllocator);
@@ -221,7 +233,7 @@ public final class MossAssembly implements AutoCloseable {
                     guardServer);
             return new MossAssembly(
                     config, server, registry, reaper, definitionStore, openedDatabase,
-                    toolGuardService, turnLedger, toolPermissions, webTurns);
+                    toolGuardService, turnLedger, toolPermissions, webTurns, portalAudit);
         } catch (RuntimeException | Error failure) {
             if (openedDatabase != null) {
                 openedDatabase.close();
@@ -268,23 +280,27 @@ public final class MossAssembly implements AutoCloseable {
         return config;
     }
 
-    ToolGuardService toolGuardService() {
+    public ToolGuardService toolGuardService() {
         return toolGuardService;
     }
 
-    TurnLedger turnLedger() {
+    public TurnLedger turnLedger() {
         return turnLedger;
     }
 
-    WebTurnStore webTurns() {
+    public WebTurnStore webTurns() {
         return webTurns;
+    }
+
+    public PortalAuditService portalAudit() {
+        return portalAudit;
     }
 
     /**
      * 本地 UAT / 运维显式授权：给固定 Principal 一个角色和一组只读工具。
      * 生产权限管理走独立单元，不通过 Web 启动参数长期授权。
      */
-    void grantWebTools(String tenantId, String principalId, List<String> tools) {
+    public void grantWebTools(String tenantId, String principalId, List<String> tools) {
         toolPermissions.grantRole(tenantId, principalId, "web-uat");
         for (String tool : tools) {
             String name = tool.trim();

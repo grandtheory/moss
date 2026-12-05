@@ -32,6 +32,7 @@
     <module>application</module>
     <module>adapters</module>
     <module>harness</module>
+    <module>portal</module>
   </modules>
 
   <properties>
@@ -65,6 +66,11 @@
       <dependency>
         <groupId>io.github.grandtheory</groupId>
         <artifactId>moss-adapter-postgres</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.grandtheory</groupId>
+        <artifactId>moss-harness</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>
