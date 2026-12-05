@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title th:text="${title}">Moss 门户</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <link rel="stylesheet" th:href="@{/portal.css}">
+</head>
+<body>
+<aside class="brand" th:fragment="brand(message)">
+  <div class="brand-top">
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none">
+        <path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M4 19V5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+        <circle cx="20" cy="5" r="1.6" fill="currentColor"/>
+      </svg>
+    </div>
+    <h2>Moss</h2>
+    <p th:text="${message}">你的数字员工工作台。</p>
+  </div>
+  <div class="brand-foot"><span class="dot"></span> 公司账号 · 飞书登录</div>
+</aside>
+</body>
+</html>

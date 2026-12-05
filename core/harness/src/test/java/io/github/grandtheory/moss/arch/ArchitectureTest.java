@@ -27,7 +27,7 @@ class ArchitectureTest {
         noClasses()
                 .that().resideInAPackage("..domain..")
                 .should().dependOnClassesThat()
-                .resideInAnyPackage("..application..", "..adapter..", "..harness..")
+                .resideInAnyPackage("..application..", "..adapter..", "..harness..", "..portal..")
                 .allowEmptyShould(true)
                 .check(CLASSES);
     }

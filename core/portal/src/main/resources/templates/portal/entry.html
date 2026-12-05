@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{portal/fragments :: head('Moss 控制页')}"></head>
+<body>
+<main class="stage">
+  <section class="shell" aria-label="Moss 控制页">
+    <aside th:replace="~{portal/fragments :: brand('你的数字员工工作台。继续之前的会话，或开始新的任务。')}"></aside>
+    <div class="content">
+      <div class="topline">
+        <span class="who">
+          <span class="avatar" th:text="${initial}">林</span>
+          <span th:text="${accountName}">林知远</span>
+        </span>
+        <form th:action="@{/logout}" method="post">
+          <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+          <button class="signout" type="submit">退出</button>
+        </form>
+      </div>
+      <h1 th:text="${greeting}">你好，林知远</h1>
+      <p class="lede">你的数字员工工作台。会话、文件和工作记录都只属于你。</p>
+
+      <dl class="meta">
+        <div><dt>账号</dt><dd th:text="${accountName}">林知远</dd></div>
+        <div><dt>工作区</dt><dd>个人工作区</dd></div>
+        <div><dt>数字员工</dt><dd>Moss</dd></div>
+        <div><dt>状态</dt><dd><span class="pill" th:classappend="${hostStateClass}" th:text="${hostLabel}">已就绪</span></dd></div>
+      </dl>
+
+      <div class="actions">
+        <a th:if="${hostReady}" class="btn primary" th:href="@{/}">
+          进入工作台 <span aria-hidden="true">→</span>
+        </a>
+        <form th:unless="${hostReady}" th:action="@{/portal/enter}" method="post">
+          <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+          <button class="btn primary" type="submit"
+                  th:text="${hostState == 'STARTING' ? '正在准备…' : (hostState == 'FAILED' ? '重试进入' : '进入工作台')}">
+            进入工作台
+          </button>
+        </form>
+      </div>
+      <p class="fineprint">退出只结束当前浏览器的登录；工作台会在空闲 30 分钟后自动休眠，不影响其他设备。</p>
+    </div>
+  </section>
+</main>
+</body>
+</html>

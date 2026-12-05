@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{portal/fragments :: head('正在准备 Moss 工作台')}"></head>
+<body>
+<main class="stage">
+  <section class="shell" aria-label="正在准备 Moss 工作台">
+    <aside th:replace="~{portal/fragments :: brand('正在准备你的工作台。第一次进入通常需要几秒。')}"></aside>
+    <div class="state-center">
+      <div class="spinner" aria-hidden="true"></div>
+      <h1>正在准备工作台…</h1>
+      <p class="lede">正在启动你的数字员工。完成后会自动进入工作台。</p>
+      <p class="fineprint" id="slow" hidden>仍在准备中；如果停留很久，可以刷新页面或重新登录。</p>
+    </div>
+  </section>
+</main>
+<script th:inline="javascript">
+  (() => {
+    const statusUrl = /*[[@{/portal/host-status}]]*/ '/portal/host-status';
+    const workbenchUrl = /*[[@{/}]]*/ '/';
+    const entryUrl = /*[[@{/portal}]]*/ '/portal';
+    const errorUrl = /*[[@{/error}]]*/ '/error';
+    const hostErrorUrl = errorUrl + '?from=host';
+    const loginUrl = /*[[@{/oauth2/authorization/grandtheory}]]*/ '/oauth2/authorization/grandtheory';
+    const slow = document.getElementById('slow');
+    setTimeout(() => { slow.hidden = false; }, 5000);
+    const timer = setInterval(async () => {
+      try {
+        const response = await fetch(statusUrl, {
+          headers: { Accept: 'application/json' },
+          redirect: 'manual'
+        });
+        if (response.type === 'opaqueredirect' || response.status === 401) {
+          clearInterval(timer);
+          location.replace(loginUrl);
+          return;
+        }
+        const status = await response.json();
+        if (status.state === 'READY') {
+          clearInterval(timer);
+          location.replace(workbenchUrl);
+        } else if (status.state === 'FAILED') {
+          clearInterval(timer);
+          location.replace(hostErrorUrl);
+        } else if (status.state === 'NEW') {
+          // Host 在进入过程中被空闲回收：回入口页重新点“进入工作台”，避免无限转圈。
+          clearInterval(timer);
+          location.replace(entryUrl);
+        }
+      } catch (ignored) {
+        // 网络抖动时继续轮询；会话失效由下一次响应处理。
+      }
+    }, 1000);
+  })();
+</script>
+</body>
+</html>

@@ -19,10 +19,10 @@ application（框架行为 + 端口）
    ↑
 adapters（可替换实现）
    ↑
-harness（组装）
+harness（组装）      portal（Web 入口，v10）
 ```
 
-依赖箭头指向内层；`application` 不知道 `adapters` 的存在。
+依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`portal` 是外层入口，和 `harness` 并列，依赖 `harness` 的组装结果，不被任何内层依赖。
 
 ## 2. 当前文件与规划
 
@@ -149,16 +149,46 @@ JdbcToolGuardStore.java       授权 + 审批同事务写入、单次派发
 db/migration/V1__init.sql     六张表、约束、索引与 UID sequence
 db/migration/V2__agent_config.sql  agent_definitions 与 session_model_selections
 db/migration/V3__tool_guard.sql    principal_roles/grants + 授权/审批/派发事实
+db/migration/V4__web_turn_audit.sql  web_turns 审计
+db/migration/V5__adopt_dsh_sessions.sql  会话 source + 单开索引
+db/migration/V6__portal_events.sql        门户审计事件
+```
+
+### 当前已实现（v10 门户）
+
+```text
+application/audit/
+  PortalEvent.java             登录/登出/Host 生命周期事件
+  PortalEventType.java
+  PortalAuditService.java      生成 id、写 PortalEventStore
+
+application/port/
+  PortalEventStore.java        append-only 审计端口
+
+adapters/postgres/
+  JdbcPortalEventStore.java    V6 portal_events
+
+harness/
+  DshWebHost.java              抽取自 MossWeb：安装 profile / 起 dsh web / 等 ready
+  DshWebHostSettings.java
+  HostEnvironment.java         子进程环境白名单与脱敏
+  memory/InMemoryPortalEventStore.java
+
+portal/                        v10 Web 入口（Spring Boot，一个 JVM）
+  MossPortalApplication.java
+  config/                      moss.portal.* 配置、MossAssembly 生命周期
+  security/                    OAuth2 client、PKCE、token 校验、会话/刷新/登出
+  host/                        HostManager、HostRuntime、ProxyTarget、HostLauncher、DshHostLauncher、DshCookieJar
+  web/                         PortalController（含 host-status）、ProxyController/Service、WS 桥
+  templates/portal/            Thymeleaf 页面与 fragments
+  static/portal.css            设计源 token
 ```
 
 ### 规划中（尚未实现）
 
 ```text
 application/port/
-  AuditPort.java               事件账本（C2a 只有工具审计事实）
-
-adapters/postgres/
-  JdbcAuditStore.java          事件账本
+  AuditPort.java               通用事件账本（v10 只做 PortalEventStore）
 
 harness/
   LeaseContractTest.java

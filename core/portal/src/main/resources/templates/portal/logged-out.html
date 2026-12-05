@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{portal/fragments :: head('已退出 Moss')}"></head>
+<body>
+<main class="stage">
+  <section class="shell" aria-label="已退出 Moss">
+    <aside th:replace="~{portal/fragments :: brand('当前浏览器的登录已结束。工作台会在空闲 30 分钟后自动休眠，不影响其他设备。')}"></aside>
+    <div class="state-center">
+      <div class="state-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <h1>已退出 Moss</h1>
+      <p class="lede">这个浏览器的 Moss 登录已经结束。再次进入需要重新登录；如果公司账号仍有效，不会重复验证飞书。</p>
+      <div class="actions">
+        <a class="btn primary" th:href="@{/oauth2/authorization/grandtheory}">重新登录</a>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

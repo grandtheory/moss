@@ -48,7 +48,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "agent_definitions", "session_model_selections",
                     "principal_roles", "principal_tool_grants",
                     "tool_authorizations", "tool_approvals", "tool_dispatches",
-                    "web_turns", "flyway_schema_history");
+                    "web_turns", "portal_events", "flyway_schema_history");
 
             List<String> indexes = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -63,7 +63,8 @@ class PostgresMigrationTest extends PostgresTestSupport {
                 }
             });
             assertThat(indexes).contains(
-                    "agents_one_main", "sessions_one_open_moss", "principal_identities_pkey")
+                    "agents_one_main", "sessions_one_open_moss", "principal_identities_pkey",
+                    "portal_events_principal_idx", "portal_events_event_idx")
                     .doesNotContain("sessions_one_open");
 
             List<String> identityKeyColumns = database.connections().with(connection -> {
@@ -287,6 +288,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(history(first, "3")).isEqualTo(1);
             assertThat(history(first, "4")).isEqualTo(1);
             assertThat(history(first, "5")).isEqualTo(1);
+            assertThat(history(first, "6")).isEqualTo(1);
         }
         try (var second = open()) {
             assertThat(history(second, "1")).isEqualTo(1);
@@ -294,6 +296,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(history(second, "3")).isEqualTo(1);
             assertThat(history(second, "4")).isEqualTo(1);
             assertThat(history(second, "5")).isEqualTo(1);
+            assertThat(history(second, "6")).isEqualTo(1);
         }
     }
 

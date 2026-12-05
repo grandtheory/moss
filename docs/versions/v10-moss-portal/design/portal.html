@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Moss 门户</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+  :root {
+    --bg: #f3f5f1;
+    --bg-deep: #e9ede7;
+    --surface: #ffffff;
+    --surface-2: #f6f8f4;
+    --ink: #18201b;
+    --muted: #5c685f;
+    --faint: #8b968d;
+    --line: #dce3dc;
+    --accent: #1e6b4a;
+    --accent-2: #2a8259;
+    --accent-soft: #e3f0e8;
+    --accent-ink: #ffffff;
+    --success: #1e6b4a;
+    --success-soft: #e3f0e8;
+    --brand-1: #123528;
+    --brand-2: #1b5640;
+    --warn: #8a5a00;
+    --warn-soft: #fff3d8;
+    --danger: #a8442f;
+    --danger-soft: #fbe8e2;
+    --shadow: 0 24px 70px rgba(18, 28, 22, 0.14), 0 2px 8px rgba(18, 28, 22, 0.06);
+    --radius: 24px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: #0e1210;
+      --bg-deep: #0a0d0b;
+      --surface: #161a17;
+      --surface-2: #1b211c;
+      --ink: #e9efea;
+      --muted: #a0aba2;
+      --faint: #7a837b;
+      --line: #2b332d;
+      --accent: #6fcf9d;
+      --accent-2: #8adcaf;
+      --accent-soft: #172a1f;
+      --accent-ink: #0b120d;
+      --success: #6fcf9d;
+      --success-soft: #172a1f;
+      --brand-1: #0f2a1d;
+      --brand-2: #17452f;
+      --warn: #e3b45f;
+      --warn-soft: #2e2412;
+      --danger: #f0907a;
+      --danger-soft: #3a211b;
+      --shadow: 0 28px 80px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+    }
+  }
+
+  *,
+  *::before,
+  *::after { box-sizing: border-box; }
+
+  html, body { min-height: 100%; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(900px 520px at 12% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 64%),
+      radial-gradient(720px 480px at 92% 8%, color-mix(in srgb, var(--bg-deep) 90%, transparent), transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font-family: "Inter", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    display: grid;
+    place-items: center;
+    padding: max(28px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(28px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+  }
+
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 0.7px, transparent 0.7px);
+    background-size: 18px 18px;
+    opacity: 0.22;
+    mask-image: linear-gradient(to bottom, #000 0%, #000 55%, transparent 100%);
+  }
+
+  .preview {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top, 0px));
+    right: max(14px, env(safe-area-inset-right, 0px));
+    z-index: 10;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: min(92vw, 620px);
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 6px 24px rgba(16, 40, 27, 0.08);
+  }
+
+  .preview button {
+    appearance: none;
+    border: 0;
+    border-radius: 999px;
+    padding: 6px 11px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .preview button[aria-pressed="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .stage { width: min(960px, 100%); }
+
+  .shell {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    min-height: 520px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  .shell[hidden] { display: none; }
+
+  .brand {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 32px;
+    padding: 34px 30px;
+    color: #f3f9f5;
+    background:
+      radial-gradient(420px 300px at 110% 0%, color-mix(in srgb, var(--accent-2) 26%, transparent), transparent 60%),
+      linear-gradient(155deg, var(--brand-1), var(--brand-2));
+    overflow: hidden;
+  }
+
+  .brand::after {
+    content: "";
+    position: absolute;
+    inset: auto -40px -60px auto;
+    width: 220px;
+    height: 220px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 50%;
+    box-shadow: 0 0 0 28px rgba(255, 255, 255, 0.04), 0 0 0 56px rgba(255, 255, 255, 0.03);
+  }
+
+  .brand-top { position: relative; z-index: 1; }
+
+  .mark {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #ecfff4;
+  }
+
+  .mark svg { width: 26px; height: 26px; }
+
+  .brand h2 {
+    margin: 22px 0 0;
+    font-family: "Space Grotesk", "Inter", "PingFang SC", system-ui, sans-serif;
+    font-size: 34px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+
+  .brand p {
+    margin: 8px 0 0;
+    max-width: 22ch;
+    color: rgba(240, 255, 246, 0.72);
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+
+  .brand-foot {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: rgba(240, 255, 246, 0.6);
+    font-size: 11.5px;
+  }
+
+  .brand-foot .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent-2) 70%, #ffffff);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-2) 18%, transparent);
+  }
+
+  .content {
+    display: flex;
+    flex-direction: column;
+    padding: 34px 38px 30px;
+    min-width: 0;
+  }
+
+  .topline {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 28px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .who {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .avatar {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .who span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .signout {
+    appearance: none;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .signout:hover { color: var(--ink); }
+
+  h1 {
+    margin: 26px 0 0;
+    font-family: "Space Grotesk", "Inter", "PingFang SC", system-ui, sans-serif;
+    font-size: clamp(30px, 4.4vw, 42px);
+    line-height: 1.08;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+
+  .lede {
+    margin: 12px 0 0;
+    max-width: 48ch;
+    color: var(--muted);
+    font-size: 14.5px;
+    line-height: 1.65;
+  }
+
+  .meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    margin: 26px 0 0;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--line);
+    overflow: hidden;
+  }
+
+  .meta div {
+    min-width: 0;
+    padding: 12px 14px;
+    background: var(--surface);
+  }
+
+  .meta dt {
+    margin: 0 0 4px;
+    color: var(--faint);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .meta dd {
+    margin: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font-family: "Space Grotesk", "Inter", monospace;
+    font-size: 12.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-family: "Inter", sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .pill::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .pill.state-new,
+  .pill.state-stopping {
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+
+  .pill.state-starting {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+
+  .pill.state-ready {
+    background: var(--success-soft);
+    color: var(--success);
+  }
+
+  .pill.state-failed {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: auto;
+    padding-top: 28px;
+  }
+
+  .btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 0 18px;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
+  }
+
+  .btn:active { transform: translateY(1px); }
+
+  .btn.primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+
+  .btn.primary:hover { background: var(--accent-2); }
+
+  .btn.ghost {
+    border-color: var(--line);
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .btn.ghost:hover {
+    border-color: color-mix(in srgb, var(--muted) 40%, var(--line));
+    color: var(--ink);
+  }
+
+  .fineprint {
+    margin: 16px 0 0;
+    color: var(--faint);
+    font-size: 11.5px;
+    line-height: 1.55;
+  }
+
+  .state-center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    min-height: 520px;
+    padding: 40px;
+  }
+
+  .state-icon {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    margin-bottom: 18px;
+    border-radius: 16px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .state-icon.warn {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+
+  .state-icon.danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .state-icon svg { width: 24px; height: 24px; }
+
+  .state-center h1 { margin-top: 0; }
+
+  .state-center .lede { max-width: 42ch; }
+
+  .state-center .actions { justify-content: center; padding-top: 24px; }
+
+  .spinner {
+    width: 34px;
+    height: 34px;
+    margin-bottom: 20px;
+    border: 2px solid var(--accent-soft);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 900ms linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spinner { animation-duration: 2.4s; }
+    .btn { transition: none; }
+  }
+
+  @media (max-width: 760px) {
+    body { place-items: start center; padding-top: 26px; }
+    .preview { position: static; margin: 0 0 14px; justify-content: flex-start; max-width: none; border-radius: 14px; }
+    .stage { display: flex; flex-direction: column; gap: 14px; }
+    .shell { grid-template-columns: 1fr; min-height: 0; }
+    .brand { gap: 20px; padding: 24px; }
+    .brand h2 { font-size: 28px; }
+    .brand p { max-width: 34ch; }
+    .content { padding: 26px 22px 24px; }
+    .meta { grid-template-columns: 1fr; }
+    .state-center { min-height: 420px; padding: 30px 22px; }
+    h1 { font-size: 30px; }
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+</style>
+</head>
+<body>
+  <nav class="preview" aria-label="设计状态预览">
+    <button data-state="entry" aria-pressed="true">控制页</button>
+    <button data-state="callback" aria-pressed="false">工作台启动</button>
+    <button data-state="logged-out" aria-pressed="false">已退出</button>
+    <button data-state="403" aria-pressed="false">无权限</button>
+    <button data-state="error" aria-pressed="false">错误</button>
+    <button data-state="host-error" aria-pressed="false">工作台启动失败</button>
+    <button data-state="proxy-error" aria-pressed="false">工作台不可用</button>
+  </nav>
+
+  <main class="stage">
+    <!-- /portal -->
+    <section class="shell" data-view="entry" aria-label="Moss 控制页">
+      <aside class="brand">
+        <div class="brand-top">
+          <div class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M4 19V5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              <circle cx="20" cy="5" r="1.6" fill="currentColor"/>
+            </svg>
+          </div>
+          <h2>Moss</h2>
+          <p>你的数字员工工作台。继续之前的会话，或开始新的任务。</p>
+        </div>
+        <div class="brand-foot"><span class="dot"></span> 公司账号 · 飞书登录</div>
+      </aside>
+
+      <div class="content">
+        <div class="topline">
+          <span class="who"><span class="avatar">林</span><span>林知远</span></span>
+          <button class="signout" type="button">退出</button>
+        </div>
+        <h1>你好，林知远</h1>
+        <p class="lede">你的数字员工工作台。会话、文件和工作记录都只属于你。</p>
+
+        <dl class="meta">
+          <div><dt>账号</dt><dd>林知远</dd></div>
+          <div><dt>工作区</dt><dd>个人工作区</dd></div>
+          <div><dt>数字员工</dt><dd>Moss</dd></div>
+          <div><dt>状态</dt><dd><span class="pill state-ready">已就绪</span></dd></div>
+        </dl>
+
+        <div class="actions">
+          <a class="btn primary" href="#">进入工作台 <span aria-hidden="true">→</span></a>
+        </div>
+        <p class="fineprint">退出只结束当前浏览器的登录；工作台会在空闲 30 分钟后自动休眠，不影响其他设备。</p>
+      </div>
+    </section>
+
+    <!-- /portal/starting -->
+    <section class="shell" data-view="callback" aria-label="正在准备工作台" hidden>
+      <aside class="brand">
+        <div class="brand-top">
+          <div class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M4 19V5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              <circle cx="20" cy="5" r="1.6" fill="currentColor"/>
+            </svg>
+          </div>
+          <h2>Moss</h2>
+          <p>正在准备你的工作台。第一次进入通常需要几秒。</p>
+        </div>
+        <div class="brand-foot"><span class="dot"></span> 公司账号 · 飞书登录</div>
+      </aside>
+      <div class="state-center">
+        <div class="spinner" aria-hidden="true"></div>
+        <h1>正在准备工作台…</h1>
+        <p class="lede">正在启动你的数字员工。完成后会自动进入工作台。</p>
+        <p class="fineprint">仍在准备中；如果停留很久，可以刷新页面或重新登录。</p>
+      </div>
+    </section>
+
+    <!-- /logged-out -->
+    <section class="shell" data-view="logged-out" aria-label="已退出 Moss" hidden>
+      <aside class="brand">
+        <div class="brand-top">
+          <div class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M4 19V5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              <circle cx="20" cy="5" r="1.6" fill="currentColor"/>
+            </svg>
+          </div>
+          <h2>Moss</h2>
+          <p>当前浏览器的登录已结束。工作台会在空闲 30 分钟后自动休眠，不影响其他设备。</p>
+        </div>
+        <div class="brand-foot"><span class="dot"></span> 公司账号 · 飞书登录</div>
+      </aside>
+      <div class="state-center">
+        <div class="state-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h1>已退出 Moss</h1>
+        <p class="lede">这个浏览器的 Moss 登录已经结束。再次进入需要重新登录；如果公司账号仍有效，不会重复验证飞书。</p>
+        <div class="actions">
+          <a class="btn primary" href="#">重新登录</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- /403 -->
+    <section class="shell" data-view="403" aria-label="没有 Moss 访问权限" hidden>
+      <aside class="brand">
+        <div class="brand-top">
+          <div class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M4 19V5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              <circle cx="20" cy="5" r="1.6" fill="currentColor"/>
+            </svg>
+          </div>
+          <h2>Moss</h2>
+          <p>你的身份已确认，但还没有 Moss 的访问权限。</p>
+        </div>
+        <div class="brand-foot"><span class="dot"></span> 公司账号 · 飞书登录</div>
+      </aside>
+      <div class="state-center">
+        <div class="state-icon warn" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><rect x="5" y="10" width="14" height="10" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10V7.5a3.5 3.5 0 017 0V10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </div>
+        <h1>没有 Moss 访问权限</h1>
+        <p class="lede">请联系管理员开通 Moss 访问权限。身份已确认，无需再填密码。</p>
+        <div class="actions">
+          <a class="btn primary" href="#">重新登录</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- /error -->
+    <section class="shell" data-view="error" aria-label="登录没有完成" hidden>
+      <aside class="brand">
+        <div class="brand-top">
+          <div class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M4 19V5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              <circle cx="20" cy="5" r="1.6" fill="currentColor"/>
+            </svg>
+          </div>
+          <h2>Moss</h2>
+          <p>登录没有完成。你的账号信息没有被修改，可以安全重试。</p>
+        </div>
+        <div class="brand-foot"><span class="dot"></span> 公司账号 · 飞书登录</div>
+      </aside>
+      <div class="state-center">
+        <div class="state-icon danger" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 8v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="16.5" r="1.2" fill="currentColor"/><path d="M10.3 4.2L3.4 18a2 2 0 001.8 2.9h13.6a2 2 0 001.8-2.9L13.7 4.2a2 2 0 00-3.4 0z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        </div>
+        <h1>登录没有完成</h1>
+        <p class="lede">登录服务暂时不可达，或这次登录已经失效。请重试；如果一直失败，联系管理员。</p>
+        <div class="actions">
+          <a class="btn primary" href="#">重试登录</a>
+          <a class="btn ghost" href="#">退出</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- /error?from=host -->
+    <section class="shell" data-view="host-error" aria-label="工作台没有启动" hidden>
+      <aside class="brand">
+        <div class="brand-top">
+          <div class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M4 19V5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              <circle cx="20" cy="5" r="1.6" fill="currentColor"/>
+            </svg>
+          </div>
+          <h2>Moss</h2>
+          <p>登录仍然有效，但工作台没有启动。</p>
+        </div>
+        <div class="brand-foot"><span class="dot"></span> 公司账号 · 飞书登录</div>
+      </aside>
+      <div class="state-center">
+        <div class="state-icon danger" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 8v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="16.5" r="1.2" fill="currentColor"/><path d="M10.3 4.2L3.4 18a2 2 0 001.8 2.9h13.6a2 2 0 001.8-2.9L13.7 4.2a2 2 0 00-3.4 0z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        </div>
+        <h1>工作台没有启动</h1>
+        <p class="lede">你的登录仍然有效，只是工作台没有启动成功。可以重试进入；如果一直失败，联系管理员。</p>
+        <div class="actions">
+          <a class="btn primary" href="#">重试进入</a>
+          <a class="btn ghost" href="#">退出</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- /error?from=proxy -->
+    <section class="shell" data-view="proxy-error" aria-label="工作台暂时不可用" hidden>
+      <aside class="brand">
+        <div class="brand-top">
+          <div class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M4 19V5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              <circle cx="20" cy="5" r="1.6" fill="currentColor"/>
+            </svg>
+          </div>
+          <h2>Moss</h2>
+          <p>登录仍然有效，工作台暂时没有响应。</p>
+        </div>
+        <div class="brand-foot"><span class="dot"></span> 公司账号 · 飞书登录</div>
+      </aside>
+      <div class="state-center">
+        <div class="state-icon danger" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 8v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="16.5" r="1.2" fill="currentColor"/><path d="M10.3 4.2L3.4 18a2 2 0 001.8 2.9h13.6a2 2 0 001.8-2.9L13.7 4.2a2 2 0 00-3.4 0z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        </div>
+        <h1>工作台暂时不可用</h1>
+        <p class="lede">工作台暂时不可用。你的登录仍然有效。可以返回工作台重试；如果一直失败，联系管理员。</p>
+        <div class="actions">
+          <a class="btn primary" href="#">返回工作台</a>
+          <a class="btn ghost" href="#">退出</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const views = [...document.querySelectorAll('[data-view]')]
+      const buttons = [...document.querySelectorAll('[data-state]')]
+      const show = state => {
+        const next = views.find(v => v.dataset.view === state) ? state : 'entry'
+        views.forEach(v => { v.hidden = v.dataset.view !== next })
+        buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.state === next)))
+        const url = new URL(location.href)
+        url.searchParams.set('state', next)
+        history.replaceState(null, '', url)
+      }
+      buttons.forEach(b => b.addEventListener('click', () => show(b.dataset.state)))
+      show(new URLSearchParams(location.search).get('state') || 'entry')
+    })()
+  </script>
+</body>
+</html>

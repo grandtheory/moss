@@ -66,7 +66,8 @@ MossServer / MossHarness（harness 宿主）
             → SandboxRuntimeFactory    后续，可选、可共用
 ```
 
-- **Web 入口（v9）不走这条链**：`moss web` 启动一个 Principal 的 stock DSH Host，Turn 由 DSH 执行，Moss 通过 `agent/pre-step` 授权、通过 DSH 事件与 `web_turns` 审计；`TurnGateway` 仍是飞书/CLI 的执行入口。见 [v9 技术设计](../versions/v9-moss-web-entry/technical-design.md) 与 [ADR 0008](../decisions/0008-dsh-web-host.md)。
+- **Web 入口（v9/v10）不走这条链**：`moss web` 启动一个 Principal 的 stock DSH Host，Turn 由 DSH 执行，Moss 通过 `agent/pre-step` 授权、通过 DSH 事件与 `web_turns` 审计；`TurnGateway` 仍是飞书/CLI 的执行入口。见 [v9 技术设计](../versions/v9-moss-web-entry/technical-design.md) 与 [ADR 0008](../decisions/0008-dsh-web-host.md)。
+- **v10 门户（M1 已实现）**：`core/portal`（Spring Boot）是浏览器入口，做 Grand Theory OIDC client、Moss 会话、`sub → Principal`、Host 管理器与到 Host 的 HTTP/WebSocket/SSE 反代；Host 仍是 DSH Web Host 子进程。BFF 与 Control/Host 管理器在同一个 JVM，DSH token 只在服务端。见 [v10 技术设计](../versions/v10-moss-portal/technical-design.md) 与 [ADR 0009](../decisions/0009-moss-portal-bff.md)。
 - `TurnGateway` 负责身份进入、一轮、stop/endSession；`MossServer` 负责在途计数、idle 回收与优雅停机；
 - `SessionKernelRegistry` 做注册、复用、关闭、idle/stop 生命周期；不自己起调度线程；
 - `KernelRuntimeFactory` 决定本机进程、沙箱或远程 Runtime；
@@ -91,12 +92,15 @@ MossServer / MossHarness（harness 宿主）
 
 `user_id`/`account_id` 只用于渠道认证。
 
+v10 起，Web 入口的渠道身份是 Grand Theory 的 `sub`：`provider=grandtheory`，`externalId=sub`。Grand Theory 是公司唯一 IdP；Moss 只做 OIDC client，不接飞书、不建员工账号。M1 只允许一个测试 `sub`，多 Principal 在 M2。
+
 ### 4.2 文件隔离（v4 已实现，Linux/required）
 
 - `principals/` 可穿越、不可列；每个 `p_A/` 及其子树只允许 `uid_A`；
 - DSH 以 `uid_A` 运行，不能继承网关 UID，不能是 root；
 - `bash` 访问 `p_B` 由内核返回 `EACCES`，网关不参与；
 - 具体 mode、owner、私有 `HOME`/`TMPDIR`/`DSH_HOME` 与 NAS 挂载前提见 [ADR 0001](../decisions/0001-security-boundary.md) §3。
+- **v10 M1 staging 例外**：Host 与 portal 同 UID（`MOSS_PORTAL_FILE_ISOLATION=off`），只用于单测试 Principal；不能当隔离验收，M2 恢复 per-Principal UID/`DSH_HOME`。
 
 目标口径：这层保证文件层隔离，不保证网络、进程或资源隔离。v4 默认 `--file-isolation=required`，无法 `chown`/`setpriv` 时拒绝启动；显式 `off` 只用于本地开发并打印警告。真实 DSH 在私有 `DSH_HOME` + 只读 profile 链接下的完整一轮仍待预发验证。
 
@@ -163,6 +167,7 @@ adapters/
   dsh/             DSH runtime
   postgres/        JDBC persistence
 harness/           宿主/一次性 CLI + contract tests
+portal/            v10 Web 入口（Spring Boot）：OIDC client、BFF、Host 管理器
 ```
 
 依赖方向：
@@ -171,9 +176,11 @@ harness/           宿主/一次性 CLI + contract tests
 domain ← application ← adapters
               ↑
           harness（组装所有层）
+              ↑
+          portal（Web 入口，只依赖外层组装）
 ```
 
-由 ArchUnit 在 `harness` 中守门。
+由 ArchUnit 在 `harness` 与 `portal` 中守门。`portal` 不被 domain/application/adapters 反向依赖。
 
 ## 6. 非目标
 
