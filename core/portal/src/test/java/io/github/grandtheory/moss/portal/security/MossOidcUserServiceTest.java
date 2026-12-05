@@ -127,6 +127,23 @@ class MossOidcUserServiceTest {
     }
 
     @Test
+    void createsADistinctPrincipalForEveryGrantedSubWhenNoAllowlistIsSet() {
+        MossOidcUserService open = new MossOidcUserService(
+                new MossAccessTokenValidator(issuer, "moss", "moss"),
+                assembly, properties(temp, ""));
+
+        PrincipalContext first = ((MossOidcUser) open.loadUser(request("prn_alice"))).identity();
+        PrincipalContext second = ((MossOidcUser) open.loadUser(request("prn_bob"))).identity();
+
+        assertThat(first.principal().principalId()).startsWith("p_");
+        assertThat(second.principal().principalId()).startsWith("p_");
+        assertThat(second.principal().principalId())
+                .isNotEqualTo(first.principal().principalId());
+        assertThat(second.principal().osUid())
+                .isNotEqualTo(first.principal().osUid());
+    }
+
+    @Test
     void rejectsATokenWithoutTheMossRoleAsAccessDenied() {
         assertThatThrownBy(() -> service.loadUser(request(
                 "prn_test", "林知远", List.of("viewer"), "human")))
@@ -240,8 +257,12 @@ class MossOidcUserServiceTest {
     }
 
     private static MossPortalProperties properties(Path temp) {
+        return properties(temp, "prn_test");
+    }
+
+    private static MossPortalProperties properties(Path temp, String allowedSub) {
         return new MossPortalProperties(
-                "t_default", "Default", "prn_test", "moss", "moss",
+                "t_default", "Default", allowedSub, "moss", "moss",
                 "http://localhost:8080", Duration.ofDays(7),
                 new MossPortalProperties.Host(
                         "moss-web", List.of("dsh"), temp, temp, temp,

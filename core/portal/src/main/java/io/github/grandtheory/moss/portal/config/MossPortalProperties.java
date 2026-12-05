@@ -39,12 +39,20 @@ public record MossPortalProperties(
                 ? new ToolGuard(false, false, null, null) : toolGuard;
     }
 
-    public String requireAllowedSub() {
-        if (allowedSub == null || allowedSub.isBlank()) {
-            throw new IllegalStateException(
-                    "moss.portal.allowed-sub 必填：M1 只允许一个测试 Principal");
+    /**
+     * 入口准入：空名单时按 Grand Theory 的授权开放，任何拿到 {@code aud=moss} +
+     * {@code moss} 角色的 human Principal 都可登录并首次建档；设置后只放行该
+     * sub，作为应急收窄。
+     */
+    public boolean admits(String sub) {
+        if (sub == null || sub.isBlank()) {
+            return false;
         }
-        return allowedSub;
+        return allowedSub == null || allowedSub.isBlank() || allowedSub.equals(sub);
+    }
+
+    public boolean singlePrincipalOnly() {
+        return allowedSub != null && !allowedSub.isBlank();
     }
 
     public MossConfig toMossConfig() {

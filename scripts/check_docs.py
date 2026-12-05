@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """检查 Markdown 里的相对链接是否指向存在的文件。
 
-范围：仓库根 *.md、docs/、.dev-sop/、.github/、core/ 下的 .md。
+范围：仓库根 *.md、docs/、.dev-sop/、.github/、core/、deploy/ 下的 .md。
 支持内联链接（可带 title）与引用式定义；跳过围栏代码（``` 与 ~~~）、
 缩进代码、行内代码，以及 http(s)/mailto/tel/data 与页内锚点。
 """
@@ -21,7 +21,7 @@ SKIP_PREFIXES = ("http://", "https://", "mailto:", "tel:", "data:", "#")
 
 def markdown_files() -> list[Path]:
     files = list(ROOT.glob("*.md"))
-    for folder in ("docs", ".dev-sop", ".github", "core"):
+    for folder in ("docs", ".dev-sop", ".github", "core", "deploy"):
         base = ROOT / folder
         if base.exists():
             files.extend(base.rglob("*.md"))

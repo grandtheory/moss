@@ -1,12 +1,12 @@
 package io.github.grandtheory.moss.portal.host;
 
 import java.io.IOException;
-import java.nio.file.Path;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.github.grandtheory.moss.application.PrincipalContext;
+import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 import io.github.grandtheory.moss.harness.DshWebHost;
 import io.github.grandtheory.moss.harness.DshWebHostSettings;
 import io.github.grandtheory.moss.harness.MossAssembly;
@@ -27,7 +27,8 @@ public final class DshHostLauncher implements HostLauncher {
     }
 
     @Override
-    public HostRuntime launch(PrincipalContext identity, Path workspaceRoot, boolean guardEnabled) {
+    public HostRuntime launch(
+            PrincipalContext identity, RuntimeLocation location, boolean guardEnabled) {
         String serviceToken = DshWebHost.randomToken();
         MossWebControl control = new MossWebControl(
                 assembly.server(),
@@ -41,7 +42,7 @@ public final class DshHostLauncher implements HostLauncher {
                 assembly.webTurns());
         try {
             control.start();
-            control.bind(identity, workspaceRoot);
+            control.bind(identity, location.workspaceRoot());
             if (guardEnabled && !properties.host().toolGuardAllow().isEmpty()) {
                 assembly.grantWebTools(
                         identity.tenant().tenantId(),
@@ -58,8 +59,8 @@ public final class DshHostLauncher implements HostLauncher {
                     properties.host().port(),
                     properties.host().startTimeout());
             DshWebHost host = DshWebHost.start(
-                    assembly.config(), settings, identity, workspaceRoot,
-                    control, serviceToken, guardEnabled);
+                    assembly.config(), settings, identity, location,
+                    control, serviceToken, guardEnabled, assembly.dshProcessLauncher());
             try {
                 DshCookieJar cookies = DshCookieJar.exchange(host);
                 log.info("moss portal host ready principal={} base={}",

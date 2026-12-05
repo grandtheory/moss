@@ -1,7 +1,6 @@
 package io.github.grandtheory.moss.portal.web;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.Map;
 
 import jakarta.servlet.RequestDispatcher;
@@ -19,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 
+import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 import io.github.grandtheory.moss.harness.MossAssembly;
 import io.github.grandtheory.moss.portal.host.HostManager;
 import io.github.grandtheory.moss.portal.host.HostState;
@@ -45,8 +45,8 @@ public class PortalController implements ErrorController {
         if (user == null) {
             return "redirect:/oauth2/authorization/grandtheory";
         }
-        Path workspace = assembly.provisionWorkspace(user.identity());
-        HostStatus status = hosts.ensureStarted(user.identity(), workspace);
+        RuntimeLocation location = assembly.provisionWorkspace(user.identity());
+        HostStatus status = hosts.ensureStarted(user.identity(), location);
         if (status.state() != HostState.READY) {
             return "redirect:/portal/starting";
         }
@@ -105,8 +105,8 @@ public class PortalController implements ErrorController {
         if (user == null) {
             return "redirect:/oauth2/authorization/grandtheory";
         }
-        Path workspace = assembly.provisionWorkspace(user.identity());
-        HostStatus status = hosts.ensureStarted(user.identity(), workspace);
+        RuntimeLocation location = assembly.provisionWorkspace(user.identity());
+        HostStatus status = hosts.ensureStarted(user.identity(), location);
         return status.state() == HostState.READY
                 ? "redirect:/" : "redirect:/portal/starting";
     }
