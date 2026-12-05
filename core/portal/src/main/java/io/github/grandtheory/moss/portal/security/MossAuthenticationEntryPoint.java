@@ -26,7 +26,10 @@ public final class MossAuthenticationEntryPoint implements AuthenticationEntryPo
 
     static boolean wantsJson(HttpServletRequest request) {
         String uri = request.getRequestURI();
-        if (uri != null && (uri.startsWith("/api/") || uri.contains("/workbench/api/"))) {
+        if (uri != null && (uri.startsWith("/api/") || uri.contains("/workbench/api/")
+                // The browser fetches the web app manifest without credentials, so
+                // a redirect would send every workbench load through the login flow.
+                || uri.equals("/manifest.webmanifest"))) {
             return true;
         }
         String accept = request.getHeader("Accept");
