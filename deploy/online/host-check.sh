@@ -55,11 +55,14 @@ fi
 # setpriv must be able to switch to a principal UID; this also proves the
 # deploy host's util-linux is new enough for --clear-groups.
 if command -v setpriv >/dev/null 2>&1; then
-  if uid="$(setpriv --reuid=31000 --regid=31000 --clear-groups -- id -u 2>/dev/null)" \
+  # Use the exact options the launcher uses; an old util-linux that rejects
+  # --inh-caps/--ambient-caps must fail here, not at the first Host start.
+  if uid="$(setpriv --reuid=31000 --regid=31000 --clear-groups \
+      --inh-caps=-all --ambient-caps=-all -- id -u 2>/dev/null)" \
       && [ "$uid" = 31000 ]; then
-    ok "setpriv can switch to a principal UID"
+    ok "setpriv can switch to a principal UID and clear caps"
   else
-    bad "setpriv --reuid/--regid does not switch UID on this host"
+    bad "setpriv with the launcher options does not switch UID on this host"
   fi
 fi
 
@@ -97,6 +100,19 @@ if [ -f "$profile_dir/.moss-prewarmed" ]; then
   ok "shared profile prewarm marker"
 else
   bad "shared profile marker $profile_dir/.moss-prewarmed is missing (run bootstrap.sh)"
+fi
+# The dependency marker is written only after a healthy dsh install; the
+# package.json hash catches a half-finished or stale node_modules.
+if [ -f "$profile_dir/package.json" ] && [ -f "$profile_dir/.moss-deps" ]; then
+  want="$(sha256sum "$profile_dir/package.json" | cut -d' ' -f1)"
+  got="$(tr -d '\n' < "$profile_dir/.moss-deps")"
+  if [ "$want" = "$got" ]; then
+    ok "shared profile dependencies match package.json"
+  else
+    bad "shared profile dependencies are stale or incomplete (re-run bootstrap.sh)"
+  fi
+else
+  bad "shared profile dependency marker $profile_dir/.moss-deps is missing (re-run bootstrap.sh)"
 fi
 if [ -d "$DSH_HOME/profiles" ]; then
   mode="$(stat -c '%a' "$DSH_HOME/profiles" 2>/dev/null || true)"

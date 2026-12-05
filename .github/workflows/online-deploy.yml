@@ -123,9 +123,8 @@ jobs:
             || { echo "::error::no successful Online Build for $SHA; wait for the build or rebuild it" >&2; exit 1; }
           ci_run="$(successful_job ci.yml verify)" \
             || { echo "::error::CI is not green for $SHA; online deploy requires a passing CI run" >&2; exit 1; }
-          # A build can be dispatched from any branch. Production only accepts a
-          # commit that is already on main; a branch SHA with its own Build and
-          # green CI must not reach the host.
+          # Build artifacts can outlive main membership (force-push, an old
+          # artifact kept around). Production only accepts a main ancestor.
           compare="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq '.status')" \
             || { echo "::error::could not compare $SHA with main" >&2; exit 1; }
           case "$compare" in

@@ -20,7 +20,7 @@ v12 要把门户部署到生产，红线段 3 要求文件隔离靠每 Principal
 ## 后果
 
 - portal 不再是“同 UID 的 M1 预览”，生产可以在同一台机器上安全承载多个 Principal 的 agent 进程；跨 Principal 读写由内核权限拒绝，而不是应用层检查。多个成员可以同时登录，各自首次建档并获得独立 UID。
-- `MossRuntimeConfig` 去掉 `required` 的抛异常分支，委托 `MossIsolation` 做启动前校验；`DshWebHost` 增加 launcher、osUid、dshHome 参数；`MossAssembly.provisionWorkspace` 返回 `RuntimeLocation`。这些改动落在 `core/portal` 与 `core/harness` 共享面，需要同步架构测试与 v4 隔离验收。
+- `MossRuntimeConfig` 去掉 `required` 的抛异常分支，委托 `MossIsolation` 做启动前校验；`DshWebHost` 增加 `DshProcessLauncher` 与 `RuntimeLocation`（携带 osUid/dshHome/workspaceRoot）；`MossAssembly.provisionWorkspace` 返回 `RuntimeLocation`。这些改动落在 `core/portal` 与 `core/harness` 共享面，需要同步架构测试与 v4 隔离验收。
 - portal 进程拥有 `CAP_SETUID`/`CAP_CHOWN` 等能力，爆炸半径高于普通 `moss` 进程；用 systemd 的 caps 白名单、`ProtectSystem`、`PrivateTmp`、只读 `/opt` 与 `ReadWritePaths` 收窄。
 - 共享只读 profile 若被 DSH 的插件管理器写入而失败，需要另开“每 Principal 可写 profile 层”单元；本单元先以验收用例判定。
 - Portal 重启会停止所有 host；M1 接受，滚动/HA 不在本单元。

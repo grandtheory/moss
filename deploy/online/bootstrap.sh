@@ -91,17 +91,21 @@ src="$REPO/web/src"
 [ -f "$src/install-profile.mjs" ] \
   || die "no web/src/install-profile.mjs under $REPO; run from a checkout"
 install -d -o root -g root -m 755 "$DSH_HOME" "$DSH_HOME/profiles"
-before=""
-[ -f "$profile_dir/package.json" ] \
-  && before="$(sha256sum "$profile_dir/package.json" | cut -d' ' -f1)"
 node "$src/install-profile.mjs" \
   --home "$DSH_HOME" --profile "$PROFILE" --source "$src"
 after="$(sha256sum "$profile_dir/package.json" | cut -d' ' -f1)"
+deps_marker="$profile_dir/.moss-deps"
+marker_hash=""
+[ -f "$deps_marker" ] && marker_hash="$(tr -d '\n' < "$deps_marker")"
 need_install=0
 [ -d "$profile_dir/node_modules" ] || need_install=1
-if [ -n "$before" ] && [ "$before" != "$after" ]; then need_install=1; fi
+# The marker is written only after dsh exits healthy. A half-finished install
+# leaves no marker (or an old one), so a rerun retries instead of trusting a
+# directory that merely exists.
+if [ "$marker_hash" != "$after" ]; then need_install=1; fi
 if [ "$need_install" = 1 ]; then
   # dsh runs as moss so dependency install scripts never run as root.
+  rm -f "$deps_marker"
   chown -R moss:moss "$DSH_HOME"
   echo "installing DSH profile dependencies (may take a few minutes)…"
   log="$(mktemp)"
@@ -123,6 +127,7 @@ if [ "$need_install" = 1 ]; then
     die "DSH profile did not become ready within ${PREWARM_TIMEOUT}s (see output above)"
   fi
   rm -f "$log"
+  printf '%s\n' "$after" > "$deps_marker"
   ok "DSH profile $PROFILE dependencies installed"
 else
   ok "DSH profile $PROFILE dependencies unchanged"

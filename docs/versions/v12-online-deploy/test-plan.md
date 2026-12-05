@@ -35,10 +35,9 @@
 - 前置：T1 的 Build 存在；`main` 与一个未构建的 SHA。
 - 步骤：
   1. 从非 `main` ref dispatch Online Deploy；
-  2. 用 `main` 上无 Online Build 的 SHA dispatch；
-  3. 用 CI 未绿的 SHA dispatch（若有）；
-  4. 在一个 feature 分支上手动跑 Online Build，再从 `main` dispatch 该分支 SHA（它有自己的 Build 和绿色 CI）。
-- 期望：四次都在上传前失败，错误信息分别指出 ref、Build、CI、不在 main；主机 `incoming/` 与实例目录无新增。
+  2. 用 `main` 上无 Online Build 的 SHA dispatch。
+- 期望：两次都在上传前失败，错误信息分别指出 ref、Build；主机 `incoming/` 与 release 目录无新增。
+- 防御门（正常流程不可构造，靠评审/审计）：`online-build.yml` 的非 main guard 使分支 dispatch 直接失败、不产 artifact；Build 只在同 SHA 的 CI push 成功后产出。因此 “不在 main” 与 “CI 未绿” 无法在正常流程下演示；`online-deploy.yml` 仍保留 `compare/$SHA...main` 与 CI 两道门，防止旧 artifact/异常流程绕过。
 
 ### T3 · 生产部署与健康
 
@@ -56,7 +55,7 @@
 
 - 前置：T4；`p_owner` 与 `p_second` 都是通过 portal 真实登录建档的生产 Principal（os_uid 不同）；`setpriv` 可用。
 - 步骤：
-  1. **caps 阻断验证**：在 `moss-prod` 用 `systemd-run --uid=moss --gid=moss --property=AmbientCapabilities="CAP_SETUID CAP_SETGID CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_KILL" --wait --pipe` 启动一个 `setpriv --reuid=31001 --regid=31001 --clear-groups -- sh -c 'grep CapEff /proc/self/status'`；确认 `CapEff=0`。若切 UID 失败，记录并切 root 回退，重跑本用例。
+  1. **caps 阻断验证**：在 `moss-prod` 用 `systemd-run --uid=moss --gid=moss --property=AmbientCapabilities="CAP_SETUID CAP_SETGID CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_KILL" --property=CapabilityBoundingSet="CAP_SETUID CAP_SETGID CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_KILL" --wait --pipe` 启动一个 `setpriv --reuid=31001 --regid=31001 --clear-groups --inh-caps=-all --ambient-caps=-all -- sh -c 'grep CapEff /proc/self/status'`；确认 `CapEff=0`。若切 UID 失败，记录并切 root 回退，重跑本用例。
   2. 账号 A 进入工作台启动 `p_owner` 的 host；账号 B 进入工作台启动 `p_second` 的 host；
   3. `ps -o pid,user,args -C node` 或 `/proc/<pid>/status` 记录两个 dsh 进程的 UID，必须不同且 ≥ 30000；同时确认两个进程的 `CapEff=0`；
   4. `stat -c '%U %a' /srv/moss/prod/storage/tenants/<tenant>/principals/<principal>` 两目录 owner 不同（中间 `tenants/<tenant>` 归 `moss`）；
@@ -81,7 +80,7 @@
 
 - 前置：T3。
 - 步骤：部署前后 `docker ps` 检查 `moss-023`、`moss-xiaohongshu-023`；访问 0.23 的健康入口（或 `docker inspect --format '{{.State.Health.Status}}'`）；检查 `/opt/moss` 下 0.23 的目录未被修改（`find /opt/moss -newer ... -not -path '/opt/moss/prod/*'`）。
-- 期望：0.23 容器全程 healthy/running；`/opt/moss` 下 0.23 的目录与 8643 无改动；部署脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt`。
+- 期望：0.23 容器全程 healthy/running；`/opt/moss` 下 0.23 的目录与 8643 无改动；部署脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`。
 
 ### T9 · staging 不受影响
 
@@ -92,8 +91,8 @@
 ### T10 · bootstrap / host-check 幂等
 
 - 前置：T3。
-- 步骤：在 `moss-prod` 连续跑两次 `deploy/online/bootstrap.sh` 与 `host-check.sh`；检查 `/srv/moss/prod`、`storage` 属主、`moss` 用户、nginx include、TLS、共享 profile 权限、`setpriv`、unit 的 ambient caps、nginx 与 `portal.env` 的端口/域名一致。
-- 期望：两次都退出 0；第二次不产生重复用户/目录/include；host-check 在缺 `setpriv` 或共享 profile 不可读时失败。
+- 步骤：在 `moss-prod` 连续跑两次 `deploy/online/bootstrap.sh` 与 `host-check.sh`；检查 `/srv/moss/prod`、`storage` 属主、`moss` 用户、nginx include、TLS、共享 profile 权限与 `.moss-deps`、`setpriv`（含清 caps 参数）、unit 的 ambient caps、nginx 与 `portal.env` 的端口/域名一致；再用 `deploy.sh` 的 `incoming/portal.env` 检查一次（部署会做）。
+- 期望：两次都退出 0；第二次不产生重复用户/目录/include；host-check 在缺 `setpriv`、依赖标记不匹配或共享 profile 不可读时失败。
 
 ### T11 · 多账号建档与容量观测
 

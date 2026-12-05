@@ -12,10 +12,10 @@ v11 只交付了 CI / Staging Build / Staging Deploy 三段；本单元补齐 **
 
 1. **Online Build**：`main` 的 push 触发构建，产出与 `main` SHA 绑定的 portal jar 与 `web-src` artifact（只在 CI 通过后）。
 2. **Online Deploy**：手动 dispatch、`production` Environment 审批；只部署已有 Online Build 的 `main` SHA，不接受任意分支或未构建的提交。
-3. **生产主机准备**：`moss-prod`（`106.15.67.224` / `172.16.1.220`）安装并校验 Java 25、Node、`dsh`、nginx、rsync、`moss` 用户、目录、TLS、nginx include；脚本可幂等重跑。
+3. **生产主机准备**：`moss-prod`（`106.15.67.224` / `172.16.1.220`）由所有者安装运行时（Java 25、Node、`dsh`、nginx、rsync、setpriv）；bootstrap 幂等建 `moss` 用户、目录、unit、nginx site 并预热共享 profile；host-check 校验运行时、TLS 与隔离前置。
 4. **生产隔离**：DSH host 进程按 Principal UID 运行，文件权限由 UID + POSIX 保证（红线段 3），生产 **不允许** `FILE_ISOLATION=off`。
 5. **多 Principal 准入**：门户按 Grand Theory 的授权开放——任何拿到 `aud=moss` + `moss` 角色的 human Principal 都可以登录，首次登录自动建立 Principal/UID/Workspace；不再维护 Moss 侧账号名单。`allowed-sub` 保留为可选的应急收窄。
-6. **生产配置**：Grand Theory 生产 `moss` OIDC client（redirect、secret、system key、角色）；生产库（Moss RDS 上的 `moss` 库/角色 + 白名单 `172.16.1.220/32`）；生产域名与 Let's Encrypt 证书；GitHub `production` Environment 的变量与密钥。
+6. **生产配置**：Grand Theory 生产 `moss-web` OIDC client（redirect、secret、system key、角色）；生产库（Moss RDS 上的 `moss` 库/角色 + 白名单 `172.16.1.220/32`）；生产域名与 Let's Encrypt 证书；GitHub `production` Environment 的变量与密钥。
 7. **与 0.23 共存**：新门户使用 80/443 与 nginx，0.23 继续占 8643；本单元不改 0.23 的容器、配置或数据。
 8. **失败回滚**：部署失败时保留上一版生产 release 继续服务，新 generation 被停止并清理。
 
@@ -46,7 +46,7 @@ v11 只交付了 CI / Staging Build / Staging Deploy 三段；本单元补齐 **
 | # | 验收标准 | 怎么判定 |
 |---|---|---|
 | A1 | `main` push 经 CI 后产出 Online Build artifact，且与 `main` SHA 一致 | 下载 artifact，核对 `head_sha` 与内容 |
-| A2 | Online Deploy 拒绝非 `main` ref、不在 `main` 上的 SHA、无 Online Build 或 CI 未绿的 SHA | 每一类 dispatch 都在上传前失败 |
+| A2 | Online Deploy 拒绝非 `main` ref、无 Online Build 的 SHA；另有 main 祖先与 CI 绿两道防御门 | 前两类可 dispatch 复现并在上传前失败；后两类在正常流程下不可构造（Build 只在 main 且 CI 绿后产出），由门禁代码与审计核对 |
 | A3 | 生产门户可访问：`/portal.css` 200、`/portal` 302 到 Grand Theory | curl 生产 URL |
 | A4 | 两个不同的生产账号都能完成飞书 → Grand Theory → 门户 → 各自 DSH 工作台 | 两个账号真实浏览器实测；各自首次登录自动建 Principal |
 | A5 | 两个 Principal 的 host 进程 UID 不同，跨 Principal 文件不可读 | `ps -o user`、`stat -c %U`、跨 UID `cat` 被拒 |

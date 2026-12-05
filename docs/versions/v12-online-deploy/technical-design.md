@@ -15,7 +15,7 @@
 | 每 Principal UID | `SetprivLauncher`（`setpriv --reuid/--regid`）、`PosixWorkspaceFiles`（0700 目录、共享 profile 符号链接、`chown -R`）、`DshRuntime` 已按 UID 启动 headless runtime | **portal 的 `DshHostLauncher`/`DshWebHost` 仍用同 UID 的 `ProcessBuilder`**，`MossRuntimeConfig` 在 `file-isolation=required` 时直接抛异常（“生产隔离由部署单元补齐”） |
 | 每 Principal DSH_HOME | `PosixWorkspaceFiles` 建 `.dsh-home` 并把 `profiles` 链到共享 profile | `DshWebHost.startProcess` 仍把 `DSH_HOME` 设为 portal 的共享 home，没有用 Principal 的 `.dsh-home` |
 | 生产发布 | v11 只有 staging build/deploy | 没有 Online Build/Online Deploy、没有 `production` Environment、主机无 nginx/TLS |
-| 生产配置 | staging 有 `moss-web` client、`moss_staging` 库 | GT 生产无 `moss` client；无生产库/白名单/域名/证书 |
+| 生产配置 | staging 有 `moss-web` client、`moss_staging` 库 | GT 生产无 `moss-web` client；无生产库/白名单/域名/证书 |
 | 登录准入 | 单个 `allowed-sub` 相等判断，未配置就拒绝启动 | 生产要开放给 GT 授权的多 Principal；首次登录要自动建档 |
 
 ## 3. 决策
@@ -38,7 +38,7 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
 
 - `setpriv` 切 UID 需要 `CAP_SETUID`/`CAP_SETGID`；`chown -R` 需要 `CAP_CHOWN`；跨 UID 目录校验需要 `CAP_DAC_OVERRIDE`/`CAP_FOWNER`；停 host 进程需要 `CAP_KILL`。
 - **非 0 → 非 0 的 UID 切换不会清 capabilities**，ambient caps 会被 `exec` 继承。`SetprivLauncher` 必须显式带 `--inh-caps=-all --ambient-caps=-all`；否则 Principal 的 DSH 子进程保留 `CAP_DAC_OVERRIDE/CHOWN/KILL`，文件隔离失效。预发实测：未清理时 `CapEff=0xeb`，清理后 `CapEff=0`。
-- `ReadWritePaths` 只给 Principal storage；releases、`current`、incoming 对 portal 只读，降低爆炸半径。
+- 在 `/srv/moss/prod` 下 `ReadWritePaths` 只给 `storage`，另加 `/var/lib/moss/prod`、`/var/log/moss`；releases、`current`、incoming 对 portal 只读，降低爆炸半径。
 - 若验收发现 AmbientCapabilities 下 `setpriv` 不可用，**回退方案**是 `User=root` + 同样的文件系统硬化；由测试方案中的阻断项判定，不允许静默退回同 UID。
 
 ### D2 · Principal 目录布局
@@ -55,18 +55,18 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
         workspace/ sessions/ tmp/ home/ storages/
 ```
 
-`storage.root` 用 `storage` 这个名字，实际布局由 `Workspace.relativePathFor` 展开为 `tenants/<tenant>/principals/<principal>`，避免与布局里的 `principals` 叠成两层。`PosixWorkspaceFiles.provision` 建立目录并把 **Principal 根子树** `chown -R <osUid>:<osUid>`；中间的 `tenants/`、`<tenant>/` 属主仍是 `moss`。`storage.root` 所有者是 `moss` 或 root，祖先不可被 group/other 写（已有校验保留）。
+`storage.root` 用 `storage` 这个名字，实际布局由 `Workspace.relativePathFor` 展开为 `tenants/<tenant>/principals/<principal>`，避免与布局里的 `principals` 叠成两层。`PosixWorkspaceFiles.provision` 建立目录并把 **Principal 根子树** `chown -R <osUid>:<osUid>`；中间的 `tenants/`、`<tenant>/` 属主仍是 `moss`。代码校验容忍 `storage.root` 属于 `moss` 或 root；生产布局（bootstrap/host-check）要求 `moss:moss 0711`，祖先不可被 group/other 写（已有校验保留）。
 
 ### D3 · 共享 profile
 
-- `/opt/moss/prod/dsh-home/profiles/moss-web` 预热一次（node_modules，约 111M），root:root 0755 目录、文件去掉写位（约 0444），other 可读可进入。
+- `/opt/moss/prod/dsh-home/profiles/moss-web` 预热一次（node_modules，约 111M）。`profiles` 顶层 0755；profile 子树 0555/0444（owner 也无写位，部署以 root 刷新），other 可读可进入。
 - 每个 Principal 的 `.dsh-home/profiles` 是指向该目录的符号链接（`linkSharedProfiles` 已有），DSH 以 Principal UID 只读访问；可写状态落在 Principal 自己的 `.dsh-home` 其余路径。
 - 验收必须覆盖“共享只读 profile 下 host 能启动并完成一轮聊天”；若 DSH 需要写 profile（插件管理器），按 [ADR 0011](../../decisions/0011-production-principal-uid-launch.md) 的后果处理（另开写层方案）。
 
 ### D4 · Host 启动 seam
 
 1. `MossAssembly.provisionWorkspace` 改为返回 `RuntimeLocation`（含 osUid、dshHome、workspaceRoot），portal 的 `DshHostLauncher` 接收它。
-2. `DshWebHost.start` 增加 `DshProcessLauncher`、`osUid`、`dshHome` 参数：
+2. `DshWebHost.start` 增加 `DshProcessLauncher` 与 `RuntimeLocation`（携带 osUid/dshHome/workspaceRoot）：
    - `installProfile` 仍安装到**共享** baseHome；存在 `.moss-prewarmed` 标记时跳过（部署负责预热/刷新），否则按首次安装处理；
    - `startProcess` 设 `DSH_HOME=<principal>/.dsh-home`，用 `SetprivLauncher` 启动 `dsh web`；`file-isolation=off` 时用 `SameUserLauncher`（仅本地/测试）。
 3. `MossRuntimeConfig` 删除 `enforceIsolation` 的抛异常分支，委托 `MossIsolation.requireReady`：`required` 时校验 `setpriv`/`chown` 可用、当前 UID < 30000、共享 profile 与预热标记存在且 other 可遍历，否则 fail-closed。
@@ -85,7 +85,7 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
   6. 失败：切回上一 release 并重启；首次部署失败则停止 unit 并移除 `current`。
   7. 保留 `current` + 最近 5 个非 current release。
 - **回滚**：再次 dispatch 旧 SHA（必须仍有 Online Build 且在 main 上）；不做“无构建的本地回滚”。
-- **生产主机**：`deploy/online/bootstrap.sh` 建 `moss` 用户、目录、unit、nginx site 和共享 profile（不装系统包、不渲染密钥）；`host-check.sh` 与 v11 同构，增加 `setpriv` 可切 UID、共享 profile 权限、unit ambient caps、nginx 与 `portal.env` 的端口/域名一致性检查。
+- **生产主机**：`deploy/online/bootstrap.sh` 建 `moss` 用户、目录、unit、nginx site 和共享 profile（不装系统包、不渲染密钥）；`host-check.sh` 与 v11 同构，增加 `setpriv`（含清 caps 参数）可切 UID、共享 profile 权限与依赖标记、unit ambient caps、nginx 与当前 `portal.env` 的端口/域名一致性检查；`deploy.sh` 在切换前再用 `incoming/portal.env` 对 nginx 做一次一致性检查。
 - **TLS**：`moss.grandtheory.cn` 用 acme.sh 的阿里云 DNS-01（`dns_ali`）签发，证书装到 `/etc/moss/tls/{fullchain.pem,privkey.pem}`；nginx 保留 `/.well-known/acme-challenge/`，作为 HTTP-01 的回退。
 - **nginx**：新增 `/etc/nginx/conf.d/moss-prod.conf`，`server_name moss.grandtheory.cn`，反代 `127.0.0.1:<port>`，保留 WebSocket/SSE 配置；不触碰 0.23 的 8643。
 
@@ -99,7 +99,7 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
 ### D7 · 与 0.23 共存
 
 - 0.23 容器、compose、`.env.023`、8643 与数据不动。
-- 新门户只用 80/443 与回环端口；部署脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt`，不写 `/opt/moss` 下 0.23 的目录。
+- 新门户只用 80/443 与回环端口；部署脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`，不写 `/opt/moss` 下 0.23 的目录。
 - 生产验收 A8 要求 0.23 全程 healthy。
 
 ### D8 · 多 Principal 准入与容量

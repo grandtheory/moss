@@ -113,8 +113,34 @@ require_profile_dependencies() {
   if ! cmp -s "$expected" "$actual"; then
     die "profile dependency set changed; run deploy/online/bootstrap.sh on the host before deploying this release"
   fi
+  local marker="$DSH_HOME/profiles/$PROFILE/.moss-deps"
+  if [ ! -f "$marker" ] \
+      || [ "$(tr -d '\n' < "$marker")" != "$(sha256sum "$expected" | cut -d' ' -f1)" ]; then
+    die "profile dependencies are missing or incomplete; run deploy/online/bootstrap.sh on the host"
+  fi
   rm -rf -- "$probe"
   G_PROBE=""
+}
+
+# nginx is rendered by bootstrap, env by the deploy. Compare the env that is
+# about to be installed, before touching current or the running unit, so a
+# changed PROD_PORT/PROD_BASE_URL cannot pass a loopback health check while the
+# public URL still points elsewhere.
+require_nginx_matches() {
+  local envfile=$1 port base host
+  port="$(sed -n 's/^MOSS_PORTAL_PORT="\{0,1\}\([0-9][0-9]*\)"\{0,1\}$/\1/p' \
+    "$envfile" | head -1)"
+  base="$(sed -n 's/^MOSS_PORTAL_BASE_URL="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' \
+    "$envfile" | head -1)"
+  [ -n "$port" ] || die "$envfile has no MOSS_PORTAL_PORT"
+  grep -Eq "proxy_pass http://127\\.0\\.0\\.1:$port;" /etc/nginx/conf.d/moss-prod.conf \
+    || die "nginx does not proxy to $port; re-run bootstrap.sh with MOSS_PROD_PORT=$port"
+  if [ -n "$base" ]; then
+    host="${base#https://}"
+    host="${host%%/*}"
+    grep -Eq "^[[:space:]]*server_name[[:space:]]+$host;" /etc/nginx/conf.d/moss-prod.conf \
+      || die "nginx server_name does not match $host; re-run bootstrap.sh with MOSS_PROD_DOMAIN=$host"
+  fi
 }
 
 refresh_profile() {
@@ -162,6 +188,7 @@ deploy() {
 
   port="$(sed -n 's/^MOSS_PORTAL_PORT="\([0-9][0-9]*\)"$/\1/p' "$incoming/portal.env" | head -1)"
   [ -n "$port" ] || die "portal.env has no MOSS_PORTAL_PORT"
+  require_nginx_matches "$incoming/portal.env"
 
   G_INCOMING="$incoming"
   rm -rf "$ROOT"/releases/.*.tmp.* 2>/dev/null || true

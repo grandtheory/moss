@@ -247,13 +247,19 @@ public final class DshWebHost implements AutoCloseable {
                 "--port", Integer.toString(settings.port())));
         Map<String, String> env = new LinkedHashMap<>(System.getenv());
         HostEnvironment.scrub(env);
-        // Principal 的可写状态只能落在自己的目录；共享 profile 通过
-        // `.dsh-home/profiles` 符号链接只读访问。
-        env.put("HOME", location.homeRoot().toString());
-        env.put("TMPDIR", location.tmpRoot().toString());
-        env.put("DSH_HOME", location.dshHome().toString());
-        env.put("npm_config_cache",
-                location.dshHome().resolve("npm-cache").toString());
+        boolean isolated = moss.enforceIsolation();
+        if (isolated) {
+            // Principal 的可写状态只能落在自己的目录；共享 profile 通过
+            // `.dsh-home/profiles` 符号链接只读访问。
+            env.put("HOME", location.homeRoot().toString());
+            env.put("TMPDIR", location.tmpRoot().toString());
+            env.put("DSH_HOME", location.dshHome().toString());
+            env.put("npm_config_cache",
+                    location.dshHome().resolve("npm-cache").toString());
+        } else {
+            // 显式 off（staging/UAT）保持旧行为：共享 baseHome、继承 HOME/TMPDIR。
+            env.put("DSH_HOME", moss.dsh().baseHome().toString());
+        }
         env.put("MOSS_WEB_CONTROL_URL", control.baseUrl());
         env.put("MOSS_WEB_CONTROL_TOKEN", serviceToken);
         env.put("MOSS_WEB_PROFILE", settings.profile());
@@ -264,7 +270,7 @@ public final class DshWebHost implements AutoCloseable {
         env.put("MOSS_WEB_TOOL_GUARD", guardEnabled ? "on" : "off");
         // 隔离模式下 Principal 只在自有的 workspace 里有权限；显式 off 时保留
         // 原有 cwd（staging 行为不变）。
-        Path cwd = moss.enforceIsolation() ? location.workspaceRoot() : settings.cwd();
+        Path cwd = isolated ? location.workspaceRoot() : settings.cwd();
         return launcher.start(
                 List.copyOf(command), cwd, env, location.osUid());
     }

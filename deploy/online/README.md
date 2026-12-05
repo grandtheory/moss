@@ -2,7 +2,7 @@
 
 生产是 `moss-prod` 上的**单实例**门户：一个 `moss-portal.service`、一个 release 目录、一个稳定域名。决策见 [ADR 0011](../../docs/decisions/0011-production-principal-uid-launch.md)，契约见 [v12 技术设计](../../docs/versions/v12-online-deploy/technical-design.md)。
 
-主机：`moss-prod` `106.15.67.224`（内网 `172.16.1.220`），2c4G。Hermes 0.23 继续在 8643 运行；**不要动**它的容器、compose、`.env.023` 与 `/opt/moss` 下 0.23 的目录。本目录的脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt`。
+主机：`moss-prod` `106.15.67.224`（内网 `172.16.1.220`），2c4G。Hermes 0.23 继续在 8643 运行；**不要动**它的容器、compose、`.env.023` 与 `/opt/moss` 下 0.23 的目录。本目录的脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`。
 
 ## 一次性主机准备（所有者）
 
@@ -26,7 +26,7 @@
    sudo bash deploy/online/bootstrap.sh
    ```
 
-   bootstrap 幂等：建 `moss` 用户、`/srv/moss/prod`（含 `storage/`）、`/opt/moss/prod`、unit、nginx site；安装共享 DSH profile（约 111 MB，首次下载可能到约 1.4G）并写 `.moss-prewarmed` 标记。**依赖集变化**（`install-profile.mjs` 改了依赖）时必须重跑 bootstrap，部署会拒绝而不是静默使用旧 `node_modules`；只改插件文件时部署会自动刷新。
+   bootstrap 幂等：建 `moss` 用户、`/srv/moss/prod`（含 `storage/`）、`/opt/moss/prod`、unit、nginx site；安装共享 DSH profile（安装后约 111 MB，首次下载缓存峰值可能到 GB 级）并写 `.moss-prewarmed` 与 `.moss-deps` 标记。**依赖集变化**（`install-profile.mjs` 改了依赖）时必须重跑 bootstrap，部署会拒绝而不是静默使用旧 `node_modules`；只改插件文件时部署会自动刷新。安装中断后重跑会因 `.moss-deps` 缺失/不匹配而重新安装。
 
 5. 检查主机：
 
@@ -68,10 +68,10 @@ gh workflow run online-deploy.yml --ref main
 # 回滚：指定一个仍有 Online Build、且在 main 上的旧 SHA
 gh workflow run online-deploy.yml --ref main -f sha=<40hex>
 
-# 负向测试：非 main ref、不在 main 的 SHA、无 Build、CI 未绿，都应在 upload 前失败
+# 负向测试：非 main ref、无 Online Build，都应在 upload 前失败
 ```
 
-工作流只部署同时满足“Online Build 成功 + CI 成功 + SHA 是 main 祖先”的提交；分支 SHA 即使有自己的 Build 也会被拒绝。主机脚本先做 sha256 比对，`/usr/local/sbin/moss-online.sh` 与 `moss-online-host-check.sh` 必须与 dispatch ref 一致；改了这两个脚本要先合入 `main` 并在主机上重跑 bootstrap。
+工作流只部署同时满足“Online Build 成功 + CI 成功 + SHA 是 main 祖先”的提交。正常流程下后两道门不可构造（Build 只在 main、且同 SHA 的 CI push 成功后才产出），它们是防止旧 artifact/异常流程的防御门。主机脚本先做 sha256 比对，`moss-online.sh`、`moss-online-host-check.sh` 与 `moss-online-bootstrap.sh` 三个都必须与 dispatch ref 一致；改了它们要先合入 `main` 并在主机上重跑 bootstrap。
 
 ## 登录准入
 
@@ -90,7 +90,7 @@ gh workflow run online-deploy.yml --ref main -f sha=<40hex>
 - portal 以 `moss` 运行，带 `CAP_SETUID/SETGID/CHOWN/FOWNER/DAC_OVERRIDE/KILL`；`NoNewPrivileges=true`、`ProtectSystem=strict`、`PrivateTmp=true`。
 - 每个 Principal 的目录在 `/srv/moss/prod/storage/tenants/<tenant>/principals/<principal>`，由 `PosixWorkspaceFiles` 建 0700 并 `chown -R <osUid>`；中间 `tenants/<tenant>` 归 `moss`。DSH Host 用 `setpriv --reuid=<osUid> --regid=<osUid> --clear-groups --inh-caps=-all --ambient-caps=-all` 启动，`DSH_HOME` 是该 Principal 的 `.dsh-home`。
 - 非 0 → 非 0 的 UID 切换不会自动清 caps；必须显式清 inheritable/ambient，否则子进程保留 `CAP_DAC_OVERRIDE/CHOWN/KILL`。
-- 共享 profile `/opt/moss/prod/dsh-home/profiles/moss-web` root 所有、0755 目录、文件去写位，other 可读可进入；Principal 的 `.dsh-home/profiles` 是只读符号链接。
+- 共享 profile `/opt/moss/prod/dsh-home/profiles/moss-web` root 所有：`profiles` 顶层 0755，profile 子树 0555/0444（owner 也无写位），other 可读可进入；Principal 的 `.dsh-home/profiles` 是只读符号链接。
 - 启动前校验（`MossRuntimeConfig` 委托 `MossIsolation`）：`setpriv`/`chown` 在 PATH、portal UID < 30000、共享 profile 与 `.moss-prewarmed` 存在且 other 可遍历。任一不满足 portal 拒绝启动，不降级为同 UID。
 
 T5 手工验证（用 T4 的两个真实账号，不依赖 harness）：
