@@ -35,6 +35,11 @@ on:
         description: "Only for cleanup: remove instances older than this many days"
         required: false
         default: "3"
+      open_admission:
+        description: "Deploy with open admission (ignore STAGING_ALLOWED_SUB); previews only"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -169,7 +174,9 @@ jobs:
       # Every business value is read from a `STAGING_*` name. GitHub falls back
       # to repository-level variables for names an environment does not define,
       # so distinct names make an omission empty instead of silently pointing
-      # at production.
+      # at production. `open_admission=true` (dispatch input) omits
+      # MOSS_PORTAL_ALLOWED_SUB so the preview admits any account Grand Theory
+      # grants the `moss` role; the default keeps the single-sub narrowing.
       - name: Render the instance environment
         if: env.ACTION == 'deploy'
         env:
@@ -179,6 +186,7 @@ jobs:
           OIDC_CLIENT_ID: ${{ vars.STAGING_OIDC_CLIENT_ID }}
           OIDC_CLIENT_SECRET: ${{ secrets.STAGING_OIDC_CLIENT_SECRET }}
           ALLOWED_SUB: ${{ vars.STAGING_ALLOWED_SUB }}
+          OPEN_ADMISSION: ${{ inputs.open_admission }}
           DB_URL: ${{ vars.STAGING_DB_URL }}
           DB_USER: ${{ vars.STAGING_DB_USER }}
           DB_PASSWORD: ${{ secrets.STAGING_DB_PASSWORD }}
@@ -199,10 +207,13 @@ jobs:
           HTTPS_PORT="${HTTPS_PORT:-443}"
           missing=""
           for name in BASE_DOMAIN OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
-                      ALLOWED_SUB DB_URL DB_USER DB_PASSWORD DSH_PROFILE MODEL PROVIDER \
+                      DB_URL DB_USER DB_PASSWORD DSH_PROFILE MODEL PROVIDER \
                       MODEL_API_KEY TOOL_GUARD_ALLOW; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
+          if [ "$OPEN_ADMISSION" != "true" ] && [ -z "$ALLOWED_SUB" ]; then
+            missing="$missing ALLOWED_SUB"
+          fi
           if [ -n "$missing" ]; then
             echo "::error::these staging variables/secrets are not set:$missing" >&2
             exit 1
@@ -259,7 +270,7 @@ jobs:
              line MOSS_OIDC_CLIENT_ID "$OIDC_CLIENT_ID"
              line MOSS_OIDC_CLIENT_SECRET "$OIDC_CLIENT_SECRET"
              line MOSS_OIDC_REDIRECT_URI "$public/login/oauth2/code/grandtheory"
-             line MOSS_PORTAL_ALLOWED_SUB "$ALLOWED_SUB"
+             [ "$OPEN_ADMISSION" = "true" ] || line MOSS_PORTAL_ALLOWED_SUB "$ALLOWED_SUB"
              line MOSS_PORTAL_BASE_URL "$public"
              line MOSS_PORTAL_COOKIE_SECURE "true"
              line MOSS_PORTAL_FILE_ISOLATION "off"
