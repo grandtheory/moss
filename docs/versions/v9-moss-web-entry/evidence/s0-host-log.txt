@@ -1,0 +1,24 @@
+$ node --heapsnapshot-near-heap-limit=1 --report-on-fatalerror --import tsx/esm apps/cli/src/bin.ts --profile moss-web --no-open --host 127.0.0.1 --port 0
+dsh web: http://127.0.0.1:54846/?token=<redacted>
+[moss-s0] modelCatalog
+[moss-s0] modelCatalog
+[moss-s0] workspace.follow
+[moss-s0] list
+[moss-s0] modelCatalog
+[moss-s0] modelCatalog
+[moss-s0] control
+[moss-s0] create {"workspaceId":"w_moss_default"}
+[moss-s0] follow {"address":{"kind":"session","sessionId":"s_moss_4016b4c5"},"activate":true,"assistantStream":true,"maxMessages":500,"turnWindow":{"minMessages":50,"minTurns":2}}
+[moss-s0] modelCatalog
+[moss-s0] prompt {"requestId":"e22a0ec4-77d8-4780-9a9f-032d236da754","sessionId":"s_moss_4016b4c5","mode":"queue","content":[{"type":"text","text":"S0 gate: 发送一条消息并显示回复"}],"clientTimeZone":"Asia/Shanghai"}
+[moss-s0] create {"workspaceId":"w_moss_default"}
+[moss-s0] follow {"address":{"kind":"session","sessionId":"s_moss_6d5f7e8f"},"activate":true,"assistantStream":true,"maxMessages":500,"turnWindow":{"minMessages":50,"minTurns":2}}
+[moss-s0] prompt {"requestId":"5103f41e-1e74-4537-bbc5-9377a5022b01","sessionId":"s_moss_6d5f7e8f","mode":"queue","content":[{"type":"text","text":"S0 gate: 新会话中的消息"}],"clientTimeZone":"Asia/Shanghai"}
+[moss-s0] modelCatalog
+[moss-s0] modelCatalog
+[moss-s0] workspace.follow
+[moss-s0] list
+[moss-s0] modelCatalog
+[moss-s0] control
+[moss-s0] modelCatalog
+[moss-s0] follow {"address":{"kind":"session","sessionId":"s_moss_6d5f7e8f"},"activate":true,"assistantStream":true,"maxMessages":500,"turnWindow":{"minMessages":50,"minTurns":2}}

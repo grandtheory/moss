@@ -1,5 +1,6 @@
 package io.github.grandtheory.moss.application.toolguard;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
@@ -273,6 +274,25 @@ public final class ToolGuardService implements ToolAuthorizer {
         return decision;
     }
 
+    /** 审计只落 workspace 内的相对路径；越界绝对路径/`..` 逃逸落 null，避免记录 host 路径。 */
+    private static String auditPath(ToolRequest request) {
+        String path = request.path();
+        if (path == null || path.isBlank()) {
+            return null;
+        }
+        try {
+            Path relative = Path.of(path);
+            if (relative.isAbsolute()) {
+                return null;
+            }
+            Path root = request.workspaceRoot().toAbsolutePath().normalize();
+            Path resolved = root.resolve(relative).normalize();
+            return resolved.equals(root) || !resolved.startsWith(root) ? null : path;
+        } catch (RuntimeException invalid) {
+            return null;
+        }
+    }
+
     private ToolDecision deny(ToolRequest request, String turnId, String reason) {
         ToolDefinition definition = catalog.find(request.tool()).orElse(null);
         return record(request, turnId, definition, ToolDecision.Outcome.DENY, reason, null, null);
@@ -295,7 +315,7 @@ public final class ToolGuardService implements ToolAuthorizer {
                 request.toolCallId(), request.tool(),
                 definition == null ? null : definition.scope(),
                 definition == null ? null : definition.risk(),
-                request.path(), request.argsDigest(), request.resource(),
+                auditPath(request), request.argsDigest(), request.resource(),
                 outcome, reason, approvalId, now);
         try {
             ToolAuthorization written = store.record(draft, approval);

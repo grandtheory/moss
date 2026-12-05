@@ -1,0 +1,65 @@
+# P3/PG — Tool Guard allow/deny + audit rows (token redacted)
+# date: 2026-12-02; local PG16 on 127.0.0.1:55432
+# allowlist: read,glob,grep (READ); bash is not granted
+
+## host log
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+2026-12-02T17:50:36.885+08:00 INFO  com.zaxxer.hikari.HikariDataSource - moss-postgres - Starting...
+2026-12-02T17:50:36.964+08:00 INFO  com.zaxxer.hikari.pool.HikariPool - moss-postgres - Added connection org.postgresql.jdbc.PgConnection@66d18979
+2026-12-02T17:50:36.964+08:00 INFO  com.zaxxer.hikari.HikariDataSource - moss-postgres - Start completed.
+2026-12-02T17:50:37.128+08:00 INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://127.0.0.1:55432/moss (PostgreSQL 16.14)
+2026-12-02T17:50:37.167+08:00 INFO  o.f.core.internal.command.DbValidate - Successfully validated 5 migrations (execution time 00:00.014s)
+2026-12-02T17:50:37.173+08:00 INFO  o.f.core.internal.command.DbMigrate - Current version of schema "public": 4
+2026-12-02T17:50:37.182+08:00 INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "5 - adopt dsh sessions"
+2026-12-02T17:50:37.196+08:00 INFO  o.f.core.internal.command.DbMigrate - Successfully applied 1 migration to schema "public", now at version v5 (execution time 00:00.007s)
+2026-12-02T17:50:37.223+08:00 INFO  i.g.g.moss.harness.IdleRuntimeReaper - idle reaper started idleTimeout=1800000ms interval=60000ms
+2026-12-02T17:50:37.223+08:00 INFO  i.g.g.moss.harness.MossServer - moss server started
+2026-12-02T17:50:37.224+08:00 INFO  i.g.grandtheory.moss.harness.MossWeb - moss web control listening at http://127.0.0.1:64693
+2026-12-02T17:50:37.238+08:00 INFO  i.g.grandtheory.moss.harness.MossWeb - moss web identity tenant=t_default principal=p_6867fe336482 workspace=ws_p_6867fe336482 path=/tmp/moss-pg2-storage/tenants/t_default/principals/p_6867fe336482/workspace
+2026-12-02T17:50:37.239+08:00 INFO  i.g.grandtheory.moss.harness.MossWeb - moss web tool guard allowlist [read, glob, grep]
+moss web: profile moss-web installed at /Users/lijinzhao/.config/moss/dsh-uat/profiles/moss-web
+$ node --heapsnapshot-near-heap-limit=1 --report-on-fatalerror --import tsx/esm apps/cli/src/bin.ts --profile moss-web --no-open --host 127.0.0.1 --port 0
+moss web: http://127.0.0.1:64698/?token=<redacted>
+2026-12-02T17:50:39.200+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss runtime ready id=runtime-d3c4908a-c6ef-4366-8abb-52cdfe42025f pid=9427 profile=moss-web principal=cli/pg2-owner
+2026-12-02T17:51:02.859+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web session adopted id=session-4c8934dd-3e78-4a99-be5c-7e614912d46f principal=p_6867fe336482 workspace=ws_p_6867fe336482
+[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)
+2026-12-02T17:51:23.805+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web tool authorize session=session-4c8934dd-3e78-4a99-be5c-7e614912d46f tool=read decision=ALLOW reason=null
+2026-12-02T17:51:23.810+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web tool dispatched session=session-4c8934dd-3e78-4a99-be5c-7e614912d46f authorization=ta_f21a458f409f
+2026-12-02T17:51:23.888+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web session adopted id=session-de957f6f-f9fe-47e1-93a7-e6cf730a27b7 principal=p_6867fe336482 workspace=ws_p_6867fe336482
+2026-12-02T17:51:25.930+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web turn ended session=session-4c8934dd-3e78-4a99-be5c-7e614912d46f turn=1 status=completed
+2026-12-02T17:51:31.181+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web tool authorize session=session-de957f6f-f9fe-47e1-93a7-e6cf730a27b7 tool=bash decision=DENY reason=E_TOOL_NOT_GRANTED
+2026-12-02T17:51:36.936+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss web turn ended session=session-de957f6f-f9fe-47e1-93a7-e6cf730a27b7 turn=1 status=completed
+
+## sessions
+                  session_id                  | source | status 
+----------------------------------------------+--------+--------
+ session-80031cf7-fa53-4e96-ad05-06cdaf7d6624 | MOSS   | ENDED
+ session-4c8934dd-3e78-4a99-be5c-7e614912d46f | DSH    | ACTIVE
+ session-de957f6f-f9fe-47e1-93a7-e6cf730a27b7 | DSH    | ACTIVE
+(3 行记录)
+
+## web_turns
+                  session_id                  | dsh_turn |  status   | ended 
+----------------------------------------------+----------+-----------+-------
+ session-80031cf7-fa53-4e96-ad05-06cdaf7d6624 |        1 | COMPLETED | t
+ session-80031cf7-fa53-4e96-ad05-06cdaf7d6624 |        2 | COMPLETED | t
+ session-4c8934dd-3e78-4a99-be5c-7e614912d46f |        1 | COMPLETED | t
+ session-de957f6f-f9fe-47e1-93a7-e6cf730a27b7 |        1 | COMPLETED | t
+(4 行记录)
+
+## tool_authorizations
+                  session_id                  | tool | decision |       reason       
+----------------------------------------------+------+----------+--------------------
+ session-80031cf7-fa53-4e96-ad05-06cdaf7d6624 | read | ALLOW    | 
+ session-80031cf7-fa53-4e96-ad05-06cdaf7d6624 | bash | DENY     | E_TOOL_NOT_GRANTED
+ session-4c8934dd-3e78-4a99-be5c-7e614912d46f | read | ALLOW    | 
+ session-de957f6f-f9fe-47e1-93a7-e6cf730a27b7 | bash | DENY     | E_TOOL_NOT_GRANTED
+(4 行记录)
+
+## tool_dispatches
+                  session_id                  | tool |         tool_call_id          
+----------------------------------------------+------+-------------------------------
+ session-80031cf7-fa53-4e96-ad05-06cdaf7d6624 | read | call_9d70dec64bb24f47bed1350c
+ session-4c8934dd-3e78-4a99-be5c-7e614912d46f | read | call_65555c1399224b888ef1e5bd
+(2 行记录)
+

@@ -1,0 +1,21 @@
+# P1 — moss web + moss-runtime-plugin handshake (token redacted)
+# date: 2026-12-02
+# dsh: 0.2.3-alpha.3-841f76d; profile moss-web = dsh-base + dsh-web-app + moss-runtime-plugin
+# host: Darwin 25.6.0 arm64; --file-isolation off (macOS single-UID test)
+# health while running: {"ok":true,"runtimeReady":true,"runtimeId":"runtime-5a0d6420-67b4-4398-ad72-021ba5612d64","inFlightTurns":0}
+
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+2026-12-02T15:00:13.673+08:00 INFO  i.g.g.moss.harness.IdleRuntimeReaper - idle reaper started idleTimeout=1800000ms interval=60000ms
+2026-12-02T15:00:13.674+08:00 INFO  i.g.g.moss.harness.MossServer - moss server started
+2026-12-02T15:00:13.689+08:00 INFO  i.g.grandtheory.moss.harness.MossWeb - moss web control listening at http://127.0.0.1:54820
+2026-12-02T15:00:13.697+08:00 INFO  i.g.grandtheory.moss.harness.MossWeb - moss web identity tenant=t_default principal=p_4d59cfc8b6a3 workspace=ws_p_4d59cfc8b6a3 path=/tmp/moss-p1-storage/tenants/t_default/principals/p_4d59cfc8b6a3/workspace
+moss web: profile moss-web installed at /Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web
+$ node --heapsnapshot-near-heap-limit=1 --report-on-fatalerror --import tsx/esm apps/cli/src/bin.ts --profile moss-web --no-open --host 127.0.0.1 --port 0
+moss web: http://127.0.0.1:54826/?token=<redacted>
+2026-12-02T15:00:15.495+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss runtime ready id=runtime-5a0d6420-67b4-4398-ad72-021ba5612d64 pid=49523 profile=moss-web principal=cli/owner
+[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)
+2026-12-02T15:01:27.355+08:00 INFO  i.g.g.moss.harness.MossWebControl - moss runtime stopped id=runtime-5a0d6420-67b4-4398-ad72-021ba5612d64
+2026-12-02T15:01:27.401+08:00 WARN  i.g.grandtheory.moss.harness.MossWeb - DSH Web Host exited with 143
+2026-12-02T15:01:27.402+08:00 INFO  i.g.g.moss.harness.MossServer - server closing inFlight=0 grace=10000ms
+2026-12-02T15:01:27.402+08:00 INFO  i.g.g.moss.harness.IdleRuntimeReaper - idle reaper stopped
+2026-12-02T15:01:27.402+08:00 INFO  i.g.g.moss.harness.MossServer - server closed drained=true remaining=0 shutdownGraceLeft=9999ms

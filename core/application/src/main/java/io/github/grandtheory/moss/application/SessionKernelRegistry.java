@@ -15,6 +15,7 @@ import io.github.grandtheory.moss.application.port.KernelInvalidation;
 import io.github.grandtheory.moss.application.port.KernelPort;
 import io.github.grandtheory.moss.application.port.KernelRuntime;
 import io.github.grandtheory.moss.application.port.KernelRuntimeFactory;
+import io.github.grandtheory.moss.application.port.TurnEvent;
 import io.github.grandtheory.moss.application.port.TurnObserver;
 import io.github.grandtheory.moss.application.port.TurnResult;
 import io.github.grandtheory.moss.application.toolguard.TurnLedger;
@@ -59,20 +60,28 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
         String sessionId = prompt.sessionId();
         AtomicBoolean stopped = new AtomicBoolean();
         TurnObserver delegate = prompt.observer();
-        TurnObserver tracked = result -> {
-            // 终态一到就摘掉在途 turn。DSH 的 session/prompt 只返回受理回执，
-            // 真正的 turn/end 在其后异步到达，所以不能按 prompt 返回时机清理。
-            endTurn(sessionId, prompt.runId());
-            // stop/shutdown 先摘 runtime、再收口；迟到的终态不能把 lastUsed 写回来。
-            if (runtimes.containsKey(sessionId)) {
-                lastUsed.put(sessionId, clock.now());
+        TurnObserver tracked = new TurnObserver() {
+            @Override
+            public void onFinished(TurnResult result) {
+                // 终态一到就摘掉在途 turn。DSH 的 session/prompt 只返回受理回执，
+                // 真正的 turn/end 在其后异步到达，所以不能按 prompt 返回时机清理。
+                endTurn(sessionId, prompt.runId());
+                // stop/shutdown 先摘 runtime、再收口；迟到的终态不能把 lastUsed 写回来。
+                if (runtimes.containsKey(sessionId)) {
+                    lastUsed.put(sessionId, clock.now());
+                }
+                if (result.status() == TurnResult.Status.STOPPED) {
+                    stopped.set(true);
+                }
+                log.info("turn finished session={} run={} status={}",
+                        sessionId, prompt.runId(), result.status());
+                delegate.onFinished(result);
             }
-            if (result.status() == TurnResult.Status.STOPPED) {
-                stopped.set(true);
+
+            @Override
+            public void onEvent(TurnEvent event) {
+                delegate.onEvent(event);
             }
-            log.info("turn finished session={} run={} status={}",
-                    sessionId, prompt.runId(), result.status());
-            delegate.onFinished(result);
         };
         KernelRuntime runtime;
         // 启动、generation 判定与 begin 串行化；一轮真正执行时不持有锁。

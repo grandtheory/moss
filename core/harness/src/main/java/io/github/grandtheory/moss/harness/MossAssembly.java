@@ -21,6 +21,7 @@ import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcToolGuardStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcToolPermissionStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcWebTurnStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
 import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
 import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
@@ -32,6 +33,7 @@ import io.github.grandtheory.moss.application.SessionAgentRuntimeLookup;
 import io.github.grandtheory.moss.application.SessionKernelRegistry;
 import io.github.grandtheory.moss.application.SessionRuntimeLocator;
 import io.github.grandtheory.moss.application.SessionService;
+import io.github.grandtheory.moss.application.PrincipalContext;
 import io.github.grandtheory.moss.application.TenancyService;
 import io.github.grandtheory.moss.application.TurnGateway;
 import io.github.grandtheory.moss.application.TurnService;
@@ -41,11 +43,13 @@ import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.Clock;
 import io.github.grandtheory.moss.application.port.ModelProviderCatalog;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
 import io.github.grandtheory.moss.application.port.SessionStore;
 import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.TransactionRunner;
 import io.github.grandtheory.moss.application.port.UidAllocator;
+import io.github.grandtheory.moss.application.port.WebTurnStore;
 import io.github.grandtheory.moss.application.port.WorkspaceFiles;
 import io.github.grandtheory.moss.application.port.WorkspaceStore;
 import io.github.grandtheory.moss.application.toolguard.ApprovalPort;
@@ -53,6 +57,7 @@ import io.github.grandtheory.moss.application.toolguard.ToolGuardCredentials;
 import io.github.grandtheory.moss.application.toolguard.ToolGuardService;
 import io.github.grandtheory.moss.application.toolguard.ToolGuardStore;
 import io.github.grandtheory.moss.application.toolguard.ToolPermissionStore;
+import io.github.grandtheory.moss.application.toolguard.ToolRisk;
 import io.github.grandtheory.moss.application.toolguard.TurnLedger;
 import io.github.grandtheory.moss.domain.ModelSelection;
 import io.github.grandtheory.moss.domain.Tenant;
@@ -65,6 +70,7 @@ import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryTenantStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryToolGuardStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryToolPermissionStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryWebTurnStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryTurnLedger;
 import io.github.grandtheory.moss.harness.memory.InMemoryWorkspaceStore;
 import io.github.grandtheory.moss.harness.memory.ImmediateTransactions;
@@ -85,17 +91,27 @@ public final class MossAssembly implements AutoCloseable {
     private final IdleRuntimeReaper reaper;
     private final AgentDefinitionCatalog definitions;
     private final PostgresDatabase database;
+    private final ToolGuardService toolGuardService;
+    private final TurnLedger turnLedger;
+    private final ToolPermissionStore toolPermissions;
+    private final WebTurnStore webTurns;
     private boolean closed;
 
     private MossAssembly(MossConfig config, MossServer server,
                          SessionKernelRegistry registry, IdleRuntimeReaper reaper,
-                         AgentDefinitionCatalog definitions, PostgresDatabase database) {
+                         AgentDefinitionCatalog definitions, PostgresDatabase database,
+                         ToolGuardService toolGuardService, TurnLedger turnLedger,
+                         ToolPermissionStore toolPermissions, WebTurnStore webTurns) {
         this.config = config;
         this.server = server;
         this.registry = registry;
         this.reaper = reaper;
         this.definitions = definitions;
         this.database = database;
+        this.toolGuardService = toolGuardService;
+        this.turnLedger = turnLedger;
+        this.toolPermissions = toolPermissions;
+        this.webTurns = webTurns;
     }
 
     public static MossAssembly open(MossConfig config) {
@@ -167,6 +183,9 @@ public final class MossAssembly implements AutoCloseable {
                     config.storageRoot(), settings.baseHome(), config.enforceIsolation());
             DshProcessLauncher launcher = launcher(config.enforceIsolation());
             TurnLedger turnLedger = new InMemoryTurnLedger();
+            WebTurnStore webTurns = openedDatabase == null
+                    ? new InMemoryWebTurnStore()
+                    : new JdbcWebTurnStore(openedDatabase.connections());
             ToolGuardSettings guardSettings = config.toolGuard();
             if (guardSettings.enabled() && openedDatabase == null) {
                 log.warn("Tool Guard 使用内存 store：审计/审批重启即丢；生产请配置 --db-*");
@@ -201,7 +220,8 @@ public final class MossAssembly implements AutoCloseable {
                     tenancy, gateway, registry, reaper, storesHealthy, config.shutdownGrace(),
                     guardServer);
             return new MossAssembly(
-                    config, server, registry, reaper, definitionStore, openedDatabase);
+                    config, server, registry, reaper, definitionStore, openedDatabase,
+                    toolGuardService, turnLedger, toolPermissions, webTurns);
         } catch (RuntimeException | Error failure) {
             if (openedDatabase != null) {
                 openedDatabase.close();
@@ -214,8 +234,64 @@ public final class MossAssembly implements AutoCloseable {
         return server;
     }
 
+    /**
+     * Host 启动前 provision Principal 的 Workspace，并返回 Host 的工作目录。
+     *
+     * <p>目录边界仍由 {@link PosixWorkspaceFiles} 决定；这里只按固定身份构造一次
+     * RuntimeLocation。一次 {@code moss web} 只服务一个 Principal。
+     */
+    public java.nio.file.Path provisionWorkspace(PrincipalContext identity) {
+        java.nio.file.Path root = config.storageRoot()
+                .resolve(identity.workspace().relativePath()).normalize();
+        if (!root.startsWith(config.storageRoot())) {
+            throw new IllegalStateException(
+                    "Workspace 路径越界: " + identity.workspace().relativePath());
+        }
+        RuntimeLocation location = new RuntimeLocation(
+                identity.tenant().tenantId(),
+                identity.principal().principalId(),
+                identity.workspace().workspaceId(),
+                identity.principal().osUid(),
+                root,
+                root.resolve("workspace"),
+                root.resolve("sessions"),
+                root.resolve("tmp"),
+                root.resolve("home"),
+                root.resolve(".dsh-home"),
+                root.resolve("session-root.patch.yml"));
+        new PosixWorkspaceFiles(config.storageRoot(), config.dsh().baseHome(),
+                config.enforceIsolation()).provision(location);
+        return location.workspaceRoot();
+    }
+
     public MossConfig config() {
         return config;
+    }
+
+    ToolGuardService toolGuardService() {
+        return toolGuardService;
+    }
+
+    TurnLedger turnLedger() {
+        return turnLedger;
+    }
+
+    WebTurnStore webTurns() {
+        return webTurns;
+    }
+
+    /**
+     * 本地 UAT / 运维显式授权：给固定 Principal 一个角色和一组只读工具。
+     * 生产权限管理走独立单元，不通过 Web 启动参数长期授权。
+     */
+    void grantWebTools(String tenantId, String principalId, List<String> tools) {
+        toolPermissions.grantRole(tenantId, principalId, "web-uat");
+        for (String tool : tools) {
+            String name = tool.trim();
+            if (!name.isEmpty()) {
+                toolPermissions.grantTool(tenantId, principalId, name, ToolRisk.READ);
+            }
+        }
     }
 
     SessionKernelRegistry registry() {

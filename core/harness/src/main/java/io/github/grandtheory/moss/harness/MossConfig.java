@@ -40,6 +40,7 @@ public record MossConfig(
             "--tenant", "--tenant-name", "--account-provider", "--account", "--prompt",
             "--storage-root", "--file-isolation",
             "--dsh-version", "--dsh-profile", "--dsh-home", "--dsh-command",
+            "--dsh-init-timeout", "--dsh-shutdown-timeout",
             "--provider", "--model", "--api-key-env",
             "--db-url", "--db-user", "--db-password", "--db-pool-size",
             "--idle-timeout", "--reap-interval", "--shutdown-grace", "--health-interval",
@@ -117,8 +118,8 @@ public record MossConfig(
                 options.getOrDefault("--model", "mimo-v2.6-flash"),
                 baseHome,
                 options.getOrDefault("--api-key-env", "XIAOMI_API_KEY"),
-                Duration.ofSeconds(60),
-                Duration.ofSeconds(10),
+                duration(options, "--dsh-init-timeout", "60s", false),
+                duration(options, "--dsh-shutdown-timeout", "10s", false),
                 commandOverride(options));
 
         String dbUrl = optionOrEnv(options, "--db-url", "MOSS_DB_URL", environment);

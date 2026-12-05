@@ -15,6 +15,7 @@ public final class InMemoryToolPermissionStore implements ToolPermissionStore {
     private final Map<String, Set<String>> activeRoles = new HashMap<>();
     private final Map<String, ToolGrant> grants = new HashMap<>();
 
+    @Override
     public synchronized void grantRole(String tenantId, String principalId, String role) {
         activeRoles.computeIfAbsent(key(tenantId, principalId), ignored -> new HashSet<>())
                 .add(role);
@@ -24,6 +25,7 @@ public final class InMemoryToolPermissionStore implements ToolPermissionStore {
         activeRoles.remove(key(tenantId, principalId));
     }
 
+    @Override
     public synchronized void grantTool(String tenantId, String principalId, String tool,
                                        io.github.grandtheory.moss.application.toolguard.ToolRisk maxRisk) {
         grants.put(key(tenantId, principalId) + "|" + tool, new ToolGrant(maxRisk));

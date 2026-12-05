@@ -1,0 +1,10 @@
+# P0 baseline — stock DSH Host (token redacted)
+# date: 2026-12-02
+# host: Darwin 25.6.0 arm64
+# dsh: 0.2.3-alpha.3-841f76d (profile moss-web-baseline = dsh-base + dsh-web-app)
+# launch: DSH_HOME=~/.config/moss/dsh-poc pnpm dsh --profile moss-web-baseline --no-open --host 127.0.0.1 --port 0
+# model: xiaomi/mimo-v2.6-flash (key from process env, not logged)
+
+$ node --heapsnapshot-near-heap-limit=1 --report-on-fatalerror --import tsx/esm apps/cli/src/bin.ts --profile moss-web-baseline --no-open --host 127.0.0.1 --port 0
+dsh web: http://127.0.0.1:51687/?token=<redacted>
+[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)

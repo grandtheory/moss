@@ -1,9 +1,12 @@
 package io.github.grandtheory.moss.application;
 
+import java.util.function.Consumer;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.github.grandtheory.moss.application.port.KernelPort;
+import io.github.grandtheory.moss.application.port.TurnEvent;
 import io.github.grandtheory.moss.application.port.TurnResult;
 import io.github.grandtheory.moss.domain.Session;
 import io.github.grandtheory.moss.domain.TenancyAccessException;
@@ -41,6 +44,12 @@ public final class TurnGateway {
     public TurnResult submit(TenancyContext context, String text) {
         TenancyContext live = requireLiveContext(context);
         return turns.run(live, text);
+    }
+
+    /** 同 {@link #submit(TenancyContext, String)}，并把本轮事件交给渠道。 */
+    public TurnResult submit(TenancyContext context, String text, Consumer<TurnEvent> events) {
+        TenancyContext live = requireLiveContext(context);
+        return turns.run(live, text, events);
     }
 
     /** 关闭该 Session 的 Runtime，不结束 Session；在途轮次收口为 STOPPED。 */

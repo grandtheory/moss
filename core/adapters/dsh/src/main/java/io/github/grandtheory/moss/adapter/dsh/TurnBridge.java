@@ -3,6 +3,7 @@ package io.github.grandtheory.moss.adapter.dsh;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.github.grandtheory.moss.application.port.TurnEvent;
 import io.github.grandtheory.moss.application.port.TurnObserver;
 import io.github.grandtheory.moss.application.port.TurnResult;
 import io.github.grandtheory.moss.application.port.Usage;
@@ -77,7 +78,7 @@ public final class TurnBridge {
         }
     }
 
-    /** 原始 {@code session.event}；只消费一轮需要的类型。 */
+    /** 原始 {@code session.event}；本轮事件原样交给观察者，同时收成终态。 */
     public synchronized void onEvent(JsonNode event) {
         if (observer == null) {
             return;
@@ -85,6 +86,13 @@ public final class TurnBridge {
         String type = event.path("type").asText("");
         JsonNode data = event.path("data");
         long turn = data.path("turn").asLong(-1);
+        if ("turn/start".equals(type)) {
+            started = true;
+            currentTurn = turn;
+        }
+        // 整条会话日志都要给 UI：工具、思考、步骤和上下文注入都在里面。
+        // resume 重放的事件由渠道按 seq 去重，不能在这里裁剪成稀疏日志。
+        observer.onEvent(new TurnEvent(type, event.toString()));
         switch (type) {
             case "turn/start" -> {
                 started = true;
