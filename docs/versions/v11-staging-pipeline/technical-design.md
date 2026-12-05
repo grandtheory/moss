@@ -79,7 +79,8 @@ Staging Build（GitHub runner）
   - `action`：`deploy`（默认）| `destroy` | `list` | `cleanup`；未知值失败；
   - `instance`：slug，默认该 SHA 前 7 位；
   - `sha`：可选 40 位 commit；默认 `github.sha`。用于回滚或负向测试一个已有/没有 Build 的 SHA；
-  - `cleanup_days`：仅 `cleanup`，默认 3。
+  - `cleanup_days`：仅 `cleanup`，默认 3；
+  - `open_admission`：仅 `deploy`，默认 `false`。为 `true` 时不写 `MOSS_PORTAL_ALLOWED_SUB`，预览按 Grand Theory 的 `moss` 角色开放；仍需该角色的账号登录。
 - `environment: staging`（审批 + `STAGING_*`）。
 - `deploy` 步骤：
   1. 校验 ref、action、SHA、instance；解析 `STAGING_DEPLOY_HOST/USER/KEY`，缺值按名字失败，不连接主机；
@@ -109,7 +110,7 @@ Staging Build（GitHub runner）
 | `STAGING_TLS_CERT` / `STAGING_TLS_KEY` | variable | 否 | 证书路径，默认 `/etc/moss/tls/fullchain.pem` / `privkey.pem` |
 | `STAGING_OIDC_ISSUER` / `STAGING_OIDC_CLIENT_ID` | variable | 是 | `MOSS_OIDC_ISSUER` / `MOSS_OIDC_CLIENT_ID` |
 | `STAGING_OIDC_CLIENT_SECRET` | secret | 是 | `MOSS_OIDC_CLIENT_SECRET` |
-| `STAGING_ALLOWED_SUB` | variable | 是 | `MOSS_PORTAL_ALLOWED_SUB` |
+| `STAGING_ALLOWED_SUB` | variable | 是 | `MOSS_PORTAL_ALLOWED_SUB`；dispatch 时 `open_admission=true` 可忽略它 |
 | `STAGING_DB_URL` / `STAGING_DB_USER` | variable | 是 | `MOSS_DB_URL` / `MOSS_DB_USER` |
 | `STAGING_DB_PASSWORD` | secret | 是 | `MOSS_DB_PASSWORD` |
 | `STAGING_DSH_PROFILE` | variable | 是 | `MOSS_PORTAL_HOST_PROFILE` / `MOSS_DSH_PROFILE` |
