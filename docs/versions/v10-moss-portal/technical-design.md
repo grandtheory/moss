@@ -417,7 +417,7 @@ Host 启动打印 launchUrl
 - `/portal` 的 Host 状态：`未启动` / `启动中` / `已就绪` / `启动失败` / `正在停止`；按钮在 `已就绪` 时链到 `/`，否则 POST `/portal/enter`。
 - 界面显示产品文案（账号 / 工作区 / 数字员工），不展示 Principal / Workspace / Agent 的技术 ID；技术 ID 只进日志与审计，不进模板。
 - `/portal/starting` 轮询间隔 1 秒；READY → `location.replace('/')`；FAILED → `location.replace('/error?from=host')`，错误页给“重试进入”（POST `/portal/enter`）与退出；STOPPING 继续等待，NEW → 回 `/portal` 重新进入（避免回收窗口无限转圈）。
-- 会话缺失/过期直接回登录入口；非准入类登录失败渲染 `/error`；`/error` 不承担会话过期。
+- 会话缺失/过期直接回登录入口；例外：`/manifest.webmanifest` 由浏览器在无凭据下获取，未登录直接 401，避免每次进入工作台都重新走登录；非准入类登录失败渲染 `/error`；`/error` 不承担会话过期。
 - 错误页使用 Moss 最小页面；不显示堆栈、token、Cookie、内部 URL。
 
 ## 10. 数据模型
