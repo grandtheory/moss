@@ -19,7 +19,7 @@ channels/      future: Feishu and other channels
 docs/          architecture, decisions, delivery units (start at docs/README.md)
 .dev-sop/      project SOP: profile, audit, release
 scripts/       repository checks
-deploy/        private, not in this repository
+deploy/staging/ pre-release host layout and scripts (no secrets)
 ```
 
 The kernel is versioned as a unit. Agents and channels graft onto `core` through explicit contracts; they do not fork it.
