@@ -129,20 +129,36 @@ if [ -d "$DSH_HOME/profiles" ]; then
     bad "shared profiles must be other-readable (mode ${mode:-unknown})"
   fi
 fi
+if [ -d "$profile_dir" ]; then
+  # The profile subtree is what Principal UIDs actually read; a group/other
+  # writable file there lets one Principal rewrite code shared by all.
+  writable="$(find "$profile_dir" -perm /022 -print -quit 2>/dev/null || true)"
+  if [ -z "$writable" ]; then
+    ok "shared profile subtree is not group/other writable"
+  else
+    bad "shared profile subtree is group/other writable: $writable"
+  fi
+fi
 
 # The unit's capabilities are what makes setpriv work without running portal as
 # root. A unit edited without them must fail here, before a deploy.
 if command -v systemctl >/dev/null 2>&1; then
   caps="$(systemctl show -p AmbientCapabilities --value moss-portal.service 2>/dev/null || true)"
-  if printf '%s' "$caps" | grep -Eiq 'cap_setuid'; then
-    ok "moss-portal.service has ambient CAP_SETUID"
+  missing_caps=""
+  for cap in cap_setuid cap_setgid cap_chown cap_fowner cap_dac_override cap_kill; do
+    printf '%s' "$caps" | grep -Eq "(^| )$cap( |$)" \
+      || missing_caps="$missing_caps $cap"
+  done
+  if [ -z "$missing_caps" ]; then
+    ok "moss-portal.service has all ambient capabilities"
   else
-    bad "moss-portal.service is missing AmbientCapabilities=CAP_SETUID (re-run bootstrap.sh)"
+    bad "moss-portal.service is missing ambient caps:$missing_caps (re-run bootstrap.sh)"
   fi
 fi
 
 # nginx and portal.env are rendered from different places; a port or hostname
 # mismatch would pass the loopback health check and fail on the public URL.
+env_host=""
 if [ -f "$ENV_FILE" ] && [ -s "$ENV_FILE" ]; then
   env_port="$(sed -n 's/^MOSS_PORTAL_PORT="\{0,1\}\([0-9][0-9]*\)"\{0,1\}$/\1/p' \
     "$ENV_FILE" | head -1)"
@@ -182,6 +198,14 @@ fi
 
 if [ -r "$CERT" ] && [ -r "$KEY" ]; then
   ok "TLS certificate $CERT"
+  if [ -n "${env_host:-}" ] && command -v openssl >/dev/null 2>&1; then
+    if openssl x509 -in "$CERT" -noout -checkhost "$env_host" 2>/dev/null \
+        | grep -q 'does match'; then
+      ok "TLS certificate covers $env_host"
+    else
+      bad "TLS certificate does not cover $env_host"
+    fi
+  fi
 else
   bad "TLS certificate pair is missing or unreadable ($CERT, $KEY)"
 fi

@@ -17,7 +17,7 @@ v11 只交付了 CI / Staging Build / Staging Deploy 三段；本单元补齐 **
 5. **多 Principal 准入**：门户按 Grand Theory 的授权开放——任何拿到 `aud=moss` + `moss` 角色的 human Principal 都可以登录，首次登录自动建立 Principal/UID/Workspace；不再维护 Moss 侧账号名单。`allowed-sub` 保留为可选的应急收窄。
 6. **生产配置**：Grand Theory 生产 `moss-web` OIDC client（redirect、secret、system key、角色）；生产库（Moss RDS 上的 `moss` 库/角色 + 白名单 `172.16.1.220/32`）；生产域名与 Let's Encrypt 证书；GitHub `production` Environment 的变量与密钥。
 7. **与 0.23 共存**：新门户使用 80/443 与 nginx，0.23 继续占 8643；本单元不改 0.23 的容器、配置或数据。
-8. **失败回滚**：部署失败时保留上一版生产 release 继续服务，新 generation 被停止并清理。
+8. **失败回滚**：部署失败时保留上一版生产 release 继续服务，新 release 被停止并清理。
 
 ### 不做
 

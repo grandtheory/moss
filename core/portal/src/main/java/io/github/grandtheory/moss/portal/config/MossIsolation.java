@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Set;
 
 import io.github.grandtheory.moss.adapter.dsh.SetprivLauncher;
@@ -69,6 +72,29 @@ final class MossIsolation {
             throw new IllegalStateException(
                     "moss portal: 共享 profile 缺少预热标记 " + marker
                             + "；portal 以非 root 运行，不能自行安装");
+        }
+        Path packageJson = profileDir.resolve("package.json");
+        Path depsMarker = profileDir.resolve(
+                io.github.grandtheory.moss.harness.DshWebHost.DEPS_MARKER);
+        if (!Files.isRegularFile(packageJson) || !Files.isRegularFile(depsMarker)) {
+            throw new IllegalStateException(
+                    "moss portal: 共享 profile 的依赖标记缺失: " + depsMarker);
+        }
+        try {
+            String recorded = Files.readString(depsMarker).strip();
+            String actual = HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256")
+                            .digest(Files.readAllBytes(packageJson)));
+            if (!actual.equals(recorded)) {
+                throw new IllegalStateException(
+                        "moss portal: 共享 profile 的依赖与 package.json 不一致；"
+                                + "先重跑 deploy/online/bootstrap.sh");
+            }
+        } catch (IOException failure) {
+            throw new IllegalStateException(
+                    "moss portal: 无法校验共享 profile 的依赖标记", failure);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 不可用", impossible);
         }
     }
 

@@ -5,7 +5,7 @@
 | 验收 | 用例 |
 |---|---|
 | A1 Online Build 产出与 main SHA 绑定 | T1 |
-| A2 拒绝非 main / 无 Build / CI 未绿 | T2 |
+| A2 拒绝非 main / 无 Build（main 祖先、CI 绿为 defense-in-depth） | T2 |
 | A3 生产门户可访问 | T3 |
 | A4 两个账号真实登录到各自 DSH；首次登录建档、二次登录复用 | T4/T11 |
 | A5 两 Principal UID 隔离、跨读被拒 | T5 |
@@ -80,7 +80,7 @@
 
 - 前置：T3。
 - 步骤：部署前后 `docker ps` 检查 `moss-023`、`moss-xiaohongshu-023`；访问 0.23 的健康入口（或 `docker inspect --format '{{.State.Health.Status}}'`）；检查 `/opt/moss` 下 0.23 的目录未被修改（`find /opt/moss -newer ... -not -path '/opt/moss/prod/*'`）。
-- 期望：0.23 容器全程 healthy/running；`/opt/moss` 下 0.23 的目录与 8643 无改动；部署脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`。
+- 期望：0.23 容器全程 healthy/running；`/opt/moss` 下 0.23 的目录与 8643 无改动；部署脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`；bootstrap 另建 `moss` 用户与 unit enable 软链。
 
 ### T9 · staging 不受影响
 
@@ -92,7 +92,8 @@
 
 - 前置：T3。
 - 步骤：在 `moss-prod` 连续跑两次 `deploy/online/bootstrap.sh` 与 `host-check.sh`；检查 `/srv/moss/prod`、`storage` 属主、`moss` 用户、nginx include、TLS、共享 profile 权限与 `.moss-deps`、`setpriv`（含清 caps 参数）、unit 的 ambient caps、nginx 与 `portal.env` 的端口/域名一致；再用 `deploy.sh` 的 `incoming/portal.env` 检查一次（部署会做）。
-- 期望：两次都退出 0；第二次不产生重复用户/目录/include；host-check 在缺 `setpriv`、依赖标记不匹配或共享 profile 不可读时失败。
+- 追加（依赖路径）：在测试 release 里改一个 profile 依赖，确认 deploy 以“profile dependency set changed”失败且旧门户不受影响；在主机重跑 bootstrap，确认以 `moss` 成功安装、`.moss-deps` 与 `package.json` 一致、host-check 通过。
+- 期望：两次都退出 0；第二次不产生重复用户/目录/include；host-check 在缺 `setpriv`、依赖标记不匹配或共享 profile 不可读时失败；依赖变化时 deploy 拒绝、bootstrap 能恢复。
 
 ### T11 · 多账号建档与容量观测
 

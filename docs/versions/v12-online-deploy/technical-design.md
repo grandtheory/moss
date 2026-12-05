@@ -68,7 +68,7 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
 1. `MossAssembly.provisionWorkspace` 改为返回 `RuntimeLocation`（含 osUid、dshHome、workspaceRoot），portal 的 `DshHostLauncher` 接收它。
 2. `DshWebHost.start` 增加 `DshProcessLauncher` 与 `RuntimeLocation`（携带 osUid/dshHome/workspaceRoot）：
    - `installProfile` 仍安装到**共享** baseHome；存在 `.moss-prewarmed` 标记时跳过（部署负责预热/刷新），否则按首次安装处理；
-   - `startProcess` 设 `DSH_HOME=<principal>/.dsh-home`，用 `SetprivLauncher` 启动 `dsh web`；`file-isolation=off` 时用 `SameUserLauncher`（仅本地/测试）。
+   - `startProcess` 在隔离模式设 `DSH_HOME=<principal>/.dsh-home`、`HOME/TMPDIR` 与 Principal 目录、cwd 用 workspace，用 `SetprivLauncher` 启动 `dsh web`；`file-isolation=off` 时用 `SameUserLauncher`，`DSH_HOME` 回到共享 baseHome、继承 `HOME/TMPDIR`、cwd 用 `settings.cwd`（保持 staging 行为）。
 3. `MossRuntimeConfig` 删除 `enforceIsolation` 的抛异常分支，委托 `MossIsolation.requireReady`：`required` 时校验 `setpriv`/`chown` 可用、当前 UID < 30000、共享 profile 与预热标记存在且 other 可遍历，否则 fail-closed。
 4. `DshHostLauncher` 传入 `guardEnabled` 与 Principal 身份不变；`DshCookieJar`/WebSocket 代理路径不变。
 
@@ -99,7 +99,7 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
 ### D7 · 与 0.23 共存
 
 - 0.23 容器、compose、`.env.023`、8643 与数据不动。
-- 新门户只用 80/443 与回环端口；部署脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`，不写 `/opt/moss` 下 0.23 的目录。
+- 新门户只用 80/443 与回环端口；部署脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`；bootstrap 另外创建 `moss` 系统用户（`/etc/passwd`、`/etc/group`、`/etc/shadow`、`/home/moss`）并 enable unit。不写 `/opt/moss` 下 0.23 的目录。
 - 生产验收 A8 要求 0.23 全程 healthy。
 
 ### D8 · 多 Principal 准入与容量
@@ -118,7 +118,7 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
 - 并发 Host 超过 `max-active` 时返回容量失败，不排队、不共享 Host；空闲回收释放槽位。
 - 部署：坏 env/坏 DB/健康超时 → 回滚到上一 release；新 release 的 unit 停掉；`/etc/moss/prod/portal.env` 保持上一版。
 - 日志/审计不写 launch token、Cookie、密钥；`portal.env` 0600 root。
-- nginx 只暴露 443；portal 端口绑定 `127.0.0.1`。
+- nginx 对外仅 443 提供应用内容；80 只做 ACME challenge 与 301；portal 端口绑定 `127.0.0.1`。
 
 ## 5. 验收映射
 

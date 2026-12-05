@@ -2,7 +2,7 @@
 
 生产是 `moss-prod` 上的**单实例**门户：一个 `moss-portal.service`、一个 release 目录、一个稳定域名。决策见 [ADR 0011](../../docs/decisions/0011-production-principal-uid-launch.md)，契约见 [v12 技术设计](../../docs/versions/v12-online-deploy/technical-design.md)。
 
-主机：`moss-prod` `106.15.67.224`（内网 `172.16.1.220`），2c4G。Hermes 0.23 继续在 8643 运行；**不要动**它的容器、compose、`.env.023` 与 `/opt/moss` 下 0.23 的目录。本目录的脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`。
+主机：`moss-prod` `106.15.67.224`（内网 `172.16.1.220`），2c4G。Hermes 0.23 继续在 8643 运行；**不要动**它的容器、compose、`.env.023` 与 `/opt/moss` 下 0.23 的目录。本目录的脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`；bootstrap 还会创建 `moss` 系统用户（含 `/home/moss`）并 enable unit。不写 0.23 的目录。
 
 ## 一次性主机准备（所有者）
 

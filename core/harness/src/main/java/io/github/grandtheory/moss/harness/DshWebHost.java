@@ -44,6 +44,8 @@ public final class DshWebHost implements AutoCloseable {
     private static final Pattern DSH_URL = Pattern.compile("^dsh web: (http://\\S+)$");
     /** 部署脚本预热的共享 profile 目录标记；存在则 portal 不再安装插件。 */
     public static final String PREWARMED_MARKER = ".moss-prewarmed";
+    /** bootstrap 在依赖安装健康完成后写入 package.json 的 sha256。 */
+    public static final String DEPS_MARKER = ".moss-deps";
     private static final Object PROFILE_LOCK = new Object();
     private static final Set<String> INSTALLED = ConcurrentHashMap.newKeySet();
 

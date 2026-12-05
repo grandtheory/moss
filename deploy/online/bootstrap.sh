@@ -104,9 +104,13 @@ need_install=0
 # directory that merely exists.
 if [ "$marker_hash" != "$after" ]; then need_install=1; fi
 if [ "$need_install" = 1 ]; then
-  # dsh runs as moss so dependency install scripts never run as root.
+  # dsh runs as moss so dependency install scripts never run as root. A
+  # previously published profile is 0555; chown alone does not grant write
+  # access, so restore the owner write bit for the install and drop it again
+  # afterwards.
   rm -f "$deps_marker"
   chown -R moss:moss "$DSH_HOME"
+  chmod -R u+w "$DSH_HOME"
   echo "installing DSH profile dependencies (may take a few minutes)…"
   log="$(mktemp)"
   setsid runuser -u moss -- env DSH_HOME="$DSH_HOME" \
@@ -121,6 +125,12 @@ if [ "$need_install" = 1 ]; then
   done
   kill -TERM -- "-$dsh_pid" 2>/dev/null || true
   wait "$dsh_pid" 2>/dev/null || true
+  # Do not publish a marker while any member of the install group still runs.
+  for _ in 1 2 3; do
+    kill -0 -- "-$dsh_pid" 2>/dev/null || break
+    sleep 1
+  done
+  kill -KILL -- "-$dsh_pid" 2>/dev/null || true
   if [ "$ready" != 1 ]; then
     tail -n 40 "$log" >&2 || true
     rm -f "$log"

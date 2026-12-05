@@ -186,11 +186,11 @@ deploy() {
       || die "missing or symlinked $incoming/$f"
   done
 
-  port="$(sed -n 's/^MOSS_PORTAL_PORT="\([0-9][0-9]*\)"$/\1/p' "$incoming/portal.env" | head -1)"
+  port="$(sed -n 's/^MOSS_PORTAL_PORT="\{0,1\}\([0-9][0-9]*\)"\{0,1\}$/\1/p' \
+    "$incoming/portal.env" | head -1)"
   [ -n "$port" ] || die "portal.env has no MOSS_PORTAL_PORT"
-  require_nginx_matches "$incoming/portal.env"
-
   G_INCOMING="$incoming"
+  require_nginx_matches "$incoming/portal.env"
   rm -rf "$ROOT"/releases/.*.tmp.* 2>/dev/null || true
   tmp="$ROOT/releases/.$sha.tmp.$$"
   G_TMP="$tmp"
