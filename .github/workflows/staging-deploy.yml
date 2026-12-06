@@ -24,7 +24,7 @@ on:
           - list
           - cleanup
       instance:
-        description: "Instance slug; defaults to the first 7 characters of the SHA"
+        description: "Instance slug; defaults to the fixed 'preview' instance (stable URL and OIDC redirect)"
         required: false
         default: ""
       sha:
@@ -219,7 +219,9 @@ jobs:
             exit 1
           fi
 
-          id="${INSTANCE_INPUT:-${SHA:0:7}}"
+          # 固定 preview 实例：域名与 OIDC redirect 不随 SHA 变化。
+          # 需要并行预览时显式传 instance=<slug>。
+          id="${INSTANCE_INPUT:-preview}"
           if ! [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]]; then
             echo "::error::instance must match ^[a-z0-9][a-z0-9-]{0,30}$ (was '$id')" >&2
             exit 1
