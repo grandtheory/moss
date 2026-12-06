@@ -1,0 +1,1231 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>主会话与工作项</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f6f8;
+    --panel: #ffffff;
+    --panel-2: #eef2f5;
+    --ink: #16212c;
+    --muted: #5e6e7e;
+    --faint: #8798a8;
+    --line: #d5dde5;
+    --line-strong: #b8c5d1;
+    --accent: #0f766e;
+    --accent-ink: #0b5c56;
+    --accent-soft: #e3f2ef;
+    --amber: #a45b0a;
+    --amber-soft: #fbf0df;
+    --blue: #2f5f9e;
+    --blue-soft: #e8eff8;
+    --shadow: 0 1px 2px rgba(22, 33, 44, .04), 0 8px 24px rgba(22, 33, 44, .05);
+    --radius: 12px;
+    --max: 1400px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0d1319;
+      --panel: #141d25;
+      --panel-2: #18232d;
+      --ink: #e5edf4;
+      --muted: #9aabbb;
+      --faint: #748698;
+      --line: #273642;
+      --line-strong: #38505f;
+      --accent: #2dd4bf;
+      --accent-ink: #7de8dc;
+      --accent-soft: #123230;
+      --amber: #f0b46a;
+      --amber-soft: #332511;
+      --blue: #8db8ec;
+      --blue-soft: #17283d;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .25);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0d1319;
+    --panel: #141d25;
+    --panel-2: #18232d;
+    --ink: #e5edf4;
+    --muted: #9aabbb;
+    --faint: #748698;
+    --line: #273642;
+    --line-strong: #38505f;
+    --accent: #2dd4bf;
+    --accent-ink: #7de8dc;
+    --accent-soft: #123230;
+    --amber: #f0b46a;
+    --amber-soft: #332511;
+    --blue: #8db8ec;
+    --blue-soft: #17283d;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .25);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 16px;
+    line-height: 1.72;
+    padding-left: max(18px, env(safe-area-inset-left, 0px));
+    padding-right: max(18px, env(safe-area-inset-right, 0px));
+    padding-block: 0 80px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: var(--accent-soft); color: var(--ink); }
+  a { color: var(--accent-ink); text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: 3px; }
+  a:hover { text-decoration-color: var(--accent); }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  .topbar { max-width: var(--max); margin: 0 auto; padding: 18px 0 0; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+  .wordmark { font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 10px; }
+  .wordmark .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+  .theme-toggle { appearance: none; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: 500 11px/1 "IBM Plex Mono", monospace; letter-spacing: .06em; padding: 8px 11px; border-radius: 999px; cursor: pointer; }
+  .theme-toggle:hover { border-color: var(--line-strong); color: var(--ink); }
+
+  .hero { max-width: var(--max); margin: 0 auto; padding: clamp(40px, 6vw, 72px) 0 32px; border-bottom: 1px solid var(--line); }
+  .eyebrow { font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: .13em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 16px; }
+  h1 { font-family: "Space Grotesk", Inter, sans-serif; font-size: clamp(40px, 6.4vw, 74px); line-height: 1.02; letter-spacing: -.035em; font-weight: 600; margin: 0; text-wrap: balance; }
+  .hero .dek { margin: 22px 0 0; max-width: 900px; font-size: clamp(17px, 2vw, 20px); line-height: 1.65; color: var(--muted); }
+  .hero .dek strong { color: var(--ink); font-weight: 600; }
+  .hero-status { margin: 18px 0 0; font: 500 11px/1.7 "IBM Plex Mono", monospace; letter-spacing: .02em; color: var(--faint); max-width: 980px; }
+  .hero-meta { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { font: 500 11px/1 "IBM Plex Mono", monospace; letter-spacing: .04em; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 7px 10px; }
+  .chip.hot { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 35%, var(--line)); background: var(--amber-soft); }
+  .chip.build { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); background: var(--blue-soft); }
+  .chip.accent { color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); background: var(--accent-soft); }
+
+  .layout { max-width: var(--max); margin: 0 auto; display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 40px; align-items: start; }
+  nav.toc { position: sticky; top: 24px; padding: 32px 0 0; font-size: 13px; }
+  nav.toc .toc-label { font: 500 10px/1 "IBM Plex Mono", monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); margin-bottom: 14px; }
+  nav.toc ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
+  nav.toc a { display: block; text-decoration: none; color: var(--muted); padding: 6px 10px 6px 12px; border-left: 2px solid transparent; border-radius: 0 6px 6px 0; line-height: 1.35; }
+  nav.toc a:hover { color: var(--ink); background: var(--panel); }
+  nav.toc a .num { font: 500 10px/1 "IBM Plex Mono", monospace; color: var(--faint); margin-right: 7px; }
+
+  main { min-width: 0; padding-top: 12px; }
+  section { padding: 46px 0 12px; border-top: 1px solid var(--line); }
+  section:first-of-type { border-top: 0; }
+  h2 { font-family: "Space Grotesk", Inter, sans-serif; font-size: clamp(26px, 3.2vw, 36px); line-height: 1.12; letter-spacing: -.025em; font-weight: 600; margin: 0 0 6px; text-wrap: balance; }
+  .section-kicker { font: 500 10.5px/1 "IBM Plex Mono", monospace; letter-spacing: .13em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 12px; }
+  .section-dek { color: var(--muted); margin: 10px 0 24px; max-width: 900px; font-size: 17px; }
+  h3 { font-family: "Space Grotesk", Inter, sans-serif; font-size: 19px; letter-spacing: -.01em; margin: 32px 0 10px; font-weight: 600; }
+  p { margin: 0 0 14px; }
+  ul, ol { margin: 0 0 16px; padding-left: 22px; }
+  li { margin: 6px 0; }
+  li::marker { color: var(--faint); }
+  strong { font-weight: 600; }
+  code { font-family: "IBM Plex Mono", monospace; font-size: .87em; background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; color: var(--ink); white-space: nowrap; }
+
+  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); border-radius: 0 var(--radius) var(--radius) 0; padding: 18px 20px; margin: 22px 0; box-shadow: var(--shadow); }
+  .callout .label { font: 600 10px/1 "IBM Plex Mono", monospace; letter-spacing: .13em; text-transform: uppercase; color: var(--accent-ink); margin-bottom: 9px; }
+  .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+  .callout.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+  .callout.warn .label { color: var(--amber); }
+  .callout.build { border-left-color: var(--blue); background: var(--blue-soft); }
+  .callout.build .label { color: var(--blue); }
+
+  figure { margin: 24px 0 28px; }
+  .diagram { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); overflow-x: auto; padding: 10px; }
+  .diagram svg { display: block; width: 100%; min-width: 980px; height: auto; }
+  .diagram.wide svg { min-width: 1120px; }
+  figcaption { margin-top: 12px; font-size: 13px; line-height: 1.6; color: var(--muted); max-width: 1000px; }
+  figcaption b { color: var(--ink); font-weight: 600; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 10px; padding: 0 4px; font: 500 10.5px/1.4 "IBM Plex Mono", monospace; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch { width: 22px; height: 0; border-top: 2px solid var(--muted); display: inline-block; }
+  .swatch.accent { border-top-color: var(--accent); }
+  .swatch.blue { border-top-color: var(--blue); }
+  .swatch.amber { border-top-color: var(--amber); border-top-style: dashed; }
+  .swatch.neutral { border-top-color: var(--line-strong); }
+
+  .table-wrap { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-x: auto; margin: 18px 0 24px; box-shadow: var(--shadow); }
+  table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 13.5px; line-height: 1.55; }
+  th, td { text-align: left; vertical-align: top; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+  th { font: 600 10.5px/1.3 "IBM Plex Mono", monospace; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); background: var(--panel-2); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td strong { color: var(--ink); }
+  td .mono, .mono { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; color: var(--muted); }
+  .tag { display: inline-block; font: 600 9.5px/1.4 "IBM Plex Mono", monospace; letter-spacing: .05em; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; border: 1px solid transparent; white-space: nowrap; }
+  .tag.now { color: var(--accent-ink); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+  .tag.build { color: var(--blue); background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 25%, transparent); }
+  .tag.gap { color: var(--amber); background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 30%, transparent); }
+  .tag.later { color: var(--muted); background: var(--panel-2); border-color: var(--line); }
+
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 20px 0; }
+  .card { border: 1px solid var(--line); background: var(--panel); border-radius: var(--radius); padding: 17px 17px 15px; }
+  .card .k { display: block; font: 600 9.5px/1 "IBM Plex Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin-bottom: 7px; }
+  .card h4 { margin: 0 0 5px; font-family: "Space Grotesk", Inter, sans-serif; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+  .card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .card .note { display: block; margin-top: 8px; font-size: 11.5px; color: var(--faint); }
+
+  .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 22px 0 8px; }
+  .summary .item { border-top: 2px solid var(--accent); padding: 14px 2px 0; }
+  .summary .item:nth-child(2) { border-top-color: var(--blue); }
+  .summary .item:nth-child(3) { border-top-color: var(--amber); }
+  .summary .k { font: 600 10px/1 "IBM Plex Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); display: block; margin-bottom: 8px; }
+  .summary h3 { margin: 0 0 6px; font-size: 18px; }
+  .summary p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.6; }
+
+  .timeline { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); padding: 6px 20px; margin: 24px 0; }
+  .timeline .row { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .timeline .row:last-child { border-bottom: 0; }
+  .timeline .time { font: 600 12px/1.5 "IBM Plex Mono", monospace; color: var(--accent-ink); padding-top: 2px; }
+  .timeline h4 { margin: 0 0 3px; font-size: 14.5px; font-family: "Space Grotesk", Inter, sans-serif; }
+  .timeline p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.6; }
+  .timeline .who { font: 500 10px/1 "IBM Plex Mono", monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin-left: 6px; }
+
+  .principles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 22px; margin: 20px 0; }
+  .principles .p { border-left: 2px solid var(--line-strong); padding: 2px 0 2px 14px; }
+  .principles .p b { display: block; font-family: "Space Grotesk", Inter, sans-serif; font-size: 15px; margin-bottom: 3px; }
+  .principles .p span { font-size: 13.5px; color: var(--muted); line-height: 1.6; }
+
+  .metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 18px 0; }
+  .metric { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 14px 16px; }
+  .metric .m { font: 600 10px/1 "IBM Plex Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); display: block; margin-bottom: 6px; }
+  .metric b { font-family: "Space Grotesk", Inter, sans-serif; font-size: 15px; display: block; margin-bottom: 3px; }
+  .metric span { font-size: 13px; color: var(--muted); line-height: 1.55; }
+
+  .sources { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 8px; }
+  .sources li { font-size: 12.5px; line-height: 1.55; color: var(--muted); padding-left: 18px; position: relative; }
+  .sources li::before { content: "↗"; position: absolute; left: 0; top: 0; color: var(--faint); font-size: 11px; }
+  .sources a { color: var(--muted); text-decoration-color: var(--line-strong); }
+  .sources a:hover { color: var(--accent-ink); }
+
+  footer { max-width: var(--max); margin: 54px auto 0; padding-top: 20px; border-top: 1px solid var(--line); color: var(--faint); font: 500 11px/1.7 "IBM Plex Mono", monospace; display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+
+  /* SVG */
+  .mk-neutral { fill: var(--muted); }
+  .mk-accent { fill: #14b8a6; }
+  .mk-blue { fill: #5b8def; }
+  .mk-amber { fill: var(--amber); }
+  .node-main { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.4; }
+  .node-task { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 1.3; }
+  .node-session { fill: var(--panel-2); stroke: var(--line-strong); stroke-width: 1.1; }
+  .node-panel { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 1.2; }
+  .node-workspace { fill: var(--panel); stroke: var(--line-strong); stroke-width: 1.2; stroke-dasharray: 5 4; }
+  .node-plain { fill: var(--panel-2); stroke: var(--line); stroke-width: 1; }
+  .t-title { font: 600 13px Inter, sans-serif; fill: var(--ink); }
+  .t-title.sm { font-size: 12px; }
+  .t-sub { font: 400 10.5px Inter, sans-serif; fill: var(--muted); }
+  .t-mono { font: 500 9.5px "IBM Plex Mono", monospace; fill: var(--muted); }
+  .t-tag { font: 600 9px "IBM Plex Mono", monospace; letter-spacing: .08em; fill: var(--accent-ink); text-transform: uppercase; }
+  .t-tag.blue { fill: var(--blue); }
+  .t-tag.amber { fill: var(--amber); }
+  .t-tag.faint { fill: var(--faint); }
+  .flow-line { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+  .flow-line.dash { stroke: var(--faint); stroke-dasharray: 5 5; }
+  .flow-line.accent { stroke: #14b8a6; stroke-width: 1.9; }
+  .flow-line.blue { stroke: #5b8def; stroke-width: 1.7; }
+  .flow-line.amber { stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .flow-label { font: 500 9.5px "IBM Plex Mono", monospace; fill: var(--muted); }
+  .flow-label.accent { fill: var(--accent-ink); }
+  .flow-label.blue { fill: var(--blue); }
+  .flow-label.amber { fill: var(--amber); }
+
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.toc { display: none; }
+    .cards, .summary { grid-template-columns: 1fr; }
+    .principles, .metric-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    body { font-size: 15px; }
+    .hero { padding-top: 32px; }
+    .timeline .row { grid-template-columns: 1fr; gap: 4px; }
+    .timeline .time { font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wordmark"><span class="dot"></span> Moss / v13 · 产品调研</div>
+  <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换明暗主题">THEME</button>
+</div>
+
+<header class="hero">
+  <p class="eyebrow">个人助理产品架构 · 2026-12-06 · 调研稿</p>
+  <h1>主会话与工作项</h1>
+  <p class="dek">个人助理不是把聊天窗口做大，而是把一个人的工作搬进一个总台：<strong>主会话接住所有请求，工作项负责归类，会话负责执行</strong>。用户只在「需要你」的地方出现，其余时间让 Agent 并行推进。</p>
+  <p class="hero-status">基于 WorkBuddy、千问办公、豆包工作、Manus、ChatGPT、Claude Code 的公开资料，以及 2026 年多会话 Agent 的论文与基准。厂商数据未独立复现；论文结果是实验条件结论，不是产品承诺。</p>
+  <div class="hero-meta">
+    <span class="chip accent">一个人一个主会话</span>
+    <span class="chip build">Task = 工作项文件夹</span>
+    <span class="chip">Session = 执行单元</span>
+    <span class="chip hot">不是 TaskStep / TaskRun</span>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="toc" aria-label="目录">
+    <div class="toc-label">Contents</div>
+    <ol>
+      <li><a href="#conclusion"><span class="num">01</span>结论</a></li>
+      <li><a href="#industry"><span class="num">02</span>业界</a></li>
+      <li><a href="#academia"><span class="num">03</span>学界</a></li>
+      <li><a href="#day"><span class="num">04</span>用户一天</a></li>
+      <li><a href="#model"><span class="num">05</span>产品模型</a></li>
+      <li><a href="#mechanisms"><span class="num">06</span>三个机制</a></li>
+      <li><a href="#interface"><span class="num">07</span>界面</a></li>
+      <li><a href="#efficiency"><span class="num">08</span>效率账</a></li>
+      <li><a href="#mapping"><span class="num">09</span>落地映射</a></li>
+      <li><a href="#boundary"><span class="num">10</span>边界</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+    <!-- 01 -->
+    <section id="conclusion">
+      <p class="section-kicker">01 · 结论</p>
+      <h2>两层半：总台、文件夹、会话</h2>
+      <p class="section-dek">用户不需要理解「会话」「任务」「子任务」这些系统词。产品只需要让三件事成立：所有事有一个入口，所有事有一个归类，所有事有一个可以进去说话的地方。</p>
+
+      <div class="summary">
+        <div class="item">
+          <span class="k">Layer 1 · 总台</span>
+          <h3>主会话</h3>
+          <p>一个人的唯一入口。负责接、拆、派、收：接住任何渠道的请求，判断是直接回答还是立项，派会话去干，把结果收回来。它持有组合视图，不持有全部聊天记录。</p>
+        </div>
+        <div class="item">
+          <span class="k">Layer 2 · 归类</span>
+          <h3>工作项</h3>
+          <p>用户命名的「一件事」。有目标、验收、状态、会话列表和产物。它是一个文件夹，不是工作流引擎；没有 TaskStep，没有 TaskRun，状态由会话和用户确认派生。</p>
+        </div>
+        <div class="item">
+          <span class="k">Layer 3 · 执行</span>
+          <h3>会话</h3>
+          <p>一次有边界的执行和对话。每个会话只做一件事，有自己的简报、上下文、工具权限、产物和结果包。用户可以随时进去说话、改方向、看过程。</p>
+        </div>
+      </div>
+
+      <div class="callout">
+        <div class="label">一句话</div>
+        <p><strong>主会话派活，工作项归类，会话干活。</strong>主会话不是「更聪明的聊天机器人」，而是「你的幕僚长」；工作项不是「任务引擎」，而是「文件夹」；会话不是「聊天记录」，而是「工作面」。</p>
+      </div>
+
+      <div class="legend" aria-hidden="true">
+        <span><i class="swatch accent"></i> 主会话 / 编排</span>
+        <span><i class="swatch blue"></i> 工作项</span>
+        <span><i class="swatch neutral"></i> 会话 / 执行</span>
+        <span><i class="swatch amber"></i> 需要你</span>
+      </div>
+
+      <figure>
+        <div class="diagram wide">
+          <svg viewBox="0 0 1200 760" role="img" aria-label="个人助理产品模型：你通过 Web、飞书、PWA 向主会话交办；主会话创建并分派工作项；每个工作项下有多个并行或串行会话；会话返回结果包；需要决策的事项进入「需要你」队列；Workspace 按需提供文件、记忆、技能和连接器。">
+            <defs>
+              <marker id="m-neutral" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="mk-neutral" d="M0,0 L9,4.5 L0,9 z"/></marker>
+              <marker id="m-accent" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="mk-accent" d="M0,0 L9,4.5 L0,9 z"/></marker>
+              <marker id="m-blue" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="mk-blue" d="M0,0 L9,4.5 L0,9 z"/></marker>
+              <marker id="m-amber" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="mk-amber" d="M0,0 L9,4.5 L0,9 z"/></marker>
+            </defs>
+
+            <!-- human -->
+            <rect class="node-main" x="470" y="20" width="260" height="58" rx="10"/>
+            <text class="t-tag" x="488" y="40">你</text>
+            <text class="t-title" x="488" y="61">一个人，多个入口</text>
+            <text class="t-sub" x="488" y="75">Web · 飞书 · PWA</text>
+
+            <line class="flow-line accent" x1="600" y1="78" x2="600" y2="116" marker-end="url(#m-accent)"/>
+            <text class="flow-label accent" x="612" y="102">交办 / 追问</text>
+
+            <!-- main session -->
+            <rect class="node-main" x="420" y="118" width="360" height="96" rx="12"/>
+            <text class="t-tag" x="438" y="140">总台</text>
+            <text class="t-title" x="438" y="164">主会话</text>
+            <text class="t-sub" x="438" y="184">接 · 拆 · 派 · 收；持有组合视图</text>
+            <text class="t-mono" x="438" y="201">1 / human · 不读全部会话全文</text>
+
+            <!-- dispatch bus -->
+            <line class="flow-line accent" x1="585" y1="214" x2="585" y2="242"/>
+            <line class="flow-line accent" x1="145" y1="242" x2="655" y2="242"/>
+            <line class="flow-line accent" x1="145" y1="242" x2="145" y2="278" marker-end="url(#m-accent)"/>
+            <line class="flow-line accent" x1="395" y1="242" x2="395" y2="278" marker-end="url(#m-accent)"/>
+            <line class="flow-line accent" x1="645" y1="242" x2="645" y2="278" marker-end="url(#m-accent)"/>
+            <text class="flow-label accent" x="472" y="234" text-anchor="end">创建 / 分派 brief</text>
+
+            <!-- result bus -->
+            <line class="flow-line blue dash" x1="165" y1="280" x2="165" y2="262"/>
+            <line class="flow-line blue dash" x1="415" y1="280" x2="415" y2="262"/>
+            <line class="flow-line blue dash" x1="665" y1="280" x2="665" y2="262"/>
+            <line class="flow-line blue dash" x1="165" y1="262" x2="665" y2="262"/>
+            <line class="flow-line blue dash" x1="615" y1="262" x2="615" y2="216" marker-end="url(#m-blue)"/>
+            <text class="flow-label blue" x="674" y="258">ResultPack ↑</text>
+
+            <!-- tasks -->
+            <rect class="node-task" x="40" y="280" width="230" height="88" rx="10"/>
+            <text class="t-tag blue" x="56" y="300">工作项 A</text>
+            <text class="t-title" x="56" y="321">竞品分析</text>
+            <text class="t-sub" x="56" y="339">进行中 · 2 个并行会话</text>
+            <text class="t-mono" x="56" y="355">目标：Q4 定价与功能对比</text>
+
+            <rect class="node-task" x="290" y="280" width="230" height="88" rx="10"/>
+            <text class="t-tag blue" x="306" y="300">工作项 B</text>
+            <text class="t-title" x="306" y="321">10 月报销</text>
+            <text class="t-sub" x="306" y="339">等你审批 · 1 个会话</text>
+            <text class="t-mono" x="306" y="355">验收：提交回执</text>
+
+            <rect class="node-task" x="540" y="280" width="230" height="88" rx="10"/>
+            <text class="t-tag blue" x="556" y="300">工作项 C</text>
+            <text class="t-title" x="556" y="321">招聘 JD</text>
+            <text class="t-sub" x="556" y="339">待确认 · 1 个会话</text>
+            <text class="t-mono" x="556" y="355">验收：你确认级别</text>
+
+            <!-- sessions A -->
+            <line class="flow-line" x1="110" y1="368" x2="110" y2="398" marker-end="url(#m-neutral)"/>
+            <line class="flow-line" x1="210" y1="368" x2="210" y2="398" marker-end="url(#m-neutral)"/>
+            <rect class="node-session" x="40" y="400" width="105" height="56" rx="8"/>
+            <text class="t-tag faint" x="52" y="417">会话 A1</text>
+            <text class="t-title sm" x="52" y="434">定价收集</text>
+            <text class="t-sub" x="52" y="449">运行中</text>
+            <rect class="node-session" x="157" y="400" width="105" height="56" rx="8"/>
+            <text class="t-tag faint" x="169" y="417">会话 A2</text>
+            <text class="t-title sm" x="169" y="434">功能对比</text>
+            <text class="t-sub" x="169" y="449">运行中</text>
+
+            <line class="flow-line" x1="92" y1="456" x2="92" y2="472" marker-end="url(#m-neutral)"/>
+            <line class="flow-line" x1="210" y1="456" x2="210" y2="472" marker-end="url(#m-neutral)"/>
+            <rect class="node-session" x="40" y="474" width="222" height="44" rx="8"/>
+            <text class="t-tag faint" x="52" y="491">会话 A3 · 汇总</text>
+            <text class="t-sub" x="52" y="507">等待 A1 / A2 · 合并成对比表</text>
+
+            <!-- sessions B/C -->
+            <line class="flow-line" x1="405" y1="368" x2="405" y2="398" marker-end="url(#m-neutral)"/>
+            <rect class="node-session" x="290" y="400" width="230" height="56" rx="8"/>
+            <text class="t-tag faint" x="306" y="417">会话 B1 · 报销单</text>
+            <text class="t-sub" x="306" y="436">已生成 · 升级审批</text>
+            <text class="t-mono" x="306" y="451">金额 / 收款方 / 附件</text>
+
+            <line class="flow-line" x1="655" y1="368" x2="655" y2="398" marker-end="url(#m-neutral)"/>
+            <rect class="node-session" x="540" y="400" width="230" height="56" rx="8"/>
+            <text class="t-tag faint" x="556" y="417">会话 C1 · JD 草稿</text>
+            <text class="t-sub" x="556" y="436">已起草 · 等你确认</text>
+            <text class="t-mono" x="556" y="451">级别：P6 / P7？</text>
+
+            <!-- workspace -->
+            <line class="flow-line dash" x1="420" y1="640" x2="420" y2="600"/>
+            <line class="flow-line dash" x1="92" y1="600" x2="655" y2="600"/>
+            <line class="flow-line dash" x1="92" y1="600" x2="92" y2="520" marker-end="url(#m-neutral)"/>
+            <line class="flow-line dash" x1="405" y1="600" x2="405" y2="458" marker-end="url(#m-neutral)"/>
+            <line class="flow-line dash" x1="655" y1="600" x2="655" y2="458" marker-end="url(#m-neutral)"/>
+            <text class="flow-label" x="432" y="592">按需读取共享上下文</text>
+            <rect class="node-workspace" x="40" y="640" width="760" height="86" rx="10"/>
+            <text class="t-tag" x="56" y="662">WORKSPACE</text>
+            <text class="t-title" x="56" y="684">个人长期上下文</text>
+            <text class="t-sub" x="56" y="702">文件 · 记忆 · 技能 · 连接器 · 权限；工作项共享，会话按需读取</text>
+
+            <!-- attention panel -->
+            <rect class="node-panel" x="820" y="118" width="320" height="400" rx="12"/>
+            <text class="t-tag amber" x="840" y="142">你的注意力</text>
+            <text class="t-title" x="840" y="166">需要你</text>
+            <text class="t-sub" x="840" y="184">只放决策，不放消息流</text>
+
+            <rect class="node-plain" x="840" y="204" width="280" height="56" rx="7"/>
+            <text class="t-tag amber" x="852" y="222">审批</text>
+            <text class="t-title sm" x="852" y="240">报销 ¥3,840</text>
+            <text class="t-sub" x="852" y="253">核对收款方与附件</text>
+
+            <rect class="node-plain" x="840" y="272" width="280" height="56" rx="7"/>
+            <text class="t-tag amber" x="852" y="290">澄清</text>
+            <text class="t-title sm" x="852" y="308">JD 级别：P6 还是 P7？</text>
+            <text class="t-sub" x="852" y="321">一个具体问题，不打断流程</text>
+
+            <rect class="node-plain" x="840" y="340" width="280" height="56" rx="7"/>
+            <text class="t-tag blue" x="852" y="358">验收</text>
+            <text class="t-title sm" x="852" y="376">竞品报告：2 个判断待确认</text>
+            <text class="t-sub" x="852" y="389">摘要 + 证据 + 待决问题</text>
+
+            <rect class="node-plain" x="840" y="408" width="280" height="56" rx="7"/>
+            <text class="t-tag faint" x="852" y="426">冲突</text>
+            <text class="t-title sm" x="852" y="444">A1 / A2 定价口径不一致</text>
+            <text class="t-sub" x="852" y="457">建议以年费 / 席位统一</text>
+
+            <text class="t-mono" x="840" y="496">按阻塞程度排序 · 一次只处理一个</text>
+
+            <line class="flow-line amber" x1="772" y1="300" x2="816" y2="300" marker-end="url(#m-amber)"/>
+            <text class="flow-label amber" x="776" y="292">升级</text>
+          </svg>
+        </div>
+        <figcaption><b>图 1 · 产品模型。</b>你只跟主会话说话；主会话把事拆成工作项，给每个会话写简报；会话并行执行，交回结果包；只有需要决策的事进入「需要你」。工作项是文件夹，会话是执行单元，两者都不是新的 Principal。</figcaption>
+      </figure>
+    </section>
+
+    <!-- 02 -->
+    <section id="industry">
+      <p class="section-kicker">02 · 业界</p>
+      <h2>三种范式，Moss 取其中间</h2>
+      <p class="section-dek">2026 年的个人 Agent 产品基本落在三种交互模型里：聊天协作、任务面板、AI 团队工作区。它们各自解决了一部分问题，没有一家把「一个人的总台」做完整。</p>
+
+      <div class="cards">
+        <div class="card">
+          <span class="k">Pattern A</span>
+          <h4>聊天协作型</h4>
+          <p>工作在频道里发生。把 Agent 拉进来，@ 它，它认领任务，在 thread 里回报。对话是主界面，任务是轻量附着。</p>
+          <span class="note">优点：最自然、学习成本最低。缺点：项目一大，聊天记录不是看板。</span>
+        </div>
+        <div class="card">
+          <span class="k">Pattern B</span>
+          <h4>任务面板型</h4>
+          <p>工作被表示成 Issue 或看板卡片，有负责人和状态。任务是协调单位，对话附着在任务上。</p>
+          <span class="note">优点：状态清楚、可追踪。缺点：要维护一块板，轻量探索不顺手。</span>
+        </div>
+        <div class="card">
+          <span class="k">Pattern C</span>
+          <h4>AI 团队工作区</h4>
+          <p>一个共享空间里生成一支专业 Agent 团队，加上项目管理、文档和自动化。人定方向，Agent 协作交付。</p>
+          <span class="note">优点：接近「一人公司操作系统」。缺点：对个人助理过重。</span>
+        </div>
+      </div>
+
+      <p>Moss 的选择是 <strong>混合</strong>：主会话做聊天协作的入口，工作项做任务面板的轻量归类，会话做执行。用户不需要先建板、再建卡、再指派；一句话进来，系统自动建议归类，用户确认即可。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>产品</th><th>组织单位</th><th>总控</th><th>每个任务的会话</th><th>共享上下文</th><th>跨端</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>WorkBuddy</strong><br><span class="mono">腾讯 · 桌面工作台</span></td>
+              <td>任务 + 文件夹分组；每个任务独立工作目录</td>
+              <td>项目协作；任务可交接 / 共享</td>
+              <td>每个任务独立会话；右侧产物面板；Plan / Ask 模式</td>
+              <td>文件夹即组；Skills / Connectors</td>
+              <td>桌面为主；微信 / 企微 / QQ / 飞书 / 钉钉远程</td>
+            </tr>
+            <tr>
+              <td><strong>Manus</strong><br><span class="mono">主任务 + 子任务</span></td>
+              <td>主任务协调子任务；Project 共享指令 / 文件 / 技能</td>
+              <td>主任务检查进度、读结果、广播修改</td>
+              <td>每个子任务独立会话与结果；反馈留在本任务</td>
+              <td>Project 是共享基线；子任务不继承主会话聊天</td>
+              <td>Web / 移动；每个会话独立云 VM</td>
+            </tr>
+            <tr>
+              <td><strong>豆包工作</strong><br><span class="mono">字节 · Agent 工作平台</span></td>
+              <td>任务 + 职业工作台 + 小队；任务队列</td>
+              <td>主 Agent 拆解，多子 Agent 并行</td>
+              <td>任务内会话；侧边工作台对话与产物同屏</td>
+              <td>飞书原生：文档 / 表格 / 群聊 / 日历</td>
+              <td>PC / 移动 / Web / 飞书</td>
+            </tr>
+            <tr>
+              <td><strong>千问办公 2.0</strong><br><span class="mono">阿里 · QwenWork · Team Agent</span></td>
+              <td>协作空间 + 数字员工 + 任务</td>
+              <td>Team Agent；多人 + 多 Agent 协作</td>
+              <td>多会话并行；任务管理</td>
+              <td>关联钉钉群聊 / 文档 / AI 表格 / 听记</td>
+              <td>手机 / 电脑 / 网页</td>
+            </tr>
+            <tr>
+              <td><strong>ChatGPT</strong><br><span class="mono">Chat + Project + Tasks</span></td>
+              <td>Chat 为执行单位；Project 是容器</td>
+              <td>没有强总控；Project 提供共享上下文</td>
+              <td>每个 chat 独立；Project 内多个 chat</td>
+              <td>Project 文件 / 指令 / 项目记忆</td>
+              <td>全端</td>
+            </tr>
+            <tr>
+              <td><strong>Claude Code</strong><br><span class="mono">开发者 · 多 Session</span></td>
+              <td>Session 为执行单位；Task 只是列表归类</td>
+              <td>主 Session 可派子 Agent；没有产品级总台</td>
+              <td>每个 Session 独立上下文</td>
+              <td>仓库 / CLAUDE.md / 文件系统</td>
+              <td>CLI / IDE / 桌面</td>
+            </tr>
+            <tr>
+              <td><strong>Moss（建议）</strong><br><span class="mono">个人工作台</span></td>
+              <td><strong>主会话 + 工作项 + 会话</strong></td>
+              <td>主会话：接、拆、派、收</td>
+              <td>每个工作项 1..N 个会话；可并行、可分支、可返工</td>
+              <td>Workspace：文件 / 记忆 / 技能 / 连接器；工作项共享</td>
+              <td>Web → 飞书 → PWA</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>他们做对了四件事</h3>
+      <div class="principles">
+        <div class="p"><b>一个前门</b><span>用户不需要记住在哪个工具里发起。WorkBuddy、豆包、千问都把多端收在一个入口；Manus 用主任务收口。</span></div>
+        <div class="p"><b>每个任务有独立上下文</b><span>任务之间不互相污染。会话有自己的聊天、文件、产物；反馈留在本任务，不污染其他任务。</span></div>
+        <div class="p"><b>简报必须自包含</b><span>Manus 明确说子任务看不到主会话聊天，所以每个任务要写完整 brief。这是并行能成立的前提。</span></div>
+        <div class="p"><b>结果要落成产物，不是一段话</b><span>文档、表格、PPT、网页、代码；有产物才能验收、归档、复用，也才能让下一个人接手。</span></div>
+      </div>
+
+      <h3>他们没解决好的三件事</h3>
+      <ul>
+        <li><strong>跨会话连续性。</strong>任务一多，用户要重复解释；子任务之间也看不到彼此的结论。Manus 让你把共享规则放进 Project，但项目指令不会自动变成每个会话的记忆。</li>
+        <li><strong>注意力管理。</strong>大多数产品把「任务完成」做成通知，结果是通知洪水。用户真正需要的是「哪些事需要我现在决策」，而不是「哪些事有更新」。</li>
+        <li><strong>合并与验证。</strong>多个并行会话产出互相矛盾的结论时，谁来判断？Manus 让主任务做最终检查，WorkBuddy 让主理人汇总；但这仍是手工活，缺少契约和证据。</li>
+      </ul>
+
+      <div class="callout build">
+        <div class="label">Moss 的差异点</div>
+        <p>不是「也能多任务」，而是 <strong>把「总台 + 工作项 + 会话」做成个人工作台的默认结构</strong>：一个人一个主会话，跨 Web / 飞书 / PWA 保持同一身份；工作项只是文件夹；每个会话有简报和结果包；只有需要决策的事才打断你。</p>
+      </div>
+    </section>
+
+    <!-- 03 -->
+    <section id="academia">
+      <p class="section-kicker">03 · 学界</p>
+      <h2>多会话不是新问题，难的是「记住什么」</h2>
+      <p class="section-dek">2026 年的多会话 Agent 研究给出了三条硬结论：跨会话连续性决定主动性；记忆要按意图选，不是全量塞；用户状态会过期，不能把旧历史当成现在。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>研究</th><th>它问的问题</th><th>关键结论</th><th>对产品的含义</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>MemGuide</strong><br><span class="mono">AAAI 2026</span></td>
+              <td>多会话任务型对话里，怎么选记忆？</td>
+              <td>按「任务意图」而不是语义相似度选记忆；MS-TOD 上任务成功率 88% → 99%，对话少 2.84 轮。</td>
+              <td>主会话不该把全部历史塞进上下文；应按当前工作项的目标取「任务卡 + 相关记忆」。</td>
+            </tr>
+            <tr>
+              <td><strong>π-Bench</strong><br><span class="mono">2026 · 主动式个人助理</span></td>
+              <td>20 个会话、同一工作区，助理能不能提前想到？</td>
+              <td>去掉历史上下文，完成度只掉约 2.5 分，主动性掉近 10 分；主动性与完成度解耦；更主动的模型交互轮次更少。</td>
+              <td>跨会话上下文对「主动」比对「做完」更重要；产品要把「上次的决定」变成下一次的默认。</td>
+            </tr>
+            <tr>
+              <td><strong>LEGOMem</strong><br><span class="mono">AAMAS 2026</span></td>
+              <td>多 Agent 工作流里，程序性记忆放哪？</td>
+              <td>把历史轨迹蒸馏成「全任务记忆」和「子任务记忆」，分别给编排者和执行者；编排者记忆对拆解/委派关键。</td>
+              <td>主会话需要「怎么拆、怎么派」的记忆；会话需要「这类活怎么做」的记忆。两者不能混。</td>
+            </tr>
+            <tr>
+              <td><strong>Momento</strong><br><span class="mono">2026 · 多会话持久记忆</span></td>
+              <td>Agent 能不能正确理解用户状态？</td>
+              <td>常见失败是把过时历史当成当前状态；「记得」不等于「判断对」。</td>
+              <td>工作项要有「当前状态」和「最后一次确认」，不能靠聊天记录推断。</td>
+            </tr>
+            <tr>
+              <td><strong>AgentOS / HMO</strong><br><span class="mono">2026 · 分层编排</span></td>
+              <td>编排、记忆、质量控制能不能分层？</td>
+              <td>分层编排 + 分层记忆（情节 / 语义 / 程序）+ 对抗式质检，在多步任务上优于单层。</td>
+              <td>总台、工作项、会话就是产品层的分层；不要用一个「全能 Agent」承担所有层。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>人因研究：切换才是最大的税</h3>
+      <p>Gloria Mark 的研究发现，被打断后重新进入原任务平均要 <strong>23 分钟</strong>；HBR 2026 年对 1000+ 知识工作者的分析显示，员工每天切换应用约 <strong>940 次</strong>，43% 的人没有连续一小时不被打断；APA 引用的研究认为任务切换可吃掉多达 <strong>40%</strong> 的有效时间。注意力残留（attention residue）意味着：即使人回到原任务，一部分认知还留在上一个任务上。</p>
+
+      <div class="callout warn">
+        <div class="label">产品含义</div>
+        <p>个人助理的第一价值不是「多干一点活」，而是 <strong>减少用户切换</strong>：一个前门、一块「需要你」、一份摘要，而不是五个 App、二十个标签页、持续弹出的通知。执行可以并行，注意力不能并行。</p>
+      </div>
+    </section>
+
+    <!-- 04 -->
+    <section id="day">
+      <p class="section-kicker">04 · 用户一天</p>
+      <h2>把「管理 Agent」变成「管理结果」</h2>
+      <p class="section-dek">下面是一个普通工作日。重点不是 Agent 多能干，而是用户在每个时刻只需要做一件事：说清楚要什么，或者在「需要你」里做一个决定。</p>
+
+      <div class="timeline">
+        <div class="row">
+          <div class="time">08:50</div>
+          <div>
+            <h4>一句话交办三件事 <span class="who">你 → 主会话</span></h4>
+            <p>「今天三件事：Q4 竞品分析先出提纲；10 月报销今天提交；招聘 JD 等我确认级别。」主会话没有立刻开干，而是先判断：两件是新工作项，一件是已有工作项。</p>
+          </div>
+        </div>
+        <div class="row">
+          <div class="time">08:52</div>
+          <div>
+            <h4>建工作项，写简报，派会话 <span class="who">主会话</span></h4>
+            <p>竞品分析拆成两个并行会话：A1 收集 5 家定价，A2 对比 8 个功能维度；A3 等两者完成后汇总。报销会话读取 Workspace 里的发票，生成报销单。招聘会话先起草 JD，标为「等你确认」。</p>
+          </div>
+        </div>
+        <div class="row">
+          <div class="time">09:10</div>
+          <div>
+            <h4>只处理需要你的两件事 <span class="who">需要你</span></h4>
+            <p>报销单要审批：金额、收款方、附件都对，点批准。JD 有一个具体问题：P6 还是 P7？你选 P7，其余用默认。没有「任务开始了」「任务进行中」这类通知。</p>
+          </div>
+        </div>
+        <div class="row">
+          <div class="time">10:30</div>
+          <div>
+            <h4>在会话里改一个判断 <span class="who">你 → 会话 A3</span></h4>
+            <p>竞品报告回来：摘要、对比表、3 个待确认判断。你进入 A3 会话，改掉「A 家更便宜」这个结论，补了一句「按三年 TCO 算」。主会话把修订广播给 A1/A2，重新汇总。</p>
+          </div>
+        </div>
+        <div class="row">
+          <div class="time">12:00</div>
+          <div>
+            <h4>午间摘要，而不是午间通知 <span class="who">主会话</span></h4>
+            <p>「2 件完成，1 件等你，0 件阻塞。下午建议：先验收竞品报告，再决定是否扩到 8 家。」一条消息，三个状态，一个建议。</p>
+          </div>
+        </div>
+        <div class="row">
+          <div class="time">17:30</div>
+          <div>
+            <h4>晚间收口，每件都有证据 <span class="who">主会话</span></h4>
+            <p>报销已提交，附回执编号；JD 已发布，附链接；竞品报告已归档，附来源清单。明天三个建议，按优先级排好。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="principles">
+        <div class="p"><b>一眼看到全局</b><span>首页不是聊天列表，是「今天」：需要你、进行中、已完成。用户先看状态，再进会话。</span></div>
+        <div class="p"><b>一句话交办</b><span>不要求用户先建任务、填表单、选 Agent。主会话负责把一句话变成工作项和简报。</span></div>
+        <div class="p"><b>只在决策点出现</b><span>审批、澄清、验收、冲突才打断；过程更新进摘要，不进通知。</span></div>
+        <div class="p"><b>每个结果有证据</b><span>不是「已完成」，而是「回执号 / 链接 / 文件 / 测试通过」。完成由外部状态证明。</span></div>
+      </div>
+    </section>
+
+    <!-- 05 -->
+    <section id="model">
+      <p class="section-kicker">05 · 产品模型</p>
+      <h2>五个一等对象，一张图说清</h2>
+      <p class="section-dek">产品层只需要五个一等对象：主会话、工作项、会话、简报、结果包。再加一个「需要你」队列和一个已有的 Workspace。没有 TaskStep，没有 TaskRun，没有第二套 Session。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>对象</th><th>回答用户什么问题</th><th>是不是新东西</th><th>生命周期</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>主会话</strong><br><span class="mono">Main Session</span></td>
+              <td>我现在整体怎么样？下一步该做什么？</td>
+              <td>是 <code>Session</code> 的一个角色：<code>role=main</code>，一个人一个</td>
+              <td>长期存在；跨 Web / 飞书 / PWA 同一个身份</td>
+            </tr>
+            <tr>
+              <td><strong>工作项</strong><br><span class="mono">Task / Work Item</span></td>
+              <td>这件事做到哪了？谁在管？产出了什么？</td>
+              <td>产品层新对象；PG 一张表 + Workspace 一个文件夹</td>
+              <td>从收件箱到完成 / 归档；可暂停、可重开</td>
+            </tr>
+            <tr>
+              <td><strong>会话</strong><br><span class="mono">Session</span></td>
+              <td>这次具体怎么做？我能进去说话吗？</td>
+              <td>复用现有 DSH <code>Session</code>，加 <code>task_id</code> / <code>parent_session_id</code> / <code>role</code></td>
+              <td>一次执行；可并行、可分支、可取消、可返工</td>
+            </tr>
+            <tr>
+              <td><strong>简报</strong><br><span class="mono">Brief</span></td>
+              <td>派活时说清楚什么？</td>
+              <td>随会话保存的结构化契约，不是新表</td>
+              <td>会话创建时写入；后续修订追加版本</td>
+            </tr>
+            <tr>
+              <td><strong>结果包</strong><br><span class="mono">Result Pack</span></td>
+              <td>干完交回什么？</td>
+              <td>随会话保存的结构化契约，不是新表</td>
+              <td>会话结束时生成；可重生成、可对比</td>
+            </tr>
+            <tr>
+              <td><strong>需要你</strong><br><span class="mono">Attention Queue</span></td>
+              <td>哪里需要我现在决定？</td>
+              <td>派生视图；v14 可先查 PG，不急着建表</td>
+              <td>按阻塞程度排序；处理后消失</td>
+            </tr>
+            <tr>
+              <td><strong>Workspace</strong><br><span class="mono">已有</span></td>
+              <td>我有哪些长期上下文？</td>
+              <td>已有：文件 / 记忆 / 技能 / 连接器 / 权限</td>
+              <td>个人长期存在；工作项共享，会话按需读取</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <div class="label">为什么没有 TaskStep / TaskRun</div>
+        <p>因为用户不需要维护一张执行图。工作项的状态由两件事派生：它下面会话的状态，以及用户是否验收。一个工作项可以有多个并行会话、一个返工会话、一个复盘会话；这些是「会话列表」，不是「步骤」。一旦引入 Step/Run，产品就会长成工作流引擎，用户得先画流程再干活。</p>
+      </div>
+
+      <h3>工作项不是「项目」，是「一件事」</h3>
+      <p>项目可以很大、有成员、有里程碑；工作项只回答「这件事现在怎么样」。它的字段应该少到用户可以一眼看完：</p>
+      <ul>
+        <li><strong>标题 + 目标</strong>：一句话说清要什么，为什么做。</li>
+        <li><strong>验收标准</strong>：什么算完成；最好是可检查的证据，不是「做好一点」。</li>
+        <li><strong>状态</strong>：收件箱 / 进行中 / 等你 / 已完成 / 已归档。状态是派生 + 用户确认，不是手动拖拽。</li>
+        <li><strong>会话列表</strong>：每个会话的角色、状态、最后结果；默认会话只有一个。</li>
+        <li><strong>产物</strong>：文件、链接、回执、报告；内容寻址，带来源。</li>
+        <li><strong>共享上下文</strong>：这个工作项默认要读哪些文件 / 记忆 / 连接器。</li>
+      </ul>
+    </section>
+
+    <!-- 06 -->
+    <section id="mechanisms">
+      <p class="section-kicker">06 · 三个机制</p>
+      <h2>并行、总控、进入会话</h2>
+      <p class="section-dek">这三个机制分别回答：怎么同时做多件事、怎么有一个总 Agent 管、用户怎么在每个任务里说话和操作。它们的共同前提是「外部化状态」：状态在工作项和会话里，不在聊天记录里。</p>
+
+      <h3>6.1 并行与归类：工作项是文件夹，不是流水线</h3>
+      <p>用户新说一件事，先进入 <strong>收件箱</strong>。主会话判断：是直接回答，还是归入已有工作项，还是新建一个。用户只需要确认「归到哪」或「新建」，不需要填表。工作项列表按状态分组，而不是按时间倒序；这样用户看到的是「哪些事在等我」，不是「哪些消息最新」。</p>
+
+      <figure>
+        <div class="diagram">
+          <svg viewBox="0 0 1000 440" role="img" aria-label="一个工作项下的并行会话：工作项「竞品分析」派出 A1 定价收集和 A2 功能对比两个并行会话；两个会话把结果包交给 A3 汇总；A3 产出对比表和报告。">
+            <defs>
+              <marker id="m2-neutral" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="mk-neutral" d="M0,0 L9,4.5 L0,9 z"/></marker>
+              <marker id="m2-blue" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="mk-blue" d="M0,0 L9,4.5 L0,9 z"/></marker>
+            </defs>
+
+            <rect class="node-task" x="40" y="20" width="920" height="96" rx="10"/>
+            <text class="t-tag blue" x="58" y="42">工作项 A · 竞品分析</text>
+            <text class="t-sub" x="58" y="62">目标：Q4 定价与功能对比 · 验收：5 家 × 8 个维度 + 3 条判断</text>
+            <text class="t-mono" x="58" y="82">状态：进行中 · 3 个会话 · 2 个产物 · 默认会话：A3</text>
+            <text class="t-mono" x="58" y="100">共享上下文：Workspace / 竞品资料 / 上次报告</text>
+
+            <line class="flow-line" x1="240" y1="116" x2="240" y2="158" marker-end="url(#m2-neutral)"/>
+            <line class="flow-line" x1="760" y1="116" x2="760" y2="158" marker-end="url(#m2-neutral)"/>
+
+            <rect class="node-session" x="90" y="160" width="300" height="64" rx="8"/>
+            <text class="t-tag faint" x="106" y="180">会话 A1</text>
+            <text class="t-title sm" x="106" y="199">定价收集</text>
+            <text class="t-sub" x="106" y="214">运行中 · 5 家官网 / 财报 / 销售页</text>
+
+            <rect class="node-session" x="610" y="160" width="300" height="64" rx="8"/>
+            <text class="t-tag faint" x="626" y="180">会话 A2</text>
+            <text class="t-title sm" x="626" y="199">功能对比</text>
+            <text class="t-sub" x="626" y="214">运行中 · 8 个维度 / 版本差异</text>
+
+            <line class="flow-line" x1="240" y1="224" x2="240" y2="250"/>
+            <line class="flow-line" x1="240" y1="250" x2="420" y2="250"/>
+            <line class="flow-line" x1="420" y1="250" x2="420" y2="278" marker-end="url(#m2-neutral)"/>
+            <line class="flow-line" x1="760" y1="224" x2="760" y2="250"/>
+            <line class="flow-line" x1="760" y1="250" x2="580" y2="250"/>
+            <line class="flow-line" x1="580" y1="250" x2="580" y2="278" marker-end="url(#m2-neutral)"/>
+            <text class="flow-label" x="286" y="244">结果包</text>
+            <text class="flow-label" x="628" y="244">结果包</text>
+
+            <rect class="node-session" x="290" y="280" width="420" height="64" rx="8"/>
+            <text class="t-tag faint" x="306" y="300">会话 A3 · 汇总</text>
+            <text class="t-title sm" x="306" y="319">合并、去重、标出矛盾</text>
+            <text class="t-sub" x="306" y="334">等待 A1 / A2 · 产出对比表 + 3 条判断</text>
+
+            <line class="flow-line blue" x1="500" y1="344" x2="500" y2="376" marker-end="url(#m2-blue)"/>
+
+            <rect class="node-plain" x="290" y="380" width="200" height="40" rx="7"/>
+            <text class="t-title sm" x="304" y="405">对比表.xlsx</text>
+            <rect class="node-plain" x="510" y="380" width="200" height="40" rx="7"/>
+            <text class="t-title sm" x="524" y="405">竞品报告.md</text>
+          </svg>
+        </div>
+        <figcaption><b>图 2 · 并行与合并。</b>一个工作项可以有多个会话：A1 / A2 并行收集，A3 等两者完成后汇总。工作项不是流水线，会话之间用结果包交接；主会话只看 A3 的结果，不需要读 A1 / A2 的全文。</figcaption>
+      </figure>
+
+      <h3>6.2 总控：主会话怎么知道派给谁</h3>
+      <p>主会话不猜。它按工作项记录的「默认会话」和用户的明确意图路由。默认会话由工作项维护：通常是最近一次活跃、还没结束的会话；如果所有会话都完成了，默认会话是「汇总 / 验收」会话。</p>
+
+      <figure>
+        <div class="diagram">
+          <svg viewBox="0 0 1100 460" role="img" aria-label="主会话的路由规则：用户说继续，发送到默认会话；用户说要新分支，创建新会话并写简报；新目标则新建工作项和会话；不确定时只问一个具体问题。">
+            <defs>
+              <marker id="m3-neutral" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="mk-neutral" d="M0,0 L9,4.5 L0,9 z"/></marker>
+              <marker id="m3-accent" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="mk-accent" d="M0,0 L9,4.5 L0,9 z"/></marker>
+              <marker id="m3-blue" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="mk-blue" d="M0,0 L9,4.5 L0,9 z"/></marker>
+            </defs>
+
+            <rect class="node-main" x="30" y="190" width="170" height="64" rx="10"/>
+            <text class="t-tag" x="46" y="211">你</text>
+            <text class="t-title sm" x="46" y="231">「继续竞品分析」</text>
+
+            <rect class="node-main" x="250" y="190" width="180" height="64" rx="10"/>
+            <text class="t-tag" x="266" y="211">总台</text>
+            <text class="t-title sm" x="266" y="231">主会话</text>
+
+            <rect class="node-plain" x="480" y="176" width="180" height="92" rx="10"/>
+            <text class="t-tag faint" x="496" y="198">路由</text>
+            <text class="t-title sm" x="496" y="218">这个工作项</text>
+            <text class="t-title sm" x="496" y="236">已有会话吗？</text>
+            <text class="t-sub" x="496" y="254">看 Task 的默认会话</text>
+
+            <line class="flow-line accent" x1="200" y1="222" x2="246" y2="222" marker-end="url(#m3-accent)"/>
+            <line class="flow-line accent" x1="430" y1="222" x2="476" y2="222" marker-end="url(#m3-accent)"/>
+
+            <!-- top branch -->
+            <path class="flow-line" d="M660 200 L720 200 L720 100 L790 100" marker-end="url(#m3-neutral)"/>
+            <text class="flow-label" x="672" y="118">有，且是继续</text>
+            <rect class="node-session" x="800" y="66" width="270" height="70" rx="8"/>
+            <text class="t-tag faint" x="816" y="86">发送</text>
+            <text class="t-title sm" x="816" y="105">发到默认会话</text>
+            <text class="t-sub" x="816" y="121">同一个 session_id · 保留上下文</text>
+
+            <!-- middle branch -->
+            <path class="flow-line" d="M660 222 L790 222" marker-end="url(#m3-neutral)"/>
+            <text class="flow-label" x="672" y="214">有，但要新分支</text>
+            <rect class="node-session" x="800" y="190" width="270" height="70" rx="8"/>
+            <text class="t-tag faint" x="816" y="210">新建</text>
+            <text class="t-title sm" x="816" y="229">新建并行会话 + brief</text>
+            <text class="t-sub" x="816" y="245">隔离探索 · 结果回主会话对比</text>
+
+            <!-- bottom branch -->
+            <path class="flow-line" d="M660 244 L720 244 L720 344 L790 344" marker-end="url(#m3-neutral)"/>
+            <text class="flow-label" x="672" y="338">没有 / 新目标</text>
+            <rect class="node-session" x="800" y="310" width="270" height="70" rx="8"/>
+            <text class="t-tag faint" x="816" y="330">新建</text>
+            <text class="t-title sm" x="816" y="349">新建工作项 + 会话</text>
+            <text class="t-sub" x="816" y="365">收件箱 → 工作项 → 第一个会话</text>
+
+            <text class="t-mono" x="480" y="316">不确定 → 只问一个具体问题</text>
+            <text class="t-mono" x="480" y="334">不猜「哪个并行会话」</text>
+          </svg>
+        </div>
+        <figcaption><b>图 3 · 路由规则。</b>「继续」走默认会话；「换个做法 / 并行」显式新建分支；新目标新建工作项。主会话不猜测多个并行会话中该由谁执行；用户也可以直接点进任一会话。</figcaption>
+      </figure>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>主会话能做</th><th>主会话不做</th></tr></thead>
+          <tbody>
+            <tr><td>接收所有渠道的请求，去重、识别身份</td><td>不替所有会话干活；深度工作下放</td></tr>
+            <tr><td>创建 / 更新工作项，建议归类</td><td>不做工作流引擎；不维护 Step / Run</td></tr>
+            <tr><td>写简报、派会话、发消息、取消、重派</td><td>不把各会话全文读进自己的上下文</td></tr>
+            <tr><td>读结果包、对比、广播修订、汇总</td><td>不自动批准外部动作；审批绑定具体动作</td></tr>
+            <tr><td>把需要决策的事推入「需要你」</td><td>不推送过程消息；不做通知洪水</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>6.3 进入会话：每个任务都有工作面</h3>
+      <p>会话不是「主会话的一个分支标签」，而是一个独立的工作面。用户点进任一工作项的任一会话，看到的是：这个会话的简报、对话、工具调用、产物、状态。用户的反馈只影响这个会话；如果需要影响其他会话，由主会话显式广播。</p>
+      <ul>
+        <li><strong>对话</strong>：跟当前会话的 Agent 说话，改方向、补信息、问进展。</li>
+        <li><strong>过程</strong>：工具调用、文件读写、审批请求；可展开看细节，不默认刷屏。</li>
+        <li><strong>产物</strong>：文件、表格、网页、回执；右侧面板常驻。</li>
+        <li><strong>结果包</strong>：会话结束时，用固定结构交回：结论、产物、证据、待决问题、建议下一步。</li>
+        <li><strong>跨端</strong>：同一个会话可以从 Web 进入，也可以在飞书卡片里继续；身份、去重、上下文由 Channel Adapter 保证。</li>
+      </ul>
+
+      <div class="callout">
+        <div class="label">一句话区分</div>
+        <p><strong>工作项回答「这件事」，会话回答「这次怎么做」。</strong>工作项可以有很多会话；会话只属于一个工作项。工作项不执行，会话不归类。</p>
+      </div>
+    </section>
+
+    <!-- 07 -->
+    <section id="interface">
+      <p class="section-kicker">07 · 界面</p>
+      <h2>首页是「今天」，不是「聊天列表」</h2>
+      <p class="section-dek">三栏足够：左边是主会话和工作项，中间是当前会话，右边是产物和「需要你」。手机和飞书不复制这三栏，而是把它们压成卡片：状态、需要你、进入会话。</p>
+
+      <figure>
+        <div class="diagram wide">
+          <svg viewBox="0 0 1200 700" role="img" aria-label="工作台界面线框：左侧是主会话、今天状态和工作项列表；中间是工作项「竞品分析」的会话 A1，包含对话、工具调用和产物；右侧是产物面板和需要你队列。">
+            <defs>
+              <marker id="m4-neutral" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path class="mk-neutral" d="M0,0 L8,4 L0,8 z"/></marker>
+            </defs>
+
+            <rect x="20" y="20" width="1160" height="660" rx="14" fill="var(--panel)" stroke="var(--line-strong)"/>
+
+            <!-- top bar -->
+            <line x1="20" y1="64" x2="1180" y2="64" stroke="var(--line)"/>
+            <circle cx="48" cy="42" r="6" fill="var(--accent)"/>
+            <text class="t-title" x="64" y="47">Moss</text>
+            <rect x="380" y="30" width="420" height="26" rx="13" fill="var(--panel-2)" stroke="var(--line)"/>
+            <text class="t-sub" x="396" y="47">搜索工作项、会话、产物</text>
+            <rect x="1000" y="29" width="96" height="28" rx="14" fill="var(--amber-soft)" stroke="var(--amber)"/>
+            <text class="t-tag amber" x="1014" y="47">需要你 3</text>
+            <circle cx="1140" cy="43" r="12" fill="var(--panel-2)" stroke="var(--line-strong)"/>
+            <text class="t-sub" x="1134" y="47">你</text>
+
+            <!-- left rail -->
+            <rect x="20" y="64" width="280" height="616" fill="var(--panel-2)"/>
+            <line x1="300" y1="64" x2="300" y2="680" stroke="var(--line)"/>
+
+            <rect x="36" y="80" width="248" height="62" rx="8" fill="var(--accent-soft)" stroke="var(--accent)"/>
+            <text class="t-tag" x="50" y="100">总台</text>
+            <text class="t-title sm" x="50" y="119">主会话</text>
+            <text class="t-sub" x="50" y="133">今天 3 件事 · 1 个建议</text>
+
+            <text class="t-tag faint" x="40" y="170">今天</text>
+            <circle cx="52" cy="192" r="4" fill="var(--amber)"/>
+            <text class="t-sub" x="66" y="196">需要你 3</text>
+            <circle cx="52" cy="218" r="4" fill="var(--blue)"/>
+            <text class="t-sub" x="66" y="222">进行中 2</text>
+            <circle cx="52" cy="244" r="4" fill="var(--accent)"/>
+            <text class="t-sub" x="66" y="248">已完成 1</text>
+
+            <text class="t-tag faint" x="40" y="286">工作项</text>
+            <rect x="36" y="300" width="248" height="52" rx="7" fill="var(--panel)" stroke="var(--line-strong)"/>
+            <text class="t-title sm" x="50" y="320">竞品分析</text>
+            <text class="t-sub" x="50" y="337">进行中 · 2 个会话 · 2 个产物</text>
+            <rect x="36" y="360" width="248" height="52" rx="7" fill="var(--panel)" stroke="var(--line)"/>
+            <text class="t-title sm" x="50" y="380">10 月报销</text>
+            <text class="t-sub" x="50" y="397">等你审批 · 1 个会话</text>
+            <rect x="36" y="420" width="248" height="52" rx="7" fill="var(--panel)" stroke="var(--line)"/>
+            <text class="t-title sm" x="50" y="440">招聘 JD</text>
+            <text class="t-sub" x="50" y="457">待确认 · 1 个会话</text>
+            <rect x="36" y="480" width="248" height="48" rx="7" fill="transparent" stroke="var(--line-strong)" stroke-dasharray="4 4"/>
+            <text class="t-title sm" x="50" y="499">收件箱</text>
+            <text class="t-sub" x="50" y="515">2 条新请求 · 待归类</text>
+
+            <text class="t-tag faint" x="40" y="574">WORKSPACE</text>
+            <text class="t-sub" x="40" y="594">文件 · 记忆 · 技能 · 连接器</text>
+            <rect x="36" y="612" width="248" height="46" rx="7" fill="var(--panel)" stroke="var(--line)"/>
+            <text class="t-sub" x="50" y="632">发票 / 竞品资料 / 招聘模板</text>
+            <text class="t-mono" x="50" y="648">12 个文件 · 3 个技能</text>
+
+            <!-- center -->
+            <text class="t-tag blue" x="324" y="92">工作项 · 竞品分析</text>
+            <text class="t-title" x="324" y="116">Q4 竞品分析</text>
+            <text class="t-sub" x="324" y="134">目标：5 家 × 8 维度 · 验收：对比表 + 3 条判断</text>
+            <rect x="700" y="96" width="96" height="24" rx="12" fill="var(--blue-soft)" stroke="var(--blue)"/>
+            <text class="t-tag blue" x="714" y="112">进行中</text>
+
+            <line x1="324" y1="150" x2="840" y2="150" stroke="var(--line)"/>
+            <rect x="324" y="160" width="120" height="26" rx="6" fill="var(--panel-2)" stroke="var(--line-strong)"/>
+            <text class="t-sub" x="336" y="178">A1 定价</text>
+            <text class="t-sub" x="456" y="178">A2 功能</text>
+            <text class="t-sub" x="540" y="178">A3 汇总</text>
+
+            <!-- chat -->
+            <rect x="324" y="202" width="516" height="70" rx="8" fill="var(--panel-2)"/>
+            <text class="t-sub" x="338" y="224">你 09:12</text>
+            <text class="t-sub" x="338" y="244">收集 5 家官网定价，统一到年费 / 席位；</text>
+            <text class="t-sub" x="338" y="260">附上来源链接，别用二手报道。</text>
+
+            <text class="t-sub" x="338" y="300">A1 · 定价收集</text>
+            <text class="t-sub" x="338" y="320">已抓取 5 家，3 家需要登录；先出对比表草稿，</text>
+            <text class="t-sub" x="338" y="336">把缺失项标出来，不猜价格。</text>
+
+            <rect x="338" y="354" width="300" height="54" rx="7" fill="var(--panel)" stroke="var(--line)"/>
+            <text class="t-tag faint" x="352" y="373">工具</text>
+            <text class="t-sub" x="352" y="392">browser · 读取 5 个定价页</text>
+            <text class="t-mono" x="352" y="406">3 个成功 · 2 个需要登录</text>
+
+            <rect x="338" y="424" width="300" height="48" rx="7" fill="var(--blue-soft)" stroke="var(--blue)"/>
+            <text class="t-tag blue" x="352" y="443">产物</text>
+            <text class="t-sub" x="352" y="462">定价对比表.xlsx · 草稿 v1</text>
+
+            <text class="t-sub" x="338" y="504">A1 · 定价收集</text>
+            <text class="t-sub" x="338" y="524">已补齐 2 家登录后的价格；还剩 1 家只给销售报价。</text>
+            <text class="t-sub" x="338" y="540">建议在结果包里标「需人工询价」，不阻塞汇总。</text>
+
+            <!-- input -->
+            <rect x="324" y="570" width="516" height="56" rx="10" fill="var(--panel)" stroke="var(--line-strong)"/>
+            <text class="t-sub" x="340" y="594">继续问 A1，或 @主会话 汇总…</text>
+            <rect x="760" y="582" width="64" height="32" rx="8" fill="var(--accent)"/>
+            <text class="t-sub" x="778" y="603" fill="var(--panel)">发送</text>
+
+            <!-- right -->
+            <line x1="860" y1="64" x2="860" y2="680" stroke="var(--line)"/>
+            <text class="t-tag faint" x="880" y="92">产物 2</text>
+            <text class="t-sub" x="940" y="92">计划</text>
+            <text class="t-sub" x="990" y="92">文件</text>
+
+            <rect x="880" y="108" width="280" height="56" rx="7" fill="var(--panel)" stroke="var(--line)"/>
+            <text class="t-title sm" x="894" y="128">定价对比表.xlsx</text>
+            <text class="t-sub" x="894" y="145">5 家 · 8 维度 · 3 个缺失项</text>
+            <rect x="880" y="174" width="280" height="56" rx="7" fill="var(--panel)" stroke="var(--line)"/>
+            <text class="t-title sm" x="894" y="194">竞品报告.md</text>
+            <text class="t-sub" x="894" y="211">摘要 · 对比 · 3 条判断 · 来源</text>
+            <rect x="880" y="240" width="280" height="40" rx="7" fill="var(--panel-2)" stroke="var(--line)"/>
+            <text class="t-sub" x="894" y="265">来源 12 · 证据可追溯</text>
+
+            <text class="t-tag amber" x="880" y="312">需要你</text>
+            <rect x="880" y="326" width="280" height="66" rx="7" fill="var(--amber-soft)" stroke="var(--amber)"/>
+            <text class="t-title sm" x="894" y="346">审批 · 报销 ¥3,840</text>
+            <text class="t-sub" x="894" y="363">核对收款方与附件</text>
+            <text class="t-sub" x="894" y="380">去处理 →</text>
+            <rect x="880" y="402" width="280" height="66" rx="7" fill="var(--panel)" stroke="var(--line)"/>
+            <text class="t-title sm" x="894" y="422">澄清 · JD 级别</text>
+            <text class="t-sub" x="894" y="439">P6 还是 P7？</text>
+            <text class="t-sub" x="894" y="456">回答 →</text>
+
+            <text class="t-tag faint" x="880" y="508">结果包</text>
+            <rect x="880" y="522" width="280" height="94" rx="7" fill="var(--panel-2)" stroke="var(--line)"/>
+            <text class="t-sub" x="894" y="542">结论 · 产物 · 证据</text>
+            <text class="t-sub" x="894" y="560">待决问题 · 建议下一步</text>
+            <text class="t-mono" x="894" y="580">A3 汇总后生成</text>
+            <text class="t-mono" x="894" y="598">主会话只读这个，不读全文</text>
+          </svg>
+        </div>
+        <figcaption><b>图 4 · 工作台线框。</b>左边是主会话和工作项，中间是当前会话，右边是产物和「需要你」。首页先给状态，再给会话；用户不需要在多个聊天窗口之间找上下文。</figcaption>
+      </figure>
+
+      <p>手机和飞书不复制三栏。它们只保留三个动作：<strong>看今天</strong>（需要你 / 进行中）、<strong>进会话</strong>（点一个工作项，继续说话）、<strong>做决定</strong>（审批 / 澄清 / 验收）。复杂编排留在 Web；移动端负责「随时接住」。</p>
+    </section>
+
+    <!-- 08 -->
+    <section id="efficiency">
+      <p class="section-kicker">08 · 效率账</p>
+      <h2>省的是切换，不是思考</h2>
+      <p class="section-dek">个人助理不会替用户做决定，也不应该替用户承担后果。它省的是「找上下文、等结果、重复解释、来回切换」；它新增的是「说清楚目标、审阅结果、处理审批」。产品要做的是让前者远大于后者。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>时间去哪了</th><th>没有总台时</th><th>Moss 的杠杆</th><th>怎么量</th></tr></thead>
+          <tbody>
+            <tr><td><strong>切换</strong></td><td>5 个 App、20 个标签页；每天约 940 次应用切换（HBR 2026）</td><td>一个前门；工作项列表按状态排；移动端只做三件事</td><td>每个工作项的跨应用切换次数</td></tr>
+            <tr><td><strong>重新进入</strong></td><td>被打断后平均 23 分钟才回到原任务（Gloria Mark）</td><td>工作项卡 + 结果包 + 默认会话；恢复只需读一屏</td><td>从打开工作项到继续执行的时间</td></tr>
+            <tr><td><strong>重复解释</strong></td><td>每个新会话都要重讲背景、偏好、上次结论</td><td>Workspace + 工作项共享上下文 + 简报；主会话按意图取记忆</td><td>每个工作项重复提供同一事实的次数</td></tr>
+            <tr><td><strong>等待</strong></td><td>串行做，用户盯着；长任务不敢离开</td><td>多工作项、多会话并行；云端继续跑；完成才回来</td><td>并行会话数 / 墙钟时间</td></tr>
+            <tr><td><strong>监控</strong></td><td>不停问「到哪了」；通知洪水</td><td>状态派生；「需要你」只放决策；午间 / 晚间摘要</td><td>每个工作项的通知数 / 人工查看次数</td></tr>
+            <tr><td><strong>返工</strong></td><td>目标没说清；做完才发现不对；多个结果互相矛盾</td><td>简报含验收；结果包含证据；主会话对比 / 广播修订</td><td>返工会话占比 / 矛盾率</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>新增的成本，必须一起算</h3>
+      <div class="metric-grid">
+        <div class="metric"><span class="m">Cost 01</span><b>目标定义</b><span>用户要说出目标、验收、边界。比「帮我看看」更花时间，但能减少返工。</span></div>
+        <div class="metric"><span class="m">Cost 02</span><b>组合管理</b><span>工作项一多，用户要取舍优先级。默认上限和自动排队是必需功能。</span></div>
+        <div class="metric"><span class="m">Cost 03</span><b>审阅合并</b><span>并行会话产出矛盾时，需要人判断。主会话可以先标出冲突，但不能替用户拍板。</span></div>
+        <div class="metric"><span class="m">Cost 04</span><b>审批与安全</b><span>外部动作要审批。审批太粗会烦，太细会漏；必须绑定到具体动作和资源。</span></div>
+        <div class="metric"><span class="m">Cost 05</span><b>Token / 算力</b><span>并行不是免费；每个会话都有自己的上下文和工具调用。需要并发上限和预算。</span></div>
+        <div class="metric"><span class="m">Cost 06</span><b>信任与验证</b><span>用户要相信结果。没有证据链，Agent 越能干，用户越不敢放手。</span></div>
+      </div>
+
+      <h3>四条产品护栏</h3>
+      <div class="principles">
+        <div class="p"><b>默认并发上限</b><span>默认 3 个活跃工作项、每个 2 个并行会话；超出的排队，不静默烧钱。用户可显式提高。</span></div>
+        <div class="p"><b>自动归类，人工确认</b><span>主会话建议「归到哪个工作项 / 新建」，用户一键确认。不要让用户先建卡再干活。</span></div>
+        <div class="p"><b>摘要，不是通知</b><span>过程更新进工作项时间线；只有审批、澄清、验收、冲突进入「需要你」。默认半天一次摘要。</span></div>
+        <div class="p"><b>完成要有证据</b><span>没有回执 / 链接 / 文件 / 测试通过，不允许标「完成」。结果包必须带证据。</span></div>
+      </div>
+
+      <div class="callout warn">
+        <div class="label">最大的失败模式</div>
+        <p>不是 Agent 不够聪明，而是 <strong>用户变成了 Agent 的项目经理</strong>：每天花时间派活、追进度、合并冲突、处理审批，比自己干还累。产品必须把「管理成本」压到最低：默认归类、默认会话、默认摘要、默认验收模板。</p>
+      </div>
+    </section>
+
+    <!-- 09 -->
+    <section id="mapping">
+      <p class="section-kicker">09 · 落地映射</p>
+      <h2>不造新内核，只加产品层</h2>
+      <p class="section-dek">主会话是 Session 的角色视图；工作项是 PG 的一张表和 Workspace 的一个文件夹；会话复用现有 DSH Session。v14 不建新的 Principal，不建第二套 Session，不改 DSH 内核。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>产品对象</th><th>Moss 落点</th><th>v14 做什么</th><th>共享面</th></tr></thead>
+          <tbody>
+            <tr><td><strong>主会话</strong></td><td><code>Session</code> + <code>role=main</code>；一人一个；PG 记录默认会话</td><td>主会话页面、编排工具、组合视图</td><td>是</td></tr>
+            <tr><td><strong>工作项</strong></td><td>PG <code>tasks</code> 表 + <code>workspace/tasks/&lt;id&gt;/</code></td><td>创建 / 归类 / 状态 / 产物 / 归档</td><td>是</td></tr>
+            <tr><td><strong>会话</strong></td><td>现有 <code>Session</code> + <code>task_id</code> / <code>parent_session_id</code> / <code>role</code></td><td>按工作项列出、进入、发送、取消</td><td>是</td></tr>
+            <tr><td><strong>简报</strong></td><td>会话元数据 JSON；创建时写入</td><td>目标 / 上下文 / 约束 / 验收 / 输出契约</td><td>是</td></tr>
+            <tr><td><strong>结果包</strong></td><td>会话结果 JSON；结束事件写入</td><td>摘要 / 产物 / 证据 / 待决 / 下一步</td><td>是</td></tr>
+            <tr><td><strong>需要你</strong></td><td>派生查询（v14）；后续可建 <code>attention_items</code></td><td>审批 / 澄清 / 验收 / 冲突四类</td><td>是</td></tr>
+            <tr><td><strong>渠道</strong></td><td>Channel Adapter：身份、去重、入站、出站</td><td>Web 第一；飞书第二；PWA 第三</td><td>是</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>不变量</h3>
+      <ol>
+        <li><strong>一个人一个主会话。</strong>主会话不是第二个 Principal，也不是新表；它是 Session 的角色。</li>
+        <li><strong>工作项不执行。</strong>没有 TaskStep / TaskRun；状态由会话和用户确认派生。</li>
+        <li><strong>会话是唯一执行单元。</strong>同一会话只有一个 writer；跨 Host 必须用 lease。</li>
+        <li><strong>简报自包含。</strong>会话看不到主会话聊天；派活必须写清目标、上下文、约束、验收。</li>
+        <li><strong>结果包是契约。</strong>没有摘要 / 产物 / 证据 / 待决，不算交付。</li>
+        <li><strong>审批绑定动作。</strong>不批准「这个 Agent」，只批准「这个动作 + 这个资源 + 这个金额」。</li>
+        <li><strong>渠道不定义模型。</strong>Web、飞书、PWA 只是入口；会话和任务不因渠道分叉。</li>
+      </ol>
+
+      <div class="callout build">
+        <div class="label">v14 第一个垂直切片</div>
+        <p>Web 上跑通：<strong>主会话 → 建 3 个工作项 → 每个派 1–2 个会话 → 结果包 → 需要你 → 产物归档</strong>。先不接飞书、不做 Package/Promotion、不做外部客户。验收看四件事：一个人、一个主会话、3 个工作项并行、每个结果有证据。</p>
+      </div>
+
+      <h3>需要先验证的接缝</h3>
+      <ul>
+        <li><strong>DSH 子会话生命周期</strong>：子会话是 DSH subagent，还是独立 Session + <code>parent_session_id</code>？v14 先用后者，避免绑死 DSH 的临时子代理。</li>
+        <li><strong>跨会话发送 / 取消</strong>：DSH 没有产品级「给另一个会话发消息」的 API；需要产品层队列 + 会话恢复。</li>
+        <li><strong>NFS 锁</strong>：同一会话单 writer；跨 Host 用 <code>session_leases</code>；NFSv3 flock 不可靠。</li>
+        <li><strong>上下文选择</strong>：主会话按工作项目标取「任务卡 + 结果包 + 相关记忆」，不全量读 JSONL；用检索 / 摘要，不靠长上下文。</li>
+        <li><strong>成本上限</strong>：并发会话数、每会话 token、工具调用次数都要有默认上限。</li>
+      </ul>
+    </section>
+
+    <!-- 10 -->
+    <section id="boundary">
+      <p class="section-kicker">10 · 边界</p>
+      <h2>不做什么，比做什么更重要</h2>
+      <p class="section-dek">这个模型最容易失控的地方，是不断加「任务管理」功能，最后变成一个 Agent 版 Jira。v14 要守住边界：工作项只是文件夹，主会话只是总台，会话只是执行。</p>
+
+      <div class="principles">
+        <div class="p"><b>不做工作流引擎</b><span>没有 Step、Run、DAG、条件分支。需要流程时，用技能 / 模板，不用产品对象。</span></div>
+        <div class="p"><b>不做项目管理系统</b><span>没有冲刺、故事点、成员权限、甘特图。工作项只有目标、验收、状态、会话、产物。</span></div>
+        <div class="p"><b>不做 Agent 组织架构</b><span>v14 只有一个人和一个主会话；不建团队、不建汇报线、不做多 Agent 社交。</span></div>
+        <div class="p"><b>不做无审批的外部动作</b><span>发邮件、提交报销、发布内容、付款，都必须绑定动作的审批；不搞「全权代理」。</span></div>
+        <div class="p"><b>不做无限并行</b><span>默认上限；超出排队。并行是手段，不是卖点；返工和合并才是成本。</span></div>
+        <div class="p"><b>不做第二个 Principal</b><span>主会话、工作项、会话都挂在 HumanPrincipal 下；不新建 AgentPrincipal。</span></div>
+      </div>
+
+      <h3>需要所有者拍板的三件事</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>决定</th><th>建议</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>Task 是否就按「文件夹 + 目标 / 验收 / 产物」定义，不做 TaskStep / TaskRun？</td><td><span class="tag now">建议是</span> 这是用户已经指出的简化方向，也和 Claude Code 的多 Session 经验一致。</td></tr>
+            <tr><td>2</td><td>MainSession 是否只做总台（编排 / 汇总），深度工作全部下放会话？</td><td><span class="tag now">建议是</span> 否则主会话会变成上下文黑洞和权限黑洞。</td></tr>
+            <tr><td>3</td><td>v14 首个切片是否就是 Web 上的「主会话 + 3 个工作项 + 并行会话 + 需要你」？</td><td><span class="tag build">建议是</span> 先证明一个人能管 3 件事，再谈飞书和 PWA。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <div class="label">一句话收口</div>
+        <p>个人助理的产品架构，不是「一个更聪明的 Agent」，而是 <strong>一个总台、一层文件夹、多个工作面</strong>。总台负责让你少切换，文件夹负责让你不丢事，工作面负责让你随时能进去说话。三者都简单，系统才撑得住。</p>
+      </div>
+
+      <h3>Sources</h3>
+      <ul class="sources">
+        <li><a href="https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Task-Bar">WorkBuddy · 新建任务栏</a>；<a href="https://www.codebuddy.cn/docs/cli/agent-teams">WorkBuddy · Agent Teams</a>；<a href="https://www.codebuddy.cn/docs/workbuddy/Create-Task">WorkBuddy · 创建任务</a></li>
+        <li><a href="https://manus.im/docs/zh-cn/features/parallel-tasks">Manus · 并行任务</a>；<a href="https://venturebeat.com/ai/youve-heard-of-ai-deep-research-tools-now-manus-is-launching-wide-research-that-spins-up-100-agents-to-scour-the-web-for-you">VentureBeat · Manus Wide Research</a></li>
+        <li><a href="https://www.feishu.cn/content/article/7677519271848610746">豆包工作 · 核心价值与功能</a>；<a href="https://www.chinaz.com/2026/0923/1778785.shtml">豆包工作 · 任务队列与两种模式</a>；<a href="https://m.gmw.cn/toutiao/2026-11/16/content_39103180.htm">豆包工作 · 21 个专业工作台</a></li>
+        <li><a href="https://www.qbitai.com/2026/11/508694.html">量子位 · 千问办公 2.0 Team Agent</a>；<a href="https://tech.ifeng.com/c/8xukieCOzMS">凤凰科技 · 千问办公 2.0</a></li>
+        <li><a href="https://learn.chatgpt.com/docs/projects">ChatGPT · Projects and chats</a>；<a href="https://learn.chatgpt.com/docs/long-running-work">ChatGPT · Long-running work</a></li>
+        <li><a href="https://codepick.dev/zh/guides/agent-collaboration-platform-types/">CodePick · Agent 协作平台四种类型</a>；<a href="https://github.com/aliyun/ai-agent-handbook/blob/main/06-case-study/Personal%20Agent%20%E4%B8%93%E9%A2%98/Personal%20Agent%20%E4%BA%A7%E5%93%81%E6%8A%80%E6%9C%AF%E4%B8%8E%E5%95%86%E4%B8%9A%E8%A7%82%E5%AF%9F.md">阿里云 · Personal Agent 产品技术与商业观察</a></li>
+        <li><a href="https://aiconfpaper.com/paper/aaai-2026-article-40313">MemGuide · AAAI 2026</a>；<a href="https://dev.alphaxiv.org/abs/2605.14678">π-Bench · Proactive Personal Assistant Agents</a>；<a href="https://browse-export.arxiv.org/pdf/2510.04851">LEGOMem · AAMAS 2026</a></li>
+        <li><a href="https://development.semanticscholar.org/paper/Momento%3a-Evaluating-Persistent-Memory-and-Reasoning-Merin-Anugraha/dc70fdb2503eb5e18c306084e867444ad2e80613">Momento · Multi-Session Agentic Conversations</a>；<a href="https://ieeexplore.ieee.org/document/11723665">AgentOS · Hierarchical Multi-Agent Orchestration</a></li>
+        <li><a href="https://hbr.org/2026/12/help-your-employees-reclaim-focus">HBR · Help Your Employees Reclaim Focus</a>；<a href="https://www.fastcompany.com/91387523/the-hidden-cost-of-mental-switching">Fast Company · The hidden cost of mental switching</a>；<a href="https://blogs.lse.ac.uk/behaviouralscience/2017/04/21/paying-attention-an-enquiry-into-the-impact-of-interruptions-on-task-performance-and-well-being/">LSE · Interruptions and well-being</a></li>
+      </ul>
+    </section>
+
+  </main>
+</div>
+
+<footer>
+  <span>Moss · v13 产品调研 · 2026-12-06</span>
+  <span>调研稿；待所有者确认后进 ADR 0016 / v14 PRD</span>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.getElementById('theme-toggle');
+    var stored = null;
+    try { stored = localStorage.getItem('moss-theme'); } catch (e) {}
+    if (stored === 'light' || stored === 'dark') root.setAttribute('data-theme', stored);
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var current = root.getAttribute('data-theme');
+      var next = current === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem('moss-theme', next); } catch (e) {}
+    });
+  })();
+</script>
+</body>
+</html>
