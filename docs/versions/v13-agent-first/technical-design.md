@@ -10,7 +10,7 @@
 | **AgentPackage 与 Promotion** | [ADR 0014](../../decisions/0014-agent-package-and-promotion.md) | Package/Version、Skill/Pipeline、评测、Promotion、Share vs Reuse、business owner、回滚 |
 | **Session 与存储** | [ADR 0015](../../decisions/0015-session-and-storage.md) | PG 元数据、NFS 字节、Session/Case/Customer、lease、Artifact、NFS 约束 |
 
-数据模型：[`data-model.html`](data-model.html)。测试契约：[`test-plan.md`](test-plan.md)。
+数据模型：[`data-model.html`](data-model.html)。现状与 v14 目标：[`architecture-status.html`](architecture-status.html)。测试契约：[`test-plan.md`](test-plan.md)。
 
 ## 2. 三层边界
 

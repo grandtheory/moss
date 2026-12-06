@@ -66,6 +66,7 @@ v13 不创建 Principal、不写代码、不共享、不接外部客户、不触
 | [`technical-design.md`](technical-design.md) | 契约地图、不变量、v14 映射 | 已接受 |
 | [`test-plan.md`](test-plan.md) | 文档检查 + C1–C10 契约用例 | 已接受；C1–C10 未执行 |
 | [`data-model.html`](data-model.html) | Definition / Instance / Session / Case + 契约 | 讨论稿 |
+| [`architecture-status.html`](architecture-status.html) | 现状 / v14 目标 / 差距 / 路线 | 规划稿 |
 | [`research.html`](research.html) | 现状/目标架构与调研 | 调研输入 |
 
 ## 发布交接
