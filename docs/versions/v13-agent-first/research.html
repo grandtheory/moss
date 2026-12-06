@@ -1,0 +1,1451 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 第一公民</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* ---------------------------------------------------------------
+     设计计划
+     色彩：冷灰纸面 + 墨蓝正文 + 青绿（Moss 产品层）+ 琥珀（缺口）
+     字体：Space Grotesk 标题 / Inter 正文 / IBM Plex Mono 数据
+     布局：左侧目录 + 单栏正文；架构图横向可滚，不撑破页面
+     --------------------------------------------------------------- */
+  :root {
+    color-scheme: light;
+    --bg: #f4f6f8;
+    --panel: #ffffff;
+    --panel-2: #eef2f5;
+    --ink: #16212c;
+    --muted: #5e6e7e;
+    --faint: #8798a8;
+    --line: #d5dde5;
+    --line-strong: #b8c5d1;
+    --accent: #0f766e;
+    --accent-ink: #0b5c56;
+    --accent-soft: #e3f2ef;
+    --amber: #a45b0a;
+    --amber-soft: #fbf0df;
+    --blue: #2f5f9e;
+    --blue-soft: #e8eff8;
+    --danger: #a33a2a;
+    --shadow: 0 1px 2px rgba(22, 33, 44, .04), 0 8px 24px rgba(22, 33, 44, .05);
+    --radius: 12px;
+    --max: 1400px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0d1319;
+      --panel: #141d25;
+      --panel-2: #18232d;
+      --ink: #e5edf4;
+      --muted: #9aabbb;
+      --faint: #748698;
+      --line: #273642;
+      --line-strong: #38505f;
+      --accent: #2dd4bf;
+      --accent-ink: #7de8dc;
+      --accent-soft: #123230;
+      --amber: #f0b46a;
+      --amber-soft: #332511;
+      --blue: #8db8ec;
+      --blue-soft: #17283d;
+      --danger: #f08d7d;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .25);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0d1319;
+    --panel: #141d25;
+    --panel-2: #18232d;
+    --ink: #e5edf4;
+    --muted: #9aabbb;
+    --faint: #748698;
+    --line: #273642;
+    --line-strong: #38505f;
+    --accent: #2dd4bf;
+    --accent-ink: #7de8dc;
+    --accent-soft: #123230;
+    --amber: #f0b46a;
+    --amber-soft: #332511;
+    --blue: #8db8ec;
+    --blue-soft: #17283d;
+    --danger: #f08d7d;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .25);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 16px;
+    line-height: 1.72;
+    padding-left: max(18px, env(safe-area-inset-left, 0px));
+    padding-right: max(18px, env(safe-area-inset-right, 0px));
+    padding-block: 0 80px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: var(--accent-soft); color: var(--ink); }
+  a { color: var(--accent-ink); text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: 3px; }
+  a:hover { text-decoration-color: var(--accent); }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  .shell { max-width: var(--max); margin: 0 auto; }
+
+  /* ---------- top band ---------- */
+  .topbar {
+    max-width: var(--max);
+    margin: 0 auto;
+    padding: 18px 0 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+  }
+  .wordmark {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .wordmark .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  .theme-toggle {
+    appearance: none;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--muted);
+    font: 500 11px/1 "IBM Plex Mono", monospace;
+    letter-spacing: .06em;
+    padding: 8px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .theme-toggle:hover { border-color: var(--line-strong); color: var(--ink); }
+
+  /* ---------- hero ---------- */
+  .hero {
+    max-width: var(--max);
+    margin: 0 auto;
+    padding: clamp(44px, 7vw, 84px) 0 36px;
+    border-bottom: 1px solid var(--line);
+  }
+  .eyebrow {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11px;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: var(--accent-ink);
+    margin: 0 0 18px;
+  }
+  h1 {
+    font-family: "Space Grotesk", Inter, sans-serif;
+    font-size: clamp(42px, 7.2vw, 82px);
+    line-height: .98;
+    letter-spacing: -.035em;
+    font-weight: 600;
+    margin: 0;
+    text-wrap: balance;
+  }
+  .hero .dek {
+    margin: 24px 0 0;
+    max-width: 720px;
+    font-size: clamp(17px, 2vw, 20px);
+    line-height: 1.65;
+    color: var(--muted);
+  }
+  .hero .dek strong { color: var(--ink); font-weight: 600; }
+  .hero-status {
+    margin: 18px 0 0;
+    font: 500 11px/1.7 "IBM Plex Mono", monospace;
+    letter-spacing: .02em;
+    color: var(--faint);
+  }
+  .hero-meta {
+    margin-top: 28px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .chip {
+    font: 500 11px/1 "IBM Plex Mono", monospace;
+    letter-spacing: .04em;
+    color: var(--muted);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 7px 10px;
+  }
+  .chip.hot { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 35%, var(--line)); background: var(--amber-soft); }
+
+  /* ---------- layout ---------- */
+  .layout {
+    max-width: var(--max);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: 40px;
+    align-items: start;
+  }
+  nav.toc {
+    position: sticky;
+    top: 24px;
+    padding: 32px 0 0;
+    font-size: 13px;
+  }
+  nav.toc .toc-label {
+    font: 500 10px/1 "IBM Plex Mono", monospace;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--faint);
+    margin-bottom: 14px;
+  }
+  nav.toc ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
+  nav.toc a {
+    display: block;
+    text-decoration: none;
+    color: var(--muted);
+    padding: 6px 10px 6px 12px;
+    border-left: 2px solid transparent;
+    border-radius: 0 6px 6px 0;
+    line-height: 1.35;
+  }
+  nav.toc a:hover { color: var(--ink); background: var(--panel); }
+  nav.toc a .num {
+    font: 500 10px/1 "IBM Plex Mono", monospace;
+    color: var(--faint);
+    margin-right: 7px;
+  }
+  main { min-width: 0; padding-top: 12px; }
+
+  section { padding: 48px 0 12px; border-top: 1px solid var(--line); }
+  section:first-of-type { border-top: 0; }
+  h2 {
+    font-family: "Space Grotesk", Inter, sans-serif;
+    font-size: clamp(26px, 3.4vw, 36px);
+    line-height: 1.12;
+    letter-spacing: -.025em;
+    font-weight: 600;
+    margin: 0 0 6px;
+    text-wrap: balance;
+  }
+  .section-kicker {
+    font: 500 10.5px/1 "IBM Plex Mono", monospace;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: var(--accent-ink);
+    margin: 0 0 12px;
+  }
+  .section-dek { color: var(--muted); margin: 10px 0 26px; max-width: 760px; font-size: 17px; }
+  h3 {
+    font-family: "Space Grotesk", Inter, sans-serif;
+    font-size: 19px;
+    letter-spacing: -.01em;
+    margin: 34px 0 12px;
+    font-weight: 600;
+  }
+  p { margin: 0 0 14px; }
+  ul, ol { margin: 0 0 16px; padding-left: 22px; }
+  li { margin: 6px 0; }
+  li::marker { color: var(--faint); }
+  strong { font-weight: 600; }
+  code {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: .87em;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 1px 5px;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  /* ---------- callouts ---------- */
+  .callout {
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    background: var(--panel);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    padding: 20px 22px;
+    margin: 24px 0;
+    box-shadow: var(--shadow);
+  }
+  .callout .label {
+    font: 600 10px/1 "IBM Plex Mono", monospace;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: var(--accent-ink);
+    margin-bottom: 10px;
+  }
+  .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+  .callout.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+  .callout.warn .label { color: var(--amber); }
+  .callout.plain { border-left-color: var(--line-strong); box-shadow: none; }
+
+  /* ---------- stat strip ---------- */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+    margin: 26px 0;
+  }
+  .stat { background: var(--panel); padding: 16px 16px 14px; }
+  .stat .v {
+    font-family: "Space Grotesk", Inter, sans-serif;
+    font-size: 28px;
+    line-height: 1;
+    letter-spacing: -.03em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat .k { margin-top: 7px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+  /* ---------- figures ---------- */
+  figure { margin: 28px 0 30px; }
+  .diagram {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    overflow-x: auto;
+    padding: 10px;
+  }
+  .diagram svg { display: block; width: 100%; min-width: 1040px; height: auto; }
+  .diagram.target svg { min-width: 1100px; }
+  figcaption {
+    margin-top: 12px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--muted);
+    max-width: 900px;
+  }
+  figcaption b { color: var(--ink); font-weight: 600; }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin: 0 0 12px;
+    padding: 0 4px;
+    font: 500 10.5px/1.4 "IBM Plex Mono", monospace;
+    color: var(--muted);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch { width: 22px; height: 0; border-top: 2px solid var(--muted); display: inline-block; }
+  .swatch.dash { border-top-style: dashed; border-top-color: var(--faint); }
+  .swatch.accent { border-top-color: var(--accent); }
+  .swatch.amber { border-top-color: var(--amber); }
+
+  /* SVG primitives */
+  .zone { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 4 5; }
+  .zone-label { font: 600 9.5px "IBM Plex Mono", monospace; letter-spacing: .12em; fill: var(--faint); text-transform: uppercase; }
+  .node { fill: var(--panel); stroke: var(--line-strong); stroke-width: 1.1; }
+  .node-soft { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.1; }
+  .node-ghost { fill: transparent; stroke: var(--faint); stroke-width: 1.1; stroke-dasharray: 5 4; }
+  .node-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.3; }
+  .node-blue { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 1.2; }
+  .node-amber { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 1.2; }
+  .n-title { font: 600 12px Inter, sans-serif; fill: var(--ink); }
+  .n-sub { font: 400 10px Inter, sans-serif; fill: var(--muted); }
+  .n-mono { font: 500 9.5px "IBM Plex Mono", monospace; fill: var(--muted); }
+  .n-tag { font: 600 8.5px "IBM Plex Mono", monospace; letter-spacing: .08em; fill: var(--accent-ink); text-transform: uppercase; }
+  .n-tag.amber { fill: var(--amber); }
+  .flow { fill: none; stroke: var(--muted); stroke-width: 1.35; }
+  .flow.ghost { stroke: var(--faint); stroke-dasharray: 5 5; }
+  .flow.accent { stroke: var(--accent); stroke-width: 1.8; }
+  .flow.amber { stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 5 5; }
+  .lbl { font: 500 9.5px "IBM Plex Mono", monospace; fill: var(--muted); }
+  .lbl.accent { fill: var(--accent-ink); }
+  .lbl.amber { fill: var(--amber); }
+  .marker-note { font: 600 9px "IBM Plex Mono", monospace; fill: var(--amber); }
+
+  /* ---------- tables ---------- */
+  .table-wrap {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    overflow-x: auto;
+    margin: 20px 0 26px;
+    box-shadow: var(--shadow);
+  }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 13.5px; line-height: 1.55; }
+  th, td { text-align: left; vertical-align: top; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+  th {
+    font: 600 10.5px/1.3 "IBM Plex Mono", monospace;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: var(--panel-2);
+    white-space: nowrap;
+  }
+  tr:last-child td { border-bottom: 0; }
+  td strong { color: var(--ink); }
+  td .mono { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; color: var(--muted); }
+  .tag {
+    display: inline-block;
+    font: 600 9.5px/1.4 "IBM Plex Mono", monospace;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .tag.build { color: var(--accent-ink); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+  .tag.borrow { color: var(--blue); background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 25%, transparent); }
+  .tag.gap { color: var(--amber); background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 30%, transparent); }
+  .tag.off { color: var(--muted); background: var(--panel-2); border-color: var(--line); }
+
+  /* ---------- cards ---------- */
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 22px 0; }
+  .card {
+    border: 1px solid var(--line);
+    background: var(--panel);
+    border-radius: var(--radius);
+    padding: 18px 18px 16px;
+  }
+  .card h4 { margin: 0 0 6px; font-family: "Space Grotesk", Inter, sans-serif; font-size: 15.5px; font-weight: 600; letter-spacing: -.01em; }
+  .card p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.62; }
+  .card .k { display: block; font: 600 9.5px/1 "IBM Plex Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
+
+  /* ---------- decision list ---------- */
+  .decisions { counter-reset: d; display: grid; gap: 10px; margin: 18px 0 8px; padding: 0; list-style: none; }
+  .decisions li {
+    counter-increment: d;
+    margin: 0;
+    padding: 14px 16px 14px 50px;
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-size: 14px;
+  }
+  .decisions li::before {
+    content: counter(d);
+    position: absolute;
+    left: 16px; top: 15px;
+    font: 600 11px/1 "IBM Plex Mono", monospace;
+    color: var(--accent-ink);
+  }
+  .decisions b { display: block; margin-bottom: 3px; }
+  .decisions span { color: var(--muted); font-size: 13px; }
+
+  /* ---------- refs ---------- */
+  .refs { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; font-size: 13px; }
+  .refs h4 { font: 600 10.5px/1.3 "IBM Plex Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 18px 0 8px; }
+  .refs ol { margin: 0; padding-left: 18px; }
+  .refs li { margin: 5px 0; color: var(--muted); }
+  .refs a { word-break: break-all; }
+
+  footer {
+    max-width: var(--max);
+    margin: 56px auto 0;
+    padding-top: 22px;
+    border-top: 1px solid var(--line);
+    color: var(--faint);
+    font: 500 11px/1.7 "IBM Plex Mono", monospace;
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 880px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.toc { display: none; }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cards { grid-template-columns: 1fr; }
+    .refs { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    body { font-size: 15px; }
+    .hero { padding-top: 36px; }
+    .stats { grid-template-columns: 1fr 1fr; }
+    .stat .v { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wordmark"><span class="dot"></span> Moss / v13 · 调研附录</div>
+  <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换明暗主题">THEME</button>
+</div>
+
+<header class="hero">
+  <p class="eyebrow">v13 · 2026-12-06 · 调研稿 · 供决策</p>
+  <h1>Agent 第一公民</h1>
+  <p class="dek">从「每个人的助理」到「可被分享、可被审计、可被追责的一等 Principal」。这份报告拆开两件事：<strong>今天的 Moss 实际是什么</strong>，以及<strong>要让 Agent 成为第一用户，真正缺的是哪一层</strong>。</p>
+  <p class="hero-status">本报告是 v13 的调研输入，不是已批准的架构；权威结论以 ADR 与 docs/architecture 为准。</p>
+  <div class="hero-meta">
+    <span class="chip">现状 + 目标架构图</span>
+    <span class="chip">业界与学界旁证</span>
+    <span class="chip">DSH 能力边界</span>
+    <span class="chip hot">Tool Guard 生产未启用</span>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="toc" aria-label="目录">
+    <div class="toc-label">Contents</div>
+    <ol>
+      <li><a href="#summary"><span class="num">00</span>结论</a></li>
+      <li><a href="#current"><span class="num">01</span>现状架构</a></li>
+      <li><a href="#target"><span class="num">02</span>目标架构</a></li>
+      <li><a href="#industry"><span class="num">03</span>业界与学界</a></li>
+      <li><a href="#dsh"><span class="num">04</span>DSH 边界</a></li>
+      <li><a href="#design"><span class="num">05</span>方案</a></li>
+      <li><a href="#roadmap"><span class="num">06</span>迁移路线</a></li>
+      <li><a href="#risks"><span class="num">07</span>风险与待决</a></li>
+      <li><a href="#refs"><span class="num">08</span>参考</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+    <!-- ============ 00 ============ -->
+    <section id="summary">
+      <p class="section-kicker">00 · 结论</p>
+      <h2>先做「共享 Agent 试点」，不要先重写前端</h2>
+      <p class="section-dek">Agent 成为一等 Principal 是正确方向，但它不是「再建一个 DSH 实例」那么简单。Moss 需要长出自己的产品层；DSH 继续做每个 Principal 的执行内核。</p>
+
+      <div class="callout">
+        <div class="label">Recommendation</div>
+        <p><strong>用一个营销 Agent 做试点：1 个 Agent、2–3 位同事、1 个内部工具、0 个外部写操作。</strong>先把「归属 → 分享 → 以谁的权限执行 → 任务 → 申请 → 文件 → 审计/用量」这条闭环跑通，再谈前端全面改版和多渠道接入。</p>
+      </div>
+
+      <div class="stats" aria-label="现状关键数字">
+        <div class="stat"><div class="v">41</div><div class="k">工具目录条目；其中已有文档工具，但生产 Tool Guard 为 off</div></div>
+        <div class="stat"><div class="v">1 : 1</div><div class="k">每个人类 Principal 一个常驻 DSH Web Host，独立 osUid</div></div>
+        <div class="stat"><div class="v">0</div><div class="k">端到端的 Agent 共享 / 任务 / 申请 / 文件产品能力</div></div>
+        <div class="stat"><div class="v">2c4G</div><div class="k">当前单机容量；空闲 Host 约 250–300MB，常驻 Agent 必须限额</div></div>
+      </div>
+
+      <h3>三句话</h3>
+      <ol>
+        <li><strong>方向对，但「主权」要收住。</strong>Agent 可以拥有工作区、会话、任务和产物；它不应拥有不可追责的主权。每个 Agent 必须有一个人所有者，每次执行都带发起人。</li>
+        <li><strong>今天缺的不是 Agent 实例，是产品层。</strong>GT 已有 agent 身份与 <code>agent_key</code>，Moss 已有 <code>PrincipalKind.AGENT</code> 和 <code>createAgent</code>，但两端没接线，也没有共享、任务、申请、文件这些对象。</li>
+        <li><strong>共享的是工作区，不是会话。</strong>同事共享一个 Agent，共享的是它的能力、产物和上下文；会话默认按发起人隔离。这个语义必须先定，否则后面所有权限都会拧。</li>
+      </ol>
+
+      <h3>当前三个断点</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>断点</th><th>今天的事实</th><th>后果</th></tr></thead>
+          <tbody>
+            <tr><td><strong>身份断点</strong></td><td>GT 已实现 <code>principal.kind=agent</code>、<code>agent_key</code>、<code>POST /agent/token</code>；Moss 只有 domain/application 层的 Agent Principal 脚手架，没有 bridge。</td><td>Agent 无法以「自己」的身份进入 Moss，也无法被人类所有者管理。</td></tr>
+            <tr><td><strong>产品断点</strong></td><td>Portal 是 OIDC 会话 + 页面 + BFF/WS 反向代理；真正的产品界面是每个 Principal 的 DSH Web UI。</td><td>DSH 的 Web Host 是 owner-Peer/Typert Remote，不是稳定产品 API；前端改版会被 DSH 版本牵着走。</td></tr>
+            <tr><td><strong>控制断点</strong></td><td>生产未渲染 <code>MOSS_PORTAL_TOOL_GUARD</code>，默认 <code>off</code>；审批/策略链未生效。文件隔离靠 UID + POSIX，不靠 Tool Guard。</td><td>一旦开放共享，就没有可用的审批与策略闸门；<code>bash</code> 仍可绕过工具层。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============ 01 ============ -->
+    <section id="current">
+      <p class="section-kicker">01 · 现状</p>
+      <h2>一个门户，N 个个人 DSH Host</h2>
+      <p class="section-dek">今天 Moss 的重心是「让每个人安全地拥有一个 DSH」。Agent 只存在于数据模型里，没有产品入口；共享、任务、申请、文件都还没有成为一等对象。</p>
+
+      <div class="legend" aria-hidden="true">
+        <span><i class="swatch"></i> 已生效</span>
+        <span><i class="swatch dash"></i> 代码存在但关闭 / 未接线</span>
+        <span><i class="swatch accent"></i> 目标层（此图无）</span>
+      </div>
+
+      <figure>
+        <div class="diagram">
+          <svg viewBox="0 0 1240 800" role="img" aria-label="现状架构：浏览器经 nginx 进入 Moss Portal JVM，Portal 为每个已登录人类启动一个独立 osUid 的 DSH Web Host；GT 负责 OIDC 与准入；Agent 身份在 GT 已实现但未接入 Moss；Tool Guard 默认关闭。">
+            <defs>
+              <marker id="ar" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#64748b"/></marker>
+              <marker id="ar-a" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#0f766e"/></marker>
+              <marker id="ar-g" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#94a3b8"/></marker>
+              <marker id="ar-w" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#a45b0a"/></marker>
+            </defs>
+
+            <!-- zone labels -->
+            <text class="zone-label" x="40" y="28">EDGE</text>
+            <text class="zone-label" x="840" y="28">GRAND THEORY · IDP + ADMISSION</text>
+            <text class="zone-label" x="252" y="210">MOSS PORTAL · ONE JVM</text>
+            <text class="zone-label" x="842" y="300">PER-PRINCIPAL DSH WEB HOST</text>
+            <text class="zone-label" x="260" y="606">DATA / SHARED RUNTIME</text>
+
+            <!-- zones -->
+            <rect class="zone" x="30" y="38" width="230" height="100" rx="10"/>
+            <rect class="zone" x="830" y="38" width="380" height="212" rx="10"/>
+            <rect class="zone" x="240" y="220" width="560" height="270" rx="10"/>
+            <rect class="zone" x="830" y="310" width="380" height="290" rx="10"/>
+            <rect class="zone" x="250" y="606" width="790" height="100" rx="10"/>
+
+            <!-- edge -->
+            <rect class="node" x="40" y="52" width="180" height="68" rx="8"/>
+            <text class="n-title" x="54" y="77">员工浏览器</text>
+            <text class="n-sub" x="54" y="96">MOSS_SESSION cookie</text>
+            <rect class="node" x="250" y="52" width="150" height="68" rx="8"/>
+            <text class="n-title" x="264" y="77">nginx :443</text>
+            <text class="n-sub" x="264" y="96">moss.grandtheory.cn</text>
+            <rect class="node-ghost" x="610" y="52" width="150" height="68" rx="8"/>
+            <text class="n-title" x="624" y="77">飞书 OAuth2</text>
+            <text class="n-sub" x="624" y="96">外部 IdP · union_id</text>
+
+            <!-- GT -->
+            <rect class="node soft" x="850" y="80" width="160" height="50" rx="7"/>
+            <text class="n-title" x="862" y="100">OIDC AS</text>
+            <text class="n-mono" x="862" y="116">code + PKCE · JWKS</text>
+            <rect class="node soft" x="1030" y="80" width="160" height="50" rx="7"/>
+            <text class="n-title" x="1042" y="100">飞书登录 + JIT</text>
+            <text class="n-mono" x="1042" y="116">union_id → principal</text>
+            <rect class="node soft" x="850" y="148" width="160" height="50" rx="7"/>
+            <text class="n-title" x="862" y="168">准入与授权</text>
+            <text class="n-mono" x="862" y="184">access_grant · roles</text>
+            <rect class="node-ghost" x="1030" y="148" width="160" height="50" rx="7"/>
+            <text class="n-title" x="1042" y="168">Agent 身份（已有）</text>
+            <text class="n-mono" x="1042" y="184">agent_key · /agent/token</text>
+            <text class="marker-note" x="1042" y="208">Moss 未接线</text>
+
+            <!-- portal internals -->
+            <rect class="node" x="260" y="252" width="160" height="52" rx="7"/>
+            <text class="n-title" x="272" y="273">OIDC 会话</text>
+            <text class="n-mono" x="272" y="290">Spring Security</text>
+            <rect class="node" x="440" y="252" width="160" height="52" rx="7"/>
+            <text class="n-title" x="452" y="273">门户页面</text>
+            <text class="n-mono" x="452" y="290">/portal · /admin</text>
+            <rect class="node" x="620" y="252" width="160" height="52" rx="7"/>
+            <text class="n-title" x="632" y="273">BFF / WS 代理</text>
+            <text class="n-mono" x="632" y="290">loopback + host token</text>
+
+            <rect class="node" x="260" y="324" width="160" height="52" rx="7"/>
+            <text class="n-title" x="272" y="345">HostManager</text>
+            <text class="n-mono" x="272" y="362">start / stop / prewarm</text>
+            <rect class="node" x="440" y="324" width="160" height="52" rx="7"/>
+            <text class="n-title" x="452" y="345">MossWebControl</text>
+            <text class="n-mono" x="452" y="362">turn · session · file</text>
+            <rect class="node-ghost" x="620" y="324" width="160" height="52" rx="7"/>
+            <text class="n-title" x="632" y="345">Agent Principal</text>
+            <text class="n-mono" x="632" y="362">domain only · 无入口</text>
+
+            <rect class="node-soft" x="260" y="400" width="520" height="58" rx="7"/>
+            <text class="n-title" x="272" y="422">MossAssembly</text>
+            <text class="n-mono" x="272" y="440">tenancy · sessions · tool guard config · audit · usage</text>
+
+            <!-- DSH host -->
+            <rect class="node" x="850" y="336" width="340" height="50" rx="7"/>
+            <text class="n-title" x="862" y="356">stock DSH Web（0.2.3）</text>
+            <text class="n-mono" x="862" y="372">sessions · workspace · agent · web UI</text>
+            <rect class="node" x="850" y="404" width="160" height="50" rx="7"/>
+            <text class="n-title" x="862" y="424">Moss runtime plugin</text>
+            <text class="n-mono" x="862" y="440">turn / session events</text>
+            <rect class="node-ghost" x="1030" y="404" width="160" height="50" rx="7"/>
+            <text class="n-title" x="1042" y="424">Tool Guard</text>
+            <text class="n-mono" x="1042" y="440">off by default</text>
+            <rect class="node-soft" x="850" y="472" width="340" height="58" rx="7"/>
+            <text class="n-title" x="862" y="494">workspace/ · osUid ≥ 30000</text>
+            <text class="n-mono" x="862" y="512">setpriv + POSIX 0700 · bash 直连</text>
+
+            <!-- data -->
+            <rect class="node" x="260" y="624" width="240" height="66" rx="7"/>
+            <text class="n-title" x="272" y="647">PostgreSQL moss_prod</text>
+            <text class="n-mono" x="272" y="665">principals · sessions · audit</text>
+            <rect class="node" x="520" y="624" width="240" height="66" rx="7"/>
+            <text class="n-title" x="532" y="647">storage root</text>
+            <text class="n-mono" x="532" y="665">tenants/.../principals/...</text>
+            <rect class="node" x="780" y="624" width="240" height="66" rx="7"/>
+            <text class="n-title" x="792" y="647">shared DSH profile</text>
+            <text class="n-mono" x="792" y="665">0555 + per-Principal overlay</text>
+
+            <!-- flows -->
+            <line class="flow" x1="220" y1="86" x2="250" y2="86" marker-end="url(#ar)"/>
+            <line class="flow" x1="325" y1="120" x2="325" y2="252" marker-end="url(#ar)"/>
+            <text class="lbl" x="334" y="180">HTTPS</text>
+
+            <polyline class="flow" points="130,52 130,30 910,30 910,80" marker-end="url(#ar)"/>
+            <text class="lbl" x="470" y="23">302 → OIDC 登录</text>
+
+            <line class="flow" x1="800" y1="240" x2="850" y2="240" marker-end="url(#ar)"/>
+            <text class="lbl" x="806" y="232">token / JWKS</text>
+
+            <line class="flow ghost" x1="850" y1="120" x2="760" y2="90" marker-end="url(#ar-g)"/>
+            <text class="lbl" x="770" y="78">OAuth2</text>
+
+            <line class="flow" x1="780" y1="278" x2="850" y2="352" marker-end="url(#ar)"/>
+            <text class="lbl" x="786" y="292">proxy</text>
+
+            <polyline class="flow" points="850,430 850,470 600,470 600,376" marker-end="url(#ar)"/>
+            <text class="lbl" x="664" y="464">loopback</text>
+
+            <line class="flow" x1="450" y1="458" x2="450" y2="624" marker-end="url(#ar)"/>
+            <text class="lbl" x="458" y="560">JDBC</text>
+
+            <line class="flow" x1="1010" y1="530" x2="760" y2="624" marker-end="url(#ar)"/>
+            <text class="lbl" x="820" y="568">POSIX</text>
+
+            <!-- legend -->
+            <line class="flow" x1="40" y1="748" x2="66" y2="748" marker-end="url(#ar)"/>
+            <text class="lbl" x="74" y="752">已生效</text>
+            <line class="flow ghost" x1="150" y1="748" x2="176" y2="748" marker-end="url(#ar-g)"/>
+            <text class="lbl" x="184" y="752">关闭 / 未接线</text>
+            <line class="flow" x1="320" y1="748" x2="346" y2="748" stroke="#a45b0a" stroke-dasharray="5 5" marker-end="url(#ar-w)"/>
+            <text class="lbl" x="354" y="752">缺口</text>
+          </svg>
+        </div>
+        <figcaption><b>图 1 · 现状。</b>门户是 BFF 和 Host 管理者，真正的产品界面是每个 Principal 的 DSH Web UI。GT 的 Agent 身份已经存在，但 Moss 没有接入；Tool Guard 在代码里，生产没有打开。</figcaption>
+      </figure>
+
+      <h3>这套架构今天做对了什么</h3>
+      <ul>
+        <li><strong>隔离是真的。</strong>每个 Principal 一个 osUid、一个 <code>DSH_HOME</code>、一个 0700 工作区；<code>setpriv</code> 清掉 capabilities，文件边界靠 POSIX，不靠工具层。</li>
+        <li><strong>共享 profile、可写 overlay。</strong>DSH 每次启动会重写 <code>cordis.yml</code>，所以共享 profile 只读，每个 Principal 用自己的 overlay；<code>HOME</code> 指向自己的工作区，<code>~</code> 就是自己的空间。</li>
+        <li><strong>准入集中。</strong>GT 是唯一准入权威：OIDC 会话、<code>access_grant</code>、飞书 JIT。Moss 不自己造第二套登录。</li>
+      </ul>
+
+      <h3>这套架构今天做不到什么</h3>
+      <ul>
+        <li><strong>没有「Agent 是主体」的产品路径。</strong>人类只能进入自己的 Host；Agent Principal 没有登录方式、没有所有者界面、没有可分享入口。</li>
+        <li><strong>没有共享语义。</strong>没有 grant、没有角色、没有「同事以什么身份使用我的 Agent」。</li>
+        <li><strong>没有任务与申请。</strong>会话是 DSH 的，不是 Moss 的；没有跨会话的 durable Task，也没有审批收件箱。</li>
+        <li><strong>没有文件产品面。</strong>用户看不到自己服务器上的文件，更没有「Agent 工作区里的产物」这个概念。</li>
+        <li><strong>没有成本归属。</strong>用量按 Principal 粗记，无法归到 Agent / 任务 / 发起人。</li>
+      </ul>
+
+      <div class="callout warn">
+        <div class="label">必须先承认</div>
+        <p>公开的 DSH Web Host 是 <strong>owner-Peer / Typert Remote</strong>，不是面向多租户的产品 API；SDK JSON-RPC 也把一个进程固定在一个 provider / model / cwd 上。把 DSH 的 Web UI 当产品界面，短期能跑，长期会把 Moss 的产品节奏绑在 DSH 的版本节奏上。</p>
+      </div>
+    </section>
+
+    <!-- ============ 02 ============ -->
+    <section id="target">
+      <p class="section-kicker">02 · 目标</p>
+      <h2>Moss 长出产品层，DSH 退到内核</h2>
+      <p class="section-dek">目标不是「给 Agent 也开一个 DSH Web」，而是让 Agent 成为产品里的一个主体：有所有者、有共享、有任务、有申请、有文件、有账本。DSH 负责执行，Moss 负责语义。</p>
+
+      <div class="legend" aria-hidden="true">
+        <span><i class="swatch accent"></i> Moss 产品层（新建）</span>
+        <span><i class="swatch"></i> 运行时 / 既有能力</span>
+        <span><i class="swatch dash"></i> 后续接入</span>
+      </div>
+
+      <figure>
+        <div class="diagram target">
+          <svg viewBox="0 0 1320 1000" role="img" aria-label="目标架构：人类所有者、同事与 Agent 三种主体进入 Moss 产品层；GT 提供人类 OIDC、Agent 身份与 token exchange；Moss 产品 API 管理 Agent 注册与共享、会话、任务、申请、文件、用量与审计；HostManager 为人类和 Agent 分别启动独立 UID 的 DSH Host；外部渠道后续接入。">
+            <defs>
+              <marker id="ta" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#64748b"/></marker>
+              <marker id="ta-a" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#0f766e"/></marker>
+              <marker id="ta-g" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#94a3b8"/></marker>
+              <marker id="ta-w" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#a45b0a"/></marker>
+            </defs>
+
+            <text class="zone-label" x="40" y="28">ACTORS</text>
+            <text class="zone-label" x="720" y="28">GRAND THEORY · IDENTITY</text>
+            <text class="zone-label" x="70" y="268">MOSS PRODUCT LAYER · MOSS-OWNED</text>
+            <text class="zone-label" x="70" y="628">RUNTIME ORCHESTRATOR · PER-PRINCIPAL UID</text>
+            <text class="zone-label" x="70" y="838">DATA</text>
+
+            <rect class="zone" x="30" y="38" width="620" height="110" rx="10"/>
+            <rect class="zone" x="700" y="38" width="580" height="196" rx="10"/>
+            <rect class="zone" x="40" y="280" width="1240" height="330" rx="10"/>
+            <rect class="zone" x="40" y="640" width="980" height="186" rx="10"/>
+            <rect class="zone" x="40" y="850" width="980" height="76" rx="10"/>
+            <rect class="zone" x="1050" y="640" width="230" height="286" rx="10"/>
+
+            <!-- actors -->
+            <rect class="node-blue" x="55" y="58" width="170" height="68" rx="8"/>
+            <text class="n-title" x="69" y="83">人类所有者</text>
+            <text class="n-sub" x="69" y="102">创建并拥有 Agent</text>
+            <rect class="node-blue" x="245" y="58" width="170" height="68" rx="8"/>
+            <text class="n-title" x="259" y="83">同事 / 使用者</text>
+            <text class="n-sub" x="259" y="102">通过 grant 进入</text>
+            <rect class="node-accent" x="435" y="58" width="190" height="68" rx="8"/>
+            <text class="n-title" x="449" y="83">Agent（API）</text>
+            <text class="n-sub" x="449" y="102">agent_key → token</text>
+
+            <!-- GT -->
+            <rect class="node-soft" x="720" y="70" width="250" height="46" rx="7"/>
+            <text class="n-title" x="732" y="90">人类 OIDC</text>
+            <text class="n-mono" x="732" y="105">飞书 JIT · union_id</text>
+            <rect class="node-soft" x="990" y="70" width="270" height="46" rx="7"/>
+            <text class="n-title" x="1002" y="90">Agent 身份 / 密钥</text>
+            <text class="n-mono" x="1002" y="105">agent_key · 过期 · 限流 · scope</text>
+            <rect class="node-soft" x="720" y="136" width="250" height="46" rx="7"/>
+            <text class="n-title" x="732" y="156">access_grant</text>
+            <text class="n-mono" x="732" y="171">谁能进 Moss / 哪个系统</text>
+            <rect class="node-accent" x="990" y="136" width="270" height="46" rx="7"/>
+            <text class="n-title" x="1002" y="156">Token exchange</text>
+            <text class="n-mono" x="1002" y="171">act = 发起人 · aud = moss</text>
+            <text class="n-mono" x="1002" y="220">两种身份：acting agent + initiating human</text>
+
+            <!-- product layer -->
+            <rect class="node-soft" x="70" y="310" width="270" height="270" rx="9"/>
+            <text class="n-tag" x="86" y="332">UI · 五个面</text>
+            <text class="n-sub" x="86" y="358">Home / Agents</text>
+            <text class="n-sub" x="86" y="386">Conversation</text>
+            <text class="n-sub" x="86" y="414">Tasks</text>
+            <text class="n-sub" x="86" y="442">Requests</text>
+            <text class="n-sub" x="86" y="470">Files / Artifacts</text>
+            <text class="n-mono" x="86" y="508">共享入口在 Agents</text>
+            <text class="n-mono" x="86" y="526">不是另一个聊天框</text>
+
+            <rect class="node" x="380" y="310" width="260" height="66" rx="7"/>
+            <text class="n-title" x="392" y="331">Agent Registry &amp; Share</text>
+            <text class="n-mono" x="392" y="348">owner · grant · role · expiry</text>
+            <text class="n-mono" x="392" y="364">agent → principal 映射</text>
+
+            <rect class="node" x="660" y="310" width="260" height="66" rx="7"/>
+            <text class="n-title" x="672" y="331">Sessions &amp; Conversations</text>
+            <text class="n-mono" x="672" y="348">agent-owned</text>
+            <text class="n-mono" x="672" y="364">initiated_by · authority_mode</text>
+
+            <rect class="node" x="940" y="310" width="260" height="66" rx="7"/>
+            <text class="n-title" x="952" y="331">Tasks</text>
+            <text class="n-mono" x="952" y="348">durable · A2A-like state</text>
+            <text class="n-mono" x="952" y="364">assignee · artifact · cost</text>
+
+            <rect class="node" x="380" y="394" width="260" height="66" rx="7"/>
+            <text class="n-title" x="392" y="415">Requests &amp; Approvals</text>
+            <text class="n-mono" x="392" y="432">approval · input · access</text>
+            <text class="n-mono" x="392" y="448">single-use · expiring</text>
+
+            <rect class="node" x="660" y="394" width="260" height="66" rx="7"/>
+            <text class="n-title" x="672" y="415">Files &amp; Artifacts</text>
+            <text class="n-mono" x="672" y="432">workspace · scratch · publish</text>
+            <text class="n-mono" x="672" y="448">provenance · quota</text>
+
+            <rect class="node" x="940" y="394" width="260" height="66" rx="7"/>
+            <text class="n-title" x="952" y="415">Usage &amp; Audit</text>
+            <text class="n-mono" x="952" y="432">per task / turn / actor</text>
+            <text class="n-mono" x="952" y="448">actor chain · chargeback</text>
+
+            <rect class="node-accent" x="380" y="490" width="820" height="56" rx="7"/>
+            <text class="n-title" x="392" y="512">Moss Product API · JSON/HTTP · authorization · audit</text>
+            <text class="n-mono" x="392" y="530">授权主体 = (tenant, acting_principal, initiator, agent_id, workspace, session)</text>
+
+            <!-- runtime -->
+            <rect class="node" x="70" y="672" width="260" height="116" rx="8"/>
+            <text class="n-title" x="82" y="695">Human Host</text>
+            <text class="n-mono" x="82" y="713">osUid · DSH_HOME</text>
+            <text class="n-mono" x="82" y="730">DSH kernel · 人类会话</text>
+            <text class="n-mono" x="82" y="747">workspace/ · POSIX 0700</text>
+            <text class="n-mono" x="82" y="766">现有路径，逐步迁移</text>
+
+            <rect class="node" x="360" y="690" width="210" height="82" rx="8"/>
+            <text class="n-title" x="372" y="713">HostManager</text>
+            <text class="n-mono" x="372" y="731">按需启动 · 空闲回收</text>
+            <text class="n-mono" x="372" y="748">max active · 队列</text>
+
+            <rect class="node-accent" x="600" y="672" width="260" height="116" rx="8"/>
+            <text class="n-title" x="612" y="695">Agent Host</text>
+            <text class="n-mono" x="612" y="713">独立 osUid · DSH_HOME</text>
+            <text class="n-mono" x="612" y="730">DSH kernel · Agent 会话</text>
+            <text class="n-mono" x="612" y="747">agent workspace/</text>
+            <text class="n-mono" x="612" y="766">initiator 上下文注入</text>
+
+            <rect class="node-amber" x="890" y="690" width="110" height="82" rx="8"/>
+            <text class="n-title" x="902" y="712">Tool Guard</text>
+            <text class="n-mono" x="902" y="729">policy · approval</text>
+            <text class="n-mono" x="902" y="746">audit bridge</text>
+
+            <!-- data -->
+            <rect class="node" x="70" y="862" width="280" height="54" rx="7"/>
+            <text class="n-title" x="82" y="883">PostgreSQL</text>
+            <text class="n-mono" x="82" y="899">principals · agents · grants</text>
+            <rect class="node" x="380" y="862" width="280" height="54" rx="7"/>
+            <text class="n-title" x="392" y="883">Workspace / NAS</text>
+            <text class="n-mono" x="392" y="899">人类 / Agent 工作区</text>
+            <rect class="node" x="690" y="862" width="280" height="54" rx="7"/>
+            <text class="n-title" x="702" y="883">Audit / Usage ledger</text>
+            <text class="n-mono" x="702" y="899">任务 · turn · 成本</text>
+
+            <!-- external -->
+            <text class="zone-label" x="1060" y="654">EXTERNAL · LATER</text>
+            <rect class="node-ghost" x="1070" y="665" width="190" height="42" rx="7"/>
+            <text class="n-title" x="1082" y="684">飞书</text>
+            <text class="n-mono" x="1082" y="699">消息 / 审批卡片</text>
+            <rect class="node-ghost" x="1070" y="725" width="190" height="42" rx="7"/>
+            <text class="n-title" x="1082" y="744">小红书 / 淘宝</text>
+            <text class="n-mono" x="1082" y="759">后续 · 只读优先</text>
+            <text class="n-mono" x="1078" y="800">外部凭据不落到</text>
+            <text class="n-mono" x="1078" y="816">Agent 工作区</text>
+
+            <!-- flows -->
+            <line class="flow" x1="140" y1="126" x2="140" y2="310" marker-end="url(#ta)"/>
+            <text class="lbl" x="148" y="220">OIDC 会话</text>
+
+            <line class="flow" x1="330" y1="126" x2="330" y2="310" marker-end="url(#ta)"/>
+            <text class="lbl" x="338" y="220">grant(user)</text>
+
+            <polyline class="flow accent" points="530,58 530,44 1125,44 1125,70" marker-end="url(#ta-a)"/>
+            <text class="lbl accent" x="760" y="62">agent token</text>
+
+            <polyline class="flow" points="530,130 530,292 1230,292 1230,470 1200,518" marker-end="url(#ta)"/>
+            <text class="lbl" x="538" y="286">aud=moss</text>
+
+            <line class="flow accent" x1="990" y1="182" x2="990" y2="300" marker-end="url(#ta-a)"/>
+            <text class="lbl accent" x="998" y="250">JWT</text>
+
+            <line class="flow accent" x1="465" y1="546" x2="465" y2="690" marker-end="url(#ta-a)"/>
+            <text class="lbl accent" x="474" y="610">product API</text>
+
+            <line class="flow" x1="360" y1="720" x2="330" y2="720" marker-end="url(#ta)"/>
+            <line class="flow" x1="570" y1="720" x2="600" y2="720" marker-end="url(#ta)"/>
+
+            <line class="flow" x1="200" y1="788" x2="200" y2="862" marker-end="url(#ta)"/>
+            <text class="lbl" x="208" y="826">state</text>
+            <line class="flow" x1="730" y1="788" x2="520" y2="862" marker-end="url(#ta)"/>
+            <text class="lbl" x="560" y="826">files</text>
+
+            <polyline class="flow amber" points="945,690 945,600 370,600 370,470 390,460" marker-end="url(#ta-w)"/>
+            <text class="lbl amber" x="620" y="594">tool guard</text>
+
+            <polyline class="flow ghost" points="1150,610 1150,700 1070,686" marker-end="url(#ta-g)"/>
+            <polyline class="flow ghost" points="1150,610 1150,700 1070,746" marker-end="url(#ta-g)"/>
+            <text class="lbl" x="1158" y="632">connectors</text>
+
+            <polyline class="flow" points="180,126 180,150 500,150 500,128" marker-end="url(#ta)"/>
+            <text class="lbl" x="510" y="144">Agent 有且只有一个人所有者</text>
+
+            <!-- legend -->
+            <line class="flow" x1="40" y1="970" x2="66" y2="970" marker-end="url(#ta)"/>
+            <text class="lbl" x="74" y="974">已生效 / 复用</text>
+            <line class="flow accent" x1="180" y1="970" x2="206" y2="970" marker-end="url(#ta-a)"/>
+            <text class="lbl" x="214" y="974">新建</text>
+            <line class="flow ghost" x1="270" y1="970" x2="296" y2="970" marker-end="url(#ta-g)"/>
+            <text class="lbl" x="304" y="974">后续</text>
+            <line class="flow amber" x1="360" y1="970" x2="386" y2="970" marker-end="url(#ta-w)"/>
+            <text class="lbl" x="394" y="974">需要先打开</text>
+          </svg>
+        </div>
+        <figcaption><b>图 2 · 目标。</b>三类主体进入同一个产品层；GT 管「你是谁」，Moss 管「你能对这个 Agent 做什么」；每个 Agent 有自己的 UID 与工作区，任务、申请、文件、账本都是 Moss 的对象，不依赖 DSH 的 Web UI 存在。</figcaption>
+      </figure>
+
+      <h3>目标架构的四条不变量</h3>
+      <div class="cards">
+        <div class="card">
+          <span class="k">Invariant 01</span>
+          <h4>Agent 有一个人所有者</h4>
+          <p>Agent 可以有自己的身份、工作区和账本，但永远挂在一个 human owner 下面。所有者离职、被停用或撤销授权时，Agent 一并停用。</p>
+        </div>
+        <div class="card">
+          <span class="k">Invariant 02</span>
+          <h4>每次执行都带发起人</h4>
+          <p>授权主体是二元组：acting agent + initiating human。即使 Agent 以自己的身份执行，也必须记录「是谁让它做的」。</p>
+        </div>
+        <div class="card">
+          <span class="k">Invariant 03</span>
+          <h4>授权在检查时生效</h4>
+          <p>不是登录时一次性发一张万能票。每次会话启动、每次高风险工具调用，都重新检查 grant 是否仍然有效、是否过期、是否被撤销。</p>
+        </div>
+        <div class="card">
+          <span class="k">Invariant 04</span>
+          <h4>共享工作区，不共享会话</h4>
+          <p>同事共享 Agent 的能力、产物和团队上下文；会话默认只对发起人可见。要团队可见，就明确把某个产物发布到共享工作区，而不是把整段对话摊开。</p>
+        </div>
+      </div>
+
+      <div class="callout plain">
+        <div class="label">一句话</div>
+        <p>Agent 是「一等资源主体」，不是「主权主体」。它的主权属于人，它的行为属于账本。</p>
+      </div>
+    </section>
+
+    <!-- ============ 03 ============ -->
+    <section id="industry">
+      <p class="section-kicker">03 · 旁证</p>
+      <h2>业界有管道，学界有模型，但没人把这件事做完</h2>
+      <p class="section-dek">公开资料里，身份联合、工作负载身份、委托授权、任务协议都有成熟件；「一个 Agent 拥有工作区，并把它分享给同事」的端到端产品语义，没有可直接照搬的实现。Moss 要借管道，自己定义共享。</p>
+
+      <h3>身份与授权：可以借的管道</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>参考</th><th>它解决什么</th><th>Moss 借什么</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><a href="https://learn.microsoft.com/en-us/entra/agent-id/"><strong>Microsoft Entra Agent ID</strong></a></td>
+              <td>给 Agent 发独立身份，带 sponsor / blueprint，可被条件访问和生命周期管理。</td>
+              <td>Agent 是一等目录对象；必须有 human sponsor；凭证可轮换、可过期。</td>
+            </tr>
+            <tr>
+              <td><a href="https://cloud.google.com/iam/docs/workload-identity-federation"><strong>Google Workload Identity Federation</strong></a></td>
+              <td>外部工作负载用短时凭证换取云身份，不落长期密钥。</td>
+              <td>Agent 用 <code>agent_key</code> 换短时 token，不把长期密钥放进工作区。</td>
+            </tr>
+            <tr>
+              <td><a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html"><strong>AWS IAM Roles</strong></a></td>
+              <td>角色 + 信任策略 + 临时凭证；权限与凭证分离。</td>
+              <td>Agent 的身份是角色，不是账号；权限来自 grant，不来自密钥本身。</td>
+            </tr>
+            <tr>
+              <td><a href="https://www.rfc-editor.org/rfc/rfc8693"><strong>RFC 8693 Token Exchange</strong></a></td>
+              <td>用 <code>act</code> / <code>may_act</code> 表达「谁代表谁」的委托链。</td>
+              <td>Agent token 里带发起人；审计能还原 actor chain。</td>
+            </tr>
+            <tr>
+              <td><a href="https://www.rfc-editor.org/rfc/rfc9396"><strong>RFC 9396 Rich Authorization Requests</strong></a></td>
+              <td>授权请求可以带结构化细节（金额、资源、动作），不是一个大 scope。</td>
+              <td>Grant 用结构化权限：对哪个 Agent、哪个工作区、哪种动作、多久。</td>
+            </tr>
+            <tr>
+              <td><a href="https://research.google/pubs/pub48190/"><strong>Google Zanzibar</strong></a></td>
+              <td>关系型授权（ReBAC），支持跨对象继承与撤销。</td>
+              <td>不在 v1 实现；但数据模型按「主体-关系-对象」设计，避免以后推翻。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>产品：有相似动作，没有相同语义</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>产品</th><th>相似之处</th><th>关键差异 / 可借点</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><a href="https://www.anthropic.com/news/projects"><strong>Claude Projects</strong></a></td>
+              <td>共享项目上下文，对话默认私有。</td>
+              <td>「共享上下文、不共享对话」是现成的产品先例；Moss 可以把这条变成 Agent 的默认共享语义。</td>
+            </tr>
+            <tr>
+              <td><a href="https://learn.microsoft.com/en-us/microsoft-copilot-studio/"><strong>Copilot Studio</strong></a></td>
+              <td>Agent 有 owner / maker，可发布给团队；凭证按连接管理。</td>
+              <td>owner 与 maker 分离、连接凭证不归 Agent 所有，值得直接借。</td>
+            </tr>
+            <tr>
+              <td><a href="https://www.salesforce.com/agentforce/"><strong>Salesforce Agentforce</strong></a></td>
+              <td>Agent 以「agent user」运行，也可 run-as 人类。</td>
+              <td>两种运行身份（agent user / run-as）与 Moss 的 authority mode 同构。</td>
+            </tr>
+            <tr>
+              <td><a href="https://openai.com/index/introducing-chatgpt-agent/"><strong>ChatGPT Agent / workspace agents</strong></a></td>
+              <td>Agent 在工作区内执行任务，产物可共享。</td>
+              <td>任务与产物的产品化；但共享边界仍以工作区为主，没有 Agent 级 grant。</td>
+            </tr>
+            <tr>
+              <td><a href="https://www.notion.com/help/collaborate-with-people"><strong>Notion</strong></a></td>
+              <td>页面级共享、默认私有、显式邀请。</td>
+              <td>默认拒绝 + 显式共享的交互；不要做「链接即权限」。</td>
+            </tr>
+            <tr>
+              <td><a href="https://docs.devin.ai/"><strong>Devin</strong></a> / <a href="https://docs.cursor.com/"><strong>Cursor</strong></a></td>
+              <td>长任务、任务状态、后台执行、产物。</td>
+              <td>任务是一等对象、可中断可恢复；不要只做一个聊天框。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>协议与学术：给的是词汇，不是产品</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>参考</th><th>贡献</th><th>Moss 怎么用</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><a href="https://modelcontextprotocol.io/specification/2025-06-18"><strong>MCP</strong></a></td>
+              <td>工具 / 资源 / 提示的协议；资源服务器与授权分离。</td>
+              <td>接外部工具时用 MCP；不把 MCP server 当成身份或权限系统。</td>
+            </tr>
+            <tr>
+              <td><a href="https://a2a-protocol.org/latest/specification/"><strong>A2A</strong></a></td>
+              <td>Agent 间任务、消息、产物、状态机。</td>
+              <td>Task 的状态与 artifact 语义可以对齐；不必现在实现跨组织 A2A。</td>
+            </tr>
+            <tr>
+              <td><a href="http://www.fipa.org/specs/fipa00061/SC00061G.html"><strong>FIPA ACL / Contract Net</strong></a></td>
+              <td>Agent 通信、任务分配、承诺的经典模型。</td>
+              <td>「任务有生命周期、有承诺」的思路；不引入完整 ACL。</td>
+            </tr>
+            <tr>
+              <td><a href="https://arxiv.org/abs/2308.08155"><strong>AutoGen</strong></a> · <a href="https://arxiv.org/abs/2304.03442"><strong>Generative Agents</strong></a></td>
+              <td>多 Agent 协作、记忆、角色分工。</td>
+              <td>多 Agent 是后续能力；v1 一个 Agent 一个 Host，先把权限跑通。</td>
+            </tr>
+            <tr>
+              <td><a href="https://www.nist.gov/itl/ai-risk-management-framework"><strong>NIST AI RMF</strong></a></td>
+              <td>治理、映射、度量、管理；强调可追责与可审计。</td>
+              <td>把 owner、grant、audit、usage 当作治理面，不是附属日志。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <div class="label">结论</div>
+        <p><strong>能借的是身份与授权的管道，不能借的是共享的产品语义。</strong>「同事使用我的 Agent 时，看到什么、以谁的权限执行、出了事算谁的」——这个问题没有公开的标准答案，必须由 Moss 自己定义，并写进 ADR。</p>
+      </div>
+    </section>
+
+    <!-- ============ 04 ============ -->
+    <section id="dsh">
+      <p class="section-kicker">04 · 内核边界</p>
+      <h2>DSH 提供执行，不提供多租户产品</h2>
+      <p class="section-dek">这不是对 DSH 的批评，而是分工。DSH 是一个单所有者、单进程的执行引擎；Moss 要做的，是在它上面长出主体、共享、任务和账本。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>能力</th><th>DSH 今天提供</th><th>Moss 必须自己建</th></tr></thead>
+          <tbody>
+            <tr><td><strong>身份</strong></td><td>无 tenant / principal 模型；Web Host 是 owner-Peer。</td><td>人类与 Agent 的 Principal、所有者关系、grant、token 交换与撤销。</td></tr>
+            <tr><td><strong>Host</strong></td><td>一个进程一个 DSH_HOME、一个 cwd、一个 provider/model。</td><td>HostManager：按 Principal 启动、限额、回收、队列；人类与 Agent 两类 Host。</td></tr>
+            <tr><td><strong>会话</strong></td><td>Session / child Session（subagent）；一个 Agent 一个 Session。</td><td>Moss Session：属于 Agent，带 <code>initiated_by</code>、<code>grant_id</code>、<code>authority_mode</code>，可跨 Host 重启恢复。</td></tr>
+            <tr><td><strong>工具</strong></td><td>插件面：<code>tools/execute</code>、<code>approval/request</code>、<code>agent/pre-step</code>。</td><td>策略、审批队列、单次授权、审计；Tool Guard 的生产开关与默认策略。</td></tr>
+            <tr><td><strong>审批</strong></td><td>审批发给 Host 的 owner；没有策略引擎、没有队列、没有转交。</td><td>Request 对象：路由给发起人 / Agent 所有者 / 资源所有者；过期、单次、可撤回。</td></tr>
+            <tr><td><strong>文件</strong></td><td>workspace 是 cwd；web UI 与 <code>dsh</code> 命令不限制在 cwd；<code>bash</code> 能读 UID 能读的一切。</td><td>文件产品面、配额、发布/共享、provenance；跨 Principal 的边界仍靠 UID + POSIX。</td></tr>
+            <tr><td><strong>任务</strong></td><td>jobs / schedules 在 Host 内，不是 durable 产品对象。</td><td>Task：状态机、分配、产物、成本、重试；jobs 作为执行细节。</td></tr>
+            <tr><td><strong>多 Agent</strong></td><td>subagent = child Session，同一 Host、同一所有者。</td><td>多 Agent 编制、Agent 间委托、跨 Host 协作（后续）。</td></tr>
+            <tr><td><strong>外部工具</strong></td><td>MCP client；工具目录与执行。</td><td>外部账号的连接管理、凭据保险库、按 Agent/任务授权、用量与风控。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>五条硬约束，直接决定架构</h3>
+      <ol>
+        <li><strong>Web Host 不是产品 API。</strong>它是 owner-Peer / Typert Remote，协议与生命周期跟 DSH 内部走。Moss 的产品 API 必须自己拥有 schema、鉴权和版本。</li>
+        <li><strong>SDK 一进程一身份。</strong>JSON-RPC 固定一个 provider / model / cwd，不能在一个进程里服务多个租户。Agent 必须是独立 Host，不是人类 Host 里的一个「模式」。</li>
+        <li><strong>文件隔离靠 UID，不靠工具。</strong><code>bash</code> 绕过 Tool Guard；所以 Agent 的工作区边界只能是「这个 UID 能读什么」。共享 Agent 的会话隐私，也因此不能只靠应用层声明。</li>
+        <li><strong>审批是 Host 内循环。</strong>要跨会话、跨人、可排队、可转交，必须在 Moss 产品层做 Request，不能指望 DSH 的 approval 面。</li>
+        <li><strong>容量是产品约束。</strong>2c4G 上每个空闲 Host 约 250–300MB；共享 Agent 如果常驻，会挤占人类 Host。v1 用按需启动 + 最大并发 + 队列，不做「每个 Agent 永远在线」。</li>
+      </ol>
+
+      <div class="callout warn">
+        <div class="label">安全前提</div>
+        <p>共享 Agent 上线前，<strong>必须先把 Tool Guard 打开</strong>并给出一套默认策略（哪些工具自动、哪些要审批、哪些禁止）。否则「共享」只是把一个人的 UID 借给一群人用，策略与审计都是空的。</p>
+      </div>
+    </section>
+
+    <!-- ============ 05 ============ -->
+    <section id="design">
+      <p class="section-kicker">05 · 方案</p>
+      <h2>把「共享 Agent」定义成六个对象</h2>
+      <p class="section-dek">不先造一个大而全的 Agent 平台。先把六个对象定义清楚，让一个营销 Agent 能被创建、被分享、被使用、被审计。</p>
+
+      <h3>5.1 对象模型</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>对象</th><th>关键字段</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Principal</strong></td><td><code>id</code>, <code>kind</code> (human / agent), <code>owner_principal_id</code>, <code>os_uid</code>, <code>status</code></td><td>已有基础；Agent 必须有 owner，不能是孤儿。</td></tr>
+            <tr><td><strong>Agent</strong></td><td><code>id</code>, <code>principal_id</code>, <code>owner_id</code>, <code>name</code>, <code>profile</code>, <code>workspace_id</code>, <code>visibility</code></td><td>产品对象；一个 Agent 对应一个 Agent Principal 和一个独立工作区。</td></tr>
+            <tr><td><strong>Grant</strong></td><td><code>subject</code>, <code>agent_id</code>, <code>role</code>, <code>state</code>, <code>expires_at</code>, <code>created_by</code></td><td>谁能用这个 Agent、以什么角色、到什么时候。撤销立即生效。</td></tr>
+            <tr><td><strong>Session</strong></td><td><code>id</code>, <code>agent_id</code>, <code>initiated_by</code>, <code>grant_id</code>, <code>authority_mode</code>, <code>status</code></td><td>Agent 所有；发起人可见自己的会话，所有者可见元数据与审计。</td></tr>
+            <tr><td><strong>Task</strong></td><td><code>id</code>, <code>agent_id</code>, <code>session_id</code>, <code>state</code>, <code>assignee</code>, <code>artifacts</code>, <code>cost</code></td><td>Durable，跨会话；A2A 风格状态（submitted / working / input-required / completed / failed / canceled）。</td></tr>
+            <tr><td><strong>Request</strong></td><td><code>id</code>, <code>type</code>, <code>subject</code>, <code>scope</code>, <code>expires_at</code>, <code>state</code></td><td>审批 / 补充输入 / 访问申请 / 审阅；单次、可过期、可撤回。</td></tr>
+            <tr><td><strong>Artifact / File</strong></td><td><code>id</code>, <code>workspace_id</code>, <code>path</code>, <code>producer</code>, <code>sha256</code>, <code>visibility</code></td><td>工作区文件、会话临时文件、已发布产物三层；带 provenance。</td></tr>
+            <tr><td><strong>Usage / Audit</strong></td><td><code>task_id</code>, <code>turn_id</code>, <code>actor_chain</code>, <code>tokens</code>, <code>cost</code>, <code>policy</code></td><td>按任务 / turn / 主体归集；审计能还原「谁让谁做了什么」。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>5.2 角色与三种 authority mode</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>角色</th><th>能做什么</th><th>不能做什么</th></tr></thead>
+          <tbody>
+            <tr><td><strong>owner</strong></td><td>创建 / 停用 Agent；邀请与撤销 grant；看全部任务、用量与审计；审批高风险请求。</td><td>不能把 Agent 转成无主；不能绕过自己的组织策略。</td></tr>
+            <tr><td><strong>operator</strong></td><td>维护 Agent 配置、工具与连接；处理运维类请求。</td><td>不能把 Agent 分享给未授权的人；不能看他人会话正文。</td></tr>
+            <tr><td><strong>user</strong></td><td>发起会话 / 任务；看自己的会话与产物；提交申请。</td><td>不能改 Agent 配置；不能看他人会话；不能对外分享。</td></tr>
+            <tr><td><strong>viewer</strong></td><td>只读已发布产物与任务状态。</td><td>不能发起执行、不能读工作区。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>authority mode</th><th>含义</th><th>适用</th></tr></thead>
+          <tbody>
+            <tr><td><code>agent_own</code></td><td>以 Agent 自己的身份与工作区执行；发起人只提供意图。</td><td>Agent 的公共工作区、团队共享资料、Agent 自己的产物。</td></tr>
+            <tr><td><code>delegated_user</code></td><td>以发起人的权限执行；Agent 是「代理」，不继承发起人的全部权限，只继承本次任务所需。</td><td>同事让 Agent 处理自己的内容；默认模式。</td></tr>
+            <tr><td><code>resource_grant</code></td><td>以某个资源所有者的显式授权执行；用于跨主体资源。</td><td>Agent 要读另一个团队的知识库 / 表格。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><strong>默认策略：</strong>同事发起 → <code>delegated_user</code>；Agent 自己的资料与产物 → <code>agent_own</code>；跨主体资源 → 先申请，拿到 <code>resource_grant</code> 再执行。高风险动作（对外发送、写外部系统、删除、付费）一律走 Request，不靠「记住上次同意」。</p>
+
+      <h3>5.3 共享到底共享什么</h3>
+      <ul>
+        <li><strong>共享入口：</strong>所有者在 Agents 页把 Agent 分享给同事，选角色与有效期；同事的 Home 里出现这个 Agent，而不是拿到一个链接。</li>
+        <li><strong>共享能力：</strong>同事可以发起会话、创建任务、看自己的产物；Agent 的配置、密钥、其他同事的会话不可见。</li>
+        <li><strong>共享上下文：</strong>团队资料放在 Agent 工作区的 <code>shared/</code>；个人上下文放在会话 scratch；发布到 <code>artifacts/</code> 才算共享产物。</li>
+        <li><strong>不共享会话：</strong>会话正文默认只对发起人可见；所有者看元数据、任务、用量与审计，不看正文。需要团队复盘时，由发起人显式发布摘要或产物。</li>
+      </ul>
+
+      <div class="callout warn">
+        <div class="label">UID 隐私的硬边界</div>
+        <p>共享 Agent 的所有会话都跑在同一个 Agent UID 下。<strong>只要执行环境里有 <code>bash</code>，它就能读这个 UID 能读的所有文件，应用层的「会话隔离」拦不住。</strong>v1 必须二选一：<br>① <strong>团队可见工作区</strong>（推荐）：明确告诉用户「Agent 工作区对使用者可见」，会话正文仍只在产品层隔离；<br>② <strong>每会话独立 UID / 沙箱</strong>：成本高，2c4G 上不现实，留到多机后再做。<br>不要对用户承诺「会话在文件系统上互相不可见」。</p>
+      </div>
+
+      <h3>5.4 任务与申请：把「等待」变成产品对象</h3>
+      <div class="cards">
+        <div class="card">
+          <span class="k">Task</span>
+          <h4>任务不是一条消息</h4>
+          <p>任务有状态、有负责人、有产物、有成本，能跨会话存活。用户在 Tasks 里看到「进行中 / 需要我 / 已完成」，而不是在聊天里翻记录。</p>
+        </div>
+        <div class="card">
+          <span class="k">Request</span>
+          <h4>申请是一个收件箱</h4>
+          <p>审批、补充输入、访问申请、审阅都进 Requests；按「谁有权批」路由，单次、可过期。不要用弹窗打断每个人。</p>
+        </div>
+        <div class="card">
+          <span class="k">Approval</span>
+          <h4>只在高风险处停</h4>
+          <p>读、查、草稿默认自动；对外发送、写外部系统、删除、付费才停。停的时候给出「做什么、影响谁、多久有效」，按钮写后果。</p>
+        </div>
+        <div class="card">
+          <span class="k">Revocation</span>
+          <h4>撤销是即时的</h4>
+          <p>撤销 grant 后，下一次工具调用就失败；不要求用户重启会话。已发出的外部动作不能撤回，但必须记录。</p>
+        </div>
+      </div>
+
+      <h3>5.5 文件：三层，不做一个「服务器文件管理器」</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>层</th><th>位置</th><th>谁能看</th><th>生命周期</th></tr></thead>
+          <tbody>
+            <tr><td><strong>工作区</strong></td><td><code>principals/&lt;uid&gt;/workspace/</code></td><td>该 Principal；共享 Agent 按 grant 可见</td><td>持久，配额管理</td></tr>
+            <tr><td><strong>会话 scratch</strong></td><td>会话临时目录</td><td>发起人 + Agent</td><td>会话结束可清理</td></tr>
+            <tr><td><strong>已发布产物</strong></td><td><code>artifacts/</code> + PG 元数据</td><td>按产物 visibility / grant</td><td>持久，可审计、可分享</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>UI 只展示这三层，不展示「整台服务器」。用户看到的是「我的文件 / 这个 Agent 的文件 / 这次任务的产物」，不是 <code>/etc</code>。文件 API 做列表、预览、下载、上传、发布、删除；删除与对外分享走 Request 或明确确认。</p>
+
+      <h3>5.6 身份桥：GT 的 Agent 怎么变成 Moss 的 Principal</h3>
+      <ol>
+        <li>GT 发 <code>agent_key</code>，Moss 用它调 <code>POST /agent/token</code>（<code>principal_type=agent</code>，<code>aud=moss</code>），拿到短时 token。</li>
+        <li>Moss 校验 issuer / audience / scope，把 GT 的 agent <code>prn_</code> 映射到 Moss 的 Agent Principal（新表 <code>principal_identities</code>，provider=<code>grandtheory-agent</code>）。</li>
+        <li>第一次见到这个 Agent 时，要求一个 human owner 完成绑定；没有 owner 的 Agent 不能启用。</li>
+        <li>人类发起的任务，Moss 在内部签发「on-behalf-of」上下文：acting agent + initiator + grant + authority mode；不把人类 token 透传给 Agent。</li>
+        <li>每次工具调用前，用这个上下文做一次授权检查；撤销 grant 后立即失败。</li>
+      </ol>
+      <p><strong>不做什么：</strong>不让 Agent 拿人类的长期 token；不让 Agent 直接读写 GT 的数据库；不在 Moss 里再造一套人类登录。</p>
+
+      <h3>5.7 运行时：Agent Host 是「按需的第二类 Host」</h3>
+      <ul>
+        <li><strong>HostManager 扩展：</strong>除 human host 外，增加 agent host；两者同一套隔离（独立 UID、DSH_HOME、workspace、overlay），不同生命周期。</li>
+        <li><strong>按需启动：</strong>有任务才启动，空闲 N 分钟回收；保留会话状态的持久化，重启后恢复。</li>
+        <li><strong>并发限额：</strong>全局最大 active host、每 Agent 最大并发、每用户队列；2c4G 上先保守。</li>
+        <li><strong>注入上下文：</strong>Agent Host 启动时注入 <code>agent_id</code>、<code>grant_id</code>、<code>initiator</code>、<code>authority_mode</code>；不注入人类密钥。</li>
+        <li><strong>工具策略：</strong>Tool Guard 按 authority mode 与工具风险等级执行；审批转成 Moss Request，再回传 DSH。</li>
+      </ul>
+
+      <h3>5.8 前端：五个面，不是把 DSH 的聊天框换皮</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>面</th><th>回答的问题</th><th>关键交互</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Home / Agents</strong></td><td>我有哪些 Agent？谁共享给我？</td><td>我的 / 共享给我 / 我拥有的；创建、分享、停用。</td></tr>
+            <tr><td><strong>Conversation</strong></td><td>我现在和谁在做什么？</td><td>Agent 身份、authority mode、当前任务、产物侧栏。</td></tr>
+            <tr><td><strong>Tasks</strong></td><td>有哪些事在跑？哪些需要我？</td><td>状态、负责人、成本、产物；可中断 / 重试。</td></tr>
+            <tr><td><strong>Requests</strong></td><td>有什么等我批 / 等我补？</td><td>收件箱、按权限路由、单次授权、过期。</td></tr>
+            <tr><td><strong>Files</strong></td><td>我的文件、Agent 的文件、产物在哪？</td><td>三层视图、预览、下载、发布、分享。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>5.9 账本：没有成本归属，共享就会失控</h3>
+      <p>每次 turn / 工具调用记录：<code>agent_id</code>、<code>task_id</code>、<code>initiator</code>、<code>authority_mode</code>、token 用量、外部调用费用、策略命中。所有者能看到「这个 Agent 本周花了多少、谁用的、花在哪个任务」；这是分享配额与收费的基础，也是审计的底稿。</p>
+
+      <h3>5.10 v1 明确不做</h3>
+      <ul>
+        <li>不做 Agent 的「完全主权」：没有无主 Agent，没有 Agent 自己给自己授权。</li>
+        <li>不做链接分享：所有共享都经过 grant 与准入。</li>
+        <li>不做每会话独立 UID / 沙箱：先接受团队可见工作区，写清楚。</li>
+        <li>不做 Zanzibar / SPIFFE / Biscuit 全套：数据模型留好，实现从简。</li>
+        <li>不做小红书 / 淘宝写操作：外部接入先只读，凭证进保险库。</li>
+        <li>不做多 Agent 编制：一个 Agent 一个 Host，subagent 仍由 DSH 管。</li>
+      </ul>
+    </section>
+
+    <!-- ============ 06 ============ -->
+    <section id="roadmap">
+      <p class="section-kicker">06 · 路线</p>
+      <h2>五个阶段，每阶段都有可验收的出口</h2>
+      <p class="section-dek">P0 先把契约和闸门定下来；P1 只让 Agent 能作为自己跑起来；P2 才做共享试点；P3 再改前端；P4 才接渠道。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>阶段</th><th>做什么</th><th>出口标准</th><th>不做什么</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>P0 · 契约与闸门</strong><br><span class="mono">1–2 周</span></td>
+              <td>写 ADR：主体 / 授权 / 共享 / 任务 / 申请 / 文件；定 Product API 边界（Moss 自有，不代理 DSH Web）；打开 Tool Guard 并给默认策略；定 session 隐私口径。</td>
+              <td>ADR 通过；生产 Tool Guard 可观测；一个高风险工具能触发 Request。</td>
+              <td>不写共享 UI；不接 GT agent。</td>
+            </tr>
+            <tr>
+              <td><strong>P1 · Agent 主链路</strong><br><span class="mono">2–4 周</span></td>
+              <td>GT agent ↔ Moss Principal 桥；owner 创建 / 停用 Agent；Agent Host 按需启动；Agent 用 <code>agent_key</code> 换 token 跑通一个任务。</td>
+              <td>一个无人类会话的 Agent 能通过 API 完成一次任务；审计能看到 acting agent + owner；无 owner 不能启用。</td>
+              <td>不分享；不给同事入口；不做文件 UI。</td>
+            </tr>
+            <tr>
+              <td><strong>P2 · 共享 Agent 试点</strong><br><span class="mono">4–6 周</span></td>
+              <td>Grant / 角色 / 到期；同事入口；Agent-owned Session + initiated_by + authority mode；Tasks / Requests 最小闭环；文件三层；用量归集；一个内部工具。</td>
+              <td>1 个营销 Agent、2–3 位同事、1 个内部工具跑 2 周；撤销 grant 后下一次调用失败；所有者能看任务 / 用量 / 审计；同事看不到他人会话正文。</td>
+              <td>不接小红书 / 淘宝写；不做多 Agent；不做计费。</td>
+            </tr>
+            <tr>
+              <td><strong>P3 · 前端改版</strong><br><span class="mono">6–8 周</span></td>
+              <td>Home / Conversation / Tasks / Requests / Files 五面；人类与 Agent 共用；DSH Web UI 退出产品路径；移动端可用。</td>
+              <td>用户不再需要打开 DSH 原生 UI；所有主流程在产品层完成；可访问性与空状态通过审计。</td>
+              <td>不一次性迁移所有旧页面；保留回退开关。</td>
+            </tr>
+            <tr>
+              <td><strong>P4 · 渠道与规模</strong><br><span class="mono">后续</span></td>
+              <td>飞书消息 / 审批卡片；小红书 / 淘宝只读接入；多机与 Host 调度；配额 / 计费 / HA。</td>
+              <td>外部渠道的每个动作都有 grant、审计与成本；多机下 UID / 工作区仍隔离。</td>
+              <td>不在单机上硬塞常驻多 Agent。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout plain">
+        <div class="label">外部依赖</div>
+        <p>P2 需要 GT 的邀请 / 预授权能力（任务 #80）：同事在还没有 GT 账号时，应该能被邀请、被预授权，登录后自动落位，而不是先登录再申请。这个不做，共享试点的 onboarding 会卡在「你先去注册」。</p>
+      </div>
+    </section>
+
+    <!-- ============ 07 ============ -->
+    <section id="risks">
+      <p class="section-kicker">07 · 风险</p>
+      <h2>五个会真正咬人的风险</h2>
+      <p class="section-dek">架构图好看不代表能上线。下面这些是会在试点里直接暴露的问题，按严重度排。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>风险</th><th>为什么咬人</th><th>缓解</th></tr></thead>
+          <tbody>
+            <tr><td><strong>会话隐私 vs 共享 UID</strong></td><td>所有共享会话同一 UID，<code>bash</code> 能读工作区；应用层隔离是纸糊的。</td><td>v1 明确「团队可见工作区」；会话正文只在产品层隔离；不外承诺文件级隐私。多机后再评估 per-session sandbox。</td></tr>
+            <tr><td><strong>审批疲劳</strong></td><td>每个动作都弹窗，同事会学会无脑点同意；审批变成噪音。</td><td>默认自动的范围要宽；只在高风险处停；用收件箱与标准授权，不用模态弹窗；按钮写后果。</td></tr>
+            <tr><td><strong>成本失控</strong></td><td>共享 Agent 被多人使用，token 与外部调用涨得比预期快；没人认账。</td><td>P1 就记 usage；P2 给每 Agent / 每用户配额；所有者在 Home 看到本周消耗；超额降级而不是静默失败。</td></tr>
+            <tr><td><strong>外部凭据与 ToS</strong></td><td>小红书 / 淘宝没有个人官方 API；代操作有封号与合规风险。</td><td>只读优先；凭证进保险库，不进工作区；每个外部动作可审计、可停；不对用户承诺「官方支持」。</td></tr>
+            <tr><td><strong>DSH 契约漂移</strong></td><td>产品层依赖 DSH 的 session / tool 事件；DSH 升级可能改协议。</td><td>Product API 自己拥有 schema；DSH 适配层隔离；锁定版本；升级用契约测试，不直接跟 main。</td></tr>
+            <tr><td><strong>容量</strong></td><td>2c4G，每 Host 250–300MB；共享 Agent 常驻会挤掉人类 Host。</td><td>按需启动、空闲回收、最大 active、队列；试点期限制 1 个 Agent；多机是 P4 的前置。</td></tr>
+            <tr><td><strong>GT / Moss 主体不同步</strong></td><td>GT 停了人，Moss 还有 grant；或反过来。</td><td>以 GT 为权威；Moss 每次会话检查 GT 状态；提供对账任务；撤销走事件或短 TTL 轮询。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>需要所有者拍板的五件事</h3>
+      <ol class="decisions">
+        <li><b>共享 Agent 的会话隐私口径</b><span>团队可见工作区（推荐，v1 可落地）还是每会话独立 UID（成本高，留到多机）？</span></li>
+        <li><b>会话归属</b><span>Agent-owned + initiated_by（推荐，符合「Agent 是主体」）还是发起人-owned？前者更适合任务与审计，后者更符合直觉。</span></li>
+        <li><b>默认 authority mode</b><span>同事发起默认 <code>delegated_user</code>，Agent 自己的资料 <code>agent_own</code>；是否接受这个默认？</span></li>
+        <li><b>共享角色粒度</b><span>v1 只做 owner / user / viewer，还是一开始就加 operator？建议先三档，operator 留到运维需求出现。</span></li>
+        <li><b>成本归属</b><span>记到 Agent 所有者、发起人，还是两者分摊？这决定配额和收费模型。</span></li>
+      </ol>
+
+      <div class="callout">
+        <div class="label">如果只先做一件事</div>
+        <p>先把 <strong>Tool Guard 打开 + 写出 grant / session / request 三个对象的 ADR</strong>。这两件事不做，后面写多少 UI 都是在没有闸门的情况下加速。</p>
+      </div>
+    </section>
+
+    <!-- ============ 08 ============ -->
+    <section id="refs">
+      <p class="section-kicker">08 · 参考</p>
+      <h2>读过的材料</h2>
+      <p class="section-dek">外部链接只作为旁证；Moss 的结论以本仓的 ADR 与代码为准。</p>
+
+      <div class="refs">
+        <div>
+          <h4>身份与授权</h4>
+          <ol>
+            <li><a href="https://learn.microsoft.com/en-us/entra/agent-id/">Microsoft Entra Agent ID</a></li>
+            <li><a href="https://cloud.google.com/iam/docs/workload-identity-federation">Google Workload Identity Federation</a></li>
+            <li><a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html">AWS IAM Roles</a></li>
+            <li><a href="https://www.rfc-editor.org/rfc/rfc8693">RFC 8693 · OAuth 2.0 Token Exchange</a></li>
+            <li><a href="https://www.rfc-editor.org/rfc/rfc9396">RFC 9396 · Rich Authorization Requests</a></li>
+            <li><a href="https://research.google/pubs/pub48190/">Google Zanzibar</a></li>
+          </ol>
+          <h4>协议</h4>
+          <ol start="7">
+            <li><a href="https://modelcontextprotocol.io/specification/2025-06-18">Model Context Protocol</a></li>
+            <li><a href="https://a2a-protocol.org/latest/specification/">Agent2Agent Protocol</a></li>
+            <li><a href="http://www.fipa.org/specs/fipa00061/SC00061G.html">FIPA ACL</a></li>
+          </ol>
+        </div>
+        <div>
+          <h4>产品</h4>
+          <ol start="10">
+            <li><a href="https://www.anthropic.com/news/projects">Claude Projects</a></li>
+            <li><a href="https://learn.microsoft.com/en-us/microsoft-copilot-studio/">Microsoft Copilot Studio</a></li>
+            <li><a href="https://www.salesforce.com/agentforce/">Salesforce Agentforce</a></li>
+            <li><a href="https://openai.com/index/introducing-chatgpt-agent/">OpenAI ChatGPT Agent</a></li>
+            <li><a href="https://www.notion.com/help/collaborate-with-people">Notion Workspace</a></li>
+            <li><a href="https://docs.devin.ai/">Devin Docs</a> · <a href="https://docs.cursor.com/">Cursor Docs</a></li>
+          </ol>
+          <h4>学术与治理</h4>
+          <ol start="16">
+            <li><a href="https://arxiv.org/abs/2308.08155">AutoGen</a></li>
+            <li><a href="https://arxiv.org/abs/2304.03442">Generative Agents</a></li>
+            <li><a href="https://www.nist.gov/itl/ai-risk-management-framework">NIST AI RMF</a></li>
+            <li><a href="https://owasp.org/www-project-top-10-for-large-language-model-applications/">OWASP Top 10 for LLM Applications</a></li>
+          </ol>
+        </div>
+      </div>
+
+      <h4 style="font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:26px 0 8px;">本仓材料</h4>
+      <ul>
+        <li><code>docs/architecture/overview.md</code>、<code>code-map.md</code>、<code>system-diagram.html</code></li>
+        <li><code>docs/decisions/0001-security-boundary.md</code>、<code>0012-principal-profile-overlay-and-home.md</code></li>
+        <li><code>docs/versions/v12/</code>（生产交付）、<code>docs/versions/v11/</code>（staging 流水线）</li>
+        <li>DSH 0.2.3-alpha.3 的 Web Host、SDK、plugin 面与 <code>tool-catalog.json</code></li>
+        <li>任务 #80：GT 邀请 / 预授权 + 访问申请页</li>
+      </ul>
+    </section>
+
+  </main>
+</div>
+
+<footer>
+  <span>Moss · 产品架构调研 · 2026-12-06</span>
+  <span>调研稿，非实现承诺。结论以 ADR 为准。</span>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.getElementById('theme-toggle');
+    var stored = null;
+    try { stored = localStorage.getItem('moss-research-theme'); } catch (e) {}
+    if (stored === 'dark' || stored === 'light') root.setAttribute('data-theme', stored);
+    function label() {
+      var isDark = root.getAttribute('data-theme') === 'dark' ||
+        (!root.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      btn.textContent = isDark ? 'LIGHT' : 'DARK';
+      btn.setAttribute('aria-label', isDark ? '切换到浅色主题' : '切换到深色主题');
+    }
+    btn.addEventListener('click', function () {
+      var isDark = root.getAttribute('data-theme') === 'dark' ||
+        (!root.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      var next = isDark ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem('moss-research-theme', next); } catch (e) {}
+      label();
+    });
+    label();
+  })();
+</script>
+</body>
+</html>
