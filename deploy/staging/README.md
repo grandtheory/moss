@@ -67,8 +67,11 @@ JSON
 gh run list --workflow staging-build.yml --branch staging
 
 # 部署 staging 顶端（默认实例名是 SHA 前 7 位）
-gh workflow run staging-deploy.yml --ref staging \
-  -f action=deploy -f instance=$(git rev-parse --short=7 staging)
+# 默认部署到固定 preview 实例（域名与 OIDC 回调不随 SHA 变化）
+gh workflow run staging-deploy.yml --ref staging -f action=deploy
+
+# 需要并行预览时显式指定 slug
+gh workflow run staging-deploy.yml --ref staging -f action=deploy -f instance=<slug>
 
 # 回滚：指定一个已有 Build 的旧 SHA
 gh workflow run staging-deploy.yml --ref staging -f action=deploy -f sha=<40hex>
@@ -81,6 +84,8 @@ gh workflow run staging-deploy.yml --ref staging -f action=cleanup -f cleanup_da
 ```
 
 实例 URL：`https://moss-<id>.staging.grandtheory.cn`；只有 `STAGING_HTTPS_PORT` 不是 443 时才带 `:<port>`（例如 `:8443`）。每个实例有独立 tenant（默认 `t_staging_<id>`），会话与审计不会互相复用。
+
+不传 `instance` 时固定用 `preview`，即 `https://moss-preview.staging.grandtheory.cn`。同一实例重部署会替换旧 generation，但域名、端口分配与 OIDC redirect 保持不变；Grand Theory 的 `moss-web` client 只需要登记 `https://moss-preview.staging.grandtheory.cn/login/oauth2/code/grandtheory` 一次。需要并存多个候选时再显式传不同的 `instance`。
 
 ## 更新主机脚本
 
