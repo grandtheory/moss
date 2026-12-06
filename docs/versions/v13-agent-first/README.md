@@ -65,8 +65,10 @@ v13 不创建 Principal、不写代码、不共享、不接外部客户、不触
 | [`prd.md`](prd.md) | 范围、验收 A1–A8 | 已接受 |
 | [`technical-design.md`](technical-design.md) | 契约地图、不变量、v14 映射 | 已接受 |
 | [`test-plan.md`](test-plan.md) | 文档检查 + C1–C10 契约用例 | 已接受；C1–C10 未执行 |
+| [`product-architecture.html`](product-architecture.html) | 主会话 / 工作项 / 会话的产品模型、业界与学界调研 | 调研稿；v14 输入 |
+| [`capability-map.md`](capability-map.md) | 现有能力盘点、目标映射、冲突点与嫁接路径 | v14 输入 |
 | [`data-model.html`](data-model.html) | Definition / Instance / Session / Case + 契约 | 讨论稿 |
-| [`architecture-status.html`](architecture-status.html) | 现状 / v14 目标 / 差距 / 路线 | 规划稿 |
+| [`architecture-status.html`](architecture-status.html) | 现状 / v14 目标 / 差距 / 路线 | 规划稿；保留早期 Task 分层图 |
 | [`research.html`](research.html) | 现状/目标架构与调研 | 调研输入 |
 
 ## 发布交接
