@@ -170,6 +170,31 @@ public final class JdbcSessionStore implements SessionStore {
     }
 
     @Override
+    public List<Session> listEntry(String tenantId, String principalId) {
+        return connections.with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    SELECT
+                    """ + COLUMNS + """
+                    FROM sessions
+                    WHERE tenant_id = ? AND principal_id = ?
+                      AND role = 'WORKER' AND task_id IS NULL
+                      AND parent_session_id IS NULL AND status <> 'ENDED'
+                    ORDER BY last_active_at DESC, session_id
+                    """)) {
+                statement.setString(1, tenantId);
+                statement.setString(2, principalId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    List<Session> result = new ArrayList<>();
+                    while (rows.next()) {
+                        result.add(map(rows));
+                    }
+                    return result;
+                }
+            }
+        });
+    }
+
+    @Override
     public void adoptRoot(Session session) {
         adoptWithRole(session);
     }

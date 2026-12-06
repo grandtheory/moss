@@ -378,15 +378,22 @@ public final class MossAssembly implements AutoCloseable {
     }
 
     /**
-     * 本地 UAT / 运维显式授权：给固定 Principal 一个角色和一组只读工具。
+     * 本地 UAT / 运维显式授权：给固定 Principal 一个角色和一组工具。
      * 生产权限管理走独立单元，不通过 Web 启动参数长期授权。
+     *
+     * <p>每个工具按目录声明的风险授予：工作台写工具是 INTERNAL，只读工具是 READ。
+     * 一律授 READ 会让 Tool Guard 开启时把这些工具全部拒绝。
      */
     public void grantWebTools(String tenantId, String principalId, List<String> tools) {
         toolPermissions.grantRole(tenantId, principalId, "web-uat");
+        StaticToolCatalog catalog = StaticToolCatalog.baseline();
         for (String tool : tools) {
             String name = tool.trim();
             if (!name.isEmpty()) {
-                toolPermissions.grantTool(tenantId, principalId, name, ToolRisk.READ);
+                ToolRisk risk = catalog.find(name)
+                        .map(io.github.grandtheory.moss.application.toolguard.ToolDefinition::risk)
+                        .orElse(ToolRisk.READ);
+                toolPermissions.grantTool(tenantId, principalId, name, risk);
             }
         }
     }

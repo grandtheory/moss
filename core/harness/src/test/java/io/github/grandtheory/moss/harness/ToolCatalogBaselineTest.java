@@ -27,7 +27,8 @@ class ToolCatalogBaselineTest {
     /** 真实模型请求 `request/header` 中出现过的工具（web_search 随 provider 变化）。 */
     /** v14 的 Moss 工作台工具；不属于 DSH 工具面，但必须出现在目录里。 */
     private static final List<String> MOSS_TOOLS = List.of(
-            "task_create", "task_update", "task_spawn");
+            "task_create", "task_update", "task_spawn", "task_list", "task_get",
+            "result_get", "result_submit", "attention_list", "attention_ask");
 
     private static final List<String> MODEL_VISIBLE = List.of(
             "ask_user_question", "bash", "create_goal", "edit", "get_goal", "glob",
@@ -41,7 +42,7 @@ class ToolCatalogBaselineTest {
     void baselineCoversRegisteredAndModelVisibleTools() {
         StaticToolCatalog catalog = StaticToolCatalog.baseline();
 
-        assertThat(catalog.definitions()).hasSize(44);
+        assertThat(catalog.definitions()).hasSize(50);
         assertThat(catalog.definitions())
                 .extracting(ToolDefinition::tool)
                 .containsExactlyInAnyOrderElementsOf(

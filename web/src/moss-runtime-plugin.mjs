@@ -89,7 +89,6 @@ export const workbenchDescriptors = Object.freeze([
   method('getTask', 'GetTaskRequest'),
   method('createTask', 'CreateTaskRequest'),
   method('updateTask', 'UpdateTaskRequest'),
-  method('linkTaskSession', 'LinkTaskSessionRequest'),
   method('resolveAttention', 'ResolveAttentionRequest'),
   method('getResultPack', 'GetResultPackRequest'),
 ])
@@ -125,10 +124,25 @@ async function controlRequest(methodName, path, body) {
 function createWorkbenchService(ctx) {
   const service = {
     async getWorkbench() {
-      const [list, attention, main] = await Promise.all([
-        controlRequest('GET', '/moss/web/tasks'),
-        controlRequest('GET', '/moss/web/attention'),
-        controlRequest('GET', '/moss/web/session/main'),
+      // 每类数据单独标记失败：调用方据此显示对应区域的重试，而不是互相连坐。
+      const errors = {}
+      const [list, attention, main, entry] = await Promise.all([
+        controlRequest('GET', '/moss/web/tasks').catch(() => {
+          errors.tasks = true
+          return { tasks: [] }
+        }),
+        controlRequest('GET', '/moss/web/attention').catch(() => {
+          errors.attention = true
+          return { attention: [] }
+        }),
+        controlRequest('GET', '/moss/web/session/main').catch(() => {
+          errors.main = true
+          return {}
+        }),
+        controlRequest('GET', '/moss/web/session/entry').catch(() => {
+          errors.entry = true
+          return { sessions: [] }
+        }),
       ])
       const tasks = await Promise.all((list.tasks ?? []).map(async task => {
         try {
@@ -136,14 +150,16 @@ function createWorkbenchService(ctx) {
             'GET', `/moss/web/tasks/${encodeURIComponent(String(task.taskId))}`)
           return { ...task, sessions: detail.sessions ?? [], results: detail.results ?? [] }
         } catch {
-          // 单个任务详情失败不应让整个左栏空白；列表行仍然可见。
-          return { ...task, sessions: [], results: [] }
+          // 详情失败不能伪装成“没有会话”：标记出来，由项目详情显示错误与重试。
+          return { ...task, sessions: [], results: [], detailError: true }
         }
       }))
       return {
         mainSessionId: main.sessionId ?? null,
         tasks,
+        inbox: entry.sessions ?? [],
         attention: attention.attention ?? [],
+        errors,
       }
     },
     async getTask(request) {
@@ -167,12 +183,6 @@ function createWorkbenchService(ctx) {
         }
       }
       return task
-    },
-    async linkTaskSession(request) {
-      return controlRequest('POST', '/moss/web/task/session', {
-        taskId: request.taskId,
-        sessionId: request.sessionId,
-      })
     },
     async createTask(request) {
       return controlRequest('POST', '/moss/web/tasks', {
@@ -223,6 +233,17 @@ function assistantText(message) {
     .join('\n')
     .trim()
   return text === '' ? undefined : text
+}
+
+/**
+ * Control 的 SessionEvent 只接受 [A-Za-z0-9_.@-]；DSH 的 event.id（若有）或
+ * `session:seq` 都含 `:`，必须规范化后再上报，否则整轮事件被 400 拒绝。
+ */
+function eventIdFor(session, event) {
+  const suffix = event.seq ?? `${event.type}_${Date.now()}`
+  const raw = String(event.id ?? `${session.id}_${suffix}`)
+  const safe = raw.replace(/[^A-Za-z0-9_.@-]/g, '_')
+  return safe === '' ? `evt_${Date.now()}` : safe
 }
 
 /** P1 binds the Principal workspace; v14 adds the Remote registry. */
@@ -383,7 +404,7 @@ export function apply(ctx) {
     const body = {
       sessionId: session.id,
       type: isEnd ? 'TURN_ENDED' : 'TURN_STARTED',
-      eventId: event.id ?? `${session.id}:${event.seq ?? `${event.type}:${Date.now()}`}`,
+      eventId: eventIdFor(session, event),
       payload,
     }
     if (typeof event.time === 'number') body.occurredAt = new Date(event.time).toISOString()

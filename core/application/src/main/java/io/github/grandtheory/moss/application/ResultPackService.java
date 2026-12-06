@@ -32,13 +32,18 @@ public final class ResultPackService {
                 || !task.taskId().equals(session.taskId())) {
             throw new IllegalArgumentException("ResultPack 的 Task/Session 不属于该 Principal");
         }
+        ResultPack existing = packs.findBySession(session.sessionId()).orElse(null);
         return packs.save(new ResultPack(
                 ids.next("rp_"), principal.tenantId(), principal.principalId(),
                 task.taskId(), session.sessionId(), summary,
-                artifactsJson == null ? "[]" : artifactsJson,
-                evidenceJson == null ? "[]" : evidenceJson,
-                openQuestionsJson == null ? "[]" : openQuestionsJson,
-                nextStepsJson == null ? "[]" : nextStepsJson,
+                artifactsJson != null ? artifactsJson
+                        : existing != null ? existing.artifacts() : "[]",
+                evidenceJson != null ? evidenceJson
+                        : existing != null ? existing.evidence() : "[]",
+                openQuestionsJson != null ? openQuestionsJson
+                        : existing != null ? existing.openQuestions() : "[]",
+                nextStepsJson != null ? nextStepsJson
+                        : existing != null ? existing.nextSteps() : "[]",
                 clock.now()));
     }
 

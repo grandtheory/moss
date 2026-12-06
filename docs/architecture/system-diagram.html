@@ -169,7 +169,7 @@
   <header class="hero">
     <p class="eyebrow">Moss on DSH · Architecture Baseline</p>
     <h1>Moss 架构底座</h1>
-    <p class="lede">基于 DSH 的多租户 Agent 框架。这是架构基线图，包含规划项与旧原型组件；v3 已落地 PostgreSQL 的身份、归属与会话绑定，v4 已落地每 Principal UID 的文件隔离（Linux/required），v5 已落地 Agent 配置与 Session 模型选择，v6 已落地进程内宿主与生命周期（MossAssembly / MossServer / TurnGateway / moss serve）；C2a 已落地 Tool Guard 内核（平台授权、跨边界审批的策略与状态机、turn 绑定、工具审计；`ApprovalPort` 仍是 NOOP），v7 已落地 DSH 执行插件与 41 工具目录（一期只做平台 allow/deny，would-be ASK 直接 deny，不创建 pending）；审批通道/UI、持久化账本与管理面仍未落地（见仓库 README 的 Status）。</p>
+    <p class="lede">基于 DSH 的多租户 Agent 框架。这是架构基线图，包含规划项与旧原型组件；v3 已落地 PostgreSQL 的身份、归属与会话绑定，v4 已落地每 Principal UID 的文件隔离（Linux/required），v5 已落地 Agent 配置与 Session 模型选择，v6 已落地进程内宿主与生命周期（MossAssembly / MossServer / TurnGateway / moss serve）；C2a 已落地 Tool Guard 内核（平台授权、跨边界审批的策略与状态机、turn 绑定、工具审计；`ApprovalPort` 仍是 NOOP），v7 已落地 DSH 执行插件与当时的 41 个 DSH 工具目录（v14 后共 50 项，含 9 个 Moss 工作台工具；一期只做平台 allow/deny，would-be ASK 直接 deny，不创建 pending）；跨 Principal/外部审批 UI、跨入口统一 Turn 账本与管理面仍未落地（v14 的 DSH 原生审批与 `session_events` 已可用；见仓库 README 的 Status）。</p>
     <div class="chain" aria-label="归属链路">
       <span>Tenant</span><i>→</i><span>Principal</span><i>→</i><span>Workspace</span><i>→</i><span>Agent</span><i>→</i><span>Session</span><i>→</i><span class="end">Runtime</span>
     </div>

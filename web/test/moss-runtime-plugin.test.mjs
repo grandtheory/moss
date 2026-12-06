@@ -17,7 +17,7 @@ afterEach(async () => {
 
 function fakeControl() {
   const requests = []
-  const state = { fail: false, allow: true }
+  const state = { fail: false, allow: true, tasks: [], failPaths: new Set() }
   const server = createServer((request, response) => {
     let body = ''
     request.setEncoding('utf8')
@@ -29,7 +29,7 @@ function fakeControl() {
         authorization: request.headers.authorization,
         body: body === '' ? undefined : JSON.parse(body),
       })
-      if (state.fail) {
+      if (state.fail || state.failPaths.has(request.url)) {
         response.writeHead(500, { 'Content-Type': 'application/json' })
         response.end('{"error":"E_INTERNAL"}')
         return
@@ -39,6 +39,8 @@ function fakeControl() {
         response.end(JSON.stringify(state.allow
           ? { allow: true, turnId: 't_1' }
           : { allow: false, reason: 'E_SESSION_ENDED' }))
+      } else if (request.method === 'GET' && request.url === '/moss/web/tasks') {
+        response.end(JSON.stringify({ tasks: state.tasks }))
       } else if (request.url === '/moss/web/tasks/t_1') {
         response.end(JSON.stringify({
           taskId: 't_1', title: '竞品分析', relativePath: 'tasks/t_1',
@@ -265,7 +267,7 @@ test('reports turn events for root and worker, but only audits the root turn', a
   assert.deepEqual(workerEnd.body, {
     sessionId: 'session-child',
     type: 'TURN_ENDED',
-    eventId: 'session-child:3',
+    eventId: 'session-child_3',
     occurredAt: '2026-12-07T00:00:00.000Z',
     payload: {
       turn: 1,
@@ -292,7 +294,7 @@ test('registers the mossWorkbench Remote namespace', async () => {
   assert.deepEqual(
     contributions[0].invocations.map(invocation => invocation.method).sort(),
     ['createTask', 'getResultPack', 'getTask', 'getWorkbench',
-      'linkTaskSession', 'resolveAttention', 'updateTask'])
+      'resolveAttention', 'updateTask'])
   assert.ok(contributions[0].invocations.every(invocation =>
     invocation.service === 'mossWorkbench'
     && invocation.namespace === 'mossWorkbench'
@@ -304,29 +306,36 @@ test('registers the mossWorkbench Remote namespace', async () => {
   assert.equal(service.typertRemote.namespace, 'mossWorkbench')
 
   const workbench = await service.getWorkbench()
-  assert.deepEqual(workbench, { mainSessionId: null, tasks: [], attention: [] })
+  assert.deepEqual(workbench,
+    { mainSessionId: null, tasks: [], inbox: [], attention: [], errors: {} })
   assert.deepEqual(
-    control.requests.slice(-3).map(request => request.path).sort(),
-    ['/moss/web/attention', '/moss/web/session/main', '/moss/web/tasks'])
+    control.requests.slice(-4).map(request => request.path).sort(),
+    ['/moss/web/attention', '/moss/web/session/entry', '/moss/web/session/main',
+      '/moss/web/tasks'])
 })
 
-test('resolves a task cwd and links a user-created session', async () => {
-  process.env.MOSS_WORKSPACE_PATH = '/workspace'
+test('reports per-section errors and marks detail failures', async () => {
   const { control, services } = await configured()
+  control.state.tasks = [{ taskId: 't_1', title: '竞品分析' }]
+  control.state.failPaths = new Set([
+    '/moss/web/attention', '/moss/web/session/entry', '/moss/web/tasks/t_1',
+  ])
+
+  const workbench = await services.mossWorkbench.getWorkbench()
+  assert.equal(workbench.errors.attention, true)
+  assert.equal(workbench.errors.entry, true)
+  assert.equal(workbench.tasks.length, 1)
+  assert.equal(workbench.tasks[0].detailError, true)
+  assert.deepEqual(workbench.tasks[0].sessions, [])
+})
+
+test('resolves a task cwd', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/workspace'
+  const { services } = await configured()
 
   const task = await services.mossWorkbench.getTask({ taskId: 't_1' })
   assert.equal(task.cwd, '/workspace/tasks/t_1')
   assert.equal(task.workspaceId, 'w_/workspace/tasks/t_1')
-
-  await services.mossWorkbench.linkTaskSession({ taskId: 't_1', sessionId: 's_9' })
-  assert.deepEqual(
-    control.requests.find(request => request.path === '/moss/web/task/session'),
-    {
-      path: '/moss/web/task/session',
-      method: 'POST',
-      authorization: 'Bearer service-token',
-      body: { taskId: 't_1', sessionId: 's_9' },
-    })
 })
 
 test('fails closed when Control is not configured', async () => {

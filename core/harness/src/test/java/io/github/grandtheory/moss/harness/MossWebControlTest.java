@@ -60,6 +60,7 @@ class MossWebControlTest {
     private MossAssembly assembly;
     private MossWebControl control;
     private Path guardedWorkspace;
+    private Path workbenchWorkspace;
     private final HttpClient http = HttpClient.newHttpClient();
 
     @AfterEach
@@ -259,6 +260,13 @@ class MossWebControlTest {
         assertThat(allowed.body()).contains("\"decision\":\"allow\"");
         String authorizationId = field(allowed.body(), "authorizationId");
 
+        // 工作台写工具是 INTERNAL：授权必须按目录风险给，而不是一律 READ。
+        HttpResponse<String> writeTool = post("/moss/web/tool/authorize",
+                "{\"sessionId\":\"session-guard-1\",\"toolCallId\":\"call-1b\","
+                        + "\"tool\":\"task_create\",\"argsDigest\":\"sha256:test\"}");
+        assertThat(writeTool.statusCode()).isEqualTo(200);
+        assertThat(writeTool.body()).contains("\"decision\":\"allow\"");
+
         HttpResponse<String> dispatched = post("/moss/web/tool/dispatched",
                 "{\"sessionId\":\"session-guard-1\",\"authorizationId\":\"" + authorizationId
                         + "\",\"toolCallId\":\"call-1\"}");
@@ -406,18 +414,12 @@ class MossWebControlTest {
         assertThat(resolved.statusCode()).isEqualTo(200);
         assertThat(resolved.body()).contains("\"state\":\"RESOLVED\"");
 
-        // 用户在任务行点“新建会话”：Host 的 DSH 会话尚未上报时也应能直接挂到任务。
-        HttpResponse<String> linked = post("/moss/web/task/session",
-                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_user_session\"}");
-        assertThat(linked.statusCode()).isEqualTo(200);
-        assertThat(linked.body()).contains("\"taskId\":\"" + taskId + "\"");
-        assertThat(get("/moss/web/tasks/" + taskId).body()).contains("s_user_session");
-
         HttpResponse<String> reserved = post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_workbench\","
                         + "\"parentSessionId\":\"s_main_workbench\",\"label\":\"定价收集\"}");
         assertThat(reserved.statusCode()).isEqualTo(200);
         assertThat(reserved.body()).contains("\"role\":\"WORKER\"");
+        assertThat(get("/moss/web/tasks/" + taskId).body()).contains("\"status\":\"ACTIVE\"");
 
         HttpResponse<String> withWorker = get("/moss/web/tasks/" + taskId);
         assertThat(withWorker.body()).contains("s_worker_workbench").contains("定价收集");
@@ -444,15 +446,133 @@ class MossWebControlTest {
         assertThat(review.body()).contains("\"kind\":\"REVIEW\"")
                 .contains("等待验收").contains("review:s_worker_workbench:1");
 
+        // 中断/超限/阻塞不是完成：不覆盖 ResultPack，开 BLOCKED。
         assertThat(post("/moss/web/events",
                 "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
-                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"error\"}}}")
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"max-tokens\"},"
+                        + "\"lastAssistantMessage\":\"被截断的半句\"}}")
                 .statusCode()).isEqualTo(200);
         HttpResponse<String> blocked = get("/moss/web/attention");
         assertThat(blocked.body()).contains("\"kind\":\"REVIEW\"")
                 .contains("review:s_worker_workbench:1")
                 .contains("\"kind\":\"BLOCKED\"")
-                .contains("会话异常结束").contains("blocked:s_worker_workbench");
+                .contains("会话超出输出上限").contains("blocked:s_worker_workbench:2");
+        HttpResponse<String> stillResult = get("/moss/web/results/s_worker_workbench");
+        assertThat(stillResult.body()).contains("三家定价对比完成")
+                .doesNotContain("被截断的半句");
+
+        // 完成但没有最终文本也不能静默：开 BLOCKED，不写 ResultPack。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":3,\"reason\":{\"kind\":\"completed\"}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/attention").body())
+                .contains("会话完成但没有最终文本")
+                .contains("blocked:s_worker_workbench:3");
+
+    }
+
+    @Test
+    void workbenchScopesWritesToMainSessionAndCoversEntryResultsAndStatus() throws Exception {
+        startWorkbench();
+
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_scope\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_entry_scope\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/session/entry").body()).contains("s_entry_scope");
+
+        // entry Worker 不是 MainSession：写工具与 APPROVAL 都被拒。
+        assertThat(post("/moss/web/tasks",
+                "{\"title\":\"x\",\"actorSessionId\":\"s_entry_scope\"}").statusCode()).isEqualTo(403);
+        HttpResponse<String> created = post("/moss/web/tasks",
+                "{\"title\":\"竞品分析\",\"goal\":\"对比 5 家\",\"actorSessionId\":\"s_main_scope\"}");
+        assertThat(created.statusCode()).isEqualTo(201);
+        String taskId = field(created.body(), "taskId");
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"goal\":\"\",\"actorSessionId\":\"s_entry_scope\"}").statusCode()).isEqualTo(403);
+        assertThat(patch("/moss/web/tasks/" + taskId, "{\"status\":\"DONE\"}").statusCode())
+                .isEqualTo(409);
+        // 显式空串清空目标；空 PATCH 不再写 TASK_UPDATED。
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"goal\":\"\",\"actorSessionId\":\"s_main_scope\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/tasks/" + taskId).body()).doesNotContain("对比 5 家");
+
+        assertThat(post("/moss/web/attention",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_entry_scope\","
+                        + "\"kind\":\"APPROVAL\",\"title\":\"批\"}").statusCode()).isEqualTo(403);
+
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_scope\","
+                        + "\"parentSessionId\":\"s_main_scope\",\"label\":\"定价\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/tasks/" + taskId).body()).contains("\"status\":\"ACTIVE\"");
+
+        // BLOCKED 把 ACTIVE 的项目置 WAITING。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_scope\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"max-tokens\"}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/tasks/" + taskId).body()).contains("\"status\":\"WAITING\"");
+
+        // Worker 主动提交的结构化产物在没有可扫描文件时不被自动派生清空。
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_scope\","
+                        + "\"summary\":\"手工提交\",\"artifacts\":[\"submitted.md\"]}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_scope\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"完成\"}}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/results/s_worker_scope").body())
+                .contains("submitted.md").contains("完成");
+
+        // files/ 有可扫描产物时以扫描结果为准。
+        Path files = workbenchWorkspace.resolve("tasks").resolve(taskId).resolve("files");
+        java.nio.file.Files.createDirectories(files);
+        java.nio.file.Files.writeString(files.resolve("report.md"), "x");
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_scope\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":3,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"完成\"}}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/results/s_worker_scope").body())
+                .contains("report.md").doesNotContain("submitted.md");
+
+        // 留一条 OPEN APPROVAL：它不应阻塞 REVIEW 收口，且 DONE 时自动 CANCELLED。
+        assertThat(post("/moss/web/attention",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_main_scope\","
+                        + "\"kind\":\"APPROVAL\",\"title\":\"待批\"}")
+                .statusCode()).isEqualTo(201);
+
+        // 处理掉其他 OPEN 项后，最后一条 REVIEW 解决把项目置 DONE。
+        String attention = get("/moss/web/attention").body();
+        assertThat(post("/moss/web/attention/" + attentionIdOf(attention, "BLOCKED") + "/resolve",
+                "{\"state\":\"RESOLVED\"}").statusCode()).isEqualTo(200);
+        for (int i = 0; i < 2; i++) {
+            String open = get("/moss/web/attention").body();
+            assertThat(open).contains("\"kind\":\"REVIEW\"");
+            assertThat(post("/moss/web/attention/" + attentionIdOf(open, "REVIEW") + "/resolve",
+                    "{\"state\":\"RESOLVED\"}").statusCode()).isEqualTo(200);
+        }
+        assertThat(get("/moss/web/tasks/" + taskId).body()).contains("\"status\":\"DONE\"");
+        assertThat(get("/moss/web/attention").body()).doesNotContain("待批");
+
+        // 已 DONE 的项目不能再预留 Worker。
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_late_worker\","
+                        + "\"parentSessionId\":\"s_main_scope\",\"label\":\"迟到\"}")
+                .statusCode()).isEqualTo(409);
+    }
+
+    /** 从 attention 列表 JSON 里取指定 kind 的 attentionId。 */
+    private static String attentionIdOf(String json, String kind) {
+        int kindAt = json.indexOf("\"kind\":\"" + kind + "\"");
+        assertThat(kindAt).isGreaterThanOrEqualTo(0);
+        String marker = "\"attentionId\":\"";
+        int start = json.lastIndexOf(marker, kindAt);
+        assertThat(start).isGreaterThanOrEqualTo(0);
+        int from = start + marker.length();
+        return json.substring(from, json.indexOf('"', from));
     }
 
     private void startWorkbench() throws IOException {
@@ -462,6 +582,10 @@ class MossWebControlTest {
                 TOKEN, null, null, assembly.webTurns(), assembly.taskService(),
                 assembly.attentionService(), assembly.resultPackService(),
                 assembly.workbenchEventService(), assembly.sessionService());
+        PrincipalContext identity = assembly.server().resolve(
+                "t_default", "cli", "owner", "Owner");
+        workbenchWorkspace = assembly.provisionWorkspace(identity).workspaceRoot();
+        control.bind(identity, workbenchWorkspace);
         control.start();
     }
 
@@ -478,7 +602,8 @@ class MossWebControlTest {
         PrincipalContext identity = assembly.server().resolve(
                 "t_default", "cli", "owner", "Owner");
         guardedWorkspace = assembly.provisionWorkspace(identity).workspaceRoot();
-        assembly.grantWebTools("t_default", identity.principal().principalId(), List.of("read"));
+        assembly.grantWebTools("t_default", identity.principal().principalId(),
+                List.of("read", "task_create"));
         control = new MossWebControl(assembly.server(), "t_default", "cli", "owner", "Owner",
                 TOKEN, assembly.toolGuardService(), assembly.turnLedger(), assembly.webTurns());
         control.bind(identity, guardedWorkspace);

@@ -248,12 +248,15 @@
 </style>
 </head>
 <body>
+<div role="note" style="margin:0 0 24px;padding:12px 20px;background:#fff3d8;color:#5a3d00;border:1px solid #e3b45f;border-radius:10px;font:14px/1.5 -apple-system,'PingFang SC',system-ui,sans-serif;">
+  历史可读版：本页是 v14 界面的早期快照，可能与当前实现不一致；以 <a href="interface.md" style="color:inherit;text-decoration:underline;">interface.md</a> 为准。本原型仍展示以下旧说法（勿照做）：待处理只有「标题 + 动作」、项目详情无编辑/刷新与「已归档」subtitle、「不做状态文字」无归档 subtitle 例外、「不做按状态自动排序」与橙色待处理置顶的现行规则冲突、单列表无收件箱/排序、无详情失败错误态。
+</div>
 <main class="page">
   <p class="eyebrow">v14 · 第 2 关界面</p>
   <h1>DSH 原界面，左栏按项目归类</h1>
   <p class="lede">
     保留 DSH 的聊天、会话、子智能体、会话面板、原生审批；把左栏「工作区」改成项目树。
-    <strong>主会话固定在最上面</strong>，项目组下面只挂会话；新建会话和文件收在项目标题行的 hover 图标里。
+    <strong>主会话固定在最上面</strong>，项目组下面只挂会话；派活和项目详情收在项目标题行的 hover 图标里。
   </p>
   <span class="pill">界面基座：DSH Web · 只改左栏</span>
 
@@ -290,7 +293,7 @@
         <li><b>工作区</b>变<b>项目树</b>，默认只展开当前项目；状态更新展开父项目</li>
         <li>项目组下面<b>只放会话</b>；只在未聚焦会话右侧挂 6px 状态点</li>
         <li>「项目」分组标题 `+` 新建项目</li>
-        <li>新建会话 / 文件收在项目行 hover</li>
+        <li>派活 / 项目详情收在项目行 hover</li>
         <li><b>待处理</b>是独立页，只留标题+动作；橙色置顶</li>
       </ul>
     </article>
@@ -322,7 +325,7 @@
   </div>
 
   <div class="note">
-    <strong>验收面：</strong>打开 DSH 原界面，左栏能看到主会话和项目树；项目行 hover 能新建会话/打开文件；项目组下进入会话；「待处理」能处理审批/验收。
+    <strong>验收面：</strong>打开 DSH 原界面，左栏能看到主会话和项目树；项目行 hover 能打开主会话/项目详情；项目组下进入会话；「待处理」能处理审批/验收。
     没有第二套聊天或第二套审批。
   </div>
 

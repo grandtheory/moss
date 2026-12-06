@@ -322,6 +322,9 @@
 </style>
 </head>
 <body>
+<div role="note" style="margin:0;padding:12px 20px;background:#fff3d8;color:#5a3d00;border-bottom:1px solid #e3b45f;font:14px/1.5 -apple-system,'PingFang SC',system-ui,sans-serif;text-align:center;">
+  历史可读版：本页是 v14 技术设计的早期快照，可能与当前实现不一致；以 <a href="technical-design.md" style="color:inherit;text-decoration:underline;">technical-design.md</a> 为准。本原型仍保留旧实现描述（勿照做）；第二轮审计修正（eventId 规范化、Portal 生产接线、Control 层角色校验、artifacts 保留、PATCH 清空语义）见 <a href="../../decisions/0018-v14-audit-corrections.md" style="color:inherit;text-decoration:underline;">ADR 0018</a>。
+</div>
 <div class="shell">
   <aside class="toc">
     <div class="brand">
@@ -414,7 +417,7 @@
 
             <rect x="444" y="54" width="432" height="58" rx="8" fill="none" stroke="#7c9cff" opacity=".8"/>
             <text x="460" y="78" font-size="13" font-weight="600" fill="#7c9cff">Moss client plugin</text>
-            <text x="460" y="96" opacity=".62">左栏任务树 / 待处理 / 状态点 / 会话导航</text>
+            <text x="460" y="96" opacity=".62">左栏项目树 / 待处理 / 状态点 / 会话导航</text>
 
             <rect x="44" y="218" width="180" height="44" rx="7" fill="none" stroke="currentColor" opacity=".5"/>
             <text x="58" y="244" font-size="12">stock controller</text>
@@ -510,7 +513,7 @@
         </div>
       </div>
       <div class="callout" style="margin-top:16px">
-        <b>焦点归用户。</b> Agent 没有 focus / navigate / open / activate 工具。任务树可以因状态更新展开或置顶，但不切换主区聊天；所有会话切换来自用户点击。
+        <b>焦点归用户。</b> Agent 没有 focus / navigate / open / activate 工具。项目树可以因状态更新展开或置顶，但不切换主区聊天；所有会话切换来自用户点击。
       </div>
     </section>
 
@@ -632,7 +635,7 @@
       <p class="section-lede">状态点只在会话行，是“未读提醒”，不是永久状态灯。任务行不挂点。</p>
       <div class="tableWrap">
         <table>
-          <thead><tr><th>状态</th><th>什么时候亮</th><th>什么时候灭</th><th>任务树动作</th></tr></thead>
+          <thead><tr><th>状态</th><th>什么时候亮</th><th>什么时候灭</th><th>项目树动作</th></tr></thead>
           <tbody>
             <tr><td><span class="dot blue"></span>蓝色 · 正在工作</td><td>用户不在这个会话</td><td>进入会话即隐藏；离开后仍在运行再亮</td><td>展开父任务；不置顶</td></tr>
             <tr><td><span class="dot green"></span>绿色 · 本轮完成</td><td>完成时用户没看到</td><td>打开过，或完成时就在会话 → 已读；离开不再亮</td><td>展开父任务；不置顶</td></tr>
@@ -641,7 +644,7 @@
         </table>
       </div>
       <div class="split" style="margin-top:16px">
-        <div class="tree" aria-label="任务树状态示意">
+        <div class="tree" aria-label="项目树状态示意">
           <div><span class="muted">任务</span></div>
           <div><span style="color:var(--accent)">▸</span> Q4 竞品分析</div>
           <div>&nbsp;&nbsp;&nbsp;A1 定价收集 <span class="dot orange" style="margin-left:8px"></span></div>
@@ -675,7 +678,7 @@
         <article class="card blue">
           <span class="kicker">下一批</span>
           <h3>Host 与 Control</h3>
-          <p>moss-runtime-plugin、moss-task-tools、Control API、DSH Remote mossWorkbench、client plugin 任务树 / 待处理页面。</p>
+          <p>moss-runtime-plugin、moss-task-tools、Control API、DSH Remote mossWorkbench、client plugin 项目树 / 待处理页面。</p>
         </article>
         <article class="card red">
           <span class="kicker">不做</span>
@@ -697,7 +700,7 @@
             <li><strong>复用 DSH subagent</strong>，不造第二套运行时。</li>
             <li><strong>MainSession 由第一个 root 采纳</strong>，不预创建 Session。</li>
             <li><strong>PG 只存产品事实</strong>，不复制聊天正文。</li>
-            <li><strong>任务树只做提醒</strong>，不替用户切焦点。</li>
+            <li><strong>项目树只做提醒</strong>，不替用户切焦点。</li>
           </ul>
         </div>
         <div class="card">

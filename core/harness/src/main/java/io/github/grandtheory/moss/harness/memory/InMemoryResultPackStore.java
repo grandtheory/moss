@@ -16,8 +16,15 @@ public final class InMemoryResultPackStore implements ResultPackStore {
 
     @Override
     public ResultPack save(ResultPack pack) {
-        bySession.put(pack.sessionId(), pack);
-        return pack;
+        ResultPack existing = bySession.get(pack.sessionId());
+        ResultPack stored = existing == null || existing.resultId().equals(pack.resultId())
+                ? pack
+                : new ResultPack(existing.resultId(), pack.tenantId(), pack.principalId(),
+                        pack.taskId(), pack.sessionId(), pack.summary(), pack.artifacts(),
+                        pack.evidence(), pack.openQuestions(), pack.nextSteps(),
+                        pack.createdAt());
+        bySession.put(pack.sessionId(), stored);
+        return stored;
     }
 
     @Override
