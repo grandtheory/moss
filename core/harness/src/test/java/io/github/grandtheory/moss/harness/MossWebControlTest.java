@@ -363,6 +363,108 @@ class MossWebControlTest {
         assertThat(get("/moss/web/nope").statusCode()).isEqualTo(404);
     }
 
+    @Test
+    void workbenchEndpointsCreateTaskAttentionAndWorker() throws Exception {
+        startWorkbench();
+
+        HttpResponse<String> main = post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_workbench\"}");
+        assertThat(main.statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/session/main").body()).contains("s_main_workbench");
+
+        HttpResponse<String> created = post("/moss/web/tasks",
+                "{\"title\":\"竞品分析\",\"goal\":\"对比 5 家\",\"acceptance\":\"一张表\"}");
+        assertThat(created.statusCode()).isEqualTo(201);
+        String taskId = field(created.body(), "taskId");
+        assertThat(taskId).startsWith("t_");
+
+        assertThat(patch("/moss/web/tasks/" + taskId, "{\"status\":\"ARCHIVED\"}").body())
+                .contains("\"status\":\"ARCHIVED\"");
+        assertThat(patch("/moss/web/tasks/" + taskId, "{\"status\":\"INBOX\"}").body())
+                .contains("\"status\":\"INBOX\"");
+
+        HttpResponse<String> list = get("/moss/web/tasks");
+        assertThat(list.statusCode()).isEqualTo(200);
+        assertThat(list.body()).contains(taskId).contains("竞品分析");
+
+        HttpResponse<String> detail = get("/moss/web/tasks/" + taskId);
+        assertThat(detail.statusCode()).isEqualTo(200);
+        assertThat(detail.body()).contains("\"sessions\":[]");
+
+        HttpResponse<String> attention = post("/moss/web/attention",
+                "{\"taskId\":\"" + taskId + "\",\"kind\":\"REVIEW\","
+                        + "\"title\":\"等验收\",\"dedupeKey\":\"review:" + taskId + "\"}");
+        assertThat(attention.statusCode()).isEqualTo(201);
+        String attentionId = field(attention.body(), "attentionId");
+
+        HttpResponse<String> open = get("/moss/web/attention");
+        assertThat(open.body()).contains(attentionId).contains("等验收");
+
+        HttpResponse<String> resolved = post(
+                "/moss/web/attention/" + attentionId + "/resolve",
+                "{\"state\":\"RESOLVED\"}");
+        assertThat(resolved.statusCode()).isEqualTo(200);
+        assertThat(resolved.body()).contains("\"state\":\"RESOLVED\"");
+
+        // 用户在任务行点“新建会话”：Host 的 DSH 会话尚未上报时也应能直接挂到任务。
+        HttpResponse<String> linked = post("/moss/web/task/session",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_user_session\"}");
+        assertThat(linked.statusCode()).isEqualTo(200);
+        assertThat(linked.body()).contains("\"taskId\":\"" + taskId + "\"");
+        assertThat(get("/moss/web/tasks/" + taskId).body()).contains("s_user_session");
+
+        HttpResponse<String> reserved = post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_workbench\","
+                        + "\"parentSessionId\":\"s_main_workbench\",\"label\":\"定价收集\"}");
+        assertThat(reserved.statusCode()).isEqualTo(200);
+        assertThat(reserved.body()).contains("\"role\":\"WORKER\"");
+
+        HttpResponse<String> withWorker = get("/moss/web/tasks/" + taskId);
+        assertThat(withWorker.body()).contains("s_worker_workbench").contains("定价收集");
+
+        assertThat(post("/moss/web/task/spawned",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_workbench\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_main_workbench\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{}}").statusCode()).isEqualTo(200);
+
+        // Worker 的 turn/end 收口成 ResultPack；根会话与 entry 不派生。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"三家定价对比完成\"}}")
+                .statusCode()).isEqualTo(200);
+        HttpResponse<String> result = get("/moss/web/results/s_worker_workbench");
+        assertThat(result.statusCode()).isEqualTo(200);
+        assertThat(result.body()).contains("三家定价对比完成");
+
+        // 正常完成 → REVIEW 待处理；同一会话继续多轮时用 turn 区分去重键。
+        HttpResponse<String> review = get("/moss/web/attention");
+        assertThat(review.body()).contains("\"kind\":\"REVIEW\"")
+                .contains("等待验收").contains("review:s_worker_workbench:1");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"error\"}}}")
+                .statusCode()).isEqualTo(200);
+        HttpResponse<String> blocked = get("/moss/web/attention");
+        assertThat(blocked.body()).contains("\"kind\":\"REVIEW\"")
+                .contains("review:s_worker_workbench:1")
+                .contains("\"kind\":\"BLOCKED\"")
+                .contains("会话异常结束").contains("blocked:s_worker_workbench");
+    }
+
+    private void startWorkbench() throws IOException {
+        assembly = assembly("record");
+        assembly.server().start();
+        control = new MossWebControl(assembly.server(), "t_default", "cli", "owner", "Owner",
+                TOKEN, null, null, assembly.webTurns(), assembly.taskService(),
+                assembly.attentionService(), assembly.resultPackService(),
+                assembly.workbenchEventService(), assembly.sessionService());
+        control.start();
+    }
+
     private void start(String scenario) throws IOException {
         assembly = assembly(scenario);
         assembly.server().start();
@@ -410,6 +512,11 @@ class MossWebControlTest {
 
     private HttpResponse<String> post(String path, String body) throws IOException, InterruptedException {
         return http.send(request(path, "POST", body), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> patch(String path, String body)
+            throws IOException, InterruptedException {
+        return http.send(request(path, "PATCH", body), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest request(String path, String method, String body) {

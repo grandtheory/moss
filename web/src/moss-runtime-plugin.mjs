@@ -6,6 +6,8 @@
  * tool guard calls land in P2/P3. Nothing here replaces a DSH controller.
  */
 
+import { join } from 'node:path'
+
 const controlUrl = () => process.env.MOSS_WEB_CONTROL_URL
 const controlToken = () => process.env.MOSS_WEB_CONTROL_TOKEN
 const runtimeId = () => process.env.MOSS_RUNTIME_ID ?? `runtime-${process.pid}`
@@ -26,7 +28,9 @@ async function post(path, body) {
     signal: AbortSignal.timeout(3000),
   })
   if (!response.ok) {
-    throw new Error(`${path}: ${response.status}`)
+    const failure = new Error(`${path}: ${response.status}`)
+    failure.statusCode = response.status
+    throw failure
   }
   return response.json().catch(() => ({}))
 }
@@ -43,8 +47,186 @@ function isSubagentSession(session) {
 /** The Host profile loads this module by file path; the name is only for logs. */
 export const name = 'moss-runtime-plugin'
 
-/** P1 binds the Principal workspace; other services are added in P2/P3. */
-export const inject = ['workspaceRegistry']
+// ---------------------------------------------------------------------------
+// Remote `mossWorkbench`
+//
+// 插件目录不安装 DSH 包，因此这里不 import Typert 类，而是按协议公开形状
+// 手工注册 descriptor：strict codec 的 create() 只在参数边界被调用，返回
+// 原值即可；业务参数与结果都是 JSON。
+// ---------------------------------------------------------------------------
+
+const REMOTE_PACKAGE = '@moss/workbench-client'
+
+function codec(typeSymbol) {
+  return {
+    mode: 'strict',
+    typeSymbol,
+    create: () => ({ parse: value => value }),
+  }
+}
+
+function method(methodName, parameterType) {
+  return {
+    id: `${REMOTE_PACKAGE}#mossWorkbench/${methodName}`,
+    service: 'mossWorkbench',
+    namespace: 'mossWorkbench',
+    method: methodName,
+    invocation: { kind: 'direct' },
+    parameters: parameterType === undefined
+      ? []
+      : [{
+        name: 'request',
+        wire: 'request',
+        source: 'json',
+        codec: codec(`${REMOTE_PACKAGE}#${parameterType}`),
+      }],
+    result: codec(`${REMOTE_PACKAGE}#${methodName}Result`),
+  }
+}
+
+export const workbenchDescriptors = Object.freeze([
+  method('getWorkbench'),
+  method('getTask', 'GetTaskRequest'),
+  method('createTask', 'CreateTaskRequest'),
+  method('updateTask', 'UpdateTaskRequest'),
+  method('linkTaskSession', 'LinkTaskSessionRequest'),
+  method('resolveAttention', 'ResolveAttentionRequest'),
+  method('getResultPack', 'GetResultPackRequest'),
+])
+
+async function controlRequest(methodName, path, body) {
+  if (!configured()) {
+    throw new Error('moss web control is not configured')
+  }
+  const response = await fetch(`${controlUrl()}${path}`, {
+    method: methodName,
+    headers: {
+      Authorization: `Bearer ${controlToken()}`,
+      'Content-Type': 'application/json',
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+  })
+  let parsed = null
+  try {
+    parsed = await response.json()
+  } catch {
+    parsed = null
+  }
+  if (!response.ok) {
+    const code = parsed && typeof parsed.error === 'string' ? parsed.error : 'E_CONTROL'
+    const failure = new Error(code)
+    failure.statusCode = response.status
+    throw failure
+  }
+  return parsed
+}
+
+function createWorkbenchService(ctx) {
+  const service = {
+    async getWorkbench() {
+      const [list, attention, main] = await Promise.all([
+        controlRequest('GET', '/moss/web/tasks'),
+        controlRequest('GET', '/moss/web/attention'),
+        controlRequest('GET', '/moss/web/session/main'),
+      ])
+      const tasks = await Promise.all((list.tasks ?? []).map(async task => {
+        try {
+          const detail = await controlRequest(
+            'GET', `/moss/web/tasks/${encodeURIComponent(String(task.taskId))}`)
+          return { ...task, sessions: detail.sessions ?? [], results: detail.results ?? [] }
+        } catch {
+          // 单个任务详情失败不应让整个左栏空白；列表行仍然可见。
+          return { ...task, sessions: [], results: [] }
+        }
+      }))
+      return {
+        mainSessionId: main.sessionId ?? null,
+        tasks,
+        attention: attention.attention ?? [],
+      }
+    },
+    async getTask(request) {
+      const task = await controlRequest(
+        'GET', `/moss/web/tasks/${encodeURIComponent(String(request.taskId))}`)
+      const workspace = process.env.MOSS_WORKSPACE_PATH
+      if (workspace !== undefined && workspace !== ''
+          && typeof task?.relativePath === 'string' && task.relativePath !== '') {
+        task.cwd = join(workspace, task.relativePath)
+        // 任务目录同时登记成 DSH 工作区；新建会话按 workspaceId 创建，
+        // 客户端才能像普通会话一样打开它（cwd-only 会话会落到工作区选择页）。
+        if (ctx.workspaceRegistry !== undefined) {
+          try {
+            const entity = await ctx.workspaceRegistry.create(task.cwd, task.title)
+            if (entity?.id !== undefined) task.workspaceId = entity.id
+          } catch (error) {
+            ctx.logger.debug(
+              `moss-runtime-plugin: task workspace ${task.taskId} unavailable: ${
+                error instanceof Error ? error.message : error}`)
+          }
+        }
+      }
+      return task
+    },
+    async linkTaskSession(request) {
+      return controlRequest('POST', '/moss/web/task/session', {
+        taskId: request.taskId,
+        sessionId: request.sessionId,
+      })
+    },
+    async createTask(request) {
+      return controlRequest('POST', '/moss/web/tasks', {
+        title: request.title,
+        goal: request.goal,
+        acceptance: request.acceptance,
+      })
+    },
+    async updateTask(request) {
+      const body = {}
+      for (const key of ['title', 'goal', 'acceptance', 'status']) {
+        if (request[key] !== undefined) body[key] = request[key]
+      }
+      return controlRequest(
+        'PATCH', `/moss/web/tasks/${encodeURIComponent(String(request.taskId))}`, body)
+    },
+    async resolveAttention(request) {
+      return controlRequest(
+        'POST',
+        `/moss/web/attention/${encodeURIComponent(String(request.attentionId))}/resolve`,
+        { state: request.state ?? 'RESOLVED', resolvedBy: request.resolvedBy })
+    },
+    async getResultPack(request) {
+      try {
+        return await controlRequest(
+          'GET', `/moss/web/results/${encodeURIComponent(String(request.sessionId))}`)
+      } catch (error) {
+        if (error.statusCode === 404) return null
+        throw error
+      }
+    },
+  }
+  service.typertRemote = {
+    service,
+    serviceKey: 'mossWorkbench',
+    namespace: 'mossWorkbench',
+  }
+  return service
+}
+
+/** 取一条 assistant/message 里的纯文本；没有文本块时返回 undefined。 */
+function assistantText(message) {
+  const content = message?.content
+  if (!Array.isArray(content)) return undefined
+  const text = content
+    .filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text)
+    .join('\n')
+    .trim()
+  return text === '' ? undefined : text
+}
+
+/** P1 binds the Principal workspace; v14 adds the Remote registry. */
+export const inject = ['workspaceRegistry', 'typert']
 
 export function apply(ctx) {
   if (!configured()) {
@@ -70,13 +252,42 @@ export function apply(ctx) {
     .catch(error => ctx.logger.warn(
       `moss-runtime-plugin: ready failed: ${error instanceof Error ? error.message : error}`))
 
-  // Workspace 由 Moss provision；这里只把它登记进 DSH 的标准 registry，
-  // 不替换 workspace-controller。重复启动时已存在就跳过。
+  if (typeof ctx.provide === 'function') {
+    ctx.typert.register({
+      package: REMOTE_PACKAGE,
+      face: 'host',
+      schemas: [],
+      model: { services: [], events: [], objects: [] },
+      invocations: workbenchDescriptors,
+    })
+    ctx.provide('mossWorkbench', createWorkbenchService(ctx))
+    ctx.logger.info('moss-runtime-plugin: remote mossWorkbench registered')
+  }
+
+  // 根目录是 MainSession 的 Workspace；标题用“Moss”，避免在工作区选择器里
+  // 显示成一个无意义的 “workspace”。任务目录在用户新建会话时按需登记。
   const workspacePath = process.env.MOSS_WORKSPACE_PATH
   if (workspacePath !== undefined && workspacePath !== '') {
-    void ctx.workspaceRegistry.create(workspacePath)
-      .then(workspace => ctx.logger.info(
-        `moss-runtime-plugin: workspace ${workspace?.id ?? workspacePath}`))
+    void ctx.workspaceRegistry.create(workspacePath, 'Moss')
+      .then(async workspace => {
+        const workspaceController = typeof ctx.get === 'function'
+          ? ctx.get('workspaceController')
+          : undefined
+        if (workspace !== undefined && workspace.title !== 'Moss'
+            && typeof workspaceController?.rename === 'function') {
+          try {
+            await workspaceController.rename({
+              workspaceId: workspace.id,
+              title: 'Moss',
+            })
+          } catch (error) {
+            ctx.logger.debug(
+              `moss-runtime-plugin: cannot rename root workspace: ${
+                error instanceof Error ? error.message : error}`)
+          }
+        }
+        ctx.logger.info(`moss-runtime-plugin: workspace ${workspace?.id ?? workspacePath}`)
+      })
       .catch(error => ctx.logger.debug(
         `moss-runtime-plugin: workspace already registered: ${
           error instanceof Error ? error.message : error}`))
@@ -90,7 +301,11 @@ export function apply(ctx) {
   const disposedRoots = new Set()
   ctx.on('session/created', (session) => {
     if (isSubagentSession(session)) return
-    const adoption = post('/moss/web/session/created', { sessionId: session.id })
+    const adoption = post('/moss/web/session/adopted', {
+      sessionId: session.id,
+      parentSessionId: session.header.parentSession ?? null,
+      origin: session.header.origin ?? null,
+    })
       .then(() => { adoptedRoots.add(session.id) })
       .catch(error => ctx.logger.warn(
         `moss-runtime-plugin: adopt ${session.id} failed: ${error.message ?? error}`))
@@ -126,7 +341,7 @@ export function apply(ctx) {
     if (!adoptedRoots.has(session.id)) {
       // session/created 上报失败（例如 Control 短暂不可用）时补一次采纳；仍失败则拒绝。
       try {
-        await post('/moss/web/session/created', { sessionId: session.id })
+        await post('/moss/web/session/adopted', { sessionId: session.id })
         adoptedRoots.add(session.id)
       } catch (error) {
         ctx.logger.warn(
@@ -147,10 +362,43 @@ export function apply(ctx) {
     }
   })
 
+  // Worker 的 ledger 行由 task_spawn 预留；这里只补充工作台事件。
+  // 未被预留的子会话会被 Control 403 拒绝，属于正常情况，降到 debug。
+  const lastAssistant = new Map()
   ctx.on('session/event', (session, event) => {
-    if (event.type !== 'turn/end') return
+    if (event.type === 'assistant/message') {
+      const text = assistantText(event.data?.message)
+      if (text !== undefined) lastAssistant.set(session.id, text)
+      return
+    }
+    if (event.type !== 'turn/start' && event.type !== 'turn/end') return
+
+    const isEnd = event.type === 'turn/end'
+    const payload = { ...(event.data ?? {}) }
+    if (isEnd) {
+      const text = lastAssistant.get(session.id)
+      lastAssistant.delete(session.id)
+      if (text !== undefined) payload.lastAssistantMessage = text
+    }
+    const body = {
+      sessionId: session.id,
+      type: isEnd ? 'TURN_ENDED' : 'TURN_STARTED',
+      eventId: event.id ?? `${session.id}:${event.seq ?? `${event.type}:${Date.now()}`}`,
+      payload,
+    }
+    if (typeof event.time === 'number') body.occurredAt = new Date(event.time).toISOString()
+    void post('/moss/web/events', body).catch(error => {
+      if (error.statusCode === 403) {
+        ctx.logger.debug(
+          `moss-runtime-plugin: event ${session.id}/${event.type} not tracked`)
+        return
+      }
+      ctx.logger.warn(
+        `moss-runtime-plugin: event ${session.id}/${event.type} failed: ${error.message ?? error}`)
+    })
+
+    if (!isEnd || isSubagentSession(session)) return
     // 子 agent 的 turn/end 不是 root 轮次，不能用来结束 root 的审计行。
-    if (isSubagentSession(session)) return
     void post('/moss/web/turn/ended', {
       sessionId: session.id,
       turn: event.data.turn,

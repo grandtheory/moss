@@ -3,6 +3,8 @@
 > 状态：spike 完成；v14 输入，不是契约。
 >
 > 环境：DSH `0.2.3-alpha.3`，shipped `headless` profile，Xiaomi `mimo-v2.6-flash`，`DSH_HOME=/tmp/moss-spike/dsh-home`。不经过 Moss Web Control，只验证 DSH 内核的 subagent 行为。
+>
+> **v14 决策更新**：创建子会话改为 `task_spawn` + DSH 原生审批卡；原始 `subagent`/`subagent_fork` 禁用。本文的 spike 证据仍是底层依据。
 
 ## 0. 结论
 

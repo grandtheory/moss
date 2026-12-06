@@ -176,11 +176,31 @@ test('does not call the tool when Control denies', async () => {
   assert.equal(control.requests.length, 1)
 })
 
-test('is inert when the guard is off', () => {
+test('only blocks raw delegation when the guard is off', async () => {
   delete process.env.MOSS_WEB_TOOL_GUARD
   const { ctx, handlers } = fakeContext()
 
   apply(ctx)
 
-  assert.equal(handlers.size, 0)
+  assert.equal(handlers.size, 1)
+  let nextCalled = false
+  await handlers.get('tools/execute')({
+    name: 'read',
+    arguments: {},
+    agent: { session: { id: 'session-root', header: {} } },
+    signal: new AbortController().signal,
+  }, async () => {
+    nextCalled = true
+    return 'ok'
+  })
+  assert.equal(nextCalled, true)
+
+  for (const tool of ['subagent', 'subagent_fork']) {
+    await assert.rejects(handlers.get('tools/execute')({
+      name: tool,
+      arguments: {},
+      agent: { session: { id: 'session-root', header: {} } },
+      signal: new AbortController().signal,
+    }, async () => 'ok'), error => error.code === 'E_USE_TASK_SPAWN')
+  }
 })

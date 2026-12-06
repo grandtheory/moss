@@ -39,6 +39,10 @@ function fakeControl() {
         response.end(JSON.stringify(state.allow
           ? { allow: true, turnId: 't_1' }
           : { allow: false, reason: 'E_SESSION_ENDED' }))
+      } else if (request.url === '/moss/web/tasks/t_1') {
+        response.end(JSON.stringify({
+          taskId: 't_1', title: '竞品分析', relativePath: 'tasks/t_1',
+        }))
       } else {
         response.end('{"accepted":true}')
       }
@@ -57,7 +61,19 @@ function fakeContext() {
   const effects = []
   const logs = []
   const sessions = new Map()
+  const contributions = []
+  const services = {}
   const ctx = {
+    typert: {
+      register(contribution) {
+        contributions.push(contribution)
+        return () => {}
+      },
+    },
+    provide(serviceName, value) {
+      services[serviceName] = value
+      return () => {}
+    },
     logger: {
       info: message => logs.push(['info', message]),
       warn: message => logs.push(['warn', message]),
@@ -65,6 +81,11 @@ function fakeContext() {
       error: message => logs.push(['error', message]),
     },
     sessions: { get: id => sessions.get(id) },
+    workspaceRegistry: {
+      async create(path) {
+        return { id: `w_${path}` }
+      },
+    },
     on(event, handler) {
       handlers.set(event, handler)
       return () => handlers.delete(event)
@@ -74,7 +95,7 @@ function fakeContext() {
       return () => {}
     },
   }
-  return { ctx, handlers, effects, logs, sessions }
+  return { ctx, handlers, effects, logs, sessions, contributions, services }
 }
 
 async function waitFor(predicate, timeout = 2000) {
@@ -128,8 +149,10 @@ test('adopts and disposes root DSH sessions only', async () => {
 
   handlers.get('session/created')({ id: 'session-1', header: {} })
   await waitFor(() => control.requests.length === 2)
-  assert.deepEqual(control.requests[1].body, { sessionId: 'session-1' })
-  assert.equal(control.requests[1].path, '/moss/web/session/created')
+  assert.deepEqual(control.requests[1].body, {
+    sessionId: 'session-1', parentSessionId: null, origin: null,
+  })
+  assert.equal(control.requests[1].path, '/moss/web/session/adopted')
 
   handlers.get('session/created')({ id: 'session-child', header: { parentSession: 'session-1', origin: 'subagent' } })
   handlers.get('session/disposed')({ id: 'session-child', header: { parentSession: 'session-1', origin: 'subagent' } })
@@ -201,24 +224,109 @@ test('rejects the step when the Control denies or is unreachable', async () => {
   assert.deepEqual(unreachable, { kind: 'reject' })
 })
 
-test('reports turn end for the root session only', async () => {
+test('reports turn events for root and worker, but only audits the root turn', async () => {
   const { control, handlers } = await configured()
   const root = { id: 'session-root', header: {} }
+  const child = {
+    id: 'session-child',
+    header: { parentSession: 'session-root', origin: 'subagent' },
+  }
+  const occurred = Date.parse('2026-12-07T00:00:00Z')
 
-  handlers.get('session/event')({ id: 'session-child', header: { parentSession: 'session-root', origin: 'subagent' } }, {
-    type: 'turn/end',
+  handlers.get('session/event')(child, {
+    type: 'turn/start', seq: 1, time: occurred, data: { turn: 1 },
+  })
+  handlers.get('session/event')(child, {
+    type: 'assistant/message',
+    seq: 2,
+    data: { message: { content: [{ type: 'text', text: '定价结果：三家' }] } },
+  })
+  handlers.get('session/event')(child, {
+    type: 'turn/end', seq: 3, time: occurred,
     data: { turn: 1, reason: { kind: 'completed' } },
   })
   handlers.get('session/event')(root, {
-    type: 'turn/end',
-    data: { turn: 3, reason: { kind: 'completed' } },
+    type: 'turn/end', seq: 4, data: { turn: 3, reason: { kind: 'completed' } },
   })
-  await waitFor(() => control.requests.some(request => request.path === '/moss/web/turn/ended'))
+  await waitFor(() => {
+    const events = control.requests.filter(request => request.path === '/moss/web/events')
+    return events.length === 3
+      && control.requests.some(request => request.path === '/moss/web/turn/ended')
+  })
+
+  const events = control.requests.filter(request => request.path === '/moss/web/events')
+  assert.deepEqual(events.map(request => [request.body.sessionId, request.body.type]).sort(), [
+    ['session-child', 'TURN_ENDED'],
+    ['session-child', 'TURN_STARTED'],
+    ['session-root', 'TURN_ENDED'],
+  ])
+  const workerEnd = events.find(request =>
+    request.body.sessionId === 'session-child' && request.body.type === 'TURN_ENDED')
+  assert.deepEqual(workerEnd.body, {
+    sessionId: 'session-child',
+    type: 'TURN_ENDED',
+    eventId: 'session-child:3',
+    occurredAt: '2026-12-07T00:00:00.000Z',
+    payload: {
+      turn: 1,
+      reason: { kind: 'completed' },
+      lastAssistantMessage: '定价结果：三家',
+    },
+  })
+
   const ended = control.requests.filter(request => request.path === '/moss/web/turn/ended')
   assert.equal(ended.length, 1)
   assert.deepEqual(ended[0].body, {
     sessionId: 'session-root', turn: 3, status: 'completed',
   })
+})
+
+test('registers the mossWorkbench Remote namespace', async () => {
+  const { control, contributions, services } = await configured()
+
+  assert.equal(contributions.length, 1)
+  assert.equal(contributions[0].package, '@moss/workbench-client')
+  assert.equal(contributions[0].face, 'host')
+  assert.deepEqual(contributions[0].model,
+    { services: [], events: [], objects: [] })
+  assert.deepEqual(
+    contributions[0].invocations.map(invocation => invocation.method).sort(),
+    ['createTask', 'getResultPack', 'getTask', 'getWorkbench',
+      'linkTaskSession', 'resolveAttention', 'updateTask'])
+  assert.ok(contributions[0].invocations.every(invocation =>
+    invocation.service === 'mossWorkbench'
+    && invocation.namespace === 'mossWorkbench'
+    && invocation.result.mode === 'strict'))
+
+  const service = services.mossWorkbench
+  assert.equal(service.typertRemote.service, service)
+  assert.equal(service.typertRemote.serviceKey, 'mossWorkbench')
+  assert.equal(service.typertRemote.namespace, 'mossWorkbench')
+
+  const workbench = await service.getWorkbench()
+  assert.deepEqual(workbench, { mainSessionId: null, tasks: [], attention: [] })
+  assert.deepEqual(
+    control.requests.slice(-3).map(request => request.path).sort(),
+    ['/moss/web/attention', '/moss/web/session/main', '/moss/web/tasks'])
+})
+
+test('resolves a task cwd and links a user-created session', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/workspace'
+  const { control, services } = await configured()
+
+  const task = await services.mossWorkbench.getTask({ taskId: 't_1' })
+  assert.equal(task.cwd, '/workspace/tasks/t_1')
+  assert.equal(task.workspaceId, 'w_/workspace/tasks/t_1')
+
+  await services.mossWorkbench.linkTaskSession({ taskId: 't_1', sessionId: 's_9' })
+  assert.deepEqual(
+    control.requests.find(request => request.path === '/moss/web/task/session'),
+    {
+      path: '/moss/web/task/session',
+      method: 'POST',
+      authorization: 'Bearer service-token',
+      body: { taskId: 't_1', sessionId: 's_9' },
+    })
 })
 
 test('fails closed when Control is not configured', async () => {
