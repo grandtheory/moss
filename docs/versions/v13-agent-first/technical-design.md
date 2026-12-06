@@ -1,27 +1,70 @@
-# v13 Agent 第一公民 · 技术设计
+# v13 个人工作台与 Agent 契约 · 技术设计
 
-> 状态：**未开始**，待第 3 关。范围以通过 C1 的 [`prd.md`](prd.md) 为准；调研见 [`research.html`](research.html)。
+> 状态：契约版本；**无代码实现**。范围以 [`prd.md`](prd.md) 为准；决策权威是 ADR 0013/0014/0015。
 
-## 现状与增量
+## 1. 契约地图
 
-（待第 3 关：现有 Principal/Agent/DSH Host/Portal 的接缝；本版只写增量。）
+| 契约 | 权威 | 定什么 |
+|---|---|---|
+| **个人工作台** | [ADR 0013](../../decisions/0013-personal-workbench-contract.md) | HumanPrincipal + DSH Host + Workspace + Session；对话/文件/工具/记忆/技能/定时/通知/产物；不建 AgentPrincipal |
+| **AgentPackage 与 Promotion** | [ADR 0014](../../decisions/0014-agent-package-and-promotion.md) | Package/Version、Skill/Pipeline、评测、Promotion、Share vs Reuse、business owner、回滚 |
+| **Session 与存储** | [ADR 0015](../../decisions/0015-session-and-storage.md) | PG 元数据、NFS 字节、Session/Case/Customer、lease、Artifact、NFS 约束 |
 
-## 组件与数据
+数据模型：[`data-model.html`](data-model.html)。测试契约：[`test-plan.md`](test-plan.md)。
 
-（待第 3 关：Agent、Grant、Session、Task、Request、Artifact 的表与关系；迁移号先跑 `python3 scripts/next_number.py`。）
+## 2. 三层边界
 
-## 接口形状
+```text
+Build plane（个人工作台）
+  HumanPrincipal + DSH Host + Workspace
+  └─ 共创 pipeline → AgentPackageVersion
 
-（待第 3 关：Moss Product API 的端点、鉴权、错误；DSH 适配层的边界。）
+Delivery plane（Package/Promotion）
+  AgentPackageVersion + EvaluationRun
+  └─ Promotion → AgentInstance（test/prod）
+       ├─ Share: AgentGrant（同一实例）
+       └─ Reuse: 新 AgentInstance（独立 owner/UID/workspace）
 
-## 权限与安全
+Run plane（Agent 网络，后续）
+  AgentInstance + Session/Case + Handoff/Request/ChangeProposal/Release
+```
 
-（待第 3 关：acting agent + initiator + authority mode；grant 检查点；Tool Guard 策略；UID/POSIX 边界；审计 actor chain。）
+v13 只定义前两层的契约；第三层只留接口占位。
 
-## 分期
+## 3. 不变量
 
-（待第 3 关：P0 契约与闸门 → P1 Agent 主链路 → P2 共享试点；每期的出口。）
+1. 个人工作台的身份是 HumanPrincipal；没有 AgentPrincipal、没有 owner/grant。
+2. `PersonalWorkspace` / `PersonalSession` 是现有 `Workspace` / `Session` 的视图，不是新表。
+3. AgentPackage 是不可变版本；Principal 是部署结果，不是共创产物。
+4. Promotion 必须有 business owner 和通过的评测；没有 owner 不能上线。
+5. Share 是 Grant；Reuse 是新实例；两者不能混。
+6. PG 管事实，NFS 管字节；DSH JSONL 不是审计真相。
+7. 同一 Session 只有一个 writer；跨 Host 必须用 `session_leases`。
+8. 本版不改 `core/`、`deploy/`、`.github/workflows/`。
 
-## 风险
+## 4. 未来实现映射（v14+）
 
-（待第 3 关：会话隐私 vs 共享 UID、审批疲劳、成本、外部凭据、DSH 契约漂移、容量。）
+| 契约对象 | 未来落点 | 共享面？ |
+|---|---|---|
+| Personal Workbench view | `core/portal` 产品壳 + `core/application` 查询 | 是 |
+| SkillInstallation / Schedule / Notification | `core/domain` + PG 表 + portal API | 是 |
+| AgentPackage / Version / Evaluation | `core/domain` + PG 表 + package exporter | 是 |
+| Promotion | `core/application` 用例 + PG 表 + HostManager | 是 |
+| Session/Case/Customer/Lease | `core/domain` + PG 迁移 + `SessionRuntimeLocator` | 是 |
+| Artifact | PG 元数据 + NFS 内容寻址 | 是 |
+
+实现时先跑 `python3 scripts/next_number.py` 取迁移号；本版不取号。
+
+## 5. 契约测试（未来）
+
+- C1–C10 在 [`test-plan.md`](test-plan.md) 中定义，当前全部标记「未执行 — v13 无代码」。
+- 实现版本必须逐条把「未执行」改成「通过/失败」，失败附证据。
+- 本版只跑文档/链接/HTML 结构检查。
+
+## 6. 风险与未决
+
+- **NFS 锁**：DSH JSONL 用 `flock`；NFSv3 咨询锁不可靠，SQLite 不适用于 NFS。跨 Host 必须先有 lease。
+- **Hermes 能力范围**：对话/工具/记忆/技能/定时/通知/文件/产物是参照，不是全部克隆；最终清单待所有者确认。
+- **Package/Promotion 实现成本**：Package 导出、评测、Promotion 都会动共享面；v14 需要单独技术设计与测试方案。
+- **个人工作台 UI**：是否复用 portal 壳、是否暴露 DSH 原生 UI，v14 再定；本版只把能力契约定住。
+- **共享/外部客户**：v13 不承诺；外部客户必须走每客户实例或显式接受弱隔离。

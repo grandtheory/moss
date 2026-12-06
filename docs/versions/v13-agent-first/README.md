@@ -1,59 +1,75 @@
-# v13 · Agent 第一公民
+# v13 · 个人工作台与 Agent 契约
 
-> 状态：2026-12-06 建目录与分支，**未过第 1 关**。`prd.md` / `technical-design.md` / `test-plan.md` 是骨架，不是已确认的需求或设计。
+> 状态：2026-12-06 已接受；**contract-only，不写代码。**
 >
-> 调研全文：[`research.html`](research.html)（现状架构、目标架构、业界/学界参考、DSH 边界、迁移路线）。它是本版的输入，不是权威架构。
+> 本版只交付契约：个人工作台、AgentPackage/Promotion、Session/存储。实现从 v14 开始。
 
 ## 这一版要做什么
 
-让 Agent 成为 Moss 的一等 Principal：有且只有一个 human owner，可被显式分享给同事，有自己的工作区、会话、任务、申请和产物；Moss 自建产品层，DSH 退为每个 Principal 的执行内核。
+先把「个人工作台」定成 **HumanPrincipal 的 Runtime**（不是新的 AgentPrincipal），再把从个人 Workspace 到共享 Agent 的出口定成契约：
 
-本版建议先做一个**共享 Agent 试点**，而不是全面重写前端：
+```text
+个人 Workspace 共创
+  → AgentPackage（Definition + Skills/Pipeline + Evals + Policy）
+  → Promotion（test/prod AgentInstance，business owner）
+  → Share（grant 同一实例） / Reuse（从 Package 建新实例）
+```
 
-- 1 个营销 Agent、2–3 位同事、1 个内部工具、0 个外部写操作。
-- 跑通「归属 → 分享 → 以谁的权限执行 → 任务 → 申请 → 文件 → 审计/用量」。
-- 不做：前端全面改版、多 Agent 编制、小红书/淘宝写操作、per-session UID、计费。
+v13 不创建 Principal、不写代码、不共享、不接外部客户、不触发 CI/CD。
+
+## 契约
+
+| 契约 | 权威 | 定什么 |
+|---|---|---|
+| 个人工作台 | [ADR 0013](../../decisions/0013-personal-workbench-contract.md) | HumanPrincipal + DSH Host + Workspace + Session；对话/文件/工具/记忆/技能/定时/通知/产物；不建 AgentPrincipal |
+| AgentPackage 与 Promotion | [ADR 0014](../../decisions/0014-agent-package-and-promotion.md) | Package/Version、评测、Promotion、Share vs Reuse、business owner、回滚 |
+| Session 与存储 | [ADR 0015](../../decisions/0015-session-and-storage.md) | PG 元数据、NFS 字节、Case/Customer、lease、Artifact、NFS 约束 |
 
 ## 为什么是现在
 
-- GT 已有 `agent` / `agent_key` / `POST /agent/token`；Moss 已有 `PrincipalKind.AGENT`、`createAgent`、`enterAs`，但两端没有接线。
-- Portal 是 BFF，真正的产品界面是 DSH Web Host；共享、任务、申请、文件都还没有一等对象。
-- 生产 Tool Guard 未启用；共享前必须先打开，否则「共享」只是借用一个 UID。
+- 每个员工已经有 HumanPrincipal + DSH Host + Workspace；不需要先造 AgentPrincipal。
+- 个人 Workspace 是共创环境；没有它，AgentPackage 没有来源。
+- 共享/网络是 Package 的出口；先把 Package/Promotion 定清楚，后续才可扩展。
+- 生产 Tool Guard 仍未启用；这是 v14 实现的前置，不在 v13 代码范围。
 
 ## 交付流程
 
-- [ ] 第 1 关 需求 —— 定下来后看一次
-- [ ] 第 2 关 界面 —— 会动前端（Agents / Conversation / Tasks / Requests / Files），走
-- [ ] 第 3 关 技术设计
-- [ ] 第 4 关 测试方案 —— 和上一关一起看一次
-- [ ] 第 5 关 实现
-- [ ] 第 6 关 验证 / 循环审计 —— 提 PR 前看一次
+- [x] 第 1 关 需求 —— 契约范围与 A1–A8
+- [x] 第 2 关 界面 —— 无界面，跳过
+- [x] 第 3 关 技术设计 —— 三份 ADR + 数据模型
+- [x] 第 4 关 测试方案 —— C1–C10 契约用例（未执行）
+- [x] 第 5 关 实现 —— 只写文档/契约，无代码
+- [x] 第 6 关 验证 —— docs-only：`check_docs.py`、HTML/SVG 结构、无代码 diff；未跑 Maven/code-audit
 - [ ] 收口 合并后收工作区 —— 需所有者确认
 
-## 开工前要定的五件事
+## 本版不做什么
 
-1. **共享 Agent 的会话隐私口径**：团队可见工作区（v1 可落地），还是 per-session UID（成本高，留到多机）？
-2. **会话归属**：Agent-owned + `initiated_by`（推荐），还是发起人-owned？
-3. **默认 authority mode**：同事发起默认 `delegated_user`，Agent 自己的资料 `agent_own`；是否接受？
-4. **共享角色粒度**：owner / user / viewer 三档，还是一开始就加 operator？
-5. **成本归属**：记到 Agent 所有者、发起人，还是两者分摊？
+- 不写 Java/TS，不改 `core/`、`deploy/`、`.github/workflows/`。
+- 不创建 AgentPrincipal/AgentInstance，不做 Grant/Handoff/Release。
+- 不做外部客户、A2A、完整前端、通用 Pipeline 引擎。
+- 不触发 staging/online 部署；docs-only PR。
 
-## 目录约定（本版例外）
+## 已确认的决定
 
-按 [`docs/versions/README.md`](../README.md)，版本目录通常只放 `prd.md` / `technical-design.md` / `test-plan.md`。本版额外放：
-
-- `README.md`：版本索引、流程与待决问题。
-- `data-model.html`：名词与实例关系讨论稿，供第 1 关对齐。
-- `research.html`：调研附录，供第 1 关讨论；不属于三份权威文档。
-
-如果所有者不接受这个例外，把 `research.html` 移到 `docs/research/`、删除本文件，三份文档仍按原约定保留。
+1. 个人助理 = HumanPrincipal 的 Runtime，不单独建 AgentPrincipal。
+2. 共创在个人 Workspace；中间产物是 AgentPackage，Principal 是部署结果。
+3. Share 是 Grant；Reuse 是新实例；两者分开。
+4. Promotion 必须有 business owner + 通过的评测 + 回滚点。
+5. PG 管事实，NFS 管字节；DSH JSONL 不是审计真相；跨 Host 用 lease。
+6. v13 只定契约；实现从 v14 开始。
 
 ## 文档
 
 | 文件 | 内容 | 状态 |
 |---|---|---|
-| [`prd.md`](prd.md) | 用户与场景、范围、验收 | 草稿，待第 1 关 |
-| [`technical-design.md`](technical-design.md) | 组件、数据、接口、权限、分期 | 待第 3 关 |
-| [`test-plan.md`](test-plan.md) | 验收映射、用例、证据 | 待第 4 关 |
-| [`data-model.html`](data-model.html) | Definition / Instance / Session / Case 四层与实例拓扑 | 讨论稿 |
+| [`prd.md`](prd.md) | 范围、验收 A1–A8 | 已接受 |
+| [`technical-design.md`](technical-design.md) | 契约地图、不变量、v14 映射 | 已接受 |
+| [`test-plan.md`](test-plan.md) | 文档检查 + C1–C10 契约用例 | 已接受；C1–C10 未执行 |
+| [`data-model.html`](data-model.html) | Definition / Instance / Session / Case + 契约 | 讨论稿 |
 | [`research.html`](research.html) | 现状/目标架构与调研 | 调研输入 |
+
+## 发布交接
+
+- PR 只含 `docs/`；不触发 CI/CD 部署。
+- 合并后由所有者决定是否打 tag；本版不产生运行时 release。
+- 工作区回收需所有者确认，只用 `git worktree remove`。
