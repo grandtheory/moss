@@ -115,7 +115,7 @@
 ## 已知问题
 
 - macOS 本机同 UID 无法证明 UID 隔离；本机结果不能替代 T3/T4/T5/T8 的 Linux 证据。
-- `profiles` 只读符号链接与私有 npm 缓存在真实 DSH 下的兼容性尚未实测；若 DSH 写 profile，需要改为启动前复制。
+- **已实测（2026-12-06）**：DSH 0.2.3 每次启动重写 `cordis.yml`，只读 profile 链接会 `EROFS`；改为每 Principal overlay，见 [ADR 0012](../../decisions/0012-principal-profile-overlay-and-home.md)。
 - `setpriv` 依赖 util-linux；不含该工具的主机只能显式 `off`，不能宣称隔离。
 - 用户 `.env` 可以覆盖模型 key；长度 ≥4 的值会从 DSH stderr 日志中脱敏，更短的值无法安全替换、不保证。Moss 不写平台密钥，DSH 自身是否把注入的 key 落盘尚未用真实 DSH 验证。
 - 共享 profile 目录必须对 Principal UID 可读，且 owner 必须是网关或 root；当前 `--dsh-home` 指向网关用户目录，生产需放到可穿越路径或调整权限。

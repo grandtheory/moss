@@ -102,7 +102,7 @@ v10 起，Web 入口的渠道身份是 Grand Theory 的 `sub`：`provider=grandt
 - 具体 mode、owner、私有 `HOME`/`TMPDIR`/`DSH_HOME` 与 NAS 挂载前提见 [ADR 0001](../decisions/0001-security-boundary.md) §3。
 - **v10 M1 staging 例外**：Host 与 portal 同 UID（`MOSS_PORTAL_FILE_ISOLATION=off`），只用于预发测试；不能当隔离验收。v12 生产门户已恢复 per-Principal UID/`DSH_HOME`（portal 以 `moss` + ambient caps 运行，`setpriv` 切 UID 时清 inheritable/ambient caps）。
 
-目标口径：这层保证文件层隔离，不保证网络、进程或资源隔离。v4 默认 `--file-isolation=required`，无法 `chown`/`setpriv` 时拒绝启动；显式 `off` 只用于本地开发并打印警告。真实 DSH 在私有 `DSH_HOME` + 只读 profile 链接下的完整一轮仍待预发验证。
+目标口径：这层保证文件层隔离，不保证网络、进程或资源隔离。v4 默认 `--file-isolation=required`，无法 `chown`/`setpriv` 时拒绝启动；显式 `off` 只用于本地开发并打印警告。真实 DSH 在生产已按每 Principal 的私有 `DSH_HOME` 与 profile overlay 启动（DSH 每次启动重写 `cordis.yml`，整目录只读链接不可用）；隔离模式下 `HOME` 指向该 Principal 的 workspace，`~` 即其自己的空间。见 [ADR 0012](../decisions/0012-principal-profile-overlay-and-home.md)。
 
 ### 4.3 Tool Guard（C2a 内核 + v7 执行面已实现）
 
@@ -210,7 +210,7 @@ domain ← application ← adapters
 
 ## 8. 目标验收
 
-> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES` 已由 v4 的 Linux/CI 探针覆盖；C2a 已交付 Tool Guard 内核与 turn 绑定，v7 已交付 DSH 执行插件与 38 工具目录，并用真实 DSH 契约测试 + 真实 DSH headless 假 guard 验证 allow/deny。完整 `moss serve` + PG 审计仍需有 PG 的环境才能验收。
+> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES` 已由 v4 的 Linux/CI 探针覆盖；C2a 已交付 Tool Guard 内核与 turn 绑定，v7 已交付 DSH 执行插件与 41 工具目录，并用真实 DSH 契约测试 + 真实 DSH headless 假 guard 验证 allow/deny。完整 `moss serve` + PG 审计仍需有 PG 的环境才能验收。
 
 - 两个 Principal 的 Workspace / Agent / Session 互不可见；
 - A 的 `bash` 读写 B 的文件返回 `EACCES`；

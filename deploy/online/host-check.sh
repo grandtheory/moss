@@ -27,8 +27,8 @@ need_cmd() {
   if command -v "$1" >/dev/null 2>&1; then ok "command $1"; else bad "command $1 is missing"; fi
 }
 
-for cmd in java node dsh nginx curl rsync sha256sum ss flock systemctl \
-           setpriv chown runuser tar openssl; do
+for cmd in java node dsh pnpm nginx curl rsync sha256sum ss flock systemctl \
+           setpriv chown runuser setsid cmp mktemp tar openssl; do
   need_cmd "$cmd"
 done
 
@@ -45,10 +45,10 @@ if id moss >/dev/null 2>&1; then ok "user moss"; else bad "user moss is missing 
 
 if id moss >/dev/null 2>&1; then
   if runuser -u moss -- env -i PATH="$SERVICE_PATH" sh -c \
-      'cd / && command -v java >/dev/null && command -v node >/dev/null && command -v dsh >/dev/null'; then
-    ok "java, node and dsh are on the moss service PATH"
+      'cd / && command -v java >/dev/null && command -v node >/dev/null && command -v dsh >/dev/null && command -v pnpm >/dev/null'; then
+    ok "java, node, dsh and pnpm are on the moss service PATH"
   else
-    bad "java, node or dsh is not reachable by user moss with PATH=$SERVICE_PATH"
+    bad "java, node, dsh or pnpm is not reachable by user moss with PATH=$SERVICE_PATH"
   fi
 fi
 
@@ -91,10 +91,12 @@ else
 fi
 
 profile_dir="$DSH_HOME/profiles/$PROFILE"
-if [ -d "$profile_dir/node_modules" ]; then
+# An empty/partial node_modules also "exists"; require the pinned DSH package so
+# a failed pnpm run cannot pass this check.
+if [ -f "$profile_dir/node_modules/@deepseek-ai/dsh-llm-pi-ai/package.json" ]; then
   ok "DSH shared profile $PROFILE"
 else
-  bad "DSH shared profile $PROFILE has no node_modules; re-run bootstrap.sh"
+  bad "DSH shared profile $PROFILE has no installed dependencies; re-run bootstrap.sh"
 fi
 if [ -f "$profile_dir/.moss-prewarmed" ]; then
   ok "shared profile prewarm marker"
@@ -243,7 +245,22 @@ if command -v java >/dev/null 2>&1; then
   fi
 fi
 
-if command -v node >/dev/null 2>&1; then ok "node $(node -v)"; fi
+# The portal runs node as user moss; validate that binary, not root's.
+node_cmd() {
+  if id moss >/dev/null 2>&1; then
+    runuser -u moss -- env -i PATH="$SERVICE_PATH" node "$@"
+  else
+    node "$@"
+  fi
+}
+if command -v node >/dev/null 2>&1; then
+  node_version="$(node_cmd -v 2>/dev/null || true)"
+  if [ -n "$node_version" ] && node_cmd -e 'const [a,b,c]=process.versions.node.split(".").map(Number); process.exit((a===24 && (b>22 || (b===22 && c>=3))) || a>26 || (a===26 && (b>13 || (b===13 && c>=1))) ? 0 : 1)' 2>/dev/null; then
+    ok "node $node_version"
+  else
+    bad "node ${node_version:-unknown} is unsupported (DSH 0.2.3 needs ^24.22.3 || >=26.13.1)"
+  fi
+fi
 if command -v dsh >/dev/null 2>&1; then ok "dsh present"; fi
 
 if systemctl is-active --quiet nginx; then ok "nginx is running"; else bad "nginx is not running"; fi

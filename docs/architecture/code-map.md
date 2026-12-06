@@ -130,7 +130,7 @@ Launchers.java                ProcessBuilder 的公共装配
 ### 当前已实现（`adapters/filesystem`）
 
 ```text
-PosixWorkspaceFiles.java      711/700、chown、私有 HOME/TMPDIR/DSH_HOME、profile 只读链接
+PosixWorkspaceFiles.java      711/700、chown、私有 HOME/TMPDIR/DSH_HOME、profile overlay
 ```
 
 ### 当前已实现（`adapters/postgres`）
@@ -217,7 +217,7 @@ ToolGuardSettings.java         guard 开关、approvalsEnabled、审批超时、
 ToolGuardHttpServer.java       只绑回环的 /moss/tools/* 端点
 ToolGuardTokenRegistry.java    每 Runtime 一个绑定身份的 token
 StaticToolCatalog.java         构建期只读工具目录；baseline() 读 tool-catalog.json
-resources/tool-catalog.json    38 个 DSH 实际工具及 scope/risk/path 基线
+resources/tool-catalog.json    41 个 DSH 实际工具及 scope/risk/path 基线
 StoreToolResourceLookup.java   用现有 stores 校验跨 Principal 资源
 IdleRuntimeReaper.java         周期性调用 SessionKernelRegistry.reapIdle
 UuidIdGenerator.java           生产 id
@@ -246,7 +246,7 @@ SessionRuntimeLocatorTest.java 归属链 → 路径
 DshRuntimeFactoryTest.java     patch 内容/mode、命令、profile/key 预检、osUid 与 provision 顺序、guard 凭据注入/撤销、插件安装
 DshToolGuardPluginTest.java    插件资源安装、mode、幂等
 ToolGuardPluginNodeTest.java   Node 可用时跑插件 allow/deny/超时/路径/digest 单测
-ToolCatalogBaselineTest.java   38 工具目录与模型可见子集
+ToolCatalogBaselineTest.java   41 工具目录与模型可见子集
 src/test/js/moss-tool-guard.test.mjs  插件 Node 契约测试（node:test）
 MossHarnessTest.java           CLI 退出码、隔离开关/warn、显式注入空环境、guard 需 serve
 ToolGuardServiceTest.java      平台授权、路径、跨 Principal/外部审批、turn 绑定、审计失败/并发恢复

@@ -79,18 +79,44 @@ function digest(args) {
   return 'sha256:' + createHash('sha256').update(canonical(args)).digest('hex')
 }
 
+// 只有 DSH 进程的 HOME 真的是 workspace 时，`~/x` 才是 workspace 里的 `x`。
+// 网关启动 DSH 时同时设置 HOME 与 MOSS_WORKSPACE_PATH；两者不一致时不要改写，
+// 避免把授权记录成 DSH 从未访问的位置。
+function tildeIsWorkspace() {
+  const workspace = process.env.MOSS_WORKSPACE_PATH
+  return workspace !== undefined && workspace !== '' && process.env.HOME === workspace
+}
+
+function guardPath(value) {
+  if (!tildeIsWorkspace()) {
+    // DSH expands `~` to its own HOME, which is not the workspace here; report
+    // no path so a tool that requires one fails closed instead of authorizing a
+    // workspace path DSH will never write.
+    return value === '~' || value.startsWith('~/') ? null : value
+  }
+  if (value === '~') {
+    return null
+  }
+  if (value.startsWith('~/')) {
+    const rest = value.slice(1).replace(/^\/+/, '')
+    return rest === '' || rest === '.' ? null : rest
+  }
+  return value
+}
+
 function pathOf(tool, args) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
     return null
   }
   if (typeof args.file_path === 'string' && args.file_path.trim() !== '') {
-    return args.file_path
+    return guardPath(args.file_path)
   }
   if (typeof args.path === 'string' && args.path.trim() !== '') {
-    return args.path
+    return guardPath(args.path)
   }
-  if (tool.startsWith('office_') && typeof args.input === 'string' && args.input.trim() !== '') {
-    return args.input
+  if ((tool.startsWith('office_') || tool.startsWith('document_'))
+      && typeof args.input === 'string' && args.input.trim() !== '') {
+    return guardPath(args.input)
   }
   return null
 }

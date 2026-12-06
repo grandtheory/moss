@@ -247,21 +247,9 @@ public final class DshWebHost implements AutoCloseable {
                 "--no-open",
                 "--host", settings.host(),
                 "--port", Integer.toString(settings.port())));
-        Map<String, String> env = new LinkedHashMap<>(System.getenv());
-        HostEnvironment.scrub(env);
         boolean isolated = moss.enforceIsolation();
-        if (isolated) {
-            // Principal 的可写状态只能落在自己的目录；共享 profile 通过
-            // `.dsh-home/profiles` 符号链接只读访问。
-            env.put("HOME", location.homeRoot().toString());
-            env.put("TMPDIR", location.tmpRoot().toString());
-            env.put("DSH_HOME", location.dshHome().toString());
-            env.put("npm_config_cache",
-                    location.dshHome().resolve("npm-cache").toString());
-        } else {
-            // 显式 off（staging/UAT）保持旧行为：共享 baseHome、继承 HOME/TMPDIR。
-            env.put("DSH_HOME", moss.dsh().baseHome().toString());
-        }
+        Map<String, String> env = childEnvironment(
+                isolated, moss.dsh().baseHome(), location, System.getenv());
         env.put("MOSS_WEB_CONTROL_URL", control.baseUrl());
         env.put("MOSS_WEB_CONTROL_TOKEN", serviceToken);
         env.put("MOSS_WEB_PROFILE", settings.profile());
@@ -275,6 +263,39 @@ public final class DshWebHost implements AutoCloseable {
         Path cwd = isolated ? location.workspaceRoot() : settings.cwd();
         return launcher.start(
                 List.copyOf(command), cwd, env, location.osUid());
+    }
+
+    /**
+     * 子进程的运行时环境。隔离模式下 Principal 的可写状态只能落在自己的目录：
+     * 共享 profile 由 `.dsh-home/profiles` 的每 Principal overlay 只读引用，只有
+     * cordis.yml 与 .plugin-manager 落在 overlay 内。HOME 指向 workspace，让 DSH
+     * 文件工具展开的 `~/x` 与 shell cwd 一致；缓存/XDG/agents 状态仍在 Principal
+     * 的 home，不污染 workspace。显式 off（staging/UAT）保持旧行为：共享 baseHome、
+     * 继承 HOME/TMPDIR。
+     */
+    static Map<String, String> childEnvironment(
+            boolean isolated, Path sharedBaseHome, RuntimeLocation location,
+            Map<String, String> source) {
+        Map<String, String> env = new LinkedHashMap<>(source);
+        HostEnvironment.scrub(env);
+        if (isolated) {
+            env.put("HOME", location.workspaceRoot().toString());
+            env.put("XDG_CONFIG_HOME", location.homeRoot().resolve(".config").toString());
+            env.put("XDG_CACHE_HOME", location.homeRoot().resolve(".cache").toString());
+            env.put("XDG_DATA_HOME", location.homeRoot().resolve(".local/share").toString());
+            env.put("XDG_STATE_HOME", location.homeRoot().resolve(".local/state").toString());
+            // DSH resolves its user-level agents home from DSH_AGENTS_HOME or
+            // ${HOME}/.agents; keep it out of the workspace so it does not merge
+            // with the project-level .agents directory.
+            env.put("DSH_AGENTS_HOME", location.homeRoot().resolve(".agents").toString());
+            env.put("TMPDIR", location.tmpRoot().toString());
+            env.put("DSH_HOME", location.dshHome().toString());
+            env.put("npm_config_cache",
+                    location.dshHome().resolve("npm-cache").toString());
+        } else {
+            env.put("DSH_HOME", sharedBaseHome.toString());
+        }
+        return env;
     }
 
     private static boolean awaitRuntimeReady(

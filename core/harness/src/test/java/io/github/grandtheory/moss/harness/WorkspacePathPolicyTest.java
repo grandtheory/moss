@@ -63,4 +63,16 @@ class WorkspacePathPolicyTest {
         assertThat(WorkspacePathPolicy.resolveWithin(workspace, "dir-link/new.txt"))
                 .isEmpty();
     }
+
+    @Test
+    void resolvesDotDotPhysicallyAfterSymlinks() {
+        // 字面 normalize 会得到 workspace/outside/secret.txt（在 workspace 内），
+        // 但内核先解 dir-link 再应用 `..`，实际落在 workspace 外。
+        assertThat(WorkspacePathPolicy.resolveWithin(
+                workspace, "dir-link/../outside/secret.txt")).isEmpty();
+        assertThat(WorkspacePathPolicy.resolveWithin(
+                workspace, "dir-link/../outside/new.txt")).isEmpty();
+        assertThat(WorkspacePathPolicy.resolveWithin(
+                workspace, "file-link/../secret.txt")).isEmpty();
+    }
 }

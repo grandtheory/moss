@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 
@@ -24,7 +25,7 @@ class PosixWorkspaceFilesTest {
     void createsPrivateTreeAndIsIdempotent() throws Exception {
         Path storage = tempDir.resolve("storage").toAbsolutePath();
         Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
-        Files.createDirectories(shared.resolve("profiles"));
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
         PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
         RuntimeLocation location = location(storage);
 
@@ -39,13 +40,88 @@ class PosixWorkspaceFilesTest {
                 location.dshHome().resolve("npm-cache")}) {
             assertThat(perms(path)).isEqualTo(PosixFilePermissions.fromString("rwx------"));
         }
-        assertThat(Files.isSymbolicLink(location.dshHome().resolve("profiles"))).isTrue();
-        assertThat(Files.readSymbolicLink(location.dshHome().resolve("profiles")))
-                .isEqualTo(shared.resolve("profiles"));
+        assertOverlay(location.dshHome().resolve("profiles/moss-web"), sharedProfile);
 
         files.provision(location);
         assertThat(perms(location.principalRoot()))
                 .isEqualTo(PosixFilePermissions.fromString("rwx------"));
+        assertOverlay(location.dshHome().resolve("profiles/moss-web"), sharedProfile);
+    }
+
+    @Test
+    void migratesLegacyProfilesSymlinkToOverlay() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        Files.createDirectories(location.dshHome());
+        Files.createSymbolicLink(
+                location.dshHome().resolve("profiles"), shared.resolve("profiles"));
+
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        assertThat(Files.isSymbolicLink(location.dshHome().resolve("profiles"))).isFalse();
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        assertOverlay(overlay, sharedProfile);
+
+        // 手工维护的 overlay 可能用相对链接；同等目标也必须被接受。
+        Path nodeModules = overlay.resolve("node_modules");
+        Files.delete(nodeModules);
+        Files.createSymbolicLink(
+                nodeModules, overlay.relativize(sharedProfile.resolve("node_modules")));
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+        assertOverlay(overlay, sharedProfile);
+    }
+
+    @Test
+    void rejectsSymlinkedCordisInOverlay() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        files.provision(location);
+
+        Path cordis = location.dshHome().resolve("profiles/moss-web/cordis.yml");
+        Files.delete(cordis);
+        Files.createSymbolicLink(cordis, tempDir.resolve("elsewhere.yml"));
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("cordis.yml 必须是普通文件");
+    }
+
+    @Test
+    void rejectsRealEntryInOverlay() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        files.provision(location);
+
+        Path nodeModules = location.dshHome().resolve("profiles/moss-web/node_modules");
+        Files.delete(nodeModules);
+        Files.createDirectories(nodeModules);
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("profile overlay 条目异常");
+    }
+
+    @Test
+    void rejectsProfilesAsRegularFile() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        Files.createDirectories(location.dshHome());
+        Files.writeString(location.dshHome().resolve("profiles"), "not a directory");
+
+        assertThatThrownBy(() -> new PosixWorkspaceFiles(storage, shared, false)
+                .provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("profiles");
     }
 
     @Test
@@ -134,6 +210,38 @@ class PosixWorkspaceFilesTest {
         assertThatThrownBy(() -> files.provision(location))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("越界");
+    }
+
+    private static Path createSharedProfile(Path shared, String name) throws Exception {
+        Path profile = shared.resolve("profiles").resolve(name);
+        Files.createDirectories(profile.resolve("node_modules"));
+        Files.createDirectories(profile.resolve("plugins"));
+        Files.createDirectories(profile.resolve(".plugin-manager"));
+        Files.writeString(profile.resolve("cordis.yml"), "root: {}\n");
+        Files.writeString(profile.resolve("cordis.patch.yml"), "[]\n");
+        Files.writeString(profile.resolve("package.json"), "{}\n");
+        return profile;
+    }
+
+    private static void assertOverlay(Path overlay, Path sharedProfile) throws Exception {
+        assertThat(Files.isSymbolicLink(overlay)).isFalse();
+        assertThat(Files.isDirectory(overlay, LinkOption.NOFOLLOW_LINKS)).isTrue();
+        Path cordis = overlay.resolve("cordis.yml");
+        assertThat(Files.isSymbolicLink(cordis)).isFalse();
+        assertThat(Files.isRegularFile(cordis, LinkOption.NOFOLLOW_LINKS)).isTrue();
+        assertThat(perms(cordis)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
+        assertThat(Files.isWritable(cordis)).isTrue();
+        assertThat(Files.isDirectory(
+                overlay.resolve(".plugin-manager"), LinkOption.NOFOLLOW_LINKS)).isTrue();
+        for (String name : new String[]{"node_modules", "plugins", "package.json", "cordis.patch.yml"}) {
+            Path link = overlay.resolve(name);
+            assertThat(Files.isSymbolicLink(link)).isTrue();
+            Path target = Files.readSymbolicLink(link);
+            Path resolved = target.isAbsolute()
+                    ? target.normalize()
+                    : link.getParent().resolve(target).normalize();
+            assertThat(resolved).isEqualTo(sharedProfile.resolve(name));
+        }
     }
 
     private static RuntimeLocation location(Path storage) {
