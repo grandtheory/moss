@@ -149,6 +149,15 @@ refresh_profile() {
     || die "release is missing web/src/install-profile.mjs"
   node "$source/install-profile.mjs" \
     --home "$DSH_HOME" --profile "$PROFILE" --source "$source" >/dev/null
+  # A release built before `strictDepBuilds` existed (rollback) would otherwise
+  # strip the setting; keep the shared profile's pnpm policy deployment-owned.
+  local workspace_yaml="$DSH_HOME/profiles/$PROFILE/pnpm-workspace.yaml"
+  if grep -Eq '^strictDepBuilds:' "$workspace_yaml"; then
+    grep -Eq '^strictDepBuilds:[[:space:]]*false([[:space:]]|$)' "$workspace_yaml" \
+      || die "profile pnpm-workspace.yaml sets strictDepBuilds to something other than false"
+  else
+    printf '\nstrictDepBuilds: false\n' >> "$workspace_yaml"
+  fi
   touch "$DSH_HOME/profiles/$PROFILE/.moss-prewarmed"
   chown -R root:root "$DSH_HOME"
   chmod -R a+rX "$DSH_HOME/profiles"

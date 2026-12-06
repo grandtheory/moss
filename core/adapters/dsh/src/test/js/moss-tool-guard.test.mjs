@@ -10,6 +10,7 @@ import path from 'node:path'
 const PLUGIN = path.resolve(
   fileURLToPath(new URL('../../main/resources/dsh/moss-tool-guard.mjs', import.meta.url)),
 )
+const originalHome = process.env.HOME
 
 async function startServer({ authorize, dispatched }) {
   const state = { lastAuthorize: null, lastDispatched: null }
@@ -60,6 +61,8 @@ async function load(base, timeoutMs = 500) {
   process.env.MOSS_TOOL_GUARD_TOKEN = 'tok_test'
   process.env.MOSS_TOOL_GUARD_SESSION_ID = 's_a'
   process.env.MOSS_TOOL_GUARD_TIMEOUT_MS = String(timeoutMs)
+  process.env.HOME = '/tmp/moss-workspace'
+  process.env.MOSS_WORKSPACE_PATH = '/tmp/moss-workspace'
   const module = await import(
     pathToFileURL(PLUGIN).href + '?v=' + Date.now() + Math.random()
   )
@@ -74,6 +77,9 @@ function cleanup() {
   delete process.env.MOSS_TOOL_GUARD_SESSION_ID
   delete process.env.MOSS_TOOL_GUARD_TIMEOUT_MS
   delete process.env.MOSS_TOOL_GUARD_READY_FILE
+  delete process.env.MOSS_WORKSPACE_PATH
+  if (originalHome === undefined) delete process.env.HOME
+  else process.env.HOME = originalHome
 }
 
 test('allow authorizes then dispatches before next', async () => {
@@ -270,6 +276,37 @@ test('generic path and stable digest are reported', async () => {
     const first = server.state.lastAuthorize.argsDigest
     await run(execution({ callId: 'call_3', arguments: { a: 2, b: 1 } }), async () => 'ok')
     assert.equal(server.state.lastAuthorize.argsDigest, first)
+  } finally {
+    cleanup()
+    await server.close()
+  }
+})
+
+test('normalizes ~/ to workspace-relative paths', async () => {
+  const server = await startServer({
+    authorize: () => ({ decision: 'allow', authorizationId: 'ta_1' }),
+    dispatched: () => ({ dispatched: true }),
+  })
+  try {
+    const run = await load(server.base)
+    await run(execution({ arguments: { file_path: '~/notes/a.md' } }), async () => 'ok')
+    assert.equal(server.state.lastAuthorize.path, 'notes/a.md')
+
+    await run(execution({ arguments: { file_path: '~' } }), async () => 'ok')
+    assert.equal(server.state.lastAuthorize.path, null)
+
+    await run(execution({ arguments: { file_path: '~/' } }), async () => 'ok')
+    assert.equal(server.state.lastAuthorize.path, null)
+
+    await run(execution({ arguments: { file_path: '~/../escape.txt' } }), async () => 'ok')
+    assert.equal(server.state.lastAuthorize.path, '../escape.txt')
+
+    await run(execution({ name: 'custom', arguments: { path: '~/b.txt' } }), async () => 'ok')
+    assert.equal(server.state.lastAuthorize.path, 'b.txt')
+
+    await run(execution({ name: 'document_render', arguments: { input: '~/c.docx' } }),
+      async () => 'ok')
+    assert.equal(server.state.lastAuthorize.path, 'c.docx')
   } finally {
     cleanup()
     await server.close()

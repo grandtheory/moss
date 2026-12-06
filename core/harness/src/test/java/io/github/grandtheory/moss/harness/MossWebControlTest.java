@@ -33,6 +33,30 @@ class MossWebControlTest {
     @TempDir
     Path tempDir;
 
+    @Test
+    void doesNotLaunderDotDotAfterSymlinkInAbsolutePaths() throws Exception {
+        Path workspace = tempDir.resolve("workspace");
+        Path outside = tempDir.resolve("outside");
+        java.nio.file.Files.createDirectories(workspace);
+        java.nio.file.Files.createDirectories(outside);
+        java.nio.file.Files.writeString(workspace.resolve("a.txt"), "hello");
+        java.nio.file.Files.createSymbolicLink(workspace.resolve("dir-link"), outside);
+
+        String escaping = workspace.resolve("dir-link/../outside/secret.txt").toString();
+        String relative = MossWebControl.relativeToWorkspace(escaping, workspace);
+
+        // `..` 和 dir-link 必须原样保留，交给策略按内核语义解析后拒绝。
+        assertThat(relative).isEqualTo("dir-link/../outside/secret.txt");
+        assertThat(io.github.grandtheory.moss.application.toolguard.WorkspacePathPolicy
+                .resolveWithin(workspace, relative)).isEmpty();
+
+        String inside = workspace.resolve("sub/../a.txt").toString();
+        String insideRelative = MossWebControl.relativeToWorkspace(inside, workspace);
+        assertThat(insideRelative).isEqualTo("sub/../a.txt");
+        assertThat(io.github.grandtheory.moss.application.toolguard.WorkspacePathPolicy
+                .resolveWithin(workspace, insideRelative)).isPresent();
+    }
+
     private MossAssembly assembly;
     private MossWebControl control;
     private Path guardedWorkspace;

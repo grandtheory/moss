@@ -12,10 +12,10 @@ v11 只交付了 CI / Staging Build / Staging Deploy 三段；本单元补齐 **
 
 1. **Online Build**：`main` 的 push 触发构建，产出与 `main` SHA 绑定的 portal jar 与 `web-src` artifact（只在 CI 通过后）。
 2. **Online Deploy**：手动 dispatch、`production` Environment 审批；只部署已有 Online Build 的 `main` SHA，不接受任意分支或未构建的提交。
-3. **生产主机准备**：`moss-prod`（`106.15.67.224` / `172.16.1.220`）由所有者安装运行时（Java 25、Node、`dsh`、nginx、rsync、setpriv、openssl）；bootstrap 幂等建 `moss` 用户、目录、unit、nginx site 并预热共享 profile；host-check 校验运行时、TLS 与隔离前置。
+3. **生产主机准备**：`moss-prod`（`106.15.67.224` / `172.16.1.220`）由所有者安装运行时（Java 25、Node 24.22.3+、`dsh`、`pnpm`、nginx、rsync、setpriv、openssl）；bootstrap 幂等建 `moss` 用户、目录、unit、nginx site 并安装共享 profile 依赖；host-check 校验运行时、TLS 与隔离前置。
 4. **生产隔离**：DSH host 进程按 Principal UID 运行，文件权限由 UID + POSIX 保证（红线段 3），生产 **不允许** `FILE_ISOLATION=off`。
 5. **多 Principal 准入**：门户按 Grand Theory 的授权开放——任何拿到 `aud=moss` + `moss` 角色的 human Principal 都可以登录，首次登录自动建立 Principal/UID/Workspace；不再维护 Moss 侧账号名单。`allowed-sub` 保留为可选的应急收窄。
-6. **生产配置**：Grand Theory 生产 `moss-web` OIDC client（redirect、secret、system key、角色）；生产库（Moss RDS 上的 `moss` 库/角色 + 白名单 `172.16.1.220/32`）；生产域名与 Let's Encrypt 证书；GitHub `production` Environment 的变量与密钥。
+6. **生产配置**：Grand Theory 生产 `moss-web` OIDC client（redirect、secret、system key、角色）；生产库（Moss RDS 上的 `moss_prod` 库/角色 + 白名单 `172.16.1.220/32`，不复用旧的 `moss` 库）；生产域名与 Let's Encrypt 证书；GitHub `production` Environment 的变量与密钥。
 7. **与 0.23 共存**：新门户使用 80/443 与 nginx，0.23 继续占 8643；本单元不改 0.23 的容器、配置或数据。
 8. **失败回滚**：部署失败时保留上一版生产 release 继续服务；新 release 的进程被停止，incoming 与临时文件被清理，失败 release 目录按保留策略回收。
 
