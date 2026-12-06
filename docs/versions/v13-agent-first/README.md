@@ -43,6 +43,7 @@
 按 [`docs/versions/README.md`](../README.md)，版本目录通常只放 `prd.md` / `technical-design.md` / `test-plan.md`。本版额外放：
 
 - `README.md`：版本索引、流程与待决问题。
+- `data-model.html`：名词与实例关系讨论稿，供第 1 关对齐。
 - `research.html`：调研附录，供第 1 关讨论；不属于三份权威文档。
 
 如果所有者不接受这个例外，把 `research.html` 移到 `docs/research/`、删除本文件，三份文档仍按原约定保留。
@@ -54,4 +55,5 @@
 | [`prd.md`](prd.md) | 用户与场景、范围、验收 | 草稿，待第 1 关 |
 | [`technical-design.md`](technical-design.md) | 组件、数据、接口、权限、分期 | 待第 3 关 |
 | [`test-plan.md`](test-plan.md) | 验收映射、用例、证据 | 待第 4 关 |
+| [`data-model.html`](data-model.html) | Definition / Instance / Session / Case 四层与实例拓扑 | 讨论稿 |
 | [`research.html`](research.html) | 现状/目标架构与调研 | 调研输入 |

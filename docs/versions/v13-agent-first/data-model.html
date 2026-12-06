@@ -1,0 +1,965 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 实例模型</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f6f8;
+    --panel: #ffffff;
+    --panel-2: #eef2f5;
+    --ink: #16212c;
+    --muted: #5e6e7e;
+    --faint: #8798a8;
+    --line: #d5dde5;
+    --line-strong: #b8c5d1;
+    --accent: #0f766e;
+    --accent-ink: #0b5c56;
+    --accent-soft: #e3f2ef;
+    --amber: #a45b0a;
+    --amber-soft: #fbf0df;
+    --blue: #2f5f9e;
+    --blue-soft: #e8eff8;
+    --shadow: 0 1px 2px rgba(22, 33, 44, .04), 0 8px 24px rgba(22, 33, 44, .05);
+    --radius: 12px;
+    --max: 1400px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0d1319;
+      --panel: #141d25;
+      --panel-2: #18232d;
+      --ink: #e5edf4;
+      --muted: #9aabbb;
+      --faint: #748698;
+      --line: #273642;
+      --line-strong: #38505f;
+      --accent: #2dd4bf;
+      --accent-ink: #7de8dc;
+      --accent-soft: #123230;
+      --amber: #f0b46a;
+      --amber-soft: #332511;
+      --blue: #8db8ec;
+      --blue-soft: #17283d;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .25);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0d1319;
+    --panel: #141d25;
+    --panel-2: #18232d;
+    --ink: #e5edf4;
+    --muted: #9aabbb;
+    --faint: #748698;
+    --line: #273642;
+    --line-strong: #38505f;
+    --accent: #2dd4bf;
+    --accent-ink: #7de8dc;
+    --accent-soft: #123230;
+    --amber: #f0b46a;
+    --amber-soft: #332511;
+    --blue: #8db8ec;
+    --blue-soft: #17283d;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .25);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 16px;
+    line-height: 1.72;
+    padding-left: max(18px, env(safe-area-inset-left, 0px));
+    padding-right: max(18px, env(safe-area-inset-right, 0px));
+    padding-block: 0 80px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: var(--accent-soft); color: var(--ink); }
+  a { color: var(--accent-ink); text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: 3px; }
+  a:hover { text-decoration-color: var(--accent); }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  .topbar {
+    max-width: var(--max);
+    margin: 0 auto;
+    padding: 18px 0 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+  }
+  .wordmark {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .wordmark .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  .theme-toggle {
+    appearance: none;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--muted);
+    font: 500 11px/1 "IBM Plex Mono", monospace;
+    letter-spacing: .06em;
+    padding: 8px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .theme-toggle:hover { border-color: var(--line-strong); color: var(--ink); }
+
+  .hero {
+    max-width: var(--max);
+    margin: 0 auto;
+    padding: clamp(40px, 6vw, 72px) 0 32px;
+    border-bottom: 1px solid var(--line);
+  }
+  .eyebrow {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11px;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: var(--accent-ink);
+    margin: 0 0 16px;
+  }
+  h1 {
+    font-family: "Space Grotesk", Inter, sans-serif;
+    font-size: clamp(40px, 6.5vw, 74px);
+    line-height: 1;
+    letter-spacing: -.035em;
+    font-weight: 600;
+    margin: 0;
+    text-wrap: balance;
+  }
+  .hero .dek {
+    margin: 22px 0 0;
+    max-width: 780px;
+    font-size: clamp(17px, 2vw, 20px);
+    line-height: 1.65;
+    color: var(--muted);
+  }
+  .hero .dek strong { color: var(--ink); font-weight: 600; }
+  .hero-status {
+    margin: 18px 0 0;
+    font: 500 11px/1.7 "IBM Plex Mono", monospace;
+    letter-spacing: .02em;
+    color: var(--faint);
+  }
+  .hero-meta {
+    margin-top: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .chip {
+    font: 500 11px/1 "IBM Plex Mono", monospace;
+    letter-spacing: .04em;
+    color: var(--muted);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 7px 10px;
+  }
+  .chip.hot { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 35%, var(--line)); background: var(--amber-soft); }
+
+  .layout {
+    max-width: var(--max);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: 40px;
+    align-items: start;
+  }
+  nav.toc {
+    position: sticky;
+    top: 24px;
+    padding: 32px 0 0;
+    font-size: 13px;
+  }
+  nav.toc .toc-label {
+    font: 500 10px/1 "IBM Plex Mono", monospace;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--faint);
+    margin-bottom: 14px;
+  }
+  nav.toc ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
+  nav.toc a {
+    display: block;
+    text-decoration: none;
+    color: var(--muted);
+    padding: 6px 10px 6px 12px;
+    border-left: 2px solid transparent;
+    border-radius: 0 6px 6px 0;
+    line-height: 1.35;
+  }
+  nav.toc a:hover { color: var(--ink); background: var(--panel); }
+  nav.toc a .num {
+    font: 500 10px/1 "IBM Plex Mono", monospace;
+    color: var(--faint);
+    margin-right: 7px;
+  }
+  main { min-width: 0; padding-top: 12px; }
+
+  section { padding: 46px 0 12px; border-top: 1px solid var(--line); }
+  section:first-of-type { border-top: 0; }
+  h2 {
+    font-family: "Space Grotesk", Inter, sans-serif;
+    font-size: clamp(26px, 3.2vw, 36px);
+    line-height: 1.12;
+    letter-spacing: -.025em;
+    font-weight: 600;
+    margin: 0 0 6px;
+    text-wrap: balance;
+  }
+  .section-kicker {
+    font: 500 10.5px/1 "IBM Plex Mono", monospace;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: var(--accent-ink);
+    margin: 0 0 12px;
+  }
+  .section-dek { color: var(--muted); margin: 10px 0 24px; max-width: 820px; font-size: 17px; }
+  h3 {
+    font-family: "Space Grotesk", Inter, sans-serif;
+    font-size: 19px;
+    letter-spacing: -.01em;
+    margin: 32px 0 10px;
+    font-weight: 600;
+  }
+  p { margin: 0 0 14px; }
+  ul, ol { margin: 0 0 16px; padding-left: 22px; }
+  li { margin: 6px 0; }
+  li::marker { color: var(--faint); }
+  strong { font-weight: 600; }
+  code {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: .87em;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 1px 5px;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .callout {
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    background: var(--panel);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    padding: 18px 20px;
+    margin: 22px 0;
+    box-shadow: var(--shadow);
+  }
+  .callout .label {
+    font: 600 10px/1 "IBM Plex Mono", monospace;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: var(--accent-ink);
+    margin-bottom: 9px;
+  }
+  .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+  .callout.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+  .callout.warn .label { color: var(--amber); }
+
+  figure { margin: 24px 0 28px; }
+  .diagram {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    overflow-x: auto;
+    padding: 10px;
+  }
+  .diagram svg { display: block; width: 100%; min-width: 1040px; height: auto; }
+  .diagram.wide svg { min-width: 1120px; }
+  figcaption {
+    margin-top: 12px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--muted);
+    max-width: 940px;
+  }
+  figcaption b { color: var(--ink); font-weight: 600; }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin: 0 0 10px;
+    padding: 0 4px;
+    font: 500 10.5px/1.4 "IBM Plex Mono", monospace;
+    color: var(--muted);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch { width: 22px; height: 0; border-top: 2px solid var(--muted); display: inline-block; }
+  .swatch.dash { border-top-style: dashed; border-top-color: var(--faint); }
+  .swatch.accent { border-top-color: var(--accent); }
+  .swatch.blue { border-top-color: var(--blue); }
+
+  /* SVG primitives */
+  .zone { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 4 5; }
+  .zone-label { font: 600 9.5px "IBM Plex Mono", monospace; letter-spacing: .12em; fill: var(--faint); text-transform: uppercase; }
+  .ent { fill: var(--panel); stroke: var(--line-strong); stroke-width: 1.1; }
+  .ent-human { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 1.2; }
+  .ent-agent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.3; }
+  .ent-service { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 1.2; }
+  .ent-runtime { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.1; }
+  .ent-ghost { fill: transparent; stroke: var(--faint); stroke-width: 1.1; stroke-dasharray: 5 4; }
+  .e-title { font: 600 12.5px Inter, sans-serif; fill: var(--ink); }
+  .e-sub { font: 400 10px Inter, sans-serif; fill: var(--muted); }
+  .e-field { font: 500 9.5px "IBM Plex Mono", monospace; fill: var(--muted); }
+  .e-tag { font: 600 8.5px "IBM Plex Mono", monospace; letter-spacing: .08em; fill: var(--accent-ink); text-transform: uppercase; }
+  .e-tag.amber { fill: var(--amber); }
+  .e-tag.blue { fill: var(--blue); }
+  .rel { fill: none; stroke: var(--muted); stroke-width: 1.35; }
+  .rel.dash { stroke: var(--faint); stroke-dasharray: 5 5; }
+  .rel.accent { stroke: var(--accent); stroke-width: 1.7; }
+  .rel.amber { stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 5 5; }
+  .rel-label { font: 500 9.5px "IBM Plex Mono", monospace; fill: var(--muted); }
+  .rel-label.accent { fill: var(--accent-ink); }
+  .rel-label.amber { fill: var(--amber); }
+  .note-box { fill: var(--panel-2); stroke: var(--line); stroke-width: 1; }
+  .note-title { font: 600 10px "IBM Plex Mono", monospace; letter-spacing: .1em; fill: var(--accent-ink); text-transform: uppercase; }
+  .note-text { font: 400 10.5px Inter, sans-serif; fill: var(--muted); }
+  .panel { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 4 5; }
+  .panel-title { font: 600 12px "Space Grotesk", Inter, sans-serif; fill: var(--ink); }
+  .panel-sub { font: 400 10px Inter, sans-serif; fill: var(--muted); }
+
+  .table-wrap {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    overflow-x: auto;
+    margin: 18px 0 24px;
+    box-shadow: var(--shadow);
+  }
+  table { border-collapse: collapse; width: 100%; min-width: 680px; font-size: 13.5px; line-height: 1.55; }
+  th, td { text-align: left; vertical-align: top; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+  th {
+    font: 600 10.5px/1.3 "IBM Plex Mono", monospace;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: var(--panel-2);
+    white-space: nowrap;
+  }
+  tr:last-child td { border-bottom: 0; }
+  td strong { color: var(--ink); }
+  td .mono, .mono { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; color: var(--muted); }
+  .tag {
+    display: inline-block;
+    font: 600 9.5px/1.4 "IBM Plex Mono", monospace;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .tag.core { color: var(--accent-ink); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+  .tag.human { color: var(--blue); background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 25%, transparent); }
+  .tag.service { color: var(--amber); background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 30%, transparent); }
+  .tag.optional { color: var(--muted); background: var(--panel-2); border-color: var(--line); }
+
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 20px 0; }
+  .card {
+    border: 1px solid var(--line);
+    background: var(--panel);
+    border-radius: var(--radius);
+    padding: 17px 17px 15px;
+  }
+  .card .k { display: block; font: 600 9.5px/1 "IBM Plex Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin-bottom: 7px; }
+  .card h4 { margin: 0 0 5px; font-family: "Space Grotesk", Inter, sans-serif; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+  .card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.6; }
+
+  .decisions { counter-reset: d; display: grid; gap: 10px; margin: 18px 0 8px; padding: 0; list-style: none; }
+  .decisions li {
+    counter-increment: d;
+    margin: 0;
+    padding: 14px 16px 14px 50px;
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-size: 14px;
+  }
+  .decisions li::before {
+    content: counter(d);
+    position: absolute;
+    left: 16px; top: 15px;
+    font: 600 11px/1 "IBM Plex Mono", monospace;
+    color: var(--accent-ink);
+  }
+  .decisions b { display: block; margin-bottom: 3px; }
+  .decisions span { color: var(--muted); font-size: 13px; }
+
+  footer {
+    max-width: var(--max);
+    margin: 54px auto 0;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    color: var(--faint);
+    font: 500 11px/1.7 "IBM Plex Mono", monospace;
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 880px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.toc { display: none; }
+    .cards { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    body { font-size: 15px; }
+    .hero { padding-top: 32px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wordmark"><span class="dot"></span> Moss / v13 · 数据模型讨论稿</div>
+  <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换明暗主题">THEME</button>
+</div>
+
+<header class="hero">
+  <p class="eyebrow">v13 · 2026-12-06 · 讨论稿</p>
+  <h1>Agent 实例模型</h1>
+  <p class="dek">把 Agent 从一个「大聊天框」拆成四层：<strong>Definition 是岗位，Instance 是员工，Session 是接待，Case 是档案</strong>。一个员工可以接待很多人；但「客户之间看不见」是产品层的承诺，还是每客户一个员工实例，需要在这个模型里明确。</p>
+  <p class="hero-status">本页是数据建模讨论稿，不是已确认的 schema；权威需求见 <a href="prd.md">prd.md</a>，完整调研见 <a href="research.html">research.html</a>。</p>
+  <div class="hero-meta">
+    <span class="chip">Definition / Instance / Session / Case</span>
+    <span class="chip">共享实例 vs 每客户实例</span>
+    <span class="chip hot">未过第 1 关</span>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="toc" aria-label="目录">
+    <div class="toc-label">Contents</div>
+    <ol>
+      <li><a href="#four"><span class="num">01</span>四层模型</a></li>
+      <li><a href="#core"><span class="num">02</span>核心关系</a></li>
+      <li><a href="#topology"><span class="num">03</span>实例拓扑</a></li>
+      <li><a href="#glossary"><span class="num">04</span>名词表</a></li>
+      <li><a href="#scope"><span class="num">05</span>作用域与权限</a></li>
+      <li><a href="#dsh"><span class="num">06</span>与 DSH 的映射</a></li>
+      <li><a href="#decisions"><span class="num">07</span>待决</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+    <!-- ============ 01 ============ -->
+    <section id="four">
+      <p class="section-kicker">01 · 四层模型</p>
+      <h2>先把「Agent」拆成四个词</h2>
+      <p class="section-dek">报告里把 Agent 当成一个对象，所以会得出「一个 Agent 只有一个窗口」的错觉。拆成四层之后，一个 Agent 身份可以有多个 Session，而 Definition 和 Instance 也不是同一个东西。</p>
+
+      <div class="callout">
+        <div class="label">一句话</div>
+        <p><strong>Definition 是岗位，Instance 是员工，Session 是接待，Case 是档案。</strong>一个岗位可以招多个员工；一个员工可以接待多个客户；一个客户的档案可以跨多次接待。</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>层</th><th>是什么</th><th>关键关系</th><th>例子</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>AgentDefinition</strong><br><span class="mono">岗位 / 模板</span></td>
+              <td>角色、prompt、默认技能、工具策略、版本；没有 UID，没有记忆，不直接服务人。</td>
+              <td>1 个 Definition → N 个 Instance；可以被多个 Team 复用。</td>
+              <td>「营销 Agent v3」「客服 Agent v2」。</td>
+            </tr>
+            <tr>
+              <td><strong>AgentInstance</strong><br><span class="mono">员工 / 运行实例</span></td>
+              <td>真正运行的那个：有 owner、Agent Principal、osUid、workspace、mode、environment。</td>
+              <td>1 个 Instance → 1 个 Principal / 1 个 Host / 1 个私有 Workspace；1 个 Instance → N 个 Session / Case。</td>
+              <td>「营销 Agent #1」「客服 Agent · 客户 A」。</td>
+            </tr>
+            <tr>
+              <td><strong>Session</strong><br><span class="mono">一次接待</span></td>
+              <td>某个人和这个员工的一次对话；带发起人、surface、authority mode、可选的 Task/Case。</td>
+              <td>N 个 Session → 1 个 Instance；一个 Session 最多属于 1 个 Task；一个 Case 可以有多 Session。</td>
+              <td>员工 A 今天提的一个营销点子；客户 B 的一次咨询。</td>
+            </tr>
+            <tr>
+              <td><strong>Case</strong><br><span class="mono">客户档案</span></td>
+              <td>跨多次 Session 的持久服务记录：客户、状态、任务、产物、审批、成本。</td>
+              <td>1 个 Case → N 个 Task / Session / Artifact；1 个 Customer → N 个 Case。</td>
+              <td>「客户 B 的 12 月售后案」「员工 A 的双十二 campaign」。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <div class="label">关键纠正</div>
+        <p><strong>「一个 Agent 只有一个对外窗口」不成立。</strong>一个 AgentInstance 只有一个<strong>身份</strong>，但可以有多个 Session。窗口是 Session，不是 Instance。一个员工可以同时接待很多人，只要产品层把每个人的 Session 分开。</p>
+      </div>
+    </section>
+
+    <!-- ============ 02 ============ -->
+    <section id="core">
+      <p class="section-kicker">02 · 核心关系</p>
+      <h2>从岗位到档案的主干</h2>
+      <p class="section-dek">这张图只画主干：谁拥有谁、谁实例化谁、谁接待谁。Grant、Team、Skill、Artifact、Request 这些支撑实体放在后面的名词表里，避免一张图变成蜘蛛网。</p>
+
+      <div class="legend" aria-hidden="true">
+        <span><i class="swatch"></i> 1:N / 1:1 关系</span>
+        <span><i class="swatch dash"></i> 可选 / 跨层</span>
+        <span><i class="swatch blue"></i> 人类</span>
+        <span><i class="swatch accent"></i> Agent</span>
+      </div>
+
+      <figure>
+        <div class="diagram">
+          <svg viewBox="0 0 1240 720" role="img" aria-label="核心关系图：人类所有者拥有 AgentDefinition 和 AgentInstance；Definition 实例化 Instance；Instance 一对一绑定 AgentPrincipal、DSH Host 和私有 Workspace；Instance 拥有多个 Session；Customer 拥有多个 Case，Case 拥有多个 Task，Task 拥有多个 Session。">
+            <defs>
+              <marker id="m1" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#64748b"/></marker>
+              <marker id="m1a" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#0f766e"/></marker>
+              <marker id="m1w" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#a45b0a"/></marker>
+            </defs>
+
+            <text class="zone-label" x="40" y="30">身份 / 所有权</text>
+            <text class="zone-label" x="880" y="30">服务 / 档案</text>
+            <text class="zone-label" x="40" y="330">运行时绑定</text>
+
+            <!-- human / definition / customer / case -->
+            <rect class="ent-human" x="40" y="60" width="200" height="76" rx="8"/>
+            <text class="e-tag blue" x="54" y="80">HUMAN</text>
+            <text class="e-title" x="54" y="99">Human Owner</text>
+            <text class="e-field" x="54" y="116">owner / operator</text>
+
+            <rect class="ent" x="320" y="60" width="220" height="76" rx="8"/>
+            <text class="e-tag" x="334" y="80">DEFINITION</text>
+            <text class="e-title" x="334" y="99">AgentDefinition</text>
+            <text class="e-field" x="334" y="116">prompt · skills · policy</text>
+
+            <rect class="ent-service" x="650" y="60" width="180" height="76" rx="8"/>
+            <text class="e-tag amber" x="664" y="80">SERVICE SUBJECT</text>
+            <text class="e-title" x="664" y="99">Customer</text>
+            <text class="e-field" x="664" y="116">external record</text>
+
+            <rect class="ent-service" x="880" y="60" width="220" height="84" rx="8"/>
+            <text class="e-tag amber" x="894" y="80">CASE</text>
+            <text class="e-title" x="894" y="99">Case / 档案</text>
+            <text class="e-field" x="894" y="116">instance_id · customer_id</text>
+
+            <!-- principal / instance / task -->
+            <rect class="ent-runtime" x="40" y="210" width="200" height="70" rx="8"/>
+            <text class="e-tag" x="54" y="230">IDENTITY</text>
+            <text class="e-title" x="54" y="249">AgentPrincipal</text>
+            <text class="e-field" x="54" y="266">kind=agent · owner_id</text>
+
+            <rect class="ent-agent" x="320" y="200" width="240" height="100" rx="8"/>
+            <text class="e-tag" x="334" y="220">INSTANCE</text>
+            <text class="e-title" x="334" y="239">AgentInstance</text>
+            <text class="e-field" x="334" y="256">definition_id · owner_id</text>
+            <text class="e-field" x="334" y="273">mode · environment</text>
+
+            <rect class="ent-service" x="880" y="210" width="220" height="80" rx="8"/>
+            <text class="e-tag amber" x="894" y="230">WORK</text>
+            <text class="e-title" x="894" y="249">Task</text>
+            <text class="e-field" x="894" y="266">case_id · state · assignee</text>
+
+            <!-- host / workspace / session -->
+            <rect class="ent-runtime" x="40" y="350" width="200" height="70" rx="8"/>
+            <text class="e-tag" x="54" y="370">RUNTIME</text>
+            <text class="e-title" x="54" y="389">DSH Host</text>
+            <text class="e-field" x="54" y="406">osUid · DSH_HOME</text>
+
+            <rect class="ent-runtime" x="40" y="480" width="200" height="70" rx="8"/>
+            <text class="e-tag" x="54" y="500">MEMORY</text>
+            <text class="e-title" x="54" y="519">Agent Workspace</text>
+            <text class="e-field" x="54" y="536">private · quota</text>
+
+            <rect class="ent-agent" x="880" y="360" width="220" height="96" rx="8"/>
+            <text class="e-tag" x="894" y="380">SESSION</text>
+            <text class="e-title" x="894" y="399">Session / 接待</text>
+            <text class="e-field" x="894" y="416">initiated_by · surface</text>
+            <text class="e-field" x="894" y="433">authority_mode</text>
+
+            <!-- flows -->
+            <line class="rel" x1="240" y1="98" x2="320" y2="98" marker-end="url(#m1)"/>
+            <text class="rel-label" x="246" y="90">owns 1:N</text>
+
+            <polyline class="rel" points="140,136 140,170 290,170 290,250 320,250" marker-end="url(#m1)"/>
+            <text class="rel-label" x="150" y="164">owns 1:N</text>
+
+            <line class="rel" x1="430" y1="136" x2="430" y2="200" marker-end="url(#m1)"/>
+            <text class="rel-label" x="440" y="176">instantiates 1:N</text>
+
+            <line class="rel" x1="320" y1="245" x2="240" y2="245" marker-end="url(#m1)"/>
+            <text class="rel-label" x="252" y="238">1:1</text>
+
+            <polyline class="rel" points="320,280 280,280 280,385 240,385" marker-end="url(#m1)"/>
+            <text class="rel-label" x="248" y="372">1:1</text>
+
+            <polyline class="rel" points="320,300 300,300 300,515 240,515" marker-end="url(#m1)"/>
+            <text class="rel-label" x="248" y="502">1:1</text>
+
+            <polyline class="rel" points="560,250 610,250 610,408 880,408" marker-end="url(#m1)"/>
+            <text class="rel-label" x="620" y="300">1:N</text>
+
+            <polyline class="rel dash" points="560,285 620,285 620,160 990,160 990,144" marker-end="url(#m1)"/>
+            <text class="rel-label" x="630" y="176">1:N</text>
+
+            <line class="rel amber" x1="830" y1="98" x2="880" y2="98" marker-end="url(#m1w)"/>
+            <text class="rel-label amber" x="838" y="90">1:N</text>
+
+            <line class="rel amber" x1="990" y1="144" x2="990" y2="210" marker-end="url(#m1w)"/>
+            <text class="rel-label amber" x="1000" y="184">1:N</text>
+
+            <line class="rel amber" x1="990" y1="290" x2="990" y2="360" marker-end="url(#m1w)"/>
+            <text class="rel-label amber" x="1000" y="334">1:N</text>
+
+            <!-- note -->
+            <rect class="note-box" x="40" y="600" width="520" height="88" rx="9"/>
+            <text class="note-title" x="56" y="622">一句话</text>
+            <text class="note-text" x="56" y="644">Definition 是岗位，Instance 是员工；</text>
+            <text class="note-text" x="56" y="664">Session 是接待，Case 是档案。</text>
+            <text class="note-text" x="56" y="682">一个员工可以接待很多人，窗口是 Session。</text>
+
+            <!-- legend -->
+            <line class="rel" x1="700" y1="660" x2="726" y2="660" marker-end="url(#m1)"/>
+            <text class="rel-label" x="734" y="664">1:N / 1:1</text>
+            <line class="rel amber" x1="830" y1="660" x2="856" y2="660" marker-end="url(#m1w)"/>
+            <text class="rel-label amber" x="864" y="664">服务 / 档案</text>
+          </svg>
+        </div>
+        <figcaption><b>图 1 · 核心关系。</b>人类所有者拥有 Definition 和 Instance；Instance 一对一绑定 AgentPrincipal、DSH Host、私有 Workspace；Instance 拥有多个 Session。客户拥有 Case，Case 拥有 Task，Task 拥有 Session。Session 也可以由员工或工程师发起，`surface` 决定它是服务、构建还是团队会话。</figcaption>
+      </figure>
+    </section>
+
+    <!-- ============ 03 ============ -->
+    <section id="topology">
+      <p class="section-kicker">03 · 实例拓扑</p>
+      <h2>一个员工，还是每客户一个员工</h2>
+      <p class="section-dek">这是整个模型里唯一会改变 UID/workspace 数量的选择。营销 Agent 和低敏感客服可以用一个共享实例；外部高敏感客服应该每客户一个实例。工程师则永远用独立的测试实例。</p>
+
+      <figure>
+        <div class="diagram wide">
+          <svg viewBox="0 0 1320 760" role="img" aria-label="实例拓扑对比：左侧是一个共享实例服务多个员工或客户，所有 Session 共享一个 UID 和 workspace；右侧是每个客户一个实例，每个实例有独立 UID 和 workspace，团队知识通过团队工作区同步。">
+            <defs>
+              <marker id="m2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#64748b"/></marker>
+              <marker id="m2a" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#0f766e"/></marker>
+              <marker id="m2g" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#94a3b8"/></marker>
+            </defs>
+
+            <!-- LEFT -->
+            <rect class="panel" x="20" y="40" width="620" height="680" rx="12"/>
+            <text class="panel-title" x="40" y="68">A · 共享实例</text>
+            <text class="panel-sub" x="40" y="86">内部同事 / 低敏感客服</text>
+
+            <rect class="ent" x="50" y="110" width="180" height="56" rx="7"/>
+            <text class="e-tag" x="62" y="128">DEFINITION</text>
+            <text class="e-title" x="62" y="146">营销 Agent v3</text>
+
+            <rect class="ent-agent" x="50" y="210" width="220" height="90" rx="8"/>
+            <text class="e-tag" x="62" y="230">INSTANCE</text>
+            <text class="e-title" x="62" y="249">AgentInstance（共享）</text>
+            <text class="e-field" x="62" y="266">UID 50001 · workspace</text>
+            <text class="e-field" x="62" y="283">mode=shared</text>
+
+            <rect class="ent-human" x="50" y="340" width="220" height="60" rx="7"/>
+            <text class="e-tag blue" x="62" y="358">OWNER</text>
+            <text class="e-title" x="62" y="376">Human owner</text>
+
+            <rect class="ent-runtime" x="50" y="440" width="220" height="70" rx="7"/>
+            <text class="e-tag" x="62" y="458">TEAM</text>
+            <text class="e-title" x="62" y="476">Team workspace</text>
+            <text class="e-field" x="62" y="493">品牌 / 历史方案 / 技能</text>
+
+            <rect class="ent-service" x="350" y="140" width="240" height="60" rx="7"/>
+            <text class="e-title" x="362" y="163">服务对象 A · Session</text>
+            <text class="e-field" x="362" y="180">employee / customer</text>
+            <rect class="ent-service" x="350" y="220" width="240" height="60" rx="7"/>
+            <text class="e-title" x="362" y="243">服务对象 B · Session</text>
+            <text class="e-field" x="362" y="260">employee / customer</text>
+            <rect class="ent-service" x="350" y="300" width="240" height="60" rx="7"/>
+            <text class="e-title" x="362" y="323">服务对象 C · Session</text>
+            <text class="e-field" x="362" y="340">employee / customer</text>
+
+            <rect class="ent-service" x="350" y="440" width="240" height="76" rx="7"/>
+            <text class="e-tag amber" x="362" y="458">CASE</text>
+            <text class="e-title" x="362" y="476">Case / 档案（可选）</text>
+            <text class="e-field" x="362" y="493">customer_id · status</text>
+
+            <line class="rel" x1="140" y1="166" x2="140" y2="210" marker-end="url(#m2)"/>
+            <text class="rel-label" x="148" y="192">1:N</text>
+            <line class="rel" x1="160" y1="340" x2="160" y2="300" marker-end="url(#m2)"/>
+            <text class="rel-label" x="168" y="324">owns</text>
+
+            <polyline class="rel" points="270,240 310,240 310,170 350,170" marker-end="url(#m2)"/>
+            <polyline class="rel" points="270,250 310,250 310,250 350,250" marker-end="url(#m2)"/>
+            <polyline class="rel" points="270,260 310,260 310,330 350,330" marker-end="url(#m2)"/>
+            <text class="rel-label" x="280" y="228">1:N</text>
+
+            <polyline class="rel dash" points="270,280 300,280 300,475 270,475" marker-end="url(#m2g)"/>
+            <text class="rel-label" x="306" y="390">shared</text>
+
+            <line class="rel dash" x1="470" y1="360" x2="470" y2="440" marker-end="url(#m2g)"/>
+            <text class="rel-label" x="478" y="400">grouped by</text>
+
+            <rect class="note-box" x="50" y="570" width="540" height="86" rx="8"/>
+            <text class="note-title" x="66" y="592">隔离口径</text>
+            <text class="note-text" x="66" y="614">所有 Session 同 UID / workspace；</text>
+            <text class="note-text" x="66" y="634">客户间隔离靠产品层，`bash` 仍能读工作区。</text>
+
+            <!-- RIGHT -->
+            <rect class="panel" x="660" y="40" width="640" height="680" rx="12"/>
+            <text class="panel-title" x="680" y="68">B · 每客户实例</text>
+            <text class="panel-sub" x="680" y="86">外部客服 / 高敏感</text>
+
+            <rect class="ent" x="680" y="110" width="180" height="56" rx="7"/>
+            <text class="e-tag" x="692" y="128">DEFINITION</text>
+            <text class="e-title" x="692" y="146">客服 Agent v2</text>
+
+            <rect class="ent-agent" x="680" y="200" width="200" height="80" rx="8"/>
+            <text class="e-tag" x="692" y="220">INSTANCE A</text>
+            <text class="e-title" x="692" y="238">客户 A</text>
+            <text class="e-field" x="692" y="255">UID 50011 · workspace</text>
+
+            <rect class="ent-agent" x="680" y="310" width="200" height="80" rx="8"/>
+            <text class="e-tag" x="692" y="330">INSTANCE B</text>
+            <text class="e-title" x="692" y="348">客户 B</text>
+            <text class="e-field" x="692" y="365">UID 50012 · workspace</text>
+
+            <rect class="ent-agent" x="680" y="420" width="200" height="80" rx="8"/>
+            <text class="e-tag" x="692" y="440">INSTANCE C</text>
+            <text class="e-title" x="692" y="458">客户 C</text>
+            <text class="e-field" x="692" y="475">UID 50013 · workspace</text>
+
+            <rect class="ent-service" x="950" y="210" width="200" height="60" rx="7"/>
+            <text class="e-title" x="962" y="233">Session A</text>
+            <text class="e-field" x="962" y="250">initiated_by=客户 A</text>
+            <rect class="ent-service" x="950" y="320" width="200" height="60" rx="7"/>
+            <text class="e-title" x="962" y="343">Session B</text>
+            <text class="e-field" x="962" y="360">initiated_by=客户 B</text>
+            <rect class="ent-service" x="950" y="430" width="200" height="60" rx="7"/>
+            <text class="e-title" x="962" y="453">Session C</text>
+            <text class="e-field" x="962" y="470">initiated_by=客户 C</text>
+
+            <rect class="ent-runtime" x="680" y="560" width="220" height="70" rx="7"/>
+            <text class="e-tag" x="692" y="578">TEAM</text>
+            <text class="e-title" x="692" y="596">Team workspace</text>
+            <text class="e-field" x="692" y="613">共享知识 · 显式同步</text>
+
+            <line class="rel" x1="770" y1="166" x2="770" y2="200" marker-end="url(#m2)"/>
+            <polyline class="rel" points="770,180 900,180 900,460" marker-end="url(#m2)"/>
+            <line class="rel" x1="900" y1="240" x2="880" y2="240" marker-end="url(#m2)"/>
+            <line class="rel" x1="900" y1="350" x2="880" y2="350" marker-end="url(#m2)"/>
+            <line class="rel" x1="900" y1="460" x2="880" y2="460" marker-end="url(#m2)"/>
+            <text class="rel-label" x="780" y="190">1:N</text>
+
+            <line class="rel" x1="880" y1="240" x2="950" y2="240" marker-end="url(#m2)"/>
+            <line class="rel" x1="880" y1="350" x2="950" y2="350" marker-end="url(#m2)"/>
+            <line class="rel" x1="880" y1="460" x2="950" y2="460" marker-end="url(#m2)"/>
+            <text class="rel-label" x="890" y="232">1:N</text>
+
+            <polyline class="rel dash" points="780,500 780,560" marker-end="url(#m2g)"/>
+            <text class="rel-label" x="790" y="535">sync</text>
+
+            <rect class="note-box" x="680" y="650" width="600" height="50" rx="8"/>
+            <text class="note-title" x="696" y="671">隔离口径</text>
+            <text class="note-text" x="696" y="690">每客户独立 UID / workspace；强隔离；成本更高。</text>
+          </svg>
+        </div>
+        <figcaption><b>图 2 · 两种实例拓扑。</b>左边是一个共享实例：营销 Agent 服务多个员工，或低敏感客服服务多个客户；所有 Session 共享一个 UID/workspace，客户间隔离靠产品层。右边是每客户一个实例：同一个 Definition，不同 Instance、不同 UID/workspace，团队知识通过团队工作区显式同步。</figcaption>
+      </figure>
+
+      <h3>什么时候用哪种</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>场景</th><th>推荐拓扑</th><th>客户/员工隔离</th><th>代价</th></tr></thead>
+          <tbody>
+            <tr><td><strong>营销 Agent（内部员工）</strong></td><td>1 个共享实例，N 个员工 Session</td><td>产品层；员工之间看不到彼此的 Session</td><td>低；一个 UID/workspace</td></tr>
+            <tr><td><strong>客服 Agent（低敏感）</strong></td><td>1 个共享实例 + 审计</td><td>产品层；不承诺文件级隔离</td><td>中；需要严格审计与保留策略</td></tr>
+            <tr><td><strong>客服 Agent（高敏感）</strong></td><td>每客户/每租户 1 个实例</td><td>UID/workspace 硬隔离</td><td>高；Host、内存、运维都按客户数增长</td></tr>
+            <tr><td><strong>工程师调试</strong></td><td>独立 test 实例</td><td>与生产实例分开；不接触客户数据</td><td>低；多一个 Host</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <div class="label">不要混</div>
+        <p>工程师的 <strong>build session</strong> 不要跑在生产实例上。生产实例只接待服务对象；调试、装技能、回放问题都在 test 实例上做，确认后再发布到生产。否则一次测试就可能改到客户的工作区。</p>
+      </div>
+    </section>
+
+    <!-- ============ 04 ============ -->
+    <section id="glossary">
+      <p class="section-kicker">04 · 名词表</p>
+      <h2>每个实体只回答一件事</h2>
+      <p class="section-dek">下面这些名字会在 PRD、ADR 和代码里反复出现。先把「它是什么、它跟谁有关系」定下来，再谈字段。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>实体</th><th>定义</th><th>关键关系</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Tenant</strong></td><td>组织边界；一个 Moss 部署可以服务多个租户。</td><td>1:N Principal / Team / Definition / Customer。</td></tr>
+            <tr><td><strong>HumanPrincipal</strong></td><td>人类身份；来自 GT OIDC / 飞书 JIT。</td><td>拥有 Instance；可以是 Grant 的 subject、Session 的发起人、Case 的 requester。</td></tr>
+            <tr><td><strong>AgentDefinition</strong></td><td>岗位/模板：角色、prompt、默认技能、工具策略、版本。</td><td>1:N AgentInstance；N:M Skill。</td></tr>
+            <tr><td><strong>AgentInstance</strong></td><td>员工/运行实例：有 owner、Principal、osUid、workspace、mode、environment。</td><td>1:1 AgentPrincipal / DSHHost / 私有 Workspace；1:N Session / Case；N:M Team。</td></tr>
+            <tr><td><strong>AgentPrincipal</strong></td><td>Agent 的身份记录；`kind=agent`，带 owner。</td><td>1:1 AgentInstance；是 Grant 的 subject、Session 的发起人/执行者。</td></tr>
+            <tr><td><strong>Owner</strong></td><td>AgentInstance 的唯一人类所有者；离职/停用时 Agent 一并停用。</td><td>1:N Instance；是 Grant 的 owner 角色来源。</td></tr>
+            <tr><td><strong>Customer</strong></td><td>外部服务对象；不要求有 GT 账号，先作为记录存在。</td><td>1:N Case；可选关联到 HumanPrincipal（如果客户登录）。</td></tr>
+            <tr><td><strong>Session</strong></td><td>一次接待/一次对话；带发起人、surface、authority_mode。</td><td>N:1 Instance；N:1 Task（可选）；N:1 Case（通过 Task）。</td></tr>
+            <tr><td><strong>Case</strong></td><td>客户档案；跨 Session 的持久服务记录。</td><td>N:1 Instance / Customer；1:N Task / Artifact；0..N Session。</td></tr>
+            <tr><td><strong>Task</strong></td><td>工作项；可以属于 Case，也可以是内部独立任务。</td><td>N:1 Case（可选）；1:N Session；1:N Request / Artifact。</td></tr>
+            <tr><td><strong>Request</strong></td><td>审批 / 补充输入 / 访问申请；单次、可过期、可撤回。</td><td>N:1 Task / Session；1:1 approver（Human 或 Agent 角色）。</td></tr>
+            <tr><td><strong>Artifact</strong></td><td>产物文件；带 producer、sha256、visibility、provenance。</td><td>N:1 Case；可选 N:1 Task / Session。</td></tr>
+            <tr><td><strong>Grant</strong></td><td>显式授权：subject（人/团队/Agent）对 Instance 的角色、范围、有效期。</td><td>N:M Instance；撤销即时生效。</td></tr>
+            <tr><td><strong>Team</strong></td><td>人 + Agent 的组；有团队工作区和团队角色。</td><td>N:M Instance；1:1 TeamWorkspace；1:N Membership。</td></tr>
+            <tr><td><strong>Workspace</strong></td><td>文件与记忆的边界；分 private / team / case / build。</td><td>1:1 Instance（private）；1:1 Team（team）；N:1 Case（case）。</td></tr>
+            <tr><td><strong>SkillInstallation</strong></td><td>某个 skill 版本安装到 Definition/Instance；带工具权限与批准记录。</td><td>N:M Definition；可选覆盖到 Instance。</td></tr>
+            <tr><td><strong>Usage / Audit</strong></td><td>按 task / turn / actor 记成本；按 actor chain 记动作。</td><td>N:1 Instance / Task / Session；只追加，不修改。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============ 05 ============ -->
+    <section id="scope">
+      <p class="section-kicker">05 · 作用域与权限</p>
+      <h2>什么放在哪，谁能看见</h2>
+      <p class="section-dek">数据模型的一半是关系，另一半是作用域。Agent 的「记忆」不是一团，而是四个圈：私有、团队、案件、构建。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>作用域</th><th>放什么</th><th>谁读</th><th>谁写</th><th>隔离靠什么</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Agent private</strong></td><td>Agent 自己的笔记、偏好、私有记忆。</td><td>Agent；owner 可审计</td><td>Agent</td><td>Agent UID / workspace</td></tr>
+            <tr><td><strong>Team</strong></td><td>品牌资料、playbook、团队知识、共享技能。</td><td>团队成员（按 grant）</td><td>团队 operator / owner</td><td>产品层 + UID</td></tr>
+            <tr><td><strong>Case</strong></td><td>客户文件、任务产物、客户上下文。</td><td>客户 + Agent；owner 可审计</td><td>Agent（在案件内）</td><td>产品层；同 UID 时不是硬隔离</td></tr>
+            <tr><td><strong>Build / test</strong></td><td>测试数据、调试日志、回放。</td><td>工程师 / operator</td><td>工程师 / operator</td><td>独立 test 实例 / UID</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>角色</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>角色</th><th>能做什么</th><th>不能做什么</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Owner</strong></td><td>创建/停用 Instance；发/撤 Grant；看任务、用量、审计；审批高风险请求。</td><td>不能把 Agent 变成无主；不能绕过组织策略。</td></tr>
+            <tr><td><strong>Operator</strong></td><td>维护配置、技能、连接；处理运维请求。</td><td>不能把 Agent 分享给未授权的人；不能看客户会话正文。</td></tr>
+            <tr><td><strong>User</strong></td><td>发起 Session/Task；看自己的会话与产物；提交申请。</td><td>不能改配置；不能看他人会话；不能对外分享。</td></tr>
+            <tr><td><strong>Viewer</strong></td><td>只读已发布产物与任务状态。</td><td>不能发起执行、不能读工作区。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <div class="label">一条隐私原则</div>
+        <p><strong>Owner 默认看元数据、任务、用量和审计，不看客户会话正文。</strong>需要复盘时，由发起人显式发布摘要或产物；不要因为「他是 owner」就把所有对话摊开。</p>
+      </div>
+    </section>
+
+    <!-- ============ 06 ============ -->
+    <section id="dsh">
+      <p class="section-kicker">06 · 与 DSH 的映射</p>
+      <h2>哪些是 DSH 的，哪些是 Moss 的</h2>
+      <p class="section-dek">DSH 只认识 Host 和 Session；客户、案件、授权、团队知识都在 Moss 产品层。这个边界决定了「会话隔离」到底能做到什么程度。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Moss 对象</th><th>DSH 对应</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><strong>AgentInstance</strong></td><td>DSH Host + osUid + DSH_HOME</td><td>1:1；一个实例一个工作台。</td></tr>
+            <tr><td><strong>Session</strong></td><td>DSH session</td><td>1:1 绑定；一个 Host 可以有多个 Session。</td></tr>
+            <tr><td><strong>Agent private Workspace</strong></td><td><code>workspace/</code></td><td>Agent 的持久记忆；Session 上下文不会自动变成长期记忆。</td></tr>
+            <tr><td><strong>Case / Task / Request / Artifact</strong></td><td>无</td><td>Moss 产品层对象；DSH 不知道客户和案件。</td></tr>
+            <tr><td><strong>Customer</strong></td><td>无</td><td>Moss 记录；客户登录时才关联 HumanPrincipal。</td></tr>
+            <tr><td><strong>Team Workspace</strong></td><td>共享文件，不是 Host</td><td>团队知识同步；不要把团队工作区当成一个 Agent 实例。</td></tr>
+            <tr><td><strong>Skill</strong></td><td>plugin / tool 包</td><td>安装要批准；测试实例先装，生产再发。</td></tr>
+            <tr><td><strong>Build / test</strong></td><td>独立 Host / UID</td><td>与生产实例分开；不共享 workspace。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <div class="label">硬边界</div>
+        <p><strong>DSH 的 Session 不是安全边界。</strong>同一个 AgentInstance 下的所有 Session 共享 UID/workspace；`bash` 能读这个 UID 能读的一切。产品层的「客户 A 看不到客户 B」是可见性控制，不是文件系统隔离。要硬隔离，就每客户一个 Instance。</p>
+      </div>
+    </section>
+
+    <!-- ============ 07 ============ -->
+    <section id="decisions">
+      <p class="section-kicker">07 · 待决</p>
+      <h2>先把这六件事定下来</h2>
+      <p class="section-dek">不用一次全定。前三个决定 Host/UID 的数量和成本，应该先定；后三个可以等第 1 关再细化。</p>
+
+      <ol class="decisions">
+        <li><b>客服 Agent 的实例拓扑</b><span>内部同事 / 低敏感客服：1 个共享实例；外部高敏感客服：每客户/每租户 1 个实例。混合模式也可以，但要按客户分级。</span></li>
+        <li><b>Customer 是不是 Principal</b><span>建议先做「Customer 记录」，不要求外部客户有 GT 账号；客户登录时再关联 HumanPrincipal。内部员工直接用 HumanPrincipal。</span></li>
+        <li><b>Session / Task / Case 的关系</b><span>建议 Case 1:N Task 1:N Session；服务 Session 自动落到一个 Case；内部临时对话可以只有 Task，没有 Case。Session 最多属于一个 Task。</span></li>
+        <li><b>Team 和 Agent 的成员关系</b><span>Agent 可以是团队成员；团队工作区写入需要 grant；主管是 Team 的 operator/owner，负责审批技能与升级。</span></li>
+        <li><b>Skill 安装层级</b><span>建议 Definition 级安装 + Instance 级覆盖；生产实例安装要 owner/operator 批准；先在 test 实例验证。</span></li>
+        <li><b>构建/测试隔离</b><span>工程师的 build session 永远在 test 实例；生产实例不开放 build surface。发布技能/配置走审批，不直接改生产 workspace。</span></li>
+      </ol>
+
+      <div class="callout">
+        <div class="label">下一步</div>
+        <p>先只定第 1 件：<strong>客服 Agent 是一个实例服务所有客户，还是每客户一个实例？</strong>定了它，UID/workspace 的数量、Host 的调度、团队知识的同步方式都会跟着定。其他五个可以在这个骨架上继续拆。</p>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer>
+  <span>Moss · v13 · Agent 实例模型 · 2026-12-06</span>
+  <span>讨论稿，非实现承诺。相关：research.html · prd.md</span>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.getElementById('theme-toggle');
+    var stored = null;
+    try { stored = localStorage.getItem('moss-model-theme'); } catch (e) {}
+    if (stored === 'dark' || stored === 'light') root.setAttribute('data-theme', stored);
+    function label() {
+      var isDark = root.getAttribute('data-theme') === 'dark' ||
+        (!root.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      btn.textContent = isDark ? 'LIGHT' : 'DARK';
+      btn.setAttribute('aria-label', isDark ? '切换到浅色主题' : '切换到深色主题');
+    }
+    btn.addEventListener('click', function () {
+      var isDark = root.getAttribute('data-theme') === 'dark' ||
+        (!root.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      var next = isDark ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem('moss-model-theme', next); } catch (e) {}
+      label();
+    });
+    label();
+  })();
+</script>
+</body>
+</html>

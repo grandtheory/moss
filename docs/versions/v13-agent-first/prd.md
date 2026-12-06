@@ -1,6 +1,6 @@
 # v13 Agent 第一公民 · 需求（草稿）
 
-> 状态：草稿，**未过第 1 关**。范围、验收与「不做」都要在 C1 与所有者确认；完整调研见 [`research.html`](research.html)。
+> 状态：草稿，**未过第 1 关**。范围、验收与「不做」都要在 C1 与所有者确认；完整调研见 [`research.html`](research.html)，名词与实例关系见 [`data-model.html`](data-model.html)。
 
 ## 用户与场景
 
