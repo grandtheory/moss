@@ -103,10 +103,6 @@ function fakeContext() {
           calls.push(['updateTask', input])
           return { ok: true, value: {} }
         },
-        async linkTaskSession(input) {
-          calls.push(['linkTaskSession', input])
-          return { ok: true, value: {} }
-        },
         async resolveAttention(input) {
           calls.push(['resolveAttention', input])
           return { ok: true, value: {} }
@@ -166,7 +162,7 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
   assert.deepEqual(
     fake.mounted[0].descriptors.map(descriptor => descriptor.method).sort(),
     ['createTask', 'getResultPack', 'getTask', 'getWorkbench',
-      'linkTaskSession', 'resolveAttention', 'updateTask'])
+      'resolveAttention', 'updateTask'])
 
   const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
   assert.ok(workspace)
@@ -211,13 +207,6 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
   await injected.actions.updateTask('t_1', { goal: '把价格摸清', acceptance: '有一句话结论' })
   assert.deepEqual(fake.calls.filter(call => Array.isArray(call))[1],
     ['updateTask', { taskId: 't_1', goal: '把价格摸清', acceptance: '有一句话结论' }])
-
-  await injected.actions.createTaskSession('t_1')
-  const sessionCall = fake.calls.find(call => Array.isArray(call) && call[0] === 'sessionCreate')
-  assert.deepEqual(sessionCall, ['sessionCreate', { workspaceId: 'w_1' }])
-  const linkCall = fake.calls.find(call => Array.isArray(call) && call[0] === 'linkTaskSession')
-  assert.deepEqual(linkCall, ['linkTaskSession', { taskId: 't_1', sessionId: 's_created' }])
-  assert.ok(fake.opened.includes('s_created'))
 
   assert.ok(meta().stylesheets['moss-workbench.css'].text().includes('.mw-sidebar'))
   for (const dispose of fake.effects) {

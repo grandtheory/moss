@@ -132,6 +132,10 @@ public final class SessionService {
         return sessions.listByTask(tenantId, principalId, taskId);
     }
 
+    public List<Session> listEntry(String tenantId, String principalId) {
+        return sessions.listEntry(tenantId, principalId);
+    }
+
     private void validateWorker(SessionScope scope, String taskId, String parentSessionId) {
         if (tasks != null) {
             Task task = tasks.find(taskId)

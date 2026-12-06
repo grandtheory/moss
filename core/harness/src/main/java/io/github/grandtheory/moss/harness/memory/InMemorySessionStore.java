@@ -46,6 +46,19 @@ public final class InMemorySessionStore implements SessionStore {
     }
 
     @Override
+    public List<Session> listEntry(String tenantId, String principalId) {
+        return sessions.values().stream()
+                .filter(session -> session.role() == SessionRole.WORKER)
+                .filter(session -> session.taskId() == null && session.parentSessionId() == null)
+                .filter(Session::resumable)
+                .filter(session -> session.scope().tenantId().equals(tenantId))
+                .filter(session -> session.scope().principalId().equals(principalId))
+                .sorted(Comparator.comparing(Session::lastActiveAt).reversed()
+                        .thenComparing(Session::sessionId))
+                .toList();
+    }
+
+    @Override
     public synchronized void adoptRoot(Session session) {
         if (session.role() == SessionRole.MAIN) {
             boolean otherMain = sessions.values().stream()

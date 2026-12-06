@@ -216,6 +216,16 @@ jobs:
             exit 1
           fi
 
+          allow="${TOOL_GUARD_ALLOW:-read,glob,grep}"
+          allow="$(printf '%s' "$allow" | tr -d '[:space:]')"
+          [ -n "$allow" ] || allow="read,glob,grep"
+          for tool in task_create task_update task_spawn task_list task_get result_get result_submit attention_list attention_ask; do
+            case ",$allow," in
+              *",$tool,"*) ;;
+              *) allow="$allow,$tool" ;;
+            esac
+          done
+
           mkdir -p deploy
           (umask 077
            line() {
@@ -255,7 +265,7 @@ jobs:
              line MOSS_DB_USER "$DB_USER"
              line MOSS_DB_PASSWORD "$DB_PASSWORD"
              line MOSS_TENANT_ID "$tenant"
-             line MOSS_PORTAL_TOOL_GUARD_ALLOW "${TOOL_GUARD_ALLOW:-read,glob,grep}"
+             line MOSS_PORTAL_TOOL_GUARD_ALLOW "$allow"
              [ -z "${AUDIENCE:-}" ] || line MOSS_PORTAL_AUDIENCE "$AUDIENCE"
              [ -z "${REQUIRED_ROLE:-}" ] || line MOSS_PORTAL_REQUIRED_ROLE "$REQUIRED_ROLE"
              [ -z "${SESSION_IDLE:-}" ] || line MOSS_PORTAL_SESSION_IDLE "$SESSION_IDLE"

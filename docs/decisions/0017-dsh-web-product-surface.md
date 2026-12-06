@@ -102,3 +102,17 @@ DSH Web 的客户端是插件化的：侧边栏、主面板、会话面板、聊
 - 接管 `sidebar.workspaces` 比加两个 panellist 入口工作量大：要自己处理任务组、会话行、标题行 hover 操作、窄屏抽屉和空态；v14 只做最小树，不复制 DSH 工作区管理（搜索、拖拽、fork、归档菜单）。
 - 如果 DSH client plugin 构建成本超预期，降级为「先只渲染任务树，不做详情」，需要所有者重新确认，不能静默改成三栏壳。
 - 未决：client plugin 的包名/发布方式、Remote 类型生成方式、esbuild 依赖是否进 CI、任务组是否需要搜索/拖拽。
+
+## 补记（2026-12-07）
+
+审计后对 v14 的实现口径做了纠偏，详见 [ADR 0018](0018-v14-audit-corrections.md)。本文正文保留历史决定，不重写；以下为更正：
+
+- UI 文案统一为「项目」；本文正文中的「任务树」「任务组」「新建任务」为历史用词，以项目为准。
+- 项目行 `+` 打开 MainSession（标题「让主会话新建会话」），不直接建会话；Remote `linkTaskSession` 与 `/moss/web/task/session` 已移除。
+- 文件夹图标打开项目详情，不直接打开 `workspace/tasks/<task-id>/`；`…` 只有归档 / 取消归档，没有重命名 / 复制目录；没有顶部整行「新建项目」按钮。
+- 搜索、分组（按项目 / 单列表）、排序（创建顺序 / 最近更新 / 名称）已实现，默认创建顺序；拖拽仍不做。
+- 6px 状态点带 `title` / `aria-label`；加载失败用「无法加载…你的登录仍然有效。」+「重试」；项目详情有归档、会话行「打开」、结果卡片显示产物。
+- 客户端包实际入口为 `index.mjs`，浏览器 half 为 `client.js`；安装到 `$DSH_HOME/profiles/<profile>/plugins/moss-workbench-client`，不用 esbuild，也不需要 profile 安装 npm 依赖。
+- 「待处理」panellist id 为 `moss-attention`；主会话在 `sidebar.session.action`，项目树在 `sidebar.workspaces`。
+- 不引入 `MOSS_WORKBENCH` feature flag；v14 工作台随 profile 插件启用。
+- 事件生产者、Task 状态与 Worker 结果派生口径见 [ADR 0016](0016-personal-workbench-runtime.md) 补记与 [ADR 0018](0018-v14-audit-corrections.md) §4–§6。

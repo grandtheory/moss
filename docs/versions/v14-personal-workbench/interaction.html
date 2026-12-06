@@ -69,7 +69,7 @@
   button { font: inherit; color: inherit; }
   button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .app {
-    height: 100vh;
+    height: calc(100vh - 44px);
     max-width: 1440px;
     margin: 0 auto;
     display: grid;
@@ -491,6 +491,9 @@
 </style>
 </head>
 <body>
+<div role="note" style="height:44px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:0 16px;background:#fff3d8;color:#5a3d00;border-bottom:1px solid #e3b45f;font:13px/1.4 -apple-system,'PingFang SC',system-ui,sans-serif;text-align:center;">
+  历史可读版：本页是 v14 交互的早期快照，可能与当前实现不一致；以 <a href="interaction.md" style="color:inherit;text-decoration:underline;">interaction.md</a> 为准。本原型仍展示以下旧行为（勿照做）：顶部整行「新建项目」按钮、文件夹直开目录、`+` 携带项目上下文、待处理无「标记已处理」、详情无编辑/刷新与「已归档」subtitle、详情按钮仍叫「归档」、主会话行无状态灯、单列表无收件箱/排序、无详情失败错误态。
+</div>
 <div class="app">
   <aside class="sidebar" aria-label="DSH 侧边栏">
     <div class="brand">
@@ -702,8 +705,8 @@ A2 功能对比
           <span class="task-icon">${taskIcon()}</span>
           <span class="title">${esc(t.title)}</span>
           <span class="task-actions">
-            <button class="task-action" type="button" title="在项目里新建会话" aria-label="新建会话" data-new-session="${t.id}">${icons.plus}</button>
-            <button class="task-action" type="button" title="打开文件" aria-label="打开文件" data-open-files="${t.id}">${icons.folder}</button>
+            <button class="task-action" type="button" title="让主会话新建会话" aria-label="让主会话新建会话" data-new-session="${t.id}">${icons.plus}</button>
+            <button class="task-action" type="button" title="项目详情" aria-label="项目详情" data-open-files="${t.id}">${icons.folder}</button>
             <button class="task-action" type="button" title="更多" aria-label="更多" data-task-menu="${t.id}">${icons.dots}</button>
           </span>
         </div>
@@ -814,7 +817,7 @@ A2 功能对比
       return;
     }
     if (target.dataset.openFiles) { toast('打开项目文件：tasks/<task-id>/'); return; }
-    if (target.dataset.taskMenu) { toast('重命名 / 归档 / 复制目录'); return; }
+    if (target.dataset.taskMenu) { toast('归档 / 取消归档'); return; }
     const attnId = target.dataset.attnAction || target.dataset.attn;
     if (attnId) {
       const a = attention.find(x => x.id === attnId);

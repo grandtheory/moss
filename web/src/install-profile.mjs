@@ -95,7 +95,13 @@ for (const plugin of [
   }
   rmSync(backup, { recursive: true, force: true })
   if (existsSync(pluginDir)) renameSync(pluginDir, backup)
-  renameSync(staging, pluginDir)
+  try {
+    renameSync(staging, pluginDir)
+  } catch (error) {
+    // 第二次 rename 失败时把旧树放回去，别让 profile 少一个插件目录。
+    if (existsSync(backup)) renameSync(backup, pluginDir)
+    throw error
+  }
   rmSync(backup, { recursive: true, force: true })
 }
 

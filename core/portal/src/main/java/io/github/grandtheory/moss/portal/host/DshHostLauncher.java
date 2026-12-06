@@ -39,7 +39,9 @@ public final class DshHostLauncher implements HostLauncher {
                 serviceToken,
                 guardEnabled ? assembly.toolGuardService() : null,
                 guardEnabled ? assembly.turnLedger() : null,
-                assembly.webTurns());
+                assembly.webTurns(), assembly.taskService(), assembly.attentionService(),
+                assembly.resultPackService(), assembly.workbenchEventService(),
+                assembly.sessionService());
         try {
             control.start();
             control.bind(identity, location.workspaceRoot());

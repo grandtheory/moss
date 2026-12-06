@@ -35,6 +35,9 @@ Workspace.java  WorkspaceStatus.java
 Agent.java  AgentKind.java  AgentStatus.java
 Session.java  SessionScope.java  SessionStatus.java
 AgentDefinition.java  ModelProvider.java  ProviderModel.java  ModelSelection.java
+Task.java  TaskStatus.java  SessionRole.java
+AttentionItem.java  AttentionKind.java  AttentionState.java
+ResultPack.java  SessionEvent.java  SessionEventType.java
 TenancyRules.java  TenancyAccessException.java  DomainChecks.java
 ```
 
@@ -65,6 +68,10 @@ ModelSelectionValidator.java  provider/model/effort 目录校验（应用层共�
 SessionModelService.java      Session 级模型选择：校验、持久化、失效
 SessionAgentRuntimeLookup.java 启动前解析定义 + 生效选择 + Provider
 IdentityAlreadyBoundException.java 身份已被其他 Principal 占用
+TaskService.java              Task 创建 / 更新 / 状态迁移 / 目录
+AttentionService.java         待处理的创建、去重、解决与事件
+ResultPackService.java        Worker 结果包（按 session 覆盖）
+WorkbenchEventService.java    session_events 追加与去重
 
 port/
   TenantStore.java  PrincipalStore.java  WorkspaceStore.java
@@ -72,6 +79,8 @@ port/
   AgentDefinitionCatalog.java   Agent 默认配置
   ModelProviderCatalog.java     构建期内置只读 Provider 目录
   SessionModelSelectionStore.java  Session 级模型选择
+  TaskStore.java  AttentionStore.java  ResultPackStore.java  SessionEventStore.java
+  TaskFiles.java                Task 目录与 files/
   AgentRuntimeConfig.java  AgentRuntimeLookup.java  启动 Runtime 的已解析配置
   KernelInvalidation.java       下一次 prompt 换新 Runtime
   KernelPort.java               提交/压缩/关闭/显式 stop
@@ -144,6 +153,7 @@ JdbcTransactions.java         TransactionRunner 实现
 JdbcTenantStore.java / JdbcPrincipalStore.java / JdbcWorkspaceStore.java
 JdbcAgentCatalog.java / JdbcSessionStore.java / JdbcUidAllocator.java
 JdbcAgentDefinitionCatalog.java / JdbcSessionModelSelectionStore.java
+JdbcTaskStore.java / JdbcAttentionStore.java / JdbcResultPackStore.java / JdbcSessionEventStore.java
 JdbcToolPermissionStore.java  principal_roles / principal_tool_grants 读取
 JdbcToolGuardStore.java       授权 + 审批同事务写入、单次派发
 db/migration/V1__init.sql     六张表、约束、索引与 UID sequence
@@ -152,6 +162,7 @@ db/migration/V3__tool_guard.sql    principal_roles/grants + 授权/审批/派发
 db/migration/V4__web_turn_audit.sql  web_turns 审计
 db/migration/V5__adopt_dsh_sessions.sql  会话 source + 单开索引
 db/migration/V6__portal_events.sql        门户审计事件
+db/migration/V7__personal_workbench.sql   tasks / attention_items / result_packs / session_events 与 sessions 角色列
 ```
 
 ### 当前已实现（v10 门户）
@@ -188,7 +199,7 @@ portal/                        v10 Web 入口（Spring Boot，一个 JVM）
 
 ```text
 application/port/
-  AuditPort.java               通用事件账本（v10 只做 PortalEventStore）
+  AuditPort.java               跨入口统一 Turn 账本（规划；区别于已落地的 v14 `session_events` 产品事件）
 
 harness/
   LeaseContractTest.java
@@ -217,7 +228,7 @@ ToolGuardSettings.java         guard 开关、approvalsEnabled、审批超时、
 ToolGuardHttpServer.java       只绑回环的 /moss/tools/* 端点
 ToolGuardTokenRegistry.java    每 Runtime 一个绑定身份的 token
 StaticToolCatalog.java         构建期只读工具目录；baseline() 读 tool-catalog.json
-resources/tool-catalog.json    41 个 DSH 实际工具及 scope/risk/path 基线
+resources/tool-catalog.json    50 个工具：41 个 DSH 实际工具 + 9 个 Moss 工作台工具，及 scope/risk/path 基线
 StoreToolResourceLookup.java   用现有 stores 校验跨 Principal 资源
 IdleRuntimeReaper.java         周期性调用 SessionKernelRegistry.reapIdle
 UuidIdGenerator.java           生产 id
@@ -246,7 +257,7 @@ SessionRuntimeLocatorTest.java 归属链 → 路径
 DshRuntimeFactoryTest.java     patch 内容/mode、命令、profile/key 预检、osUid 与 provision 顺序、guard 凭据注入/撤销、插件安装
 DshToolGuardPluginTest.java    插件资源安装、mode、幂等
 ToolGuardPluginNodeTest.java   Node 可用时跑插件 allow/deny/超时/路径/digest 单测
-ToolCatalogBaselineTest.java   41 工具目录与模型可见子集
+ToolCatalogBaselineTest.java   50 工具目录（41 DSH + 9 Moss）与模型可见子集
 src/test/js/moss-tool-guard.test.mjs  插件 Node 契约测试（node:test）
 MossHarnessTest.java           CLI 退出码、隔离开关/warn、显式注入空环境、guard 需 serve
 ToolGuardServiceTest.java      平台授权、路径、跨 Principal/外部审批、turn 绑定、审计失败/并发恢复
@@ -320,7 +331,7 @@ web/test/                     两个插件的 node:test 契约测试（假 Contr
 | `ToolAuthorizer` / `ToolPermissionStore` / `ToolGuardStore` / `TurnLedger` | 已有（C2a） | `ToolGuardService`；PG `JdbcTool*`；内存 `InMemory*` | 授权/审批/审计事实与 turn 绑定 |
 | `ApprovalPort` | 已有（C2a，NOOP） | 未来 `adapters/feishu` | 飞书审批卡（C2b） |
 | `ToolGuardCredentials` | 已有（C2a） | `ToolGuardTokenRegistry` | 每 Runtime token 签发/撤销 |
-| `AuditPort` | 规划 | 规划：`adapters/postgres` | 事件账本（非工具审计） |
+| `AuditPort` | 规划 | 规划：`adapters/postgres` | 跨入口统一 Turn 账本（非工具审计；不是 v14 的 `session_events`） |
 
 ## 5. SubAgent 将来放在哪
 

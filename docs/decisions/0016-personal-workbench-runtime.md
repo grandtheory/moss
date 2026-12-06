@@ -115,3 +115,17 @@ v13 已经定下「个人工作台 = HumanPrincipal 的 Runtime」，但没有�
 - 现有「一个 scope 一个 open Session」的唯一索引要拆成 MAIN / entry 两条；Task Worker 允许多条。
 - v14 不做完整 cancel/interrupt、不做每 child 独立模型/persona、不做飞书/移动端。
 - 未决：MainSession 是否在 Host 启动时预创建；ResultPack 是否要求 child 输出固定 schema；Attention 的自动归类策略；Task 归档与文件保留期。
+
+## 补记（2026-12-07）
+
+审计后对 v14 的实现口径做了纠偏，详见 [ADR 0018](0018-v14-audit-corrections.md)。本文正文保留历史决定，不重写；以下为更正：
+
+- UI 文案统一为「项目」；本文正文中的「任务」「任务树」「任务组」「新建任务」为历史用词，以项目为准。
+- 项目行 `+` 不再直接建会话；它打开 MainSession（标题「让主会话新建会话」）。`/moss/web/task/session` 与 Remote `linkTaskSession` 已移除，Worker 只由 `task_spawn` 创建。
+- 工具面实际为 `task_create`、`task_update`、`task_spawn`、`task_list`、`task_get`、`result_get`、`attention_list`、`result_submit`、`attention_ask`；`task_list` / `task_get` / `result_get` / `attention_list` 只读，`result_submit` / `attention_ask` 供 Worker 使用。
+- Task 状态：`markActive` 在首次 spawn / reserve；BLOCKED 使 `ACTIVE → WAITING`；REVIEW 置 RESOLVED、有 Worker Session 且无其他 OPEN 项（不计 APPROVAL）才置 DONE；REVIEW 不置 WAITING。
+- Worker 结束只有 `task_spawn` 创建（`subagent_label` 非空）、`completed` 且有最终文本才写 ResultPack + REVIEW；其他情况写 BLOCKED，不写也不覆盖 ResultPack。summary 截断 `RESULT_SUMMARY_MAX_CHARS`（2000）字符，artifacts 扫 `files/` 最多 `RESULT_ARTIFACT_MAX`（50）个相对路径。
+- 事件覆盖 turn / session / spawn / task / attention / result；Task 级事件用 `task-<taskId>` 作为 `session_id`，该列仍 NOT NULL。
+- 不引入 `MOSS_WORKBENCH` feature flag；v14 工作台随 profile 插件启用。
+- 安全口径：外部动作审批不在 v14 范围，Tool Guard `ask` 失败关闭并表现为 BLOCKED；项目目录不是安全边界，隔离只靠每 Principal UID。
+- 客户端安装 / 构建口径（`index.mjs` + `client.js`、不用 esbuild）见 [ADR 0017](0017-dsh-web-product-surface.md) 补记与 [ADR 0018](0018-v14-audit-corrections.md) §9。

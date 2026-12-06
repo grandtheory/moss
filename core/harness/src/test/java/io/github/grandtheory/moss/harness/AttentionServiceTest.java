@@ -38,11 +38,13 @@ class AttentionServiceTest {
         assertThat(duplicate.attentionId()).isEqualTo("att_1");
         assertThat(service.listOpen("t_attention_service", "p_attention_service"))
                 .containsExactly(first);
-        assertThat(events.listAfter("s_1", 0, 10)).isEmpty();
+        assertThat(events.listAfter("s_1", 0, 10)).hasSize(1);
+        assertThat(events.listAfter("s_1", 0, 10).getFirst().type())
+                .isEqualTo(io.github.grandtheory.moss.domain.SessionEventType.ATTENTION_CREATED);
 
         service.resolve("att_1", AttentionState.RESOLVED, "user");
         assertThat(service.listOpen("t_attention_service", "p_attention_service")).isEmpty();
-        assertThat(events.listAfter("s_1", 0, 10)).hasSize(1);
+        assertThat(events.listAfter("s_1", 0, 10)).hasSize(2);
         assertThatThrownBy(() -> service.resolve(
                 "att_1", AttentionState.CANCELLED, "user"))
                 .isInstanceOf(IllegalStateException.class);

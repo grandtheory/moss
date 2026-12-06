@@ -49,12 +49,17 @@ public final class AttentionService {
                               String evidence, String actions, String dedupeKey) {
         validate(principal, taskId, sessionId);
         Instant now = clock.now();
-        return items.create(new AttentionItem(
-                ids.next("att_"), principal.tenantId(), principal.principalId(),
+        String attentionId = ids.next("att_");
+        AttentionItem item = items.create(new AttentionItem(
+                attentionId, principal.tenantId(), principal.principalId(),
                 taskId, sessionId, kind, AttentionState.OPEN, title, body,
                 evidence == null ? "null" : evidence,
                 actions == null ? "[]" : actions,
                 dedupeKey, now, now, null, null));
+        if (item.attentionId().equals(attentionId)) {
+            appendEvent(item, SessionEventType.ATTENTION_CREATED, now);
+        }
+        return item;
     }
 
     public List<AttentionItem> listOpen(String tenantId, String principalId) {
@@ -94,13 +99,23 @@ public final class AttentionService {
         Instant now = clock.now();
         AttentionItem resolved = item.resolve(state, resolvedBy, now);
         items.resolve(attentionId, state, resolvedBy, now);
-        if (resolved.sessionId() != null) {
-            events.append(new SessionEvent(
-                    0, ids.next("evt_"), resolved.tenantId(), resolved.principalId(),
-                    resolved.taskId(), resolved.sessionId(),
-                    SessionEventType.ATTENTION_RESOLVED,
-                    "{\"attentionId\":\"" + resolved.attentionId() + "\"}", now));
-        }
+        appendEvent(resolved, SessionEventType.ATTENTION_RESOLVED, now);
         return resolved;
+    }
+
+    private void appendEvent(AttentionItem item, SessionEventType type, Instant at) {
+        if (events == null) {
+            return;
+        }
+        String sessionId = item.sessionId() != null
+                ? item.sessionId()
+                : item.taskId() != null
+                ? "task-" + item.taskId()
+                : "principal-" + item.principalId();
+        events.append(new SessionEvent(
+                0, ids.next("evt_"), item.tenantId(), item.principalId(),
+                item.taskId(), sessionId, type,
+                "{\"attentionId\":\"" + item.attentionId()
+                        + "\",\"kind\":\"" + item.kind().name() + "\"}", at));
     }
 }
