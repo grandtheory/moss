@@ -16,7 +16,8 @@ class ToolCatalogBaselineTest {
     private static final List<String> REGISTERED = List.of(
             "ask_user_question", "bash", "create_goal", "edit", "exit_plan_mode",
             "get_goal", "glob", "grep", "job_kill", "job_list", "job_output",
-            "list_agents", "office_convert", "office_recalculate", "office_render",
+            "list_agents", "document_convert", "document_recalculate", "document_render",
+            "office_convert", "office_recalculate", "office_render",
             "plugin_manager", "present", "read", "read_image", "schedule_create",
             "schedule_edit", "schedule_list", "schedule_view", "send_message", "skill",
             "subagent", "subagent_fork", "team_task_create", "team_task_get",
@@ -36,7 +37,7 @@ class ToolCatalogBaselineTest {
     void baselineCoversRegisteredAndModelVisibleTools() {
         StaticToolCatalog catalog = StaticToolCatalog.baseline();
 
-        assertThat(catalog.definitions()).hasSize(38);
+        assertThat(catalog.definitions()).hasSize(41);
         assertThat(catalog.definitions())
                 .extracting(ToolDefinition::tool)
                 .containsExactlyInAnyOrderElementsOf(REGISTERED);
@@ -56,7 +57,8 @@ class ToolCatalogBaselineTest {
     void pathFlagsMatchTheToolSurface() {
         StaticToolCatalog catalog = StaticToolCatalog.baseline();
         Set<String> withPath = Set.of(
-                "edit", "office_convert", "office_recalculate", "office_render",
+                "edit", "document_convert", "document_recalculate", "document_render",
+                "office_convert", "office_recalculate", "office_render",
                 "read", "read_image", "write");
         assertThat(catalog.definitions())
                 .filteredOn(tool -> withPath.contains(tool.tool()))

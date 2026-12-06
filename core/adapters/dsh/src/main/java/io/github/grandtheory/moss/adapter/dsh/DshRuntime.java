@@ -58,7 +58,9 @@ public final class DshRuntime implements AutoCloseable {
     private static final Set<String> SDK_BUNDLES = Set.of("@deepseek-ai/dsh-sdk-app");
     private static final Pattern ENV_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final Set<String> PROTECTED_ENV = Set.of(
-            "HOME", "TMPDIR", "DSH_HOME", "npm_config_cache", "PATH",
+            "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+            "DSH_AGENTS_HOME", "MOSS_WORKSPACE_PATH", "TMPDIR", "DSH_HOME",
+            "npm_config_cache", "PATH",
             "LD_PRELOAD", "LD_LIBRARY_PATH", "NODE_OPTIONS");
     private static final long MAX_ENV_FILE_BYTES = 64 * 1024;
     /** DSH 对“没有持久化历史”的固定说法；其它 resume 拒绝必须上抛。 */
@@ -189,8 +191,9 @@ public final class DshRuntime implements AutoCloseable {
     }
 
     /**
-     * 子进程环境：先清空，再按白名单继承，最后按 Principal 覆盖 HOME/TMPDIR/DSH_HOME
-     * 并注入密钥。测试可直接调用它验证白名单。
+     * 子进程环境：先清空，再按白名单继承，最后按 Principal 覆盖
+     * HOME/XDG/TMPDIR/DSH_HOME 并注入密钥。HOME 是 workspace（`~` = workspace），
+     * 缓存与状态留在 Principal 的 home。测试可直接调用它验证白名单。
      */
     public static Map<String, String> environment(
             RuntimeLocation location, ModelProvider provider, Map<String, String> source) {
@@ -210,7 +213,18 @@ public final class DshRuntime implements AutoCloseable {
             }
         }
         Map<String, String> runtime = new LinkedHashMap<>();
-        runtime.put("HOME", location.homeRoot().toString());
+        // HOME 指向 workspace：DSH 文件工具用 homedir() 展开 `~/x`，和 shell 的
+        // cwd 一致；缓存/XDG 状态仍放 Principal 的 home，不污染 workspace。
+        runtime.put("HOME", location.workspaceRoot().toString());
+        runtime.put("XDG_CONFIG_HOME", location.homeRoot().resolve(".config").toString());
+        runtime.put("XDG_CACHE_HOME", location.homeRoot().resolve(".cache").toString());
+        runtime.put("XDG_DATA_HOME", location.homeRoot().resolve(".local/share").toString());
+        runtime.put("XDG_STATE_HOME", location.homeRoot().resolve(".local/state").toString());
+        // DSH 的用户级 agents 目录默认是 $HOME/.agents；HOME 改成 workspace 后必须
+        // 显式挪回 Principal 的 home，否则会和项目级 .agents 混在一起。
+        runtime.put("DSH_AGENTS_HOME", location.homeRoot().resolve(".agents").toString());
+        // Tool Guard 用它判断 `~` 是否等于 workspace（HOME == MOSS_WORKSPACE_PATH）。
+        runtime.put("MOSS_WORKSPACE_PATH", location.workspaceRoot().toString());
         runtime.put("TMPDIR", location.tmpRoot().toString());
         runtime.put("DSH_HOME", location.dshHome().toString());
         runtime.put("npm_config_cache", location.dshHome().resolve("npm-cache").toString());

@@ -1,14 +1,18 @@
 package io.github.grandtheory.moss.adapter.filesystem;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 import io.github.grandtheory.moss.application.port.WorkspaceFiles;
@@ -182,39 +186,147 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
     }
 
     private void linkSharedProfiles(RuntimeLocation location) {
-        Path link = location.dshHome().resolve("profiles");
-        Path target = sharedDshHome.resolve("profiles");
+        Path profilesDir = location.dshHome().resolve("profiles");
+        Path sharedProfiles = sharedDshHome.resolve("profiles");
         try {
-            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-                if (Files.isSymbolicLink(target)
-                        || !Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
-                    throw new IllegalStateException("共享 profiles 不是普通目录: " + target);
-                }
-                int owner = ((Number) Files.getAttribute(target, "unix:uid")).intValue();
-                if (owner != 0 && owner != currentUid()) {
-                    throw new IllegalStateException(
-                            "共享 profiles 不能属于 Principal 或其他非网关 UID: "
-                                    + target + " (uid=" + owner + ")");
-                }
-                Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(target);
-                if (permissions.contains(PosixFilePermission.GROUP_WRITE)
-                        || permissions.contains(PosixFilePermission.OTHERS_WRITE)) {
-                    throw new IllegalStateException(
-                            "共享 profiles 不能对 group/other 可写: " + target);
+            validateSharedProfiles(sharedProfiles);
+            // DSH rewrites the profile's cordis.yml on every boot. A symlink to
+            // the read-only shared profile would make that boot fail with EROFS,
+            // so each Principal gets a small writable overlay: cordis.yml and
+            // .plugin-manager are real, everything else links to the shared
+            // read-only profile. The v12 symlink layout is migrated in place.
+            if (Files.isSymbolicLink(profilesDir)) {
+                Files.delete(profilesDir);
+            }
+            ensureDirectory(profilesDir, DIR_700);
+            if (!Files.isDirectory(profilesDir, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalStateException("profiles 不是目录: " + profilesDir);
+            }
+            requireWithinDshHome(location, profilesDir);
+            if (Files.isDirectory(sharedProfiles, LinkOption.NOFOLLOW_LINKS)) {
+                try (Stream<Path> profiles = Files.list(sharedProfiles)) {
+                    for (Path sharedProfile : profiles.toList()) {
+                        if (!Files.isDirectory(sharedProfile, LinkOption.NOFOLLOW_LINKS)) {
+                            continue;
+                        }
+                        overlayProfile(
+                                location,
+                                profilesDir.resolve(sharedProfile.getFileName().toString()),
+                                sharedProfile);
+                    }
                 }
             }
-            if (Files.exists(link, LinkOption.NOFOLLOW_LINKS)) {
-                if (!Files.isSymbolicLink(link)) {
-                    throw new IllegalStateException("profiles 已存在且不是符号链接: " + link);
-                }
-                if (!Files.readSymbolicLink(link).equals(target)) {
-                    throw new IllegalStateException("profiles 指向了非共享目录: " + link);
-                }
-                return;
-            }
-            Files.createSymbolicLink(link, target);
         } catch (IOException failure) {
-            throw new IllegalStateException("无法链接共享 profiles: " + link, failure);
+            throw new IllegalStateException("无法建立 profile overlay: " + profilesDir, failure);
+        }
+    }
+
+    private void validateSharedProfiles(Path sharedProfiles) throws IOException {
+        if (!Files.exists(sharedProfiles, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        if (Files.isSymbolicLink(sharedProfiles)
+                || !Files.isDirectory(sharedProfiles, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalStateException("共享 profiles 不是普通目录: " + sharedProfiles);
+        }
+        int owner = ((Number) Files.getAttribute(sharedProfiles, "unix:uid")).intValue();
+        if (owner != 0 && owner != currentUid()) {
+            throw new IllegalStateException(
+                    "共享 profiles 不能属于 Principal 或其他非网关 UID: "
+                            + sharedProfiles + " (uid=" + owner + ")");
+        }
+        Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(sharedProfiles);
+        if (permissions.contains(PosixFilePermission.GROUP_WRITE)
+                || permissions.contains(PosixFilePermission.OTHERS_WRITE)) {
+            throw new IllegalStateException(
+                    "共享 profiles 不能对 group/other 可写: " + sharedProfiles);
+        }
+    }
+
+    private void overlayProfile(RuntimeLocation location, Path overlay, Path sharedProfile)
+            throws IOException {
+        ensureDirectory(overlay, DIR_700);
+        requireWithinDshHome(location, overlay);
+        Path cordis = overlay.resolve("cordis.yml");
+        if (!Files.exists(cordis, LinkOption.NOFOLLOW_LINKS)) {
+            // CREATE_NEW + NOFOLLOW 在 open(2) 里原子地建文件：Principal 抢先把
+            // cordis.yml 换成符号链接时这里直接失败，而不是把内容写进链接目标。
+            // 写完后不再 chmod/truncate 该路径，避免第二次按路径解引用。
+            Path sharedCordis = sharedProfile.resolve("cordis.yml");
+            byte[] content = Files.isRegularFile(sharedCordis, LinkOption.NOFOLLOW_LINKS)
+                    ? Files.readAllBytes(sharedCordis)
+                    : new byte[0];
+            try (FileChannel channel = FileChannel.open(cordis,
+                    Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE,
+                            LinkOption.NOFOLLOW_LINKS),
+                    PosixFilePermissions.asFileAttribute(FILE_600))) {
+                ByteBuffer buffer = ByteBuffer.wrap(content);
+                while (buffer.hasRemaining()) {
+                    channel.write(buffer);
+                }
+            }
+        } else if (Files.isSymbolicLink(cordis)
+                || !Files.isRegularFile(cordis, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalStateException("profile 的 cordis.yml 必须是普通文件: " + cordis);
+        }
+        ensureDirectory(overlay.resolve(".plugin-manager"), DIR_700);
+        // Narrow the check/use window: .plugin-manager creation must not have
+        // followed a swapped-in symlink at the overlay itself.
+        requireWithinDshHome(location, overlay.resolve(".plugin-manager"));
+        try (Stream<Path> entries = Files.list(sharedProfile)) {
+            for (Path entry : entries.toList()) {
+                String name = entry.getFileName().toString();
+                if (name.equals("cordis.yml") || name.equals(".plugin-manager")) {
+                    continue;
+                }
+                Path link = overlay.resolve(name);
+                if (Files.exists(link, LinkOption.NOFOLLOW_LINKS)) {
+                    if (!Files.isSymbolicLink(link) || !linksTo(link, entry)) {
+                        throw new IllegalStateException("profile overlay 条目异常: " + link
+                                + "；删除该 overlay 目录后由 provision 重建");
+                    }
+                    continue;
+                }
+                Files.createSymbolicLink(link, entry);
+            }
+        }
+    }
+
+    /**
+     * overlay 的真实路径必须仍在 Principal 的 {@code .dsh-home} 下。Java 没有
+     * openat 级别的一体化封装，这里只能缩小“检查后、写入前”的替换窗口；残余
+     * TOCTOU 与 storage.root 的祖先校验同一性质，Principal 只能影响自己的目录。
+     */
+    private static void requireWithinDshHome(RuntimeLocation location, Path path) {
+        try {
+            Path realHome = location.dshHome().toRealPath();
+            // Anchor .dsh-home itself to the validated Principal root, so a
+            // swapped-in .dsh-home symlink cannot redefine "inside".
+            Path expectedHome = location.principalRoot().toRealPath().resolve(".dsh-home");
+            if (!realHome.equals(expectedHome)) {
+                throw new IllegalStateException(
+                        "profile overlay 的 .dsh-home 真实路径偏离 Principal: " + realHome);
+            }
+            Path real = path.toRealPath();
+            if (real.equals(realHome) || !real.startsWith(realHome)) {
+                throw new IllegalStateException(
+                        "profile overlay 的真实路径偏离 .dsh-home: " + path);
+            }
+        } catch (IOException failure) {
+            throw new IllegalStateException(
+                    "无法校验 profile overlay 的真实路径: " + path, failure);
+        }
+    }
+
+    /**
+     * 链接必须指向共享 profile 的同一个条目。用 {@code isSameFile} 让内核解析
+     * 中间符号链接和 {@code ..}，而不是做纯字面 normalize；解析失败按不匹配处理。
+     */
+    private static boolean linksTo(Path link, Path target) {
+        try {
+            return Files.isSameFile(link, target);
+        } catch (IOException missing) {
+            return false;
         }
     }
 

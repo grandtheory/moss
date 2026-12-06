@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source": "dsh 0.2.3-alpha.2 moss-poc ctx.tools.schemas() @ 2026-12-02",
+  "source": "dsh 0.2.3-alpha.2 moss-poc + 0.2.3-alpha.3 web profile ctx.tools.schemas() @ 2026-12-06",
   "tools": [
     {"name": "ask_user_question", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "bash", "scope": "SELF", "risk": "IRREVERSIBLE", "requiresPath": false, "enabled": true},
@@ -14,6 +14,9 @@
     {"name": "job_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "job_output", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "list_agents", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "document_convert", "scope": "SELF", "risk": "WRITE", "requiresPath": true, "enabled": true},
+    {"name": "document_recalculate", "scope": "SELF", "risk": "WRITE", "requiresPath": true, "enabled": true},
+    {"name": "document_render", "scope": "SELF", "risk": "READ", "requiresPath": true, "enabled": true},
     {"name": "office_convert", "scope": "SELF", "risk": "WRITE", "requiresPath": true, "enabled": true},
     {"name": "office_recalculate", "scope": "SELF", "risk": "WRITE", "requiresPath": true, "enabled": true},
     {"name": "office_render", "scope": "SELF", "risk": "READ", "requiresPath": true, "enabled": true},

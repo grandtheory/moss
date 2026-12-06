@@ -37,7 +37,20 @@ class DshEnvironmentTest {
         assertThat(environment).containsEntry("LANG", "en_US.UTF-8");
         assertThat(environment).containsEntry("XIAOMI_API_KEY", "key-value");
         assertThat(environment).doesNotContainKey("SECRET_OTHER");
-        assertThat(environment.get("HOME")).isEqualTo(location().homeRoot().toString());
+        // `~` 是 Principal 自己的 workspace，与 shell 的 cwd 一致。
+        assertThat(environment.get("HOME")).isEqualTo(location().workspaceRoot().toString());
+        assertThat(environment.get("XDG_CONFIG_HOME"))
+                .isEqualTo(location().homeRoot().resolve(".config").toString());
+        assertThat(environment.get("XDG_CACHE_HOME"))
+                .isEqualTo(location().homeRoot().resolve(".cache").toString());
+        assertThat(environment.get("XDG_DATA_HOME"))
+                .isEqualTo(location().homeRoot().resolve(".local/share").toString());
+        assertThat(environment.get("XDG_STATE_HOME"))
+                .isEqualTo(location().homeRoot().resolve(".local/state").toString());
+        assertThat(environment.get("DSH_AGENTS_HOME"))
+                .isEqualTo(location().homeRoot().resolve(".agents").toString());
+        assertThat(environment.get("MOSS_WORKSPACE_PATH"))
+                .isEqualTo(location().workspaceRoot().toString());
         assertThat(environment.get("TMPDIR")).isEqualTo(location().tmpRoot().toString());
         assertThat(environment.get("DSH_HOME")).isEqualTo(location().dshHome().toString());
         assertThat(environment).containsEntry("HTTPS_PROXY", "http://127.0.0.1:7890");
@@ -65,6 +78,9 @@ class DshEnvironmentTest {
                 XIAOMI_API_KEY=user-key
                 MOSS_TOOL_GUARD_TIMEOUT_MS=3600000
                 HOME=/tmp/escape
+                MOSS_WORKSPACE_PATH=/tmp/escape
+                XDG_DATA_HOME=/tmp/escape
+                DSH_AGENTS_HOME=/tmp/escape
                 """);
         Files.setPosixFilePermissions(env, PosixFilePermissions.fromString("rw-------"));
 
@@ -75,7 +91,13 @@ class DshEnvironmentTest {
         assertThat(environment).containsEntry("MY_USER_KEY", "user-value");
         assertThat(environment).containsEntry("XIAOMI_API_KEY", "user-key");
         assertThat(environment).doesNotContainKey("MOSS_TOOL_GUARD_TIMEOUT_MS");
-        assertThat(environment.get("HOME")).isEqualTo(location().homeRoot().toString());
+        assertThat(environment.get("HOME")).isEqualTo(location().workspaceRoot().toString());
+        assertThat(environment.get("MOSS_WORKSPACE_PATH"))
+                .isEqualTo(location().workspaceRoot().toString());
+        assertThat(environment.get("XDG_DATA_HOME"))
+                .isEqualTo(location().homeRoot().resolve(".local/share").toString());
+        assertThat(environment.get("DSH_AGENTS_HOME"))
+                .isEqualTo(location().homeRoot().resolve(".agents").toString());
     }
 
     @Test
