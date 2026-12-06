@@ -9,9 +9,13 @@ import org.junit.jupiter.api.Test;
 
 import io.github.grandtheory.moss.application.port.AgentCatalog;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
+import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.ResultPackStore;
+import io.github.grandtheory.moss.application.port.SessionEventStore;
 import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
 import io.github.grandtheory.moss.application.port.SessionStore;
+import io.github.grandtheory.moss.application.port.TaskStore;
 import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.UidAllocator;
 import io.github.grandtheory.moss.application.port.WorkspaceStore;
@@ -19,14 +23,23 @@ import io.github.grandtheory.moss.domain.Agent;
 import io.github.grandtheory.moss.domain.AgentDefinition;
 import io.github.grandtheory.moss.domain.AgentKind;
 import io.github.grandtheory.moss.domain.AgentStatus;
+import io.github.grandtheory.moss.domain.AttentionItem;
+import io.github.grandtheory.moss.domain.AttentionKind;
+import io.github.grandtheory.moss.domain.AttentionState;
 import io.github.grandtheory.moss.domain.ModelSelection;
 import io.github.grandtheory.moss.domain.Principal;
 import io.github.grandtheory.moss.domain.PrincipalIdentity;
 import io.github.grandtheory.moss.domain.PrincipalKind;
 import io.github.grandtheory.moss.domain.PrincipalStatus;
+import io.github.grandtheory.moss.domain.ResultPack;
 import io.github.grandtheory.moss.domain.Session;
+import io.github.grandtheory.moss.domain.SessionEvent;
+import io.github.grandtheory.moss.domain.SessionEventType;
+import io.github.grandtheory.moss.domain.SessionRole;
 import io.github.grandtheory.moss.domain.SessionScope;
 import io.github.grandtheory.moss.domain.SessionStatus;
+import io.github.grandtheory.moss.domain.Task;
+import io.github.grandtheory.moss.domain.TaskStatus;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
 import io.github.grandtheory.moss.domain.Workspace;
@@ -56,6 +69,14 @@ abstract class StoreContractTest {
         SessionStore sessions();
 
         SessionModelSelectionStore modelSelections();
+
+        TaskStore tasks();
+
+        AttentionStore attention();
+
+        ResultPackStore results();
+
+        SessionEventStore events();
 
         UidAllocator uids();
     }
@@ -314,6 +335,129 @@ abstract class StoreContractTest {
         }
     }
 
+    @Test
+    void taskRoundTripAndStatusListing() {
+        try (var stores = fixture()) {
+            stores.tenants().ensure(tenant(stores));
+            Principal principal = stores.principals().saveHumanWithIdentity(
+                    principal(stores, "p_task"), identity(stores, "p_task", "cli", "acct_task"));
+            Workspace workspace = workspace(stores, "ws_task", principal.principalId());
+            stores.workspaces().save(workspace);
+
+            Task task = task(stores, principal, workspace, "t_contract");
+            stores.tasks().create(task);
+            assertThat(stores.tasks().find("t_contract")).contains(task);
+            assertThat(stores.tasks().list(
+                    stores.tenantId(), principal.principalId(), null)).containsExactly(task);
+            assertThat(stores.tasks().list(
+                    stores.tenantId(), principal.principalId(), java.util.Set.of(TaskStatus.INBOX)))
+                    .containsExactly(task);
+            assertThat(stores.tasks().list(
+                    stores.tenantId(), principal.principalId(), java.util.Set.of(TaskStatus.DONE)))
+                    .isEmpty();
+
+            Task active = task.transitionTo(TaskStatus.ACTIVE, NOW.plusSeconds(10));
+            stores.tasks().update(active);
+            assertThat(stores.tasks().find("t_contract")).contains(active);
+            assertThatThrownBy(() -> active.transitionTo(TaskStatus.INBOX, NOW))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Test
+    void attentionDedupeAndResolve() {
+        try (var stores = fixture()) {
+            stores.tenants().ensure(tenant(stores));
+            Principal principal = stores.principals().saveHumanWithIdentity(
+                    principal(stores, "p_attention"),
+                    identity(stores, "p_attention", "cli", "acct_attention"));
+            AttentionItem first = attention(stores, principal, "att_contract", "dedupe_contract");
+            AttentionItem duplicate = attention(stores, principal, "att_other", "dedupe_contract");
+
+            assertThat(stores.attention().create(first)).isEqualTo(first);
+            assertThat(stores.attention().create(duplicate).attentionId()).isEqualTo("att_contract");
+            assertThat(stores.attention().listOpen(
+                    stores.tenantId(), principal.principalId())).containsExactly(first);
+
+            stores.attention().resolve("att_contract", AttentionState.RESOLVED, "user", NOW.plusSeconds(5));
+            assertThat(stores.attention().find("att_contract").get().state())
+                    .isEqualTo(AttentionState.RESOLVED);
+            assertThat(stores.attention().listOpen(
+                    stores.tenantId(), principal.principalId())).isEmpty();
+            assertThatThrownBy(() -> stores.attention().resolve(
+                    "att_contract", AttentionState.CANCELLED, "user", NOW.plusSeconds(6)))
+                    .isInstanceOf(RuntimeException.class);
+        }
+    }
+
+    @Test
+    void resultPackUpsertsBySession() {
+        try (var stores = fixture()) {
+            stores.tenants().ensure(tenant(stores));
+            Principal principal = stores.principals().saveHumanWithIdentity(
+                    principal(stores, "p_result"), identity(stores, "p_result", "cli", "acct_result"));
+            Workspace workspace = workspace(stores, "ws_result", principal.principalId());
+            stores.workspaces().save(workspace);
+            stores.agents().save(agent(stores, "main@" + principal.principalId(), principal.principalId()));
+            stores.tasks().create(task(stores, principal, workspace, "t_result"));
+            SessionScope scope = new SessionScope(stores.tenantId(), principal.principalId(),
+                    "ws_result", "main@" + principal.principalId());
+            stores.sessions().adoptRoot(new Session(
+                    "s_main_result", scope, SessionStatus.ACTIVE, NOW,
+                    SessionRole.MAIN, null, null, null));
+            stores.sessions().adoptWorker(new Session(
+                    "s_worker_result", scope, SessionStatus.ACTIVE, NOW, SessionRole.WORKER,
+                    "t_result", "s_main_result", "worker"));
+
+            ResultPack first = result(stores, principal, "rp_1", "s_worker_result", "first");
+            assertThat(stores.results().save(first)).isEqualTo(first);
+            assertThat(stores.results().findBySession("s_worker_result")).contains(first);
+            ResultPack second = result(stores, principal, "rp_2", "s_worker_result", "second");
+            stores.results().save(second);
+            assertThat(stores.results().findBySession("s_worker_result"))
+                    .get().extracting(ResultPack::summary).isEqualTo("second");
+            assertThat(stores.results().listByTask("t_result")).hasSize(1);
+        }
+    }
+
+    @Test
+    void sessionRolesAndEvents() {
+        try (var stores = fixture()) {
+            stores.tenants().ensure(tenant(stores));
+            Principal principal = stores.principals().saveHumanWithIdentity(
+                    principal(stores, "p_roles"), identity(stores, "p_roles", "cli", "acct_roles"));
+            Workspace workspace = workspace(stores, "ws_roles", principal.principalId());
+            stores.workspaces().save(workspace);
+            stores.agents().save(agent(stores, "main@" + principal.principalId(), principal.principalId()));
+            stores.tasks().create(task(stores, principal, workspace, "t_roles"));
+            SessionScope scope = new SessionScope(stores.tenantId(), principal.principalId(),
+                    "ws_roles", "main@" + principal.principalId());
+
+            Session main = new Session("s_main_roles", scope, SessionStatus.ACTIVE, NOW,
+                    SessionRole.MAIN, null, null, null);
+            Session worker = new Session("s_worker_roles", scope, SessionStatus.ACTIVE, NOW,
+                    SessionRole.WORKER, "t_roles", "s_main_roles", "worker");
+            stores.sessions().adoptRoot(main);
+            stores.sessions().adoptWorker(worker);
+
+            assertThat(stores.sessions().findMain(stores.tenantId(), principal.principalId()))
+                    .contains(main);
+            assertThat(stores.sessions().listByTask(
+                    stores.tenantId(), principal.principalId(), "t_roles")).containsExactly(worker);
+            assertThatThrownBy(() -> stores.sessions().adoptRoot(new Session(
+                    "s_main_2", scope, SessionStatus.ACTIVE, NOW,
+                    SessionRole.MAIN, null, null, null)))
+                    .isInstanceOf(RuntimeException.class);
+
+            SessionEvent event = new SessionEvent(0, "evt_contract", stores.tenantId(),
+                    principal.principalId(), "t_roles", "s_worker_roles",
+                    SessionEventType.TURN_ENDED, "{}", NOW);
+            stores.events().append(event);
+            stores.events().append(event);
+            assertThat(stores.events().listAfter("s_worker_roles", 0, 10)).hasSize(1);
+        }
+    }
+
     private static Tenant tenant(StoreFixture stores) {
         return new Tenant(stores.tenantId(), "Contract", TenantStatus.ACTIVE);
     }
@@ -336,5 +480,26 @@ abstract class StoreContractTest {
     private static Agent agent(StoreFixture stores, String id, String principalId) {
         return new Agent(id, stores.tenantId(), principalId, AgentKind.MAIN, "main",
                 AgentStatus.ACTIVE);
+    }
+
+    private static Task task(StoreFixture stores, Principal principal,
+                             Workspace workspace, String id) {
+        return new Task(id, stores.tenantId(), principal.principalId(), workspace.workspaceId(),
+                "Contract task", "goal", "acceptance", TaskStatus.INBOX,
+                "tasks/" + id, NOW, NOW, null);
+    }
+
+    private static AttentionItem attention(StoreFixture stores, Principal principal,
+                                           String id, String dedupeKey) {
+        return new AttentionItem(id, stores.tenantId(), principal.principalId(),
+                null, null, AttentionKind.REVIEW, AttentionState.OPEN,
+                "Contract attention", "body", "null", "[]", dedupeKey,
+                NOW, NOW, null, null);
+    }
+
+    private static ResultPack result(StoreFixture stores, Principal principal,
+                                     String id, String sessionId, String summary) {
+        return new ResultPack(id, stores.tenantId(), principal.principalId(),
+                "t_result", sessionId, summary, "[]", "[]", "[]", "[]", NOW);
     }
 }

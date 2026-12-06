@@ -8,9 +8,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentDefinitionCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcAttentionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcResultPackStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcSessionEventStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionModelSelectionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcTaskStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
 import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
@@ -18,9 +22,13 @@ import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
 import io.github.grandtheory.moss.adapter.postgres.PostgresSettings;
 import io.github.grandtheory.moss.application.port.AgentCatalog;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
+import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.ResultPackStore;
+import io.github.grandtheory.moss.application.port.SessionEventStore;
 import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
 import io.github.grandtheory.moss.application.port.SessionStore;
+import io.github.grandtheory.moss.application.port.TaskStore;
 import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.UidAllocator;
 import io.github.grandtheory.moss.application.port.WorkspaceStore;
@@ -50,6 +58,10 @@ class PostgresStoreContractTest extends StoreContractTest {
         SessionStore sessions = new JdbcSessionStore(connections);
         SessionModelSelectionStore modelSelections =
                 new JdbcSessionModelSelectionStore(connections);
+        TaskStore tasks = new JdbcTaskStore(connections);
+        AttentionStore attention = new JdbcAttentionStore(connections);
+        ResultPackStore results = new JdbcResultPackStore(connections);
+        SessionEventStore events = new JdbcSessionEventStore(connections);
         UidAllocator uids = new JdbcUidAllocator(connections);
         return new StoreFixture() {
             @Override
@@ -90,6 +102,26 @@ class PostgresStoreContractTest extends StoreContractTest {
             @Override
             public SessionModelSelectionStore modelSelections() {
                 return modelSelections;
+            }
+
+            @Override
+            public TaskStore tasks() {
+                return tasks;
+            }
+
+            @Override
+            public AttentionStore attention() {
+                return attention;
+            }
+
+            @Override
+            public ResultPackStore results() {
+                return results;
+            }
+
+            @Override
+            public SessionEventStore events() {
+                return events;
             }
 
             @Override

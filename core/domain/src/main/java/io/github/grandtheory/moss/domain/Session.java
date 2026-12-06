@@ -4,22 +4,69 @@ import java.time.Instant;
 
 /**
  * 一条会话的绑定信息；正文（DSH JSONL）不在这里，由存储面保存。
+ *
+ * <p>v14 增加产品角色：MAIN 是每个 Principal 唯一的总台；WORKER 可以是
+ * Task 下的执行会话，也可以是尚未归类的 entry 会话。
  */
 public record Session(
         String sessionId,
         SessionScope scope,
         SessionStatus status,
-        Instant lastActiveAt) {
+        Instant lastActiveAt,
+        SessionRole role,
+        String taskId,
+        String parentSessionId,
+        String subagentLabel) {
 
     public Session {
         DomainChecks.requireId(sessionId, "sessionId");
         DomainChecks.requirePresent(scope, "scope");
         DomainChecks.requirePresent(status, "status");
         DomainChecks.requirePresent(lastActiveAt, "lastActiveAt");
+        DomainChecks.requirePresent(role, "role");
+        if (taskId != null) {
+            DomainChecks.requireId(taskId, "taskId");
+        }
+        if (parentSessionId != null) {
+            DomainChecks.requireId(parentSessionId, "parentSessionId");
+        }
+        if (role == SessionRole.MAIN && (taskId != null || parentSessionId != null)) {
+            throw new IllegalArgumentException("MAIN 不能属于 Task，也不能有 parentSessionId");
+        }
+        if (taskId != null && parentSessionId == null) {
+            throw new IllegalArgumentException("Task Worker 必须有 parentSessionId");
+        }
+        if (parentSessionId != null && taskId == null) {
+            throw new IllegalArgumentException("有 parentSessionId 的 Session 必须属于 Task");
+        }
+    }
+
+    /**
+     * 兼容旧调用：尚未采纳角色的会话按 entry WORKER 处理。
+     *
+     * <p>v14 的 Control 采纳 root 时会明确给 MAIN / WORKER；这里的默认值只用于
+     * 迁移前的 MOSS 自建会话和既有测试。
+     */
+    public Session(String sessionId, SessionScope scope, SessionStatus status, Instant lastActiveAt) {
+        this(sessionId, scope, status, lastActiveAt, SessionRole.WORKER, null, null, null);
     }
 
     /** 未结束的会话可以续跑。 */
     public boolean resumable() {
         return status != SessionStatus.ENDED;
+    }
+
+    public Session withStatus(SessionStatus next, Instant at) {
+        return new Session(sessionId, scope, next, at, role, taskId, parentSessionId, subagentLabel);
+    }
+
+    public Session asMain() {
+        return new Session(sessionId, scope, status, lastActiveAt,
+                SessionRole.MAIN, null, null, null);
+    }
+
+    public Session asWorker(String taskId, String parentSessionId, String subagentLabel) {
+        return new Session(sessionId, scope, status, lastActiveAt,
+                SessionRole.WORKER, taskId, parentSessionId, subagentLabel);
     }
 }

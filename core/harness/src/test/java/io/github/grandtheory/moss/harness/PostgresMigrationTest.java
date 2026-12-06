@@ -48,7 +48,8 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "agent_definitions", "session_model_selections",
                     "principal_roles", "principal_tool_grants",
                     "tool_authorizations", "tool_approvals", "tool_dispatches",
-                    "web_turns", "portal_events", "flyway_schema_history");
+                    "web_turns", "portal_events", "flyway_schema_history",
+                    "tasks", "attention_items", "result_packs", "session_events");
 
             List<String> indexes = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -63,9 +64,12 @@ class PostgresMigrationTest extends PostgresTestSupport {
                 }
             });
             assertThat(indexes).contains(
-                    "agents_one_main", "sessions_one_open_moss", "principal_identities_pkey",
-                    "portal_events_principal_idx", "portal_events_event_idx")
-                    .doesNotContain("sessions_one_open");
+                    "agents_one_main", "sessions_one_open_main", "sessions_one_open_entry",
+                    "principal_identities_pkey", "portal_events_principal_idx",
+                    "portal_events_event_idx", "tasks_principal_status_idx",
+                    "attention_open_idx", "result_packs_task_idx",
+                    "session_events_principal_idx")
+                    .doesNotContain("sessions_one_open", "sessions_one_open_moss");
 
             List<String> identityKeyColumns = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -95,7 +99,8 @@ class PostgresMigrationTest extends PostgresTestSupport {
                 try (var statement = connection.prepareStatement("""
                         SELECT indexname, indexdef FROM pg_indexes
                         WHERE schemaname = 'public'
-                          AND indexname IN ('agents_one_main', 'sessions_one_open_moss')
+                          AND indexname IN ('agents_one_main', 'sessions_one_open_main',
+                                            'sessions_one_open_entry')
                         """)) {
                     var rows = statement.executeQuery();
                     while (rows.next()) {
@@ -104,8 +109,10 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     return null;
                 }
             });
-            assertThat(indexDefinitions.get("sessions_one_open_moss"))
-                    .contains("status <> 'ENDED'", "source = 'MOSS'");
+            assertThat(indexDefinitions.get("sessions_one_open_main"))
+                    .contains("role = 'MAIN'", "status <> 'ENDED'");
+            assertThat(indexDefinitions.get("sessions_one_open_entry"))
+                    .contains("source = 'MOSS'", "task_id IS NULL", "role = 'WORKER'");
             assertThat(indexDefinitions.get("agents_one_main"))
                     .contains("kind = 'MAIN'");
 
@@ -137,7 +144,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     return rows.getInt(1);
                 }
             });
-            assertThat(sessionForeignKeys).isEqualTo(2);
+            assertThat(sessionForeignKeys).isEqualTo(4);
 
             var foreignKeyColumns = new java.util.HashMap<String, List<String>>();
             database.connections().with(connection -> {
@@ -163,7 +170,9 @@ class PostgresMigrationTest extends PostgresTestSupport {
             });
             assertThat(foreignKeyColumns.values()).containsExactlyInAnyOrder(
                     List.of("tenant_id", "principal_id", "workspace_id"),
-                    List.of("tenant_id", "principal_id", "agent_id"));
+                    List.of("tenant_id", "principal_id", "agent_id"),
+                    List.of("task_id"),
+                    List.of("parent_session_id"));
 
             int sequences = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""

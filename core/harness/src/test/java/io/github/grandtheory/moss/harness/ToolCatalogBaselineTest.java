@@ -25,6 +25,10 @@ class ToolCatalogBaselineTest {
             "wait_agent", "web_fetch", "web_search", "workflow", "write");
 
     /** 真实模型请求 `request/header` 中出现过的工具（web_search 随 provider 变化）。 */
+    /** v14 的 Moss 工作台工具；不属于 DSH 工具面，但必须出现在目录里。 */
+    private static final List<String> MOSS_TOOLS = List.of(
+            "task_create", "task_update", "task_spawn");
+
     private static final List<String> MODEL_VISIBLE = List.of(
             "ask_user_question", "bash", "create_goal", "edit", "get_goal", "glob",
             "grep", "job_kill", "job_list", "job_output", "list_agents",
@@ -37,10 +41,12 @@ class ToolCatalogBaselineTest {
     void baselineCoversRegisteredAndModelVisibleTools() {
         StaticToolCatalog catalog = StaticToolCatalog.baseline();
 
-        assertThat(catalog.definitions()).hasSize(41);
+        assertThat(catalog.definitions()).hasSize(44);
         assertThat(catalog.definitions())
                 .extracting(ToolDefinition::tool)
-                .containsExactlyInAnyOrderElementsOf(REGISTERED);
+                .containsExactlyInAnyOrderElementsOf(
+                        java.util.stream.Stream.concat(
+                                REGISTERED.stream(), MOSS_TOOLS.stream()).toList());
         assertThat(MODEL_VISIBLE).allSatisfy(tool -> assertThat(catalog.find(tool)).isPresent());
     }
 
@@ -49,8 +55,22 @@ class ToolCatalogBaselineTest {
         assertThat(StaticToolCatalog.baseline().definitions()).allSatisfy(tool -> {
             assertThat(tool.scope()).isEqualTo(ToolScope.SELF);
             assertThat(tool.risk()).isNotNull();
-            assertThat(tool.enabled()).isTrue();
         });
+    }
+
+    /** v14 禁用原始委派：Worker 只能由 task_spawn 创建。 */
+    @Test
+    void disablesRawDelegationAndKeepsTaskToolsEnabled() {
+        StaticToolCatalog catalog = StaticToolCatalog.baseline();
+        assertThat(catalog.find("subagent")).get().satisfies(tool -> assertThat(tool.enabled()).isFalse());
+        assertThat(catalog.find("subagent_fork")).get()
+                .satisfies(tool -> assertThat(tool.enabled()).isFalse());
+        assertThat(MOSS_TOOLS).allSatisfy(tool -> assertThat(catalog.find(tool)).get()
+                .satisfies(definition -> assertThat(definition.enabled()).isTrue()));
+        assertThat(catalog.definitions())
+                .filteredOn(tool -> !"subagent".equals(tool.tool())
+                        && !"subagent_fork".equals(tool.tool()))
+                .allSatisfy(tool -> assertThat(tool.enabled()).isTrue());
     }
 
     @Test

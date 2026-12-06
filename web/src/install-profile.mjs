@@ -2,9 +2,10 @@
 /**
  * Install the `moss-web` DSH profile into $DSH_HOME/profiles/<profile>.
  *
- * The profile is stock DSH (`dsh-base` + `dsh-web-app`) plus the Moss runtime
- * plugin. No DSH controller or client half is replaced; the only Host-side
- * addition is `plugins/moss-runtime-plugin/index.mjs`.
+ * The profile is stock DSH (`dsh-base` + `dsh-web-app`) plus the Moss Host
+ * plugins. No DSH controller or client half is replaced; the Host-side
+ * additions are `plugins/moss-runtime-plugin`, `plugins/moss-tool-guard` and
+ * `plugins/moss-task-tools`.
  *
  * Usage:
  *   node web/src/install-profile.mjs \
@@ -74,7 +75,9 @@ writeFileSync(join(profileDir, 'pnpm-workspace.yaml'), [
 ].join('\n'))
 writeFileSync(join(profileDir, 'cordis.yml'), '# Composed from bundle patches and cordis.patch.yml; do not edit.\n[]\n')
 
-for (const plugin of ['moss-runtime-plugin', 'moss-tool-guard']) {
+for (const plugin of [
+  'moss-runtime-plugin', 'moss-tool-guard', 'moss-task-tools', 'moss-workbench-client',
+]) {
   const pluginDir = join(pluginsDir, plugin)
   // Swap the directory in one rename so a running Host never loads a
   // half-written plugin; the old tree is removed after the swap.
@@ -82,7 +85,14 @@ for (const plugin of ['moss-runtime-plugin', 'moss-tool-guard']) {
   const backup = join(pluginsDir, `.${plugin}.old-${process.pid}`)
   rmSync(staging, { recursive: true, force: true })
   mkdirSync(staging, { recursive: true })
-  cpSync(join(source, `${plugin}.mjs`), join(staging, 'index.mjs'))
+  const singleFile = join(source, `${plugin}.mjs`)
+  if (existsSync(singleFile)) {
+    cpSync(singleFile, join(staging, 'index.mjs'))
+  } else {
+    // A client-capable package keeps its package.json and browser bundle
+    // beside the Host half; DSH's client scan reads them from there.
+    cpSync(join(source, plugin), staging, { recursive: true })
+  }
   rmSync(backup, { recursive: true, force: true })
   if (existsSync(pluginDir)) renameSync(pluginDir, backup)
   renameSync(staging, pluginDir)

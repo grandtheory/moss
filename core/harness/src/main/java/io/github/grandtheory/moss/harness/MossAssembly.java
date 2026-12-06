@@ -14,13 +14,18 @@ import io.github.grandtheory.moss.adapter.dsh.DshRuntimeFactory;
 import io.github.grandtheory.moss.adapter.dsh.DshSettings;
 import io.github.grandtheory.moss.adapter.dsh.SameUserLauncher;
 import io.github.grandtheory.moss.adapter.dsh.SetprivLauncher;
+import io.github.grandtheory.moss.adapter.filesystem.PosixTaskFiles;
 import io.github.grandtheory.moss.adapter.filesystem.PosixWorkspaceFiles;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcAttentionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentDefinitionCatalog;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPortalEventStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcResultPackStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcSessionEventStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionModelSelectionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcTaskStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcToolGuardStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcToolPermissionStore;
@@ -29,28 +34,37 @@ import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
 import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
 import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
 import io.github.grandtheory.moss.application.AgentCatalogService;
+import io.github.grandtheory.moss.application.AttentionService;
 import io.github.grandtheory.moss.application.audit.PortalAuditService;
 import io.github.grandtheory.moss.application.AgentDefaults;
 import io.github.grandtheory.moss.application.AgentDefinitionService;
 import io.github.grandtheory.moss.application.PrincipalService;
+import io.github.grandtheory.moss.application.ResultPackService;
 import io.github.grandtheory.moss.application.SessionAgentRuntimeLookup;
 import io.github.grandtheory.moss.application.SessionKernelRegistry;
 import io.github.grandtheory.moss.application.SessionRuntimeLocator;
 import io.github.grandtheory.moss.application.SessionService;
+import io.github.grandtheory.moss.application.TaskService;
+import io.github.grandtheory.moss.application.WorkbenchEventService;
 import io.github.grandtheory.moss.application.PrincipalContext;
 import io.github.grandtheory.moss.application.TenancyService;
 import io.github.grandtheory.moss.application.TurnGateway;
 import io.github.grandtheory.moss.application.TurnService;
 import io.github.grandtheory.moss.application.WorkspaceService;
 import io.github.grandtheory.moss.application.port.AgentCatalog;
+import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.Clock;
 import io.github.grandtheory.moss.application.port.ModelProviderCatalog;
+import io.github.grandtheory.moss.application.port.ResultPackStore;
 import io.github.grandtheory.moss.application.port.PortalEventStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
 import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.RuntimeLocation;
 import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
+import io.github.grandtheory.moss.application.port.SessionEventStore;
 import io.github.grandtheory.moss.application.port.SessionStore;
+import io.github.grandtheory.moss.application.port.TaskFiles;
+import io.github.grandtheory.moss.application.port.TaskStore;
 import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.TransactionRunner;
 import io.github.grandtheory.moss.application.port.UidAllocator;
@@ -68,11 +82,16 @@ import io.github.grandtheory.moss.domain.ModelSelection;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
+import io.github.grandtheory.moss.harness.memory.InMemoryAttentionStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentDefinitionCatalog;
 import io.github.grandtheory.moss.harness.memory.InMemoryPortalEventStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryResultPackStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryPrincipalStore;
+import io.github.grandtheory.moss.harness.memory.InMemorySessionEventStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionModelSelectionStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryTaskFiles;
+import io.github.grandtheory.moss.harness.memory.InMemoryTaskStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryTenantStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryToolGuardStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryToolPermissionStore;
@@ -96,6 +115,11 @@ public final class MossAssembly implements AutoCloseable {
     private final SessionKernelRegistry registry;
     private final IdleRuntimeReaper reaper;
     private final AgentDefinitionCatalog definitions;
+    private final SessionService sessionService;
+    private final TaskService taskService;
+    private final AttentionService attentionService;
+    private final ResultPackService resultPackService;
+    private final WorkbenchEventService workbenchEventService;
     private final PostgresDatabase database;
     private final ToolGuardService toolGuardService;
     private final TurnLedger turnLedger;
@@ -110,7 +134,11 @@ public final class MossAssembly implements AutoCloseable {
 
     private MossAssembly(MossConfig config, MossServer server,
                          SessionKernelRegistry registry, IdleRuntimeReaper reaper,
-                         AgentDefinitionCatalog definitions, PostgresDatabase database,
+                         AgentDefinitionCatalog definitions, SessionService sessionService,
+                         TaskService taskService, AttentionService attentionService,
+                         ResultPackService resultPackService,
+                         WorkbenchEventService workbenchEventService,
+                         PostgresDatabase database,
                          ToolGuardService toolGuardService, TurnLedger turnLedger,
                          ToolPermissionStore toolPermissions, WebTurnStore webTurns,
                          PortalAuditService portalAudit, WorkspaceFiles workspaceFiles,
@@ -120,6 +148,11 @@ public final class MossAssembly implements AutoCloseable {
         this.registry = registry;
         this.reaper = reaper;
         this.definitions = definitions;
+        this.sessionService = sessionService;
+        this.taskService = taskService;
+        this.attentionService = attentionService;
+        this.resultPackService = resultPackService;
+        this.workbenchEventService = workbenchEventService;
         this.database = database;
         this.toolGuardService = toolGuardService;
         this.turnLedger = turnLedger;
@@ -140,6 +173,10 @@ public final class MossAssembly implements AutoCloseable {
             AgentDefinitionCatalog definitionStore;
             SessionStore sessionStore;
             SessionModelSelectionStore modelSelectionStore;
+            TaskStore taskStore;
+            AttentionStore attentionStore;
+            ResultPackStore resultPackStore;
+            SessionEventStore sessionEventStore;
             UidAllocator uidAllocator;
             TransactionRunner transactions;
             ToolPermissionStore toolPermissions;
@@ -154,6 +191,10 @@ public final class MossAssembly implements AutoCloseable {
                 definitionStore = new JdbcAgentDefinitionCatalog(connections);
                 sessionStore = new JdbcSessionStore(connections);
                 modelSelectionStore = new JdbcSessionModelSelectionStore(connections);
+                taskStore = new JdbcTaskStore(connections);
+                attentionStore = new JdbcAttentionStore(connections);
+                resultPackStore = new JdbcResultPackStore(connections);
+                sessionEventStore = new JdbcSessionEventStore(connections);
                 uidAllocator = new JdbcUidAllocator(connections);
                 transactions = openedDatabase.transactions();
                 toolPermissions = new JdbcToolPermissionStore(connections);
@@ -166,6 +207,10 @@ public final class MossAssembly implements AutoCloseable {
                 definitionStore = new InMemoryAgentDefinitionCatalog(agentStore);
                 sessionStore = new InMemorySessionStore();
                 modelSelectionStore = new InMemorySessionModelSelectionStore(sessionStore);
+                taskStore = new InMemoryTaskStore();
+                attentionStore = new InMemoryAttentionStore();
+                resultPackStore = new InMemoryResultPackStore();
+                sessionEventStore = new InMemorySessionEventStore();
                 uidAllocator = new AtomicUidAllocator(30000);
                 transactions = new ImmediateTransactions();
                 toolPermissions = new InMemoryToolPermissionStore();
@@ -184,7 +229,17 @@ public final class MossAssembly implements AutoCloseable {
                     new PrincipalService(principalStore, ids, uidAllocator);
             WorkspaceService workspaceService = new WorkspaceService(workspaceStore);
             AgentCatalogService agentService = new AgentCatalogService(agentStore);
-            SessionService sessionService = new SessionService(sessionStore, ids, Clock.system());
+            SessionService sessionService = new SessionService(sessionStore, taskStore, ids, Clock.system());
+            TaskFiles taskFiles = openedDatabase == null
+                    ? new InMemoryTaskFiles()
+                    : new PosixTaskFiles(config.storageRoot(), config.enforceIsolation());
+            TaskService taskService = new TaskService(taskStore, taskFiles, ids, Clock.system());
+            AttentionService attentionService = new AttentionService(
+                    attentionStore, sessionEventStore, taskStore, sessionStore,
+                    ids, Clock.system());
+            ResultPackService resultPackService = new ResultPackService(
+                    resultPackStore, ids, Clock.system());
+            WorkbenchEventService workbenchEventService = new WorkbenchEventService(sessionEventStore);
             TenancyService tenancy = new TenancyService(
                     tenantStore, principalService, workspaceService, agentService, sessionService,
                     transactions);
@@ -241,9 +296,10 @@ public final class MossAssembly implements AutoCloseable {
                     tenancy, gateway, registry, reaper, storesHealthy, config.shutdownGrace(),
                     guardServer);
             return new MossAssembly(
-                    config, server, registry, reaper, definitionStore, openedDatabase,
-                    toolGuardService, turnLedger, toolPermissions, webTurns, portalAudit,
-                    workspaceFiles, launcher);
+                    config, server, registry, reaper, definitionStore, sessionService,
+                    taskService, attentionService, resultPackService, workbenchEventService,
+                    openedDatabase, toolGuardService, turnLedger, toolPermissions, webTurns,
+                    portalAudit, workspaceFiles, launcher);
         } catch (RuntimeException | Error failure) {
             if (openedDatabase != null) {
                 openedDatabase.close();
@@ -346,6 +402,26 @@ public final class MossAssembly implements AutoCloseable {
     /** 测试用：在宿主装配下写入/读取 Agent 默认配置。 */
     AgentDefinitionCatalog definitions() {
         return definitions;
+    }
+
+    public SessionService sessionService() {
+        return sessionService;
+    }
+
+    public TaskService taskService() {
+        return taskService;
+    }
+
+    public AttentionService attentionService() {
+        return attentionService;
+    }
+
+    public ResultPackService resultPackService() {
+        return resultPackService;
+    }
+
+    public WorkbenchEventService workbenchEventService() {
+        return workbenchEventService;
     }
 
     @Override

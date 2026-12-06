@@ -5,10 +5,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import io.github.grandtheory.moss.application.port.SessionStore;
 import io.github.grandtheory.moss.domain.Session;
+import io.github.grandtheory.moss.domain.SessionRole;
 import io.github.grandtheory.moss.domain.SessionScope;
 import io.github.grandtheory.moss.domain.SessionStatus;
 
@@ -17,7 +20,7 @@ public final class JdbcSessionStore implements SessionStore {
 
     private static final String COLUMNS = """
             session_id, tenant_id, principal_id, workspace_id, agent_id,
-            status, last_active_at
+            status, last_active_at, role, task_id, parent_session_id, subagent_label
             """;
 
     private final JdbcConnections connections;
@@ -29,6 +32,51 @@ public final class JdbcSessionStore implements SessionStore {
     @Override
     public Optional<Session> find(String sessionId) {
         return connections.with(connection -> findIn(connection, sessionId));
+    }
+
+    @Override
+    public Optional<Session> findMain(String tenantId, String principalId) {
+        return connections.with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    SELECT
+                    """ + COLUMNS + """
+                    FROM sessions
+                    WHERE tenant_id = ? AND principal_id = ?
+                      AND role = 'MAIN' AND status <> 'ENDED'
+                    ORDER BY last_active_at DESC
+                    LIMIT 1
+                    """)) {
+                statement.setString(1, tenantId);
+                statement.setString(2, principalId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    return rows.next() ? Optional.of(map(rows)) : Optional.empty();
+                }
+            }
+        });
+    }
+
+    @Override
+    public List<Session> listByTask(String tenantId, String principalId, String taskId) {
+        return connections.with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    SELECT
+                    """ + COLUMNS + """
+                    FROM sessions
+                    WHERE tenant_id = ? AND principal_id = ? AND task_id = ?
+                    ORDER BY last_active_at DESC, session_id
+                    """)) {
+                statement.setString(1, tenantId);
+                statement.setString(2, principalId);
+                statement.setString(3, taskId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    List<Session> result = new ArrayList<>();
+                    while (rows.next()) {
+                        result.add(map(rows));
+                    }
+                    return result;
+                }
+            }
+        });
     }
 
     @Override
@@ -68,8 +116,10 @@ public final class JdbcSessionStore implements SessionStore {
             try (var statement = connection.prepareStatement("""
                     INSERT INTO sessions (
                         session_id, tenant_id, principal_id, workspace_id, agent_id,
-                        status, created_at, last_active_at, ended_at)
-                    VALUES (?, ?, ?, ?, ?, ?, now(), ?, ?)
+                        status, created_at, last_active_at, ended_at,
+                        role, task_id, parent_session_id, subagent_label)
+                    VALUES (?, ?, ?, ?, ?, ?, now(), ?, ?,
+                            ?, ?, ?, ?)
                     ON CONFLICT (session_id) DO UPDATE SET
                         status = EXCLUDED.status,
                         last_active_at = EXCLUDED.last_active_at,
@@ -90,6 +140,10 @@ public final class JdbcSessionStore implements SessionStore {
                 statement.setTimestamp(7, Timestamp.from(session.lastActiveAt()));
                 statement.setTimestamp(8, session.status() == SessionStatus.ENDED
                         ? Timestamp.from(session.lastActiveAt()) : null);
+                statement.setString(9, session.role().name());
+                statement.setString(10, session.taskId());
+                statement.setString(11, session.parentSessionId());
+                statement.setString(12, session.subagentLabel());
                 statement.executeUpdate();
                 return null;
             }
@@ -102,22 +156,65 @@ public final class JdbcSessionStore implements SessionStore {
             try (var statement = connection.prepareStatement("""
                     INSERT INTO sessions (
                         session_id, tenant_id, principal_id, workspace_id, agent_id,
-                        status, created_at, last_active_at, ended_at, source)
-                    VALUES (?, ?, ?, ?, ?, ?, now(), ?, NULL, 'DSH')
+                        status, created_at, last_active_at, ended_at, source,
+                        role, task_id, parent_session_id, subagent_label)
+                    VALUES (?, ?, ?, ?, ?, ?, now(), ?, NULL, 'DSH',
+                            ?, ?, ?, ?)
                     ON CONFLICT (session_id) DO NOTHING
                     """)) {
-                SessionScope scope = session.scope();
-                statement.setString(1, session.sessionId());
-                statement.setString(2, scope.tenantId());
-                statement.setString(3, scope.principalId());
-                statement.setString(4, scope.workspaceId());
-                statement.setString(5, scope.agentId());
-                statement.setString(6, session.status().name());
-                statement.setTimestamp(7, Timestamp.from(session.lastActiveAt()));
+                bindAdopted(statement, session);
                 statement.executeUpdate();
                 return null;
             }
         });
+    }
+
+    @Override
+    public void adoptRoot(Session session) {
+        adoptWithRole(session);
+    }
+
+    @Override
+    public void adoptWorker(Session session) {
+        adoptWithRole(session);
+    }
+
+    private void adoptWithRole(Session session) {
+        connections.with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    INSERT INTO sessions (
+                        session_id, tenant_id, principal_id, workspace_id, agent_id,
+                        status, created_at, last_active_at, ended_at, source,
+                        role, task_id, parent_session_id, subagent_label)
+                    VALUES (?, ?, ?, ?, ?, ?, now(), ?, NULL, 'DSH',
+                            ?, ?, ?, ?)
+                    ON CONFLICT (session_id) DO UPDATE SET
+                        role = EXCLUDED.role,
+                        task_id = EXCLUDED.task_id,
+                        parent_session_id = EXCLUDED.parent_session_id,
+                        subagent_label = EXCLUDED.subagent_label
+                    """)) {
+                bindAdopted(statement, session);
+                statement.executeUpdate();
+                return null;
+            }
+        });
+    }
+
+    private static void bindAdopted(java.sql.PreparedStatement statement, Session session)
+            throws SQLException {
+        SessionScope scope = session.scope();
+        statement.setString(1, session.sessionId());
+        statement.setString(2, scope.tenantId());
+        statement.setString(3, scope.principalId());
+        statement.setString(4, scope.workspaceId());
+        statement.setString(5, scope.agentId());
+        statement.setString(6, session.status().name());
+        statement.setTimestamp(7, Timestamp.from(session.lastActiveAt()));
+        statement.setString(8, session.role().name());
+        statement.setString(9, session.taskId());
+        statement.setString(10, session.parentSessionId());
+        statement.setString(11, session.subagentLabel());
     }
 
     @Override
@@ -155,8 +252,10 @@ public final class JdbcSessionStore implements SessionStore {
         try (var statement = connection.prepareStatement("""
                 INSERT INTO sessions (
                     session_id, tenant_id, principal_id, workspace_id, agent_id,
-                    status, created_at, last_active_at, ended_at)
-                VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, NULL)
+                    status, created_at, last_active_at, ended_at,
+                    role, task_id, parent_session_id, subagent_label)
+                VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, NULL,
+                        'WORKER', NULL, NULL, NULL)
                 ON CONFLICT DO NOTHING
                 """)) {
             statement.setString(1, sessionId);
@@ -185,8 +284,8 @@ public final class JdbcSessionStore implements SessionStore {
                                                    boolean mossOnly) throws SQLException {
         String sourceFilter = mossOnly ? " AND source = 'MOSS'" : "";
         try (var statement = connection.prepareStatement("""
-                SELECT session_id, tenant_id, principal_id, workspace_id, agent_id,
-                       status, last_active_at
+                SELECT
+                    """ + COLUMNS + """
                 FROM sessions
                 WHERE tenant_id = ? AND principal_id = ? AND workspace_id = ? AND agent_id = ?
                   AND status <> 'ENDED'""" + sourceFilter + """
@@ -212,6 +311,10 @@ public final class JdbcSessionStore implements SessionStore {
                         rows.getString("workspace_id"),
                         rows.getString("agent_id")),
                 SessionStatus.valueOf(rows.getString("status")),
-                rows.getTimestamp("last_active_at").toInstant());
+                rows.getTimestamp("last_active_at").toInstant(),
+                SessionRole.valueOf(rows.getString("role")),
+                rows.getString("task_id"),
+                rows.getString("parent_session_id"),
+                rows.getString("subagent_label"));
     }
 }

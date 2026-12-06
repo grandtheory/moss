@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>v14 个人工作台技术设计</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #111113;
+    --panel: #17171a;
+    --panel-2: #1d1d21;
+    --text: #f4f4f5;
+    --muted: #a1a1aa;
+    --faint: #71717a;
+    --line: rgba(255, 255, 255, .10);
+    --line-strong: rgba(255, 255, 255, .18);
+    --accent: #7c9cff;
+    --green: #5fd39b;
+    --orange: #f5b84b;
+    --red: #f07167;
+    --code: #0d0d0f;
+    --font: -apple-system, "system-ui", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: "SFMono-Regular", "Cascadia Code", "Roboto Mono", Menlo, Consolas, monospace;
+    --max: 1120px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      color-scheme: light;
+      --bg: #fbfbfc;
+      --panel: #ffffff;
+      --panel-2: #f4f4f5;
+      --text: #18181b;
+      --muted: #52525b;
+      --faint: #8b8b93;
+      --line: rgba(0, 0, 0, .10);
+      --line-strong: rgba(0, 0, 0, .18);
+      --accent: #3b5bdb;
+      --green: #1f9d6b;
+      --orange: #a16207;
+      --red: #c2413a;
+      --code: #f4f4f5;
+    }
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #fbfbfc;
+    --panel: #ffffff;
+    --panel-2: #f4f4f5;
+    --text: #18181b;
+    --muted: #52525b;
+    --faint: #8b8b93;
+    --line: rgba(0, 0, 0, .10);
+    --line-strong: rgba(0, 0, 0, .18);
+    --accent: #3b5bdb;
+    --green: #1f9d6b;
+    --orange: #a16207;
+    --red: #c2413a;
+    --code: #f4f4f5;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.7 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre { font-family: var(--mono); }
+  code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: .92em;
+  }
+  pre {
+    margin: 0;
+    overflow-x: auto;
+    padding: 16px 18px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--code);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.65;
+  }
+  .shell {
+    max-width: var(--max);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 42px;
+    padding: 0 24px;
+  }
+  .toc {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    padding: 30px 0 30px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 600;
+    letter-spacing: -.01em;
+  }
+  .brand .mark {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    color: var(--accent);
+    font-size: 11px;
+  }
+  .brand small {
+    display: block;
+    color: var(--faint);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .toc nav { display: grid; gap: 1px; }
+  .toc nav a {
+    padding: 7px 9px;
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .toc nav a:hover { background: var(--panel-2); color: var(--text); text-decoration: none; }
+  .toc-foot { margin-top: auto; display: grid; gap: 10px; }
+  .theme-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 32px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .theme-btn:hover { background: var(--panel-2); color: var(--text); }
+  main { min-width: 0; padding: 54px 0 80px; }
+  .hero { padding-bottom: 36px; border-bottom: 1px solid var(--line); }
+  .eyebrow {
+    margin-bottom: 12px;
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 0;
+    max-width: 760px;
+    font-size: clamp(28px, 4vw, 42px);
+    line-height: 1.18;
+    font-weight: 520;
+    letter-spacing: -.035em;
+    text-wrap: balance;
+  }
+  .lede {
+    max-width: 720px;
+    margin: 16px 0 0;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.8;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+  .chip {
+    padding: 4px 9px;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+  .chip strong { color: var(--text); font-weight: 500; }
+  section { padding-top: 46px; scroll-margin-top: 24px; }
+  h2 {
+    margin: 0 0 8px;
+    font-size: 21px;
+    line-height: 1.35;
+    font-weight: 600;
+    letter-spacing: -.02em;
+  }
+  .section-lede { max-width: 760px; margin: 0 0 22px; color: var(--muted); }
+  h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+  p { margin: 0 0 14px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .card {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+  }
+  .card p { margin: 0; color: var(--muted); font-size: 13px; }
+  .card .kicker {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--faint);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .10em;
+    text-transform: uppercase;
+  }
+  .card.blue { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+  .card.green { border-color: color-mix(in srgb, var(--green) 40%, var(--line)); }
+  .card.orange { border-color: color-mix(in srgb, var(--orange) 40%, var(--line)); }
+  .card.red { border-color: color-mix(in srgb, var(--red) 40%, var(--line)); }
+  .diagram {
+    margin: 0;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+    overflow-x: auto;
+  }
+  .diagram svg { display: block; width: 100%; min-width: 760px; height: auto; }
+  figcaption { margin-top: 10px; color: var(--faint); font-size: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; color: var(--muted); font-size: 12px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 18px; height: 2px; background: var(--accent); display: inline-block; }
+  .legend i.dash { background: repeating-linear-gradient(90deg, var(--faint) 0 4px, transparent 4px 7px); }
+  .flow { display: grid; gap: 0; margin-top: 8px; }
+  .flow-step {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 14px;
+    padding: 15px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .flow-step:last-child { border-bottom: 0; }
+  .flow-step .num {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-top: 1px;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    color: var(--accent);
+    font: 11px/1 var(--mono);
+  }
+  .flow-step b { display: block; margin-bottom: 2px; font-weight: 550; }
+  .flow-step span { color: var(--muted); font-size: 13px; }
+  .tree {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 2;
+    overflow-x: auto;
+  }
+  .tree .root { color: var(--accent); }
+  .tree .worker { color: var(--green); }
+  .tree .muted { color: var(--faint); }
+  .tableWrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 11px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  th { color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; background: var(--panel); }
+  tr:last-child td { border-bottom: 0; }
+  td:first-child { color: var(--text); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .dot.blue { background: var(--accent); }
+  .dot.green { background: var(--green); }
+  .dot.orange { background: var(--orange); }
+  .dot.red { background: var(--red); }
+  .dot.gray { background: var(--faint); }
+  .callout {
+    padding: 15px 17px;
+    border-left: 2px solid var(--accent);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .callout b { color: var(--text); }
+  .list { margin: 0; padding-left: 18px; color: var(--muted); }
+  .list li { margin: 7px 0; }
+  .list strong { color: var(--text); font-weight: 500; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+  .foot {
+    margin-top: 56px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    color: var(--faint);
+    font-size: 12px;
+  }
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: 1fr; gap: 0; padding: 0 18px; }
+    .toc { position: static; height: auto; padding: 18px 0 0; border-bottom: 1px solid var(--line); }
+    .toc nav { display: flex; flex-wrap: wrap; gap: 2px; }
+    .toc-foot { display: none; }
+    main { padding-top: 34px; }
+    .grid-2, .grid-3, .split { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    .shell { padding: 0 14px; }
+    main { padding-bottom: 48px; }
+    .diagram { padding: 10px; }
+    .diagram svg { min-width: 680px; }
+    h1 { font-size: 28px; }
+    .flow-step { grid-template-columns: 26px minmax(0, 1fr); gap: 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="toc">
+    <div class="brand">
+      <span class="mark">v14</span>
+      <span>Moss<small>Technical design</small></span>
+    </div>
+    <nav aria-label="目录">
+      <a href="#summary">结论</a>
+      <a href="#architecture">目标架构</a>
+      <a href="#runtime">运行模型</a>
+      <a href="#data">数据模型</a>
+      <a href="#spawn">创建与收口</a>
+      <a href="#status">状态与提醒</a>
+      <a href="#backend">本次后端范围</a>
+      <a href="#risks">关键取舍与风险</a>
+    </nav>
+    <div class="toc-foot">
+      <button class="theme-btn" id="theme-toggle" type="button">切换主题</button>
+      <span style="color:var(--faint);font-size:11px">2026-12-07 · 第 3 关</span>
+    </div>
+  </aside>
+
+  <main>
+    <header class="hero">
+      <div class="eyebrow">v14 · Personal Workbench</div>
+      <h1>DSH 是执行内核，Moss 是产品层。</h1>
+      <p class="lede">
+        一个 HumanPrincipal 一个 MainSession；Task 是文件夹，Worker Session 是执行单位。
+        产品只补 Task / Attention / ResultPack，不另造子会话运行时，也不重画 DSH 的聊天与审批。
+      </p>
+      <div class="chips">
+        <span class="chip"><strong>MainSession</strong> 1 / Principal</span>
+        <span class="chip"><strong>Task</strong> 文件夹，不执行</span>
+        <span class="chip"><strong>Worker</strong> DSH subagent</span>
+        <span class="chip"><strong>创建</strong> 只走 task_spawn + 原生审批</span>
+      </div>
+    </header>
+
+    <section id="summary">
+      <h2>一句话结论</h2>
+      <p class="section-lede">MainSession 判断“直接答还是立项”；立项后通过 task_spawn 创建 Worker。Worker 在独立 Session 里执行，结束时交 ResultPack；需要用户决定的事进入 Attention。</p>
+      <div class="grid-3">
+        <article class="card blue">
+          <span class="kicker">Control plane</span>
+          <h3>MainSession</h3>
+          <p>每个 Principal 唯一。接收用户输入、拆任务、派活、收结果；不读 Worker 全文，只读 ResultPack 与事件摘要。</p>
+        </article>
+        <article class="card green">
+          <span class="kicker">Execution</span>
+          <h3>Worker Session</h3>
+          <p>DSH subagent，带 task_id / parent_session_id。一个 Task 可以并行 1..N 个；用户能直接进入任意 Session 说话。</p>
+        </article>
+        <article class="card orange">
+          <span class="kicker">Product facts</span>
+          <h3>Task + Attention + ResultPack</h3>
+          <p>Task 归类与存储；Attention 是决策收件箱；ResultPack 是 Worker 的结构化收口。三者落 PG，重启不丢。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <h2>目标架构</h2>
+      <p class="section-lede">浏览器只走 DSH Remote；Control 只绑回环。DSH JSONL 仍是执行正文，PG 只存产品事实。</p>
+      <figure class="diagram">
+        <svg viewBox="0 0 920 620" role="img" aria-label="v14 分层架构：浏览器、DSH Host、Moss Control 与 PostgreSQL/NAS">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 Z" fill="currentColor"/>
+            </marker>
+            <marker id="arrowAccent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 Z" fill="#7c9cff"/>
+            </marker>
+          </defs>
+          <g fill="none" stroke="currentColor" stroke-width="1">
+            <rect x="24" y="14" width="872" height="118" rx="12" opacity=".65"/>
+            <rect x="24" y="174" width="872" height="154" rx="12" opacity=".65"/>
+            <rect x="24" y="376" width="872" height="132" rx="12" opacity=".65"/>
+            <rect x="24" y="550" width="872" height="54" rx="12" opacity=".65"/>
+          </g>
+          <g fill="currentColor" font-family="-apple-system, system-ui, sans-serif">
+            <text x="44" y="38" font-size="11" letter-spacing=".08em" opacity=".55">BROWSER</text>
+            <text x="44" y="198" font-size="11" letter-spacing=".08em" opacity=".55">DSH WEB HOST · PER PRINCIPAL</text>
+            <text x="44" y="400" font-size="11" letter-spacing=".08em" opacity=".55">MOSS WEB CONTROL · LOOPBACK</text>
+            <text x="44" y="574" font-size="11" letter-spacing=".08em" opacity=".55">FACTS &amp; BYTES</text>
+          </g>
+          <g font-family="-apple-system, system-ui, sans-serif" font-size="12" fill="currentColor">
+            <rect x="44" y="54" width="380" height="58" rx="8" fill="none" stroke="currentColor" opacity=".55"/>
+            <text x="60" y="78" font-size="13" font-weight="600">DSH Web 原生界面</text>
+            <text x="60" y="96" opacity=".62">聊天 / 会话 / 子智能体 / 会话面板 / 原生审批</text>
+
+            <rect x="444" y="54" width="432" height="58" rx="8" fill="none" stroke="#7c9cff" opacity=".8"/>
+            <text x="460" y="78" font-size="13" font-weight="600" fill="#7c9cff">Moss client plugin</text>
+            <text x="460" y="96" opacity=".62">左栏任务树 / 待处理 / 状态点 / 会话导航</text>
+
+            <rect x="44" y="218" width="180" height="44" rx="7" fill="none" stroke="currentColor" opacity=".5"/>
+            <text x="58" y="244" font-size="12">stock controller</text>
+            <rect x="238" y="218" width="206" height="44" rx="7" fill="none" stroke="currentColor" opacity=".5"/>
+            <text x="252" y="244" font-size="12">moss-runtime-plugin</text>
+            <rect x="458" y="218" width="168" height="44" rx="7" fill="none" stroke="currentColor" opacity=".5"/>
+            <text x="472" y="244" font-size="12">moss-task-tools</text>
+            <rect x="640" y="218" width="168" height="44" rx="7" fill="none" stroke="currentColor" opacity=".5"/>
+            <text x="654" y="244" font-size="12">moss-tool-guard</text>
+            <rect x="44" y="276" width="764" height="34" rx="7" fill="none" stroke="currentColor" opacity=".35"/>
+            <text x="58" y="298" font-size="12" opacity=".75">DSH subagent：Worker 运行时 / JSONL / 结果回传 / send_message</text>
+
+            <rect x="44" y="424" width="184" height="54" rx="7" fill="none" stroke="currentColor" opacity=".5"/>
+            <text x="58" y="446" font-size="12">SessionService</text>
+            <text x="58" y="462" font-size="10" opacity=".55">MAIN / WORKER 采纳</text>
+            <rect x="242" y="424" width="150" height="54" rx="7" fill="none" stroke="currentColor" opacity=".5"/>
+            <text x="256" y="446" font-size="12">TaskService</text>
+            <text x="256" y="462" font-size="10" opacity=".55">状态 / 目录</text>
+            <rect x="406" y="424" width="166" height="54" rx="7" fill="none" stroke="currentColor" opacity=".5"/>
+            <text x="420" y="446" font-size="12">AttentionService</text>
+            <text x="420" y="462" font-size="10" opacity=".55">去重 / 处理</text>
+            <rect x="586" y="424" width="150" height="54" rx="7" fill="none" stroke="currentColor" opacity=".5"/>
+            <text x="600" y="446" font-size="12">ResultPackService</text>
+            <text x="600" y="462" font-size="10" opacity=".55">结构化收口</text>
+            <rect x="750" y="424" width="126" height="54" rx="7" fill="none" stroke="currentColor" opacity=".5"/>
+            <text x="764" y="446" font-size="12">EventService</text>
+            <text x="764" y="462" font-size="10" opacity=".55">append-only</text>
+
+            <rect x="96" y="562" width="300" height="30" rx="6" fill="none" stroke="currentColor" opacity=".5"/>
+            <text x="110" y="582" font-size="12">PostgreSQL · 产品事实</text>
+            <rect x="500" y="562" width="320" height="30" rx="6" fill="none" stroke="currentColor" opacity=".5"/>
+            <text x="514" y="582" font-size="12">NAS · Workspace / Task files / DSH JSONL</text>
+          </g>
+
+          <g stroke="#7c9cff" stroke-width="1.4" fill="none" marker-end="url(#arrowAccent)">
+            <line x1="460" y1="132" x2="460" y2="212"/>
+            <line x1="460" y1="328" x2="460" y2="418"/>
+          </g>
+          <g stroke="currentColor" stroke-width="1.2" fill="none" opacity=".55" marker-end="url(#arrow)">
+            <line x1="300" y1="502" x2="300" y2="556"/>
+            <line x1="650" y1="502" x2="650" y2="556"/>
+            <line x1="820" y1="328" x2="820" y2="556" stroke-dasharray="5 5"/>
+          </g>
+          <g font-family="-apple-system, system-ui, sans-serif" font-size="11" fill="currentColor">
+            <text x="474" y="170" fill="#7c9cff">DSH Remote · mossWorkbench</text>
+            <text x="474" y="372" fill="#7c9cff">loopback HTTP + service token</text>
+            <text x="310" y="536" opacity=".62">JDBC</text>
+            <text x="660" y="536" opacity=".62">TaskFiles / WorkspaceFiles</text>
+            <text x="670" y="344" opacity=".55">JSONL / child cwd</text>
+          </g>
+        </svg>
+        <figcaption>浏览器不接触 Control token；Control 只绑回环。DSH 负责执行，Moss 负责产品事实与文件边界。</figcaption>
+      </figure>
+      <div class="legend">
+        <span><i></i> 产品数据 / Remote</span>
+        <span><i class="dash"></i> 文件系统 / JSONL</span>
+      </div>
+      <div class="grid-2" style="margin-top:16px">
+        <article class="card">
+          <span class="kicker">DSH Remote · mossWorkbench</span>
+          <p><code>listTasks</code> · <code>getTask</code> · <code>createTask</code> · <code>updateTask</code> · <code>listAttention</code> · <code>resolveAttention</code> · <code>getResultPack</code></p>
+        </article>
+        <article class="card">
+          <span class="kicker">Control · loopback only</span>
+          <p><code>/moss/web/tasks</code> · <code>/moss/web/attention</code> · <code>/moss/web/events</code> · <code>/moss/web/session/adopted</code> · <code>/moss/web/task/reserve</code> · <code>/moss/web/task/spawned</code> · <code>/moss/web/results/{sessionId}</code></p>
+        </article>
+      </div>
+    </section>
+
+    <section id="runtime">
+      <h2>运行模型</h2>
+      <p class="section-lede">Task 是文件夹，Session 是执行单位。创建一个 Worker 需要用户同意；Resume 不需要。</p>
+      <div class="split">
+        <div class="tree" aria-label="会话树">
+          <div><span class="root">Principal</span></div>
+          <div>└─ <span class="root">MainSession</span> <span class="muted">role=MAIN · task=null</span></div>
+          <div>&nbsp;&nbsp;&nbsp;├─ <span class="root">Task A</span> <span class="muted">tasks/t_a/</span></div>
+          <div>&nbsp;&nbsp;&nbsp;│&nbsp;&nbsp;├─ <span class="worker">Worker A1</span> <span class="muted">task=t_a · parent=main</span></div>
+          <div>&nbsp;&nbsp;&nbsp;│&nbsp;&nbsp;└─ <span class="worker">Worker A2</span> <span class="muted">task=t_a · parent=main</span></div>
+          <div>&nbsp;&nbsp;&nbsp;└─ <span class="root">Task B</span> <span class="muted">tasks/t_b/</span></div>
+          <div>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─ <span class="worker">Worker B1</span> <span class="muted">task=t_b · parent=main</span></div>
+          <div class="muted" style="margin-top:10px">entry WORKER：没有 MainSession 时的备选入口，task=null、parent=null。</div>
+        </div>
+        <div>
+          <div class="card blue" style="margin-bottom:12px">
+            <span class="kicker">MainSession</span>
+            <p>不因新建任务而结束；固定在 Workspace 根。它是“总台”，不是另一个 Agent Principal。</p>
+          </div>
+          <div class="card green">
+            <span class="kicker">Worker</span>
+            <p>独立 DSH subagent Session、独立 JSONL、独立 cwd。Task 只是归属与文件边界，不拥有执行步骤。</p>
+          </div>
+        </div>
+      </div>
+      <div class="callout" style="margin-top:16px">
+        <b>焦点归用户。</b> Agent 没有 focus / navigate / open / activate 工具。任务树可以因状态更新展开或置顶，但不切换主区聊天；所有会话切换来自用户点击。
+      </div>
+    </section>
+
+    <section id="data">
+      <h2>数据模型</h2>
+      <p class="section-lede">PG 存产品事实；DSH JSONL 仍是执行正文。Task 的目录与 Session 的 cwd 在 NAS。</p>
+      <figure class="diagram">
+        <svg viewBox="0 0 920 500" role="img" aria-label="Task、Session、Attention、ResultPack 与 SessionEvent 的关系">
+          <defs>
+            <marker id="erdArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 Z" fill="currentColor"/>
+            </marker>
+          </defs>
+          <g font-family="-apple-system, system-ui, sans-serif" font-size="11" fill="currentColor">
+            <!-- workspaces -->
+            <rect x="28" y="28" width="200" height="92" rx="8" fill="none" stroke="currentColor" opacity=".55"/>
+            <text x="42" y="50" font-size="12" font-weight="600">workspaces</text>
+            <text x="42" y="70" opacity=".6">workspace_id · PK</text>
+            <text x="42" y="87" opacity=".6">tenant_id · principal_id</text>
+            <text x="42" y="104" opacity=".6">relative_path</text>
+
+            <!-- tasks -->
+            <rect x="300" y="28" width="240" height="126" rx="8" fill="none" stroke="#7c9cff" opacity=".8"/>
+            <text x="314" y="50" font-size="12" font-weight="600" fill="#7c9cff">tasks</text>
+            <text x="314" y="70" opacity=".6">task_id · PK</text>
+            <text x="314" y="87" opacity=".6">title · goal · acceptance</text>
+            <text x="314" y="104" opacity=".6">status ∈ INBOX…ARCHIVED</text>
+            <text x="314" y="121" opacity=".6">relative_path = tasks/&lt;id&gt;</text>
+            <text x="314" y="138" opacity=".6">created_at · updated_at · archived_at</text>
+
+            <!-- sessions -->
+            <rect x="616" y="28" width="276" height="154" rx="8" fill="none" stroke="#7c9cff" opacity=".8"/>
+            <text x="630" y="50" font-size="12" font-weight="600" fill="#7c9cff">sessions</text>
+            <text x="630" y="70" opacity=".6">session_id · PK</text>
+            <text x="630" y="87" opacity=".6">role ∈ MAIN / WORKER</text>
+            <text x="630" y="104" opacity=".6">task_id · parent_session_id</text>
+            <text x="630" y="121" opacity=".6">subagent_label · status</text>
+            <text x="630" y="138" opacity=".6">source ∈ MOSS / DSH</text>
+            <text x="630" y="155" opacity=".6">last_active_at</text>
+
+            <!-- attention -->
+            <rect x="300" y="248" width="240" height="126" rx="8" fill="none" stroke="#f5b84b" opacity=".8"/>
+            <text x="314" y="270" font-size="12" font-weight="600" fill="#f5b84b">attention_items</text>
+            <text x="314" y="290" opacity=".6">attention_id · PK</text>
+            <text x="314" y="307" opacity=".6">task_id · session_id</text>
+            <text x="314" y="324" opacity=".6">kind ∈ 4 类</text>
+            <text x="314" y="341" opacity=".6">state ∈ OPEN / RESOLVED…</text>
+            <text x="314" y="358" opacity=".6">dedupe_key · evidence · actions</text>
+
+            <!-- result -->
+            <rect x="616" y="248" width="276" height="126" rx="8" fill="none" stroke="#5fd39b" opacity=".8"/>
+            <text x="630" y="270" font-size="12" font-weight="600" fill="#5fd39b">result_packs</text>
+            <text x="630" y="290" opacity=".6">result_id · PK</text>
+            <text x="630" y="307" opacity=".6">task_id · session_id · UNIQUE</text>
+            <text x="630" y="324" opacity=".6">summary</text>
+            <text x="630" y="341" opacity=".6">artifacts / evidence</text>
+            <text x="630" y="358" opacity=".6">open_questions / next_steps</text>
+
+            <!-- events -->
+            <rect x="300" y="414" width="592" height="58" rx="8" fill="none" stroke="currentColor" opacity=".55"/>
+            <text x="314" y="436" font-size="12" font-weight="600">session_events</text>
+            <text x="314" y="455" opacity=".6">seq · event_id UNIQUE · tenant / principal / task / session · type · payload JSONB · occurred_at</text>
+
+            <!-- relationships -->
+            <g stroke="currentColor" stroke-width="1.1" fill="none" opacity=".5" marker-end="url(#erdArrow)">
+              <line x1="228" y1="76" x2="294" y2="76"/>
+              <line x1="540" y1="91" x2="610" y2="91"/>
+              <line x1="420" y1="154" x2="420" y2="242"/>
+              <line x1="700" y1="182" x2="700" y2="242"/>
+              <line x1="760" y1="182" x2="760" y2="408"/>
+              <line x1="754" y1="182" x2="520" y2="242" stroke-dasharray="4 4"/>
+            </g>
+            <g font-size="10" fill="currentColor" opacity=".55">
+              <text x="242" y="68">1:N</text>
+              <text x="556" y="83">1:N</text>
+              <text x="428" y="200">1:N</text>
+              <text x="708" y="214">1:1</text>
+              <text x="768" y="300">1:N</text>
+              <text x="600" y="230">N:1</text>
+            </g>
+          </g>
+        </svg>
+        <figcaption>一个 Task 挂多个 Worker；Attention 可以挂 Task 或 Session；ResultPack 每个 Session 唯一；事件 append-only。</figcaption>
+      </figure>
+      <div class="grid-3" style="margin-top:14px">
+        <div class="card">
+          <span class="kicker">Session 不变量</span>
+          <p><code>MAIN</code>：task=null、parent=null。<code>WORKER</code>：entry 两者都可 null；Task Worker 两者都必须有。</p>
+        </div>
+        <div class="card">
+          <span class="kicker">Task 状态</span>
+          <p><code>INBOX → ACTIVE → WAITING → DONE → ARCHIVED</code>；只允许白名单迁移，非法迁移直接拒绝。</p>
+        </div>
+        <div class="card">
+          <span class="kicker">表示层</span>
+          <p>domain 不依赖 Jackson：evidence / actions / artifacts / payload 都用 JSON 文本存取。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="spawn">
+      <h2>创建与收口</h2>
+      <p class="section-lede">原始 subagent / subagent_fork 在 v14 禁用；创建 Worker 只有一条门：<code>task_spawn</code>。这样 task_id、cwd、用户同意在同一个工具里闭环。</p>
+      <div class="flow">
+        <div class="flow-step"><span class="num">1</span><div><b>主会话判断要立项</b><span>用户在 MainSession 说一件事；它决定直接回答，还是创建 Task。</span></div></div>
+        <div class="flow-step"><span class="num">2</span><div><b>task_spawn</b><span>输入 task_id / label / brief / name。校验 Task 属于当前 Principal，生成 child id 与 cwd。</span></div></div>
+        <div class="flow-step"><span class="num">3</span><div><b>DSH 原生审批</b><span>审批卡展示 label + brief。用户“允许”才创建；“拒绝”不创建，也不自动重试同一提案。</span></div></div>
+        <div class="flow-step"><span class="num">4</span><div><b>Control 预留 + 确认</b><span>批准前 ledger 不落 Worker 行；批准后写 role=WORKER、task_id、parent_session_id、subagent_label。</span></div></div>
+        <div class="flow-step"><span class="num">5</span><div><b>DSH startActivation</b><span>Worker 在自己的 Session 执行；Tool Guard 按 root 归因授权/审计。</span></div></div>
+        <div class="flow-step"><span class="num">6</span><div><b>ResultPack + Attention</b><span>turn/end 完成 → 摘要/产物/证据/待决/下一步；需要用户决定的事进 Attention。</span></div></div>
+      </div>
+      <div class="callout" style="margin-top:16px">
+        <b>Resume 不走审批。</b> 已完成 Worker 用同一 Session id 继续，只走 DSH <code>send_message</code>；创建才需要用户同意。
+      </div>
+    </section>
+
+    <section id="status">
+      <h2>状态与提醒</h2>
+      <p class="section-lede">状态点只在会话行，是“未读提醒”，不是永久状态灯。任务行不挂点。</p>
+      <div class="tableWrap">
+        <table>
+          <thead><tr><th>状态</th><th>什么时候亮</th><th>什么时候灭</th><th>任务树动作</th></tr></thead>
+          <tbody>
+            <tr><td><span class="dot blue"></span>蓝色 · 正在工作</td><td>用户不在这个会话</td><td>进入会话即隐藏；离开后仍在运行再亮</td><td>展开父任务；不置顶</td></tr>
+            <tr><td><span class="dot green"></span>绿色 · 本轮完成</td><td>完成时用户没看到</td><td>打开过，或完成时就在会话 → 已读；离开不再亮</td><td>展开父任务；不置顶</td></tr>
+            <tr><td><span class="dot orange"></span>橙色 · 待审批 / 处理</td><td>需要用户处理，且用户不在会话</td><td>打开不灭；处理完才灭；离开未处理再亮</td><td>父任务置顶；会话在任务内置顶</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="split" style="margin-top:16px">
+        <div class="tree" aria-label="任务树状态示意">
+          <div><span class="muted">任务</span></div>
+          <div><span style="color:var(--accent)">▸</span> Q4 竞品分析</div>
+          <div>&nbsp;&nbsp;&nbsp;A1 定价收集 <span class="dot orange" style="margin-left:8px"></span></div>
+          <div>&nbsp;&nbsp;&nbsp;A2 功能对比 <span class="dot blue" style="margin-left:8px"></span></div>
+          <div>&nbsp;&nbsp;&nbsp;A3 资料归档</div>
+          <div>▸ 10 月报销</div>
+          <div>▸ 招聘 JD</div>
+        </div>
+        <div>
+          <div class="card orange" style="margin-bottom:12px">
+            <span class="kicker">聚焦中</span>
+            <p>用户正在看的会话不显示点。橙色打开不等于处理完；离开时还没处理，橙点回来。</p>
+          </div>
+          <div class="card">
+            <span class="kicker">排序</span>
+            <p>默认创建 / 手工顺序；橙色待处理置顶（父任务 + 任务内会话），蓝色 / 绿色原位，避免列表频繁跳动。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="backend">
+      <h2>本次后端范围</h2>
+      <p class="section-lede">先把数据模型和服务搭起来；DSH 插件、Control API、前端 UI 是下一批。</p>
+      <div class="grid-3">
+        <article class="card green">
+          <span class="kicker">本次做</span>
+          <h3>Model + Service + Store</h3>
+          <p>SessionRole / Task / Attention / ResultPack / SessionEvent；TaskService / AttentionService / ResultPackService / EventService；V7 迁移；PG + 内存 store；TaskFiles；契约测试。</p>
+        </article>
+        <article class="card blue">
+          <span class="kicker">下一批</span>
+          <h3>Host 与 Control</h3>
+          <p>moss-runtime-plugin、moss-task-tools、Control API、DSH Remote mossWorkbench、client plugin 任务树 / 待处理页面。</p>
+        </article>
+        <article class="card red">
+          <span class="kicker">不做</span>
+          <h3>不要扩大</h3>
+          <p>TaskStep / TaskRun / 工作流引擎；AgentPrincipal / A2A；飞书 / 移动端；Agent 自动切焦点；每 child 独立 model/persona。</p>
+        </article>
+      </div>
+      <div class="callout" style="margin-top:16px">
+        <b>已校正的表示层：</b> JSON 文本替代 <code>JsonNode</code>；<code>SessionStore.listByTask</code>；新增 <code>TaskFiles</code> 端口；TaskStatus 白名单迁移表。
+      </div>
+    </section>
+
+    <section id="risks">
+      <h2>关键取舍与风险</h2>
+      <div class="grid-2">
+        <div class="card">
+          <span class="kicker">取舍</span>
+          <ul class="list">
+            <li><strong>复用 DSH subagent</strong>，不造第二套运行时。</li>
+            <li><strong>MainSession 由第一个 root 采纳</strong>，不预创建 Session。</li>
+            <li><strong>PG 只存产品事实</strong>，不复制聊天正文。</li>
+            <li><strong>任务树只做提醒</strong>，不替用户切焦点。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <span class="kicker">待验证</span>
+          <ul class="list">
+            <li>DSH client plugin 本地包加载与 slot 接管。</li>
+            <li><code>ctx.approval.request</code> 在 <code>tools/execute</code> 内可用。</li>
+            <li><code>startActivation</code> 接受工具生成的 childId。</li>
+            <li>V7 迁移回填 MAIN 在历史数据上不冲突。</li>
+            <li>Task 目录的 POSIX 权限与 Principal UID 对齐。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="tableWrap" style="margin-top:14px">
+        <table>
+          <thead><tr><th>验收</th><th>看什么</th></tr></thead>
+          <tbody>
+            <tr><td>A1</td><td>每个 Principal 只有一条未结束 MAIN；重启后同一 session_id。</td></tr>
+            <tr><td>A3 / A4</td><td>批准前 child=0；批准后 2 个 Worker 并行，各自独立 JSONL。</td></tr>
+            <tr><td>A6 / A7</td><td>Worker 完成产生 ResultPack；需要决定的事进 Attention；无焦点切换。</td></tr>
+            <tr><td>A8 / A12</td><td>MainSession 不活跃时事件不丢；重启后 Task / Worker / Attention 仍在。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="foot">
+      权威文档：<a href="technical-design.md">technical-design.md</a> · <a href="prd.md">prd.md</a> · <a href="interface.md">interface.md</a> · <a href="../../decisions/0016-personal-workbench-runtime.md">ADR 0016</a> · <a href="../../decisions/0017-dsh-web-product-surface.md">ADR 0017</a>
+    </footer>
+  </main>
+</div>
+
+<script>
+  (() => {
+    const root = document.documentElement;
+    const button = document.getElementById('theme-toggle');
+    try {
+      const saved = localStorage.getItem('moss-theme');
+      if (saved === 'light' || saved === 'dark') root.dataset.theme = saved;
+    } catch (_) {}
+    button.addEventListener('click', () => {
+      const next = root.dataset.theme === 'light' ? 'dark'
+        : root.dataset.theme === 'dark' ? 'light'
+        : (matchMedia('(prefers-color-scheme: light)').matches ? 'dark' : 'light');
+      root.dataset.theme = next;
+      try { localStorage.setItem('moss-theme', next); } catch (_) {}
+    });
+  })();
+</script>
+</body>
+</html>
