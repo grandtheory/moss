@@ -14,11 +14,13 @@ import io.github.grandtheory.moss.application.port.TaskFiles;
 import io.github.grandtheory.moss.domain.Workspace;
 
 /**
- * Task 目录的 POSIX 边界：创建 {@code tasks/<id>/files} 与
- * {@code tasks/<id>/sessions}，权限 700，可选 chown 到 Principal UID。
+ * Task 目录的 POSIX 边界：创建 {@code workspace/tasks/<id>/files} 与
+ * {@code workspace/tasks/<id>/sessions}，权限 700，可选 chown 到 Principal UID。
  *
- * <p>Principal 根由 {@link PosixWorkspaceFiles} 建立；这里只在其下追加 Task
- * 目录，不接受绝对路径或 {@code ..}。
+ * <p>Principal 根由 {@link PosixWorkspaceFiles} 建立；Task 目录必须落在 DSH
+ * Runtime 的 workspace 根下，才能与 Worker cwd、ResultPack 扫描同根
+ * （{@code SessionRuntimeLocator}、技术设计 §12）。这里不接受绝对路径或
+ * {@code ..}。
  */
 public final class PosixTaskFiles implements TaskFiles {
 
@@ -38,33 +40,45 @@ public final class PosixTaskFiles implements TaskFiles {
 
     @Override
     public void createTaskDirectories(TaskLocation location) {
-        Path workspace = relative(location.workspaceRelativePath(), "workspaceRelativePath");
+        Path principal = relative(location.principalRelativePath(), "principalRelativePath");
         String expected = Workspace.relativePathFor(location.tenantId(), location.principalId());
-        if (!workspace.toString().equals(expected)) {
+        if (!principal.toString().equals(expected)) {
             throw new IllegalArgumentException(
-                    "workspaceRelativePath 与归属不一致: " + location.workspaceRelativePath());
+                    "principalRelativePath 与归属不一致: " + location.principalRelativePath());
         }
         Path task = relative(location.taskRelativePath(), "taskRelativePath");
-        if (task.getNameCount() < 2 || !"tasks".equals(task.getName(0).toString())) {
+        if (task.getNameCount() != 2 || !"tasks".equals(task.getName(0).toString())) {
             throw new IllegalArgumentException(
                     "taskRelativePath 必须是 tasks/<id>: " + location.taskRelativePath());
         }
 
-        Path principalRoot = storageRoot.resolve(workspace).normalize();
-        Path taskRoot = principalRoot.resolve(task).normalize();
+        Path principalRoot = storageRoot.resolve(principal).normalize();
+        Path workspaceRoot = principalRoot.resolve(Workspace.RUNTIME_DIR).normalize();
+        Path tasksRoot = workspaceRoot.resolve(task.getName(0)).normalize();
+        Path taskRoot = workspaceRoot.resolve(task).normalize();
         if (!principalRoot.startsWith(storageRoot) || principalRoot.equals(storageRoot)) {
             throw new IllegalStateException("Principal 根越界: " + principalRoot);
         }
-        if (!taskRoot.startsWith(principalRoot) || taskRoot.equals(principalRoot)) {
+        // workspace 由 provision 建立；这里不静默重建一条未加固的目录链。
+        if (!Files.isDirectory(workspaceRoot, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalStateException("Principal workspace 未 provision: " + workspaceRoot);
+        }
+        if (!tasksRoot.startsWith(workspaceRoot) || tasksRoot.equals(workspaceRoot)) {
+            throw new IllegalStateException("Task 根越界: " + tasksRoot);
+        }
+        if (!taskRoot.startsWith(tasksRoot) || taskRoot.equals(tasksRoot)) {
             throw new IllegalStateException("Task 根越界: " + taskRoot);
         }
 
         requireNoSymlinkComponents(taskRoot);
+        // tasks 是 Worker 进入 cwd 的必经父目录：显式 700，隔离模式下交给 Principal。
+        ensureDirectory(tasksRoot);
         ensureDirectory(taskRoot);
         ensureDirectory(taskRoot.resolve("files"));
         ensureDirectory(taskRoot.resolve("sessions"));
         requireNoSymlinkComponents(taskRoot);
         if (enforceOwnership) {
+            chown(tasksRoot, location.osUid());
             chownRecursively(taskRoot, location.osUid());
         }
     }
@@ -113,8 +127,18 @@ public final class PosixTaskFiles implements TaskFiles {
         }
     }
 
+    private static void chown(Path path, int osUid) {
+        chown(path, false, osUid);
+    }
+
     private static void chownRecursively(Path root, int osUid) {
-        List<String> command = List.of("chown", "-R", "-h", osUid + ":" + osUid, root.toString());
+        chown(root, true, osUid);
+    }
+
+    private static void chown(Path path, boolean recursive, int osUid) {
+        List<String> command = recursive
+                ? List.of("chown", "-R", "-h", osUid + ":" + osUid, path.toString())
+                : List.of("chown", "-h", osUid + ":" + osUid, path.toString());
         try {
             Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
             String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

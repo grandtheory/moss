@@ -133,6 +133,13 @@ v14 实现完成后做了一轮代码对文档的审计。初版文档（ADR 001
 - **online 部署**：allowlist 去空白后为空时回退 `read,glob,grep`。
 - **措辞**：角色约束是 Control API 护栏（同 Principal 共享 Host token），不是跨进程安全边界；HTML 原型的 banner 改为列出“仍展示的旧行为”，不再声称“不包含”。
 
+### 15. Staging 实测补记（2026-12-07）
+
+- **Task 目录根修正**：`PosixTaskFiles` 曾把目录建在 `<principal>/tasks/<id>`，而 `task_spawn` 的 Worker cwd 与 ResultPack 扫描都在 `<principal>/workspace/tasks/<id>`。现统一到 `Workspace.RUNTIME_DIR` 下，并在隔离模式下把中间目录 `workspace/tasks` 显式设为 700、chown 到 Principal UID；`principal` 的 workspace 必须已由 provision 建立，不再静默重建。
+- **端口语义**：`TaskFiles.TaskLocation` 的 `workspaceRelativePath` 改名为 `principalRelativePath`，明确它是 Principal 目录（`Workspace.relativePath()`），Task 相对路径以 DSH Runtime workspace 根为基准。
+- **BLOCKED 可诊断**：Worker 的 `TURN_ENDED` 带 `reason.error.message`（兼容旧的 `reason.message`）时，待处理正文优先显示该原因，`evidence` 增加可选 `errorCode` / `error`；只有 code 时显示「运行时错误：<code>」。正文受 `ATTENTION_BODY_MAX_CHARS` 限制。
+- **待处理界面**：BLOCKED 行在上下文下展示原因正文（`interface.md` §3.3 / `interaction.md` §4 同步），仍只提供「查看原因」导航与「标记已处理」。
+
 ## 理由
 
 - **以代码为准。** 文档描述不存在的方法或入口，会让验收和后续维护建立在假事实上。

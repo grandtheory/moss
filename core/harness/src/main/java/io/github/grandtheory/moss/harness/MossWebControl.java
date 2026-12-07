@@ -80,6 +80,7 @@ public final class MossWebControl implements AutoCloseable {
     private static final int MAX_BODY = 64 * 1024;
     private static final int RESULT_SUMMARY_MAX_CHARS = 2000;
     private static final int RESULT_ARTIFACT_MAX = 50;
+    private static final int ATTENTION_BODY_MAX_CHARS = 2000;
 
     private final MossServer server;
     private final String tenantId;
@@ -733,7 +734,14 @@ public final class MossWebControl implements AutoCloseable {
                 return;
             }
             String summary = optionalText(payload, "lastAssistantMessage");
-            String reason = payload.path("reason").path("kind").asText("completed").trim();
+            JsonNode reasonNode = payload.path("reason");
+            String reason = reasonNode.path("kind").asText("completed").trim();
+            String errorCode = trimToNull(optionalText(reasonNode.path("error"), "code"));
+            // 真实 DSH 0.2.3 把原因放在 reason.error.message；兼容旧的 reason.message。
+            String errorMessage = trimToNull(optionalText(reasonNode.path("error"), "message"));
+            if (errorMessage == null) {
+                errorMessage = trimToNull(optionalText(reasonNode, "message"));
+            }
             String turn = payload.path("turn").asText("").trim();
             boolean completed = reason.isEmpty() || "completed".equals(reason);
             if (completed && summary != null) {
@@ -760,15 +768,35 @@ public final class MossWebControl implements AutoCloseable {
                     case "completed" -> "会话完成但没有最终文本";
                     default -> "会话异常结束";
                 };
-                String body = summary == null
-                        ? (completed ? "子会话已结束，但没有最终文本" : "子会话未能完成本轮")
-                        : summary;
+                // 异常结束时最后一段文本可能是模型的畸形输出；能拿到原因就用原因。
+                String errorNotice = errorMessage == null
+                        ? null : truncate(errorMessage, ATTENTION_BODY_MAX_CHARS);
+                String body;
+                if (errorNotice != null) {
+                    body = errorNotice;
+                } else if (!completed && errorCode != null) {
+                    body = "运行时错误：" + errorCode;
+                } else if (summary == null) {
+                    body = completed ? "子会话已结束，但没有最终文本" : "子会话未能完成本轮（" + reason + "）";
+                } else {
+                    body = summary;
+                }
+                body = truncate(body, ATTENTION_BODY_MAX_CHARS);
+                String boundedCode = errorCode == null
+                        ? null : truncate(errorCode, ATTENTION_BODY_MAX_CHARS);
                 String dedupe = turn.isEmpty()
                         ? "blocked:" + sessionId
                         : "blocked:" + sessionId + ":" + turn;
-                String evidence = JsonNodeFactory.instance.objectNode()
+                ObjectNode evidenceNode = JsonNodeFactory.instance.objectNode()
                         .put("reason", reason)
-                        .put("turn", turn).toString();
+                        .put("turn", turn);
+                if (boundedCode != null) {
+                    evidenceNode.put("errorCode", boundedCode);
+                }
+                if (errorNotice != null) {
+                    evidenceNode.put("error", errorNotice);
+                }
+                String evidence = evidenceNode.toString();
                 attention.open(identity().principal(), task.taskId(), sessionId,
                         AttentionKind.BLOCKED, title, body, evidence, "[]", dedupe);
                 if (task.status() == TaskStatus.ACTIVE) {
@@ -1554,6 +1582,14 @@ public final class MossWebControl implements AutoCloseable {
         JsonNode value = node.get(field);
         return value == null || !value.isTextual() || value.asText().isBlank()
                 ? null : value.asText();
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private void json(HttpExchange exchange, int status, ObjectNode body) throws IOException {

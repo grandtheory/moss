@@ -33,7 +33,7 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
     private static final Set<PosixFilePermission> FILE_600 =
             PosixFilePermissions.fromString("rw-------");
     private static final List<String> PRIVATE_DIRS =
-            List.of("workspace", "sessions", "storages", "tmp", "home", ".dsh-home");
+            List.of(Workspace.RUNTIME_DIR, "sessions", "storages", "tmp", "home", ".dsh-home");
 
     private final Path storageRoot;
     private final Path sharedDshHome;

@@ -79,7 +79,7 @@ public final class SessionRuntimeLocator implements RuntimeLocationLookup {
                 scope.workspaceId(),
                 principal.osUid(),
                 root,
-                root.resolve("workspace"),
+                root.resolve(Workspace.RUNTIME_DIR),
                 root.resolve("sessions"),
                 root.resolve("tmp"),
                 root.resolve("home"),

@@ -42,7 +42,7 @@ class TaskServiceTest {
         assertThat(created.status()).isEqualTo(TaskStatus.INBOX);
         assertThat(created.relativePath()).isEqualTo("tasks/t_1");
         assertThat(locations).singleElement().satisfies(location -> {
-            assertThat(location.workspaceRelativePath()).isEqualTo(workspace.relativePath());
+            assertThat(location.principalRelativePath()).isEqualTo(workspace.relativePath());
             assertThat(location.taskRelativePath()).isEqualTo("tasks/t_1");
             assertThat(location.osUid()).isEqualTo(31000);
         });

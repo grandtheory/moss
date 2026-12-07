@@ -140,6 +140,7 @@ Launchers.java                ProcessBuilder 的公共装配
 
 ```text
 PosixWorkspaceFiles.java      711/700、chown、私有 HOME/TMPDIR/DSH_HOME、profile overlay
+PosixTaskFiles.java           workspace/tasks/<id>/{files,sessions} 的 700 与 chown
 ```
 
 ### 当前已实现（`adapters/postgres`）
@@ -268,6 +269,7 @@ TurnLedgerTest.java            单 session 单在途 turn
 PostgresToolGuardStoreTest.java PG 授权/审批/派发事实与权限读取（无 Docker 时跳过）
 PostgresSettingsTest.java      连接串凭据拒绝与 toString 脱敏
 PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env
+PosixTaskFilesTest.java        Task 目录层级、700、符号链接与未 provision
 SetprivLauncherTest.java       UID 切换命令形状
 IsolationProbe.java            Linux root 隔离探针（跨 UID EACCES）
 StoreContractTest.java         内存与 PG 共用的 store 契约

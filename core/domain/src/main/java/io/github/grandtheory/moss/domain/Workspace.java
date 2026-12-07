@@ -17,6 +17,9 @@ public record Workspace(
         String relativePath,
         WorkspaceStatus status) {
 
+    /** Principal 目录下 DSH Runtime 的工作目录；Task 目录、Worker cwd 与产物扫描同根。 */
+    public static final String RUNTIME_DIR = "workspace";
+
     public Workspace {
         DomainChecks.requireId(workspaceId, "workspaceId");
         DomainChecks.requireId(tenantId, "tenantId");
