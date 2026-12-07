@@ -20,8 +20,8 @@ import io.github.grandtheory.moss.domain.ProviderModel;
 class DshSessionPatchTest {
 
     private static final ModelProvider XIAOMI = new ModelProvider(
-            "xiaomi", "Xiaomi MiMo", "openai-completions",
-            "https://api.xiaomimimo.com/v1", "XIAOMI_API_KEY",
+            "xiaomi", "Xiaomi MiMo", "anthropic-messages",
+            "https://api.xiaomimimo.com/anthropic", "XIAOMI_API_KEY",
             List.of(new ProviderModel(
                     "mimo-v2.6-flash", "MiMo Flash", 1_048_576, List.of())));
 
@@ -96,6 +96,10 @@ class DshSessionPatchTest {
         Map<String, Object> llmConfig = (Map<String, Object>) llm.get("config");
         Map<String, Object> providers = (Map<String, Object>) llmConfig.get("providers");
         assertThat(providers).containsKeys("xiaomi", "test-provider");
+        Map<String, Object> xiaomiProvider = (Map<String, Object>) providers.get("xiaomi");
+        assertThat(xiaomiProvider)
+                .containsEntry("api", "anthropic-messages")
+                .containsEntry("baseURL", "https://api.xiaomimimo.com/anthropic");
         Map<String, Object> testProvider = (Map<String, Object>) providers.get("test-provider");
         assertThat(testProvider.get("apiKeyEnv")).isEqualTo("TEST_API_KEY");
 
