@@ -1,6 +1,7 @@
 package io.github.grandtheory.moss.application.port;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import io.github.grandtheory.moss.domain.Session;
@@ -16,6 +17,26 @@ import io.github.grandtheory.moss.domain.SessionStatus;
 public interface SessionStore {
 
     Optional<Session> find(String sessionId);
+
+    /** 该 Principal 当前未结束的 MAIN；没有就是还没有主会话。 */
+    Optional<Session> findMain(String tenantId, String principalId);
+
+    /** 该 Task 下的 Worker；一个 Task 可以有 1..N 条。 */
+    List<Session> listByTask(String tenantId, String principalId, String taskId);
+
+    /** 未归类的 entry Worker：没有 Task、也没有 parent；左栏「收件箱」用。 */
+    List<Session> listEntry(String tenantId, String principalId);
+
+    /**
+     * 采纳 root Session：没有 MAIN 时落 MAIN，否则落 entry WORKER。
+     *
+     * <p>同一 id 已被 {@link #adoptWorker} 挂到 Task 时，本方法不得把 task_id/parent
+     * 覆盖回 NULL：DSH 的 {@code session/created} 与人工链接可能并发到达。
+     */
+    void adoptRoot(Session session);
+
+    /** 采纳 task_spawn 创建的 Worker：role=WORKER，带 task_id/parent/label。 */
+    void adoptWorker(Session session);
 
     /** 该 scope 下最近活跃、且未结束的会话。 */
     Optional<Session> findLatestResumable(SessionScope scope);
@@ -55,8 +76,7 @@ public interface SessionStore {
      * {@link io.github.grandtheory.moss.application.SessionService#adopt} 的路径调用。
      */
     default void revive(String sessionId, Instant at) {
-        find(sessionId).ifPresent(session -> save(new Session(
-                session.sessionId(), session.scope(), SessionStatus.ACTIVE, at)));
+        find(sessionId).ifPresent(session -> save(session.withStatus(SessionStatus.ACTIVE, at)));
     }
 
     /** 记录一次活动；只更新元数据，不触碰正文。 */

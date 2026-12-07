@@ -30,8 +30,8 @@
     {"name": "schedule_view", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "send_message", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "skill", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
-    {"name": "subagent", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
-    {"name": "subagent_fork", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "subagent", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": false},
+    {"name": "subagent_fork", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": false},
     {"name": "team_task_create", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "team_task_get", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "team_task_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
@@ -42,6 +42,15 @@
     {"name": "web_fetch", "scope": "SELF", "risk": "EXTERNAL", "requiresPath": false, "enabled": true},
     {"name": "web_search", "scope": "SELF", "risk": "EXTERNAL", "requiresPath": false, "enabled": true},
     {"name": "workflow", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
-    {"name": "write", "scope": "SELF", "risk": "WRITE", "requiresPath": true, "enabled": true}
+    {"name": "write", "scope": "SELF", "risk": "WRITE", "requiresPath": true, "enabled": true},
+    {"name": "task_create", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "task_update", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "task_spawn", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "task_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "task_get", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "result_get", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "result_submit", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "attention_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "attention_ask", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true}
   ]
 }

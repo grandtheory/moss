@@ -1,0 +1,489 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const source = readFileSync(join(here, '../src/moss-workbench-client/client.js'), 'utf8')
+
+function loadClient() {
+  let definition
+  const window = {
+    __ModuleLoader__: {
+      load(candidate) {
+        definition = candidate
+      },
+    },
+  }
+  new Function('window', source)(window)
+  assert.ok(definition, 'client bundle did not register a module')
+  assert.equal(definition.id, '@moss/workbench-client')
+
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: value => [value, () => {}],
+    useEffect: () => {},
+    useMemo: factory => factory(),
+    useRef: value => ({ current: value }),
+    useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+  }
+  const noopIcon = () => null
+  const primitives = {
+    StateDot: noopIcon,
+    IconAgentPresetOutlineRegular: noopIcon,
+    IconChecklistOutlineRegular: noopIcon,
+    IconEllipsisOutlineRegular: noopIcon,
+    IconFolderOpenRegular: noopIcon,
+    IconNewChatOutlineRegular: noopIcon,
+  }
+  const modules = {
+    react,
+    '@deepseek-ai/dsh-client-ui-primitives/client': primitives,
+  }
+  const module = definition.factory(name => {
+    if (!(name in modules)) throw new Error(`unexpected require: ${name}`)
+    return modules[name]
+  })
+  return { module, meta: definition.meta }
+}
+
+function fakeContext() {
+  const registrations = []
+  const effects = []
+  const opened = []
+  const archived = []
+  const panels = []
+  const mounted = []
+  const calls = []
+  const ctx = {
+    reflect: {
+      get(name) {
+        return name === 'remote.mossWorkbench' ? ctx.remote.mossWorkbench : undefined
+      },
+    },
+    remote: {
+      async $mount(contribution) {
+        mounted.push(contribution)
+        return async () => {}
+      },
+      mossWorkbench: {
+        async getWorkbench() {
+          calls.push('getWorkbench')
+          return {
+            ok: true,
+            value: {
+              mainSessionId: 's_main',
+              tasks: [
+                {
+                  taskId: 't_1',
+                  title: '竞品分析',
+                  status: 'ACTIVE',
+                  updatedAt: '2026-12-07T00:00:00Z',
+                  sessions: [
+                    { sessionId: 's_worker', subagentLabel: '定价收集', lastActiveAt: '2026-12-07T00:00:00Z' },
+                  ],
+                  results: [],
+                },
+              ],
+              attention: [
+                { attentionId: 'att_1', sessionId: 's_worker', taskId: 't_1', title: '等验收' },
+              ],
+            },
+          }
+        },
+        async createTask(input) {
+          calls.push(['createTask', input])
+          return { ok: true, value: { taskId: 't_2' } }
+        },
+        async getTask(input) {
+          calls.push(['getTask', input])
+          return {
+            ok: true,
+            value: {
+              taskId: 't_1',
+              status: 'ACTIVE',
+              cwd: '/workspace/tasks/t_1',
+              workspaceId: 'w_1',
+              // link 成功后 getTask 会看到这条 Worker；对账用。
+              sessions: [{ sessionId: 's_created' }],
+            },
+          }
+        },
+        async updateTask(input) {
+          calls.push(['updateTask', input])
+          return { ok: true, value: {} }
+        },
+        async linkTaskSession(input) {
+          calls.push(['linkTaskSession', input])
+          return { ok: true, value: { sessionId: input.sessionId } }
+        },
+        async discardTaskSession(input) {
+          calls.push(['discardTaskSession', input])
+          return { ok: true, value: { discarded: true } }
+        },
+        async resolveAttention(input) {
+          calls.push(['resolveAttention', input])
+          return { ok: true, value: {} }
+        },
+      },
+    },
+    sessions: {
+      async create(options) {
+        calls.push(['sessionCreate', options])
+        return 's_created'
+      },
+    },
+    uiWorkspace: {
+      openSession(sessionId) {
+        opened.push(sessionId)
+      },
+      async archiveSession(sessionId) {
+        archived.push(sessionId)
+      },
+    },
+    layout: {
+      selectPanel(panelId) {
+        panels.push(panelId)
+      },
+    },
+    slots: {
+      inject(_name, register) {
+        const dispose = register()
+        return typeof dispose === 'function' ? dispose : () => {}
+      },
+      register(options, component) {
+        registrations.push({ options, component })
+        return () => {}
+      },
+    },
+    effect(factory) {
+      const dispose = factory()
+      effects.push(dispose)
+      return typeof dispose === 'function' ? dispose : () => {}
+    },
+  }
+  return { ctx, registrations, effects, opened, archived, panels, mounted, calls }
+}
+
+async function settle() {
+  await new Promise(resolve => setTimeout(resolve, 10))
+}
+
+test('mounts the Remote and registers the workbench surfaces', async () => {
+  const { module, meta } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  assert.deepEqual(module.inject,
+    ['slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts'])
+  assert.equal(fake.mounted.length, 1)
+  assert.equal(fake.mounted[0].package, '@moss/workbench-client')
+  assert.deepEqual(
+    fake.mounted[0].descriptors.map(descriptor => descriptor.method).sort(),
+    ['createTask', 'discardTaskSession', 'getResultPack', 'getTask', 'getWorkbench',
+      'linkTaskSession', 'resolveAttention', 'updateTask'])
+
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  assert.ok(workspace)
+  assert.equal(workspace.options.priority, -1)
+  for (const name of ['sidebar.brand.mark', 'sidebar.brand.name']) {
+    const brand = fake.registrations.find(entry => entry.options.name === name)
+    assert.ok(brand, `${name} was not registered`)
+    assert.equal(brand.options.priority, -1)
+  }
+  assert.ok(fake.registrations.some(entry => entry.options.name === 'sidebar.session.action'))
+  const mainKeys = fake.registrations
+    .filter(entry => entry.options.name === 'main')
+    .map(entry => entry.options.key)
+    .sort()
+  assert.deepEqual(mainKeys, ['moss-attention', 'moss-task-detail'])
+  assert.ok(fake.registrations.some(entry =>
+    entry.options.name === 'sidebar.panellist' && entry.options.id === 'moss-attention'))
+  assert.ok(fake.registrations.some(entry =>
+    entry.options.name === 'sidebar.panellist.trailing' && entry.options.id === 'moss-attention'))
+
+  const injected = workspace.options.inject()
+  const snapshot = injected.workbench.getSnapshot()
+  assert.equal(snapshot.mainSessionId, 's_main')
+  assert.equal(snapshot.tasks.length, 1)
+  assert.equal(snapshot.attention.length, 1)
+  assert.deepEqual(snapshot.expanded, ['t_1'])
+
+  injected.actions.openSession('s_worker')
+  assert.deepEqual(fake.opened, ['s_worker'])
+  assert.deepEqual(fake.panels, [null])
+
+  injected.actions.openAttention()
+  assert.deepEqual(fake.panels, [null, 'moss-attention'])
+
+  injected.actions.selectTask('t_1')
+  assert.deepEqual(fake.panels, [null, 'moss-attention', 'moss-task-detail'])
+
+  await injected.actions.createTask({ title: '新任务' })
+  assert.deepEqual(fake.calls.filter(call => Array.isArray(call))[0],
+    ['createTask', { title: '新任务' }])
+
+  await injected.actions.updateTask('t_1', { goal: '把价格摸清', acceptance: '有一句话结论' })
+  assert.deepEqual(fake.calls.filter(call => Array.isArray(call))[1],
+    ['updateTask', { taskId: 't_1', goal: '把价格摸清', acceptance: '有一句话结论' }])
+
+  assert.ok(meta().stylesheets['moss-workbench.css'].text().includes('.mw-sidebar'))
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('creates a project Worker through DSH and links it to the task', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+
+  const sessionId = await injected.actions.createTaskSession('t_1')
+
+  assert.equal(sessionId, 's_created')
+  assert.deepEqual(
+    fake.calls.filter(call => Array.isArray(call)
+      && (call[0] === 'sessionCreate' || call[0] === 'linkTaskSession')),
+    [
+      ['sessionCreate', { workspaceId: 'w_1' }],
+      ['linkTaskSession', {
+        taskId: 't_1',
+        sessionId: 's_created',
+        cwd: '/workspace/tasks/t_1',
+      }],
+    ])
+  const snapshot = injected.workbench.getSnapshot()
+  assert.equal(snapshot.creatingTaskId, null)
+  assert.equal(snapshot.createError, null)
+  assert.ok(snapshot.expanded.includes('t_1'))
+  assert.deepEqual(fake.opened, ['s_created'])
+  assert.deepEqual(fake.archived, [])
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('archives and discards the blank session when linking fails', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  fake.ctx.remote.mossWorkbench.linkTaskSession = async input => {
+    fake.calls.push(['linkTaskSession', input])
+    throw new Error('E_TASK_CWD')
+  }
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+
+  const sessionId = await injected.actions.createTaskSession('t_1')
+
+  assert.equal(sessionId, null)
+  assert.deepEqual(fake.archived, ['s_created'])
+  assert.ok(fake.calls.some(call => Array.isArray(call)
+    && call[0] === 'discardTaskSession'
+    && call[1].sessionId === 's_created'))
+  const snapshot = injected.workbench.getSnapshot()
+  assert.equal(snapshot.creatingTaskId, null)
+  assert.deepEqual(snapshot.createError, {
+    taskId: 't_1',
+    message: '项目目录还没有准备好，请刷新后重试。',
+  })
+  assert.deepEqual(fake.opened, [])
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('does not create a session without a main session', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  fake.ctx.remote.mossWorkbench.getWorkbench = async () => ({
+    ok: true,
+    value: {
+      mainSessionId: null,
+      tasks: [{
+        taskId: 't_1',
+        title: '竞品分析',
+        status: 'ACTIVE',
+        updatedAt: '2026-12-07T00:00:00Z',
+        sessions: [],
+        results: [],
+      }],
+      attention: [],
+    },
+  })
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+  await injected.actions.refresh()
+
+  const sessionId = await injected.actions.createTaskSession('t_1')
+
+  assert.equal(sessionId, null)
+  assert.ok(!fake.calls.some(call => Array.isArray(call) && call[0] === 'sessionCreate'))
+  assert.deepEqual(injected.workbench.getSnapshot().createError, {
+    taskId: 't_1',
+    message: '主会话还没有准备好，请先打开主会话。',
+  })
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('repeated clicks create only one session', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+
+  const first = injected.actions.createTaskSession('t_1')
+  const second = injected.actions.createTaskSession('t_1')
+  assert.equal(await second, null)
+  assert.equal(await first, 's_created')
+  assert.equal(
+    fake.calls.filter(call => Array.isArray(call) && call[0] === 'sessionCreate').length,
+    1)
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('does not archive a session that became the main session', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  fake.ctx.remote.mossWorkbench.linkTaskSession = async () => {
+    throw new Error('E_SESSION_BECAME_MAIN')
+  }
+  fake.ctx.remote.mossWorkbench.discardTaskSession = async () => {
+    throw new Error('E_SESSION_IS_MAIN')
+  }
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+
+  const sessionId = await injected.actions.createTaskSession('t_1')
+
+  assert.equal(sessionId, null)
+  assert.deepEqual(fake.archived, [])
+  assert.deepEqual(fake.opened, [])
+  assert.deepEqual(injected.workbench.getSnapshot().createError, {
+    taskId: 't_1',
+    message: '当前没有可用的主会话，刚创建的会话已成为主会话，请刷新后从主会话进入。',
+  })
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('does not archive when discard itself fails', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  fake.ctx.remote.mossWorkbench.linkTaskSession = async () => {
+    throw new Error('E_TASK_CWD')
+  }
+  fake.ctx.remote.mossWorkbench.discardTaskSession = async () => {
+    throw new Error('E_UNAVAILABLE')
+  }
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+
+  const sessionId = await injected.actions.createTaskSession('t_1')
+
+  assert.equal(sessionId, null)
+  assert.deepEqual(fake.archived, [])
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('highlights only the focused session row, like DSH', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+  const tree = workspace.component({
+    workbench: injected.workbench,
+    actions: injected.actions,
+    useSessions: selector => selector({
+      byId: { s_worker: { id: 's_worker', retainedBy: { mainView: 1 } } },
+    }),
+    useSessionStatus: selector => selector(new Map()),
+    usePanelInfo: selector => selector(null),
+  })
+
+  try {
+    const elements = []
+    const walk = node => {
+      if (node === null || typeof node !== 'object') return
+      if (Array.isArray(node)) {
+        for (const child of node) walk(child)
+        return
+      }
+      if (node.type !== undefined) elements.push(node)
+      for (const child of node.children ?? []) walk(child)
+    }
+    walk(tree)
+
+    const hasClass = (node, name) =>
+      typeof node.props?.className === 'string' && node.props.className.split(/\s+/).includes(name)
+    const selected = elements.filter(node => hasClass(node, 'selected'))
+    assert.equal(selected.length, 1)
+    assert.equal(selected[0].props['data-session-id'], 's_worker')
+
+    const taskRow = elements.find(node => hasClass(node, 'mw-task-row'))
+    assert.ok(taskRow, 'task row was not rendered')
+    assert.ok(!hasClass(taskRow, 'selected'), 'task row must not share the session highlight')
+    const activeIcon = elements.find(node => hasClass(node, 'mw-icon-active'))
+    assert.ok(activeIcon, 'task row icon should mark the project of the focused session')
+  } finally {
+    for (const dispose of fake.effects) {
+      if (typeof dispose === 'function') await dispose()
+    }
+  }
+})
+
+test('treats a linked session as success when the link response was lost', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  fake.ctx.remote.mossWorkbench.linkTaskSession = async () => {
+    throw new Error('E_TASK_CWD')
+  }
+  fake.ctx.remote.mossWorkbench.discardTaskSession = async () => {
+    throw new Error('E_SESSION_LINKED')
+  }
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+
+  const sessionId = await injected.actions.createTaskSession('t_1')
+
+  assert.equal(sessionId, 's_created')
+  assert.deepEqual(fake.archived, [])
+  assert.deepEqual(fake.opened, ['s_created'])
+  assert.equal(injected.workbench.getSnapshot().createError, null)
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})

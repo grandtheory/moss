@@ -1,13 +1,18 @@
 # moss-web profile: keep the stock DSH web controllers and Agent, add the
 # Moss runtime plugin plus the MiMo provider. No controller is replaced.
+#
+# MiMo 的 OpenAI 兼容流会在并行工具调用时复用同一个 tool_calls[].index，
+# pi-ai 按 index 归并后把两组参数拼成非法 JSON。官方 Anthropic Messages
+# 端点按 content block 下发每个 tool_use，不存在这个问题，所以这里走
+# https://api.xiaomimimo.com/anthropic 而不是 /v1。
 - id: llm-pi-ai
   name: '@deepseek-ai/dsh-llm-pi-ai'
   config:
     providers:
       xiaomi:
         apiKeyEnv: XIAOMI_API_KEY
-        api: openai-completions
-        baseURL: https://api.xiaomimimo.com/v1
+        api: anthropic-messages
+        baseURL: https://api.xiaomimimo.com/anthropic
         models:
           - id: mimo-v2.6-flash
             name: MiMo V2.6 Flash
@@ -25,11 +30,29 @@
     provider: xiaomi
     model: mimo-v2.6-flash
 
+# dsh-base 已经挂了 session-query-sqlite，但默认 openAt: never（只做标题匹配）。
+# 左栏要搜索会话内容，这里把同一个插件改成首次搜索时打开内存 FTS 索引。
+- id: session-query-sqlite
+  config:
+    path: ':memory:'
+    openAt: first-search
+
 - insert:
     - id: moss-runtime-plugin
       name: ./plugins/moss-runtime-plugin/index.mjs
     - id: moss-tool-guard
       name: ./plugins/moss-tool-guard/index.mjs
+    - id: moss-task-tools
+      name: ./plugins/moss-task-tools/index.mjs
+    - id: moss-workbench-client
+      name: ./plugins/moss-workbench-client/index.mjs
+
+# v14：Worker 只能由 task_spawn 创建。禁用原始委派工具，避免模型绕过
+# task_id / 私有 cwd / 用户审批；subagents 服务本身仍然保留给 task_spawn。
+- id: tool-subagent
+  disabled: true
+- id: tool-subagent-fork
+  disabled: true
 
 # Skip the upstream first-run notice: the Moss Web entry is a product surface,
 # not a DSH build the owner is previewing.

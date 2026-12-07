@@ -1,0 +1,888 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>v14 项目与待处理</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #151517;
+    --sidebar: #1b1b1c;
+    --surface: rgba(255, 255, 255, .06);
+    --surface-2: rgba(255, 255, 255, .08);
+    --hover: rgba(255, 255, 255, .055);
+    --text: #f9fafb;
+    --muted: #a1a1aa;
+    --faint: #71717a;
+    --line: rgba(255, 255, 255, .10);
+    --line-strong: rgba(255, 255, 255, .16);
+    --accent: #7c9cff;
+    --ok: #5fd39b;
+    --warn: #f5b84b;
+    --danger: #f07167;
+    --font: -apple-system, "system-ui", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      color-scheme: light;
+      --bg: #ffffff;
+      --sidebar: #f7f7f8;
+      --surface: rgba(0, 0, 0, .045);
+      --surface-2: rgba(0, 0, 0, .065);
+      --hover: rgba(0, 0, 0, .04);
+      --text: #18181b;
+      --muted: #52525b;
+      --faint: #8b8b93;
+      --line: rgba(0, 0, 0, .10);
+      --line-strong: rgba(0, 0, 0, .16);
+      --accent: #3b5bdb;
+      --ok: #1f9d6b;
+      --warn: #a16207;
+      --danger: #c2413a;
+    }
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --sidebar: #f7f7f8;
+    --surface: rgba(0, 0, 0, .045);
+    --surface-2: rgba(0, 0, 0, .065);
+    --hover: rgba(0, 0, 0, .04);
+    --text: #18181b;
+    --muted: #52525b;
+    --faint: #8b8b93;
+    --line: rgba(0, 0, 0, .10);
+    --line-strong: rgba(0, 0, 0, .16);
+    --accent: #3b5bdb;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/22px var(--font);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  button { font: inherit; color: inherit; }
+  button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .app {
+    height: calc(100vh - 44px);
+    max-width: 1440px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 272px minmax(0, 1fr);
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+  .sidebar {
+    min-width: 0;
+    background: var(--sidebar);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    padding: 12px 8px 10px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 4px 8px 14px;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .brand .fish { width: 22px; height: 22px; }
+  .brand .tag {
+    padding: 2px 4px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    color: var(--muted);
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: .04em;
+  }
+  .brand .grow { flex: 1; }
+  .icon-btn {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .icon-btn:hover { background: var(--hover); color: var(--text); }
+  .icon-btn svg { width: 16px; height: 16px; }
+  .new-task {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 34px;
+    margin: 0 0 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .new-task:hover { background: var(--surface-2); }
+  .new-task svg { width: 14px; height: 14px; }
+  .nav { display: grid; gap: 2px; }
+  .nav-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 32px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .nav-row:hover { background: var(--hover); }
+  .nav-row.active { background: var(--surface); }
+  .nav-row svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+  .nav-row .grow { flex: 1; }
+  .nav-row .count { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .side-scroll {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    margin-top: 14px;
+    padding-right: 2px;
+  }
+  .side-scroll::-webkit-scrollbar { width: 5px; }
+  .side-scroll::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 99px; }
+  .section-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 9px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .section-head .grow { flex: 1; }
+  .section-head .icon-btn { width: 24px; height: 24px; }
+  .section-head .icon-btn svg { width: 14px; height: 14px; }
+  .task-group { margin: 1px 0 4px; }
+  .task-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    height: 32px;
+    padding: 0 4px 0 7px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .task-head:hover { background: var(--hover); }
+  .task-head.selected { background: var(--surface); }
+  .task-head .task-icon {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    flex: none;
+    color: var(--muted);
+  }
+  .task-head .task-icon svg { width: 16px; height: 16px; }
+  .task-head .title {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .state-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .state-dot.running { background: var(--accent); animation: dot-pulse 2.2s ease-in-out infinite; }
+  .state-dot.done { background: var(--ok); }
+  .state-dot.needs { background: var(--warn); }
+  @keyframes dot-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 40%, transparent); }
+    50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 0%, transparent); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .state-dot.running { animation: none; }
+  }
+  .session-row .state-dot { margin-left: 2px; }
+  .list-row .state-dot { margin-left: 4px; }
+  .task-actions {
+    display: none;
+    align-items: center;
+    gap: 1px;
+    flex: none;
+  }
+  .task-head:hover .task-actions,
+  .task-head:focus-within .task-actions { display: flex; }
+  .task-action {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .task-action:hover { background: var(--surface-2); color: var(--text); }
+  .task-action svg { width: 14px; height: 14px; }
+  .session-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: calc(100% - 14px);
+    margin-left: 14px;
+    height: 28px;
+    padding: 0 6px 0 29px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    text-align: left;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .session-row:hover { background: var(--hover); color: var(--text); }
+  .session-row.active { background: var(--surface); color: var(--text); }
+  .session-row .label {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sidebar-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 9px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .main {
+    min-width: 0;
+    overflow: auto;
+    padding: 28px clamp(32px, 7vw, 104px) 60px;
+  }
+  .detail-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .detail-head .titles { min-width: 0; flex: 1; }
+  .detail-head h1 {
+    margin: 0;
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 500;
+    letter-spacing: -.01em;
+  }
+  .subtitle { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .detail-actions { display: flex; gap: 6px; flex: none; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { border-color: transparent; background: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.small { height: 28px; padding: 0 9px; font-size: 12px; }
+  .btn.ghost { border-color: transparent; color: var(--muted); }
+  .btn.ghost:hover { color: var(--text); background: var(--hover); }
+  .meta-line {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .section { margin-top: 28px; }
+  .section-head2 {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .section-head2 h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .section-head2 span { color: var(--faint); font-size: 12px; }
+  .list-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  .list-row .name { min-width: 0; flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .list-row.active { background: var(--hover); }
+  .result-text { margin: 0; color: var(--muted); font-size: 13px; }
+  .artifact {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .artifact svg { width: 14px; height: 14px; color: var(--faint); }
+  .page-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+  .page-head .titles { min-width: 0; flex: 1; }
+  .page-head h1 {
+    margin: 0;
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 500;
+    letter-spacing: -.01em;
+  }
+  .attention-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 4px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+  }
+  .attention-row:hover { background: var(--hover); }
+  .attention-row .body { min-width: 0; flex: 1; }
+  .attention-row .title { display: block; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .attention-row .context { display: block; margin-top: 2px; color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .attention-row .action { flex: none; }
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 72px 24px;
+    color: var(--muted);
+    text-align: center;
+  }
+  .empty .empty-icon {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--muted);
+  }
+  .empty .empty-icon svg { width: 22px; height: 22px; }
+  .empty b { color: var(--text); font-weight: 500; }
+  .empty p { margin: 0; font-size: 13px; }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    z-index: 30;
+    transform: translate(-50%, 12px);
+    max-width: min(520px, calc(100vw - 32px));
+    padding: 9px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--sidebar);
+    color: var(--text);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .35);
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .16s ease, transform .16s ease;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: none;
+    place-items: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, .48);
+  }
+  .modal-backdrop.open { display: grid; }
+  .modal {
+    width: min(520px, 100%);
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    background: var(--sidebar);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, .5);
+    padding: 20px;
+  }
+  .modal .eyebrow { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  .modal h2 { margin: 8px 0 4px; font-size: 17px; font-weight: 500; }
+  .modal p { margin: 0; color: var(--muted); font-size: 13px; }
+  .modal .brief {
+    margin: 14px 0 0;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 12.5px;
+    white-space: pre-wrap;
+  }
+  .modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .modal label { display: block; margin-top: 14px; color: var(--muted); font-size: 12px; }
+  .modal input {
+    display: block;
+    width: 100%;
+    height: 34px;
+    margin-top: 5px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+  }
+  .modal input:focus { border-color: var(--accent); }
+  @media (max-width: 860px) {
+    body { overflow: auto; }
+    .app { height: auto; min-height: 100vh; grid-template-columns: 1fr; border: 0; }
+    .sidebar { display: none; }
+    .main { padding: 20px max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px)); }
+    .detail-head { flex-wrap: wrap; }
+    .detail-actions { width: 100%; }
+    .attention-row { flex-wrap: wrap; }
+    .attention-row .action { width: 100%; padding-left: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div role="note" style="height:44px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:0 16px;background:#fff3d8;color:#5a3d00;border-bottom:1px solid #e3b45f;font:13px/1.4 -apple-system,'PingFang SC',system-ui,sans-serif;text-align:center;">
+  历史可读版：本页是 v14 交互的早期快照，可能与当前实现不一致；以 <a href="interaction.md" style="color:inherit;text-decoration:underline;">interaction.md</a> 为准。本原型仍展示以下旧行为（勿照做）：顶部整行「新建项目」按钮、文件夹直开目录、`+` 携带项目上下文、待处理无「标记已处理」、详情无编辑/刷新与「已归档」subtitle、详情按钮仍叫「归档」、主会话行无状态灯、单列表无收件箱/排序、无详情失败错误态。
+</div>
+<div class="app">
+  <aside class="sidebar" aria-label="DSH 侧边栏">
+    <div class="brand">
+      <svg class="fish" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M4 14c4.5-6 10-7 16-4-2 5-7 8-13 6.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M4 14l-2 4 5-1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="16.5" cy="11.5" r=".9" fill="currentColor"/>
+      </svg>
+      <span>deepseek</span>
+      <span class="tag">HARNESS</span>
+      <span class="grow"></span>
+      <button class="icon-btn" type="button" aria-label="收起侧栏">
+        <svg viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="1.5"/><path d="M9 4v16" stroke="currentColor" stroke-width="1.5"/></svg>
+      </button>
+    </div>
+
+    <button class="new-task" type="button" data-action="new-task">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      新建项目
+    </button>
+
+    <nav class="nav" aria-label="主导航">
+      <button class="nav-row" type="button" data-action="main-session">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M4 6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-5l-4 4v-4H7a3 3 0 0 1-3-3V6Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 9h8M8 12h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        主会话
+      </button>
+      <button class="nav-row" type="button" data-action="attention">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 4a6 6 0 0 0-6 6v4l-2 3h16l-2-3v-4a6 6 0 0 0-6-6Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9.5 20a2.5 2.5 0 0 0 5 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        待处理
+        <span class="grow"></span>
+        <span class="count" id="attention-count">3</span>
+      </button>
+      <button class="nav-row" type="button" data-action="plugins">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M8 4v3M16 4v3M6 7h12v5a6 6 0 0 1-12 0V7Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9 18h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        插件
+      </button>
+      <button class="nav-row" type="button" data-action="jobs">
+        <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.5"/><path d="M12 8v4l2.5 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        自动化任务
+      </button>
+      <button class="nav-row" type="button" data-action="more">
+        <svg viewBox="0 0 24 24" fill="none"><circle cx="6" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18" cy="12" r="1.3" fill="currentColor"/></svg>
+        更多
+      </button>
+    </nav>
+
+    <div class="side-scroll">
+      <div class="section-head">
+        项目
+        <span class="grow"></span>
+        <button class="icon-btn" type="button" aria-label="新建项目" data-action="new-task">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div id="task-groups"></div>
+    </div>
+
+    <div class="sidebar-foot">
+      <svg viewBox="0 0 24 24" fill="none" width="16" height="16"><circle cx="6" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18" cy="12" r="1.3" fill="currentColor"/></svg>
+      更多
+    </div>
+  </aside>
+
+  <main class="main" id="main" aria-live="polite"></main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="modal-backdrop" id="approval-modal" role="dialog" aria-modal="true" aria-labelledby="approval-title">
+  <div class="modal">
+    <div class="eyebrow">DSH 原生审批</div>
+    <h2 id="approval-title">创建 2 个会话</h2>
+    <p>主会话想为「Q4 竞品分析」拆出两个会话。批准后才会创建。</p>
+    <div class="brief">A1 定价收集
+收集 5 家官网定价，统一到年费 / 席位；附来源链接。
+
+A2 功能对比
+对比 5 家核心功能，标出缺失项；不猜未公开能力。</div>
+    <div class="actions">
+      <button class="btn" type="button" data-action="deny-approval">拒绝</button>
+      <button class="btn primary" type="button" data-action="allow-approval">允许</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="task-modal" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
+  <div class="modal">
+    <div class="eyebrow">项目</div>
+    <h2 id="task-modal-title">新建项目</h2>
+    <p>项目下面挂会话和文件。</p>
+    <label>标题<input id="task-title" type="text" placeholder="例如：Q4 竞品分析" autocomplete="off"></label>
+    <label>目标（可选）<input id="task-goal" type="text" placeholder="一句话说明要做什么" autocomplete="off"></label>
+    <div class="actions">
+      <button class="btn" type="button" data-action="cancel-task">取消</button>
+      <button class="btn primary" type="button" data-action="create-task">创建</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const tasks = [
+    { id: 't1', title: 'Q4 竞品分析', goal: '5 家 × 8 维度，出对比表和 3 条判断', acceptance: '对比表 + 3 条判断 + 来源链接', sessions: [
+      { name: 'A1 定价收集', status: 'needs' },
+      { name: 'A2 功能对比', status: 'running' },
+    ], result: { summary: '5 家定价已统一到年费 / 席位；3 家可直接对比，1 家需人工询价。', artifacts: ['定价对比表.xlsx', '竞品报告.md'] } },
+    { id: 't2', title: '10 月报销', goal: '核对 6 张发票，提交报销单', acceptance: '6 张发票金额一致', sessions: [
+      { name: 'A1 报销单', status: 'needs' },
+      { name: 'A2 发票核对' },
+    ], result: { summary: '发票已核对，等待你审批提交。', artifacts: ['报销单.pdf'] } },
+    { id: 't3', title: '招聘 JD', goal: '写 P6 / P7 两个版本的 JD', acceptance: 'P6 / P7 各 1 份', sessions: [
+      { name: 'A1 JD 草稿', status: 'done' },
+    ], result: { summary: '两版 JD 已出，等你验收。', artifacts: ['JD-P6.md', 'JD-P7.md'] } },
+  ];
+  let attention = [
+    { id: 'a1', title: '创建 2 个会话', context: 'Q4 竞品分析 · 主会话', action: '去审批', kind: 'approve', taskId: 't1', session: null, label: '待审批' },
+    { id: 'a2', title: '竞品报告等你验收', context: 'Q4 竞品分析 · A1 定价收集', action: '去验收', kind: 'review', taskId: 't1', session: 'A1 定价收集', label: '待验收' },
+    { id: 'a4', title: '报销单提交失败', context: '10 月报销 · A1 报销单', action: '查看原因', kind: 'open', taskId: 't2', session: 'A1 报销单', label: '待处理' },
+  ];
+  const state = { view: 'task', taskId: 't1', expandedTaskIds: new Set(['t1']), activeSession: null, seenDone: new Set() };
+  const main = document.getElementById('main');
+  const tree = document.getElementById('task-groups');
+  const toastEl = document.getElementById('toast');
+  const modal = document.getElementById('approval-modal');
+  const taskModal = document.getElementById('task-modal');
+  const taskTitle = document.getElementById('task-title');
+  const taskGoal = document.getElementById('task-goal');
+  let toastTimer;
+
+  function openTaskModal() {
+    taskTitle.value = '';
+    taskGoal.value = '';
+    taskModal.classList.add('open');
+    taskTitle.focus();
+  }
+  function closeTaskModal() { taskModal.classList.remove('open'); }
+  function createTask() {
+    const title = taskTitle.value.trim();
+    if (!title) { taskTitle.focus(); return; }
+    const id = 't' + Date.now();
+    tasks.push({ id, title, goal: taskGoal.value.trim(), acceptance: '', sessions: [], result: null });
+    state.view = 'task';
+    state.taskId = id;
+    state.expandedTaskIds.add(id);
+    state.activeSession = null;
+    closeTaskModal();
+    render();
+    toast('已创建项目');
+  }
+
+  const icons = {
+    plus: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+    folder: '<svg viewBox="0 0 24 24" fill="none"><path d="M3 7h6l2 2h10v10H3V7Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+    dots: '<svg viewBox="0 0 24 24" fill="none"><circle cx="6" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18" cy="12" r="1.3" fill="currentColor"/></svg>',
+    file: '<svg viewBox="0 0 24 24" fill="none"><path d="M7 3h7l4 4v14H7V3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M14 3v5h5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+    empty: '<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="14" rx="4" stroke="currentColor" stroke-width="1.5"/><path d="M8 10h8M8 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  };
+
+  function taskIcon() {
+    return '<svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16v13H4V7Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 4h8v3H8V4Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="m8 13 2 2 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+
+  function toast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  const STATE_LABEL = { running: '进行中', done: '本轮完成', needs: '待处理' };
+  function stateLabel(status) { return STATE_LABEL[status] || ''; }
+  function sessionAria(name, status) {
+    const label = stateLabel(status);
+    return label ? `${name}，${label}` : name;
+  }
+  function sessionKey(t, s) { return t.id + '/' + s.name; }
+  function isActive(t, s) {
+    const a = state.activeSession;
+    return !!a && a.taskId === t.id && a.name === s.name;
+  }
+  function dot(t, s) {
+    if (!STATE_LABEL[s.status]) return '';
+    if (isActive(t, s)) return '';
+    if (s.status === 'done' && state.seenDone.has(sessionKey(t, s))) return '';
+    return `<span class="state-dot ${s.status}" role="img" aria-label="${stateLabel(s.status)}" title="${stateLabel(s.status)}"></span>`;
+  }
+  function orderedSessions(t) {
+    return [...t.sessions].sort((a, b) => {
+      const an = a.status === 'needs' ? 1 : 0;
+      const bn = b.status === 'needs' ? 1 : 0;
+      return bn - an;
+    });
+  }
+  function orderedTasks() {
+    return [...tasks].sort((a, b) => {
+      const an = a.sessions.some(s => s.status === 'needs') ? 1 : 0;
+      const bn = b.sessions.some(s => s.status === 'needs') ? 1 : 0;
+      return bn - an;
+    });
+  }
+  function renderTree() {
+    tree.innerHTML = orderedTasks().map(t => {
+      const expanded = state.expandedTaskIds.has(t.id);
+      return `
+      <div class="task-group">
+        <div class="task-head ${state.view === 'task' && state.taskId === t.id ? 'selected' : ''}" role="button" tabindex="0" aria-expanded="${expanded}" data-open-task="${t.id}" aria-label="项目 ${esc(t.title)}；点击展开或收起">
+          <span class="task-icon">${taskIcon()}</span>
+          <span class="title">${esc(t.title)}</span>
+          <span class="task-actions">
+            <button class="task-action" type="button" title="让主会话新建会话" aria-label="让主会话新建会话" data-new-session="${t.id}">${icons.plus}</button>
+            <button class="task-action" type="button" title="项目详情" aria-label="项目详情" data-open-files="${t.id}">${icons.folder}</button>
+            <button class="task-action" type="button" title="更多" aria-label="更多" data-task-menu="${t.id}">${icons.dots}</button>
+          </span>
+        </div>
+        ${expanded ? orderedSessions(t).map(s => `<button class="session-row ${isActive(t, s) ? 'active' : ''}" type="button" data-open-session="${esc(s.name)}" data-parent-task="${t.id}" aria-label="${esc(sessionAria(s.name, s.status))}"><span class="label">${esc(s.name)}</span>${dot(t, s)}</button>`).join('') : ''}
+      </div>`;
+    }).join('');
+  }
+
+  function taskDetail() {
+    const t = tasks.find(x => x.id === state.taskId);
+    if (!t) return `<div class="empty"><b>没有项目</b><p>去和主会话说一件事。</p></div>`;
+    return `
+      <div class="detail-head">
+        <div class="titles">
+          <h1>${esc(t.title)}</h1>
+          <p class="subtitle">${esc(t.goal)}</p>
+        </div>
+        <div class="detail-actions">
+          <button class="btn" type="button" data-action="main-session">回到主会话</button>
+          <button class="btn ghost" type="button" data-action="archive">归档</button>
+        </div>
+      </div>
+      ${t.acceptance ? `<div class="meta-line">验收：${esc(t.acceptance)}</div>` : ''}
+      <section class="section">
+        <div class="section-head2"><h2>会话</h2><span>${t.sessions.length}</span></div>
+        ${t.sessions.length ? orderedSessions(t).map(s => `
+          <div class="list-row ${isActive(t, s) ? 'active' : ''}">
+            <span class="name">${esc(s.name)}</span>
+            ${dot(t, s)}
+            <button class="btn small ghost" type="button" data-open-session="${esc(s.name)}" data-parent-task="${t.id}">打开</button>
+          </div>`).join('') : `
+          <div class="empty" style="padding:36px 12px">
+            <b>还没有会话</b>
+            <p>主会话还没有为这件事创建会话。</p>
+            <button class="btn small" type="button" data-new-session="${t.id}">让主会话拆一下</button>
+          </div>`}
+      </section>
+      <section class="section">
+        <div class="section-head2"><h2>结果</h2></div>
+        ${t.result ? `<p class="result-text">${esc(t.result.summary)}</p>${t.result.artifacts.map(a => `<div class="artifact">${icons.file} ${esc(a)}</div>`).join('')}` : `<p class="result-text">还没有结果包。</p>`}
+      </section>`;
+  }
+
+  function attentionPage() {
+    return `
+      <div class="page-head">
+        <div class="titles">
+          <h1>待处理 <span style="color:var(--faint);font-size:14px;font-weight:400">${attention.length}</span></h1>
+          <p class="subtitle">只放需要你决定的事；处理完才消失。</p>
+        </div>
+      </div>
+      ${attention.length ? attention.map(a => `
+        <div class="attention-row" role="button" tabindex="0" data-attn="${a.id}" aria-label="${esc(a.title)}">
+          <span class="body">
+            <span class="title">${esc(a.title)}</span>
+            <span class="context">${esc(a.context)}</span>
+          </span>
+          <span class="action"><button class="btn small" type="button" data-attn-action="${a.id}">${a.action}</button></span>
+        </div>`).join('') : `
+        <div class="empty">
+          <span class="empty-icon">${icons.empty}</span>
+          <b>没有待处理事项</b>
+          <p>新的审批、澄清、验收会出现在这里。</p>
+        </div>`}`;
+  }
+
+  function render() {
+    renderTree();
+    main.innerHTML = state.view === 'attention' ? attentionPage() : taskDetail();
+    document.getElementById('attention-count').textContent = String(attention.length);
+    document.getElementById('attention-count').style.display = attention.length ? '' : 'none';
+    document.querySelectorAll('.nav-row').forEach(el => {
+      el.classList.toggle('active', el.dataset.action === 'attention' && state.view === 'attention');
+    });
+  }
+
+  document.addEventListener('click', (event) => {
+    const target = event.target.closest('[data-open-task], [data-new-session], [data-open-session], [data-open-files], [data-task-menu], [data-action], [data-attn], [data-attn-action]');
+    if (!target) return;
+    if (target.dataset.openTask) {
+      const id = target.dataset.openTask;
+      state.view = 'task';
+      state.taskId = id;
+      state.activeSession = null;
+      if (state.expandedTaskIds.has(id)) state.expandedTaskIds.delete(id);
+      else state.expandedTaskIds.add(id);
+      render();
+      return;
+    }
+    if (target.dataset.newSession) {
+      const t = tasks.find(x => x.id === target.dataset.newSession);
+      state.activeSession = null;
+      toast(`打开主会话，为「${t.title}」新建会话`);
+      return;
+    }
+    if (target.dataset.openSession) {
+      if (target.dataset.parentTask) {
+        const t = tasks.find(x => x.id === target.dataset.parentTask);
+        const s = t?.sessions.find(x => x.name === target.dataset.openSession);
+        state.view = 'task';
+        state.taskId = target.dataset.parentTask;
+        state.expandedTaskIds.add(target.dataset.parentTask);
+        state.activeSession = { taskId: target.dataset.parentTask, name: target.dataset.openSession };
+        if (s?.status === 'done') state.seenDone.add(sessionKey(t, s));
+        render();
+      }
+      toast(`打开 DSH 原生会话：${target.dataset.openSession}`);
+      return;
+    }
+    if (target.dataset.openFiles) { toast('打开项目文件：tasks/<task-id>/'); return; }
+    if (target.dataset.taskMenu) { toast('归档 / 取消归档'); return; }
+    const attnId = target.dataset.attnAction || target.dataset.attn;
+    if (attnId) {
+      const a = attention.find(x => x.id === attnId);
+      if (a) {
+        state.view = 'task';
+        state.taskId = a.taskId;
+        state.expandedTaskIds.add(a.taskId);
+        state.activeSession = a.session ? { taskId: a.taskId, name: a.session } : null;
+        if (state.activeSession) {
+          const t = tasks.find(x => x.id === a.taskId);
+          const s = t?.sessions.find(x => x.name === a.session);
+          if (s?.status === 'done') state.seenDone.add(sessionKey(t, s));
+        }
+        render();
+        if (a.kind === 'approve') { modal.classList.add('open'); modal.querySelector('[data-action="allow-approval"]').focus(); }
+        else toast(`打开 DSH 原生会话：${a.context}`);
+      }
+      return;
+    }
+    const action = target.dataset.action;
+    if (action === 'attention') { state.view = 'attention'; render(); }
+    if (action === 'main-session') { state.activeSession = null; render(); toast('打开主会话（DSH 原生会话）'); }
+    if (action === 'new-task') openTaskModal();
+    if (action === 'cancel-task') closeTaskModal();
+    if (action === 'create-task') createTask();
+    if (action === 'plugins' || action === 'jobs' || action === 'more') toast('DSH 原生页面；v14 不改');
+    if (action === 'archive') { toast('已归档'); }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      const row = event.target.closest('[data-open-task], [data-attn]');
+      if (row) { event.preventDefault(); row.click(); }
+    }
+    if (event.key === 'Escape') {
+      if (modal.classList.contains('open')) modal.classList.remove('open');
+      if (taskModal.classList.contains('open')) closeTaskModal();
+    }
+    if (event.key === 'Enter' && taskModal.classList.contains('open')) {
+      if (event.target === taskTitle || event.target === taskGoal) { event.preventDefault(); createTask(); }
+    }
+  });
+
+  taskModal.addEventListener('click', (event) => {
+    if (event.target === taskModal) closeTaskModal();
+  });
+
+  modal.addEventListener('click', (event) => {
+    if (event.target === modal) modal.classList.remove('open');
+    const action = event.target.closest('[data-action]')?.dataset.action;
+    if (action === 'allow-approval') {
+      modal.classList.remove('open');
+      attention = attention.filter(x => x.id !== 'a1');
+      render();
+      toast('已允许；主会话继续创建 A1 / A2');
+    }
+    if (action === 'deny-approval') {
+      modal.classList.remove('open');
+      attention = attention.filter(x => x.id !== 'a1');
+      render();
+      toast('已拒绝；没有创建任何会话');
+    }
+  });
+
+  render();
+</script>
+</body>
+</html>

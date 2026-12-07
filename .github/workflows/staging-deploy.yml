@@ -24,7 +24,7 @@ on:
           - list
           - cleanup
       instance:
-        description: "Instance slug; defaults to the first 7 characters of the SHA"
+        description: "Instance slug; defaults to the fixed 'preview' instance (stable URL and OIDC redirect)"
         required: false
         default: ""
       sha:
@@ -219,7 +219,9 @@ jobs:
             exit 1
           fi
 
-          id="${INSTANCE_INPUT:-${SHA:0:7}}"
+          # 固定 preview 实例：域名与 OIDC redirect 不随 SHA 变化。
+          # 需要并行预览时显式传 instance=<slug>。
+          id="${INSTANCE_INPUT:-preview}"
           if ! [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]]; then
             echo "::error::instance must match ^[a-z0-9][a-z0-9-]{0,30}$ (was '$id')" >&2
             exit 1
@@ -257,6 +259,18 @@ jobs:
           if [ "$HTTPS_PORT" != "443" ]; then public="$public:$HTTPS_PORT"; fi
           dir="/srv/moss/staging/instances/$id"
 
+          allow="$(printf '%s' "$TOOL_GUARD_ALLOW" | tr -d '[:space:]')"
+          if [ -z "$allow" ]; then
+            echo "::error::STAGING_TOOL_GUARD_ALLOW is blank after trimming" >&2
+            exit 1
+          fi
+          for tool in task_create task_update task_spawn task_list task_get result_get result_submit attention_list attention_ask; do
+            case ",$allow," in
+              *",$tool,"*) ;;
+              *) allow="$allow,$tool" ;;
+            esac
+          done
+
           mkdir -p deploy
           (umask 077
            line() {
@@ -293,7 +307,7 @@ jobs:
              line MOSS_DB_USER "$DB_USER"
              line MOSS_DB_PASSWORD "$DB_PASSWORD"
              line MOSS_TENANT_ID "$tenant"
-             line MOSS_PORTAL_TOOL_GUARD_ALLOW "$TOOL_GUARD_ALLOW"
+             line MOSS_PORTAL_TOOL_GUARD_ALLOW "$allow"
              [ -z "${AUDIENCE:-}" ] || line MOSS_PORTAL_AUDIENCE "$AUDIENCE"
              [ -z "${REQUIRED_ROLE:-}" ] || line MOSS_PORTAL_REQUIRED_ROLE "$REQUIRED_ROLE"
              [ -z "${SESSION_IDLE:-}" ] || line MOSS_PORTAL_SESSION_IDLE "$SESSION_IDLE"

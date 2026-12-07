@@ -2,7 +2,7 @@ package io.github.grandtheory.moss.harness.memory;
 
 import java.time.Instant;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import io.github.grandtheory.moss.application.port.SessionStore;
 import io.github.grandtheory.moss.domain.Session;
+import io.github.grandtheory.moss.domain.SessionRole;
 import io.github.grandtheory.moss.domain.SessionScope;
 import io.github.grandtheory.moss.domain.SessionStatus;
 
@@ -22,6 +23,71 @@ public final class InMemorySessionStore implements SessionStore {
     @Override
     public Optional<Session> find(String sessionId) {
         return Optional.ofNullable(sessions.get(sessionId));
+    }
+
+    @Override
+    public Optional<Session> findMain(String tenantId, String principalId) {
+        return sessions.values().stream()
+                .filter(session -> session.role() == SessionRole.MAIN)
+                .filter(Session::resumable)
+                .filter(session -> session.scope().tenantId().equals(tenantId))
+                .filter(session -> session.scope().principalId().equals(principalId))
+                .max(Comparator.comparing(Session::lastActiveAt));
+    }
+
+    @Override
+    public List<Session> listByTask(String tenantId, String principalId, String taskId) {
+        return sessions.values().stream()
+                .filter(session -> session.taskId() != null && session.taskId().equals(taskId))
+                .filter(session -> session.scope().tenantId().equals(tenantId))
+                .filter(session -> session.scope().principalId().equals(principalId))
+                .sorted(Comparator.comparing(Session::lastActiveAt).reversed())
+                .toList();
+    }
+
+    @Override
+    public List<Session> listEntry(String tenantId, String principalId) {
+        return sessions.values().stream()
+                .filter(session -> session.role() == SessionRole.WORKER)
+                .filter(session -> session.taskId() == null && session.parentSessionId() == null)
+                .filter(Session::resumable)
+                .filter(session -> session.scope().tenantId().equals(tenantId))
+                .filter(session -> session.scope().principalId().equals(principalId))
+                .sorted(Comparator.comparing(Session::lastActiveAt).reversed()
+                        .thenComparing(Session::sessionId))
+                .toList();
+    }
+
+    @Override
+    public synchronized void adoptRoot(Session session) {
+        Session existing = sessions.get(session.sessionId());
+        if (existing != null && existing.taskId() != null) {
+            // 迟到的 session/created 不能把已挂到 Task 的 Worker 退回 entry。
+            adopted.add(session.sessionId());
+            return;
+        }
+        if (session.role() == SessionRole.MAIN) {
+            boolean otherMain = sessions.values().stream()
+                    .anyMatch(other -> other.role() == SessionRole.MAIN
+                            && other.resumable()
+                            && other.scope().tenantId().equals(session.scope().tenantId())
+                            && other.scope().principalId().equals(session.scope().principalId())
+                            && !other.sessionId().equals(session.sessionId()));
+            if (otherMain) {
+                throw new IllegalStateException("同一 Principal 只能有一条未结束 MAIN");
+            }
+        }
+        adopted.add(session.sessionId());
+        sessions.put(session.sessionId(), session);
+    }
+
+    @Override
+    public synchronized void adoptWorker(Session session) {
+        if (session.role() != SessionRole.WORKER) {
+            throw new IllegalArgumentException("adoptWorker 需要 WORKER");
+        }
+        adopted.add(session.sessionId());
+        sessions.put(session.sessionId(), session);
     }
 
     @Override
@@ -72,8 +138,7 @@ public final class InMemorySessionStore implements SessionStore {
     public synchronized void revive(String sessionId, Instant at) {
         Session existing = sessions.get(sessionId);
         if (existing != null && adopted.contains(sessionId)) {
-            sessions.put(sessionId, new Session(
-                    sessionId, existing.scope(), SessionStatus.ACTIVE, at));
+            sessions.put(sessionId, existing.withStatus(SessionStatus.ACTIVE, at));
         }
     }
 
@@ -82,6 +147,6 @@ public final class InMemorySessionStore implements SessionStore {
         sessions.computeIfPresent(sessionId, (id, session) ->
                 session.status() == SessionStatus.ENDED
                         ? session
-                        : new Session(id, session.scope(), session.status(), at));
+                        : session.withStatus(session.status(), at));
     }
 }

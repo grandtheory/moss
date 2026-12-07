@@ -237,23 +237,36 @@ async function dispatched(base, token, root, exec, authorizationId, millis) {
   }
 }
 
+// v14：Worker 只能由 task_spawn 创建。即使部署把 Tool Guard 关掉，也不能
+// 让模型绕开归属、cwd 与用户审批直接开子会话。
+const RAW_DELEGATION_TOOLS = new Set(['subagent', 'subagent_fork'])
+
 export function apply(ctx) {
-  if (process.env[ENABLED_ENV] !== 'on') {
-    return
-  }
+  const enabled = process.env[ENABLED_ENV] === 'on'
   let base
   let token
   let millis
-  try {
-    ({ base, token } = endpoint())
-    millis = timeoutMs()
-  } catch (error) {
-    // 与 runtime 插件同理：apply 抛错不会让 DSH 停止，必须注册拒绝所有工具的监听。
-    ctx.on('tools/execute', async () => { throw error })
-    return
+  let configError
+  if (enabled) {
+    try {
+      ({ base, token } = endpoint())
+      millis = timeoutMs()
+    } catch (error) {
+      configError = error
+    }
   }
 
   ctx.on('tools/execute', async (exec, next) => {
+    if (typeof exec?.name === 'string' && RAW_DELEGATION_TOOLS.has(exec.name)) {
+      fail('E_USE_TASK_SPAWN', '创建子会话必须使用 task_spawn')
+    }
+    if (!enabled) {
+      return next()
+    }
+    if (configError !== undefined) {
+      // 与 runtime 插件同理：apply 抛错不会让 DSH 停止，必须让这次调用失败。
+      throw configError
+    }
     if (exec.signal && exec.signal.aborted) {
       fail('E_CANCELLED', 'Moss Tool Guard 调用已取消')
     }

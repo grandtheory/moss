@@ -36,13 +36,13 @@ Tenant
 | Session（字节） | DSH JSONL | NAS |
 | Runtime | 执行 Session 的进程 | 进程内注册表 |
 
-**关键区分**：PG 管 Session 的归属与元数据，不存 Session 正文；DSH JSONL 是执行态，不是审计真相；Turn 账本与事件已在 v3/v9 落到 PG（`tool_authorizations`、`web_turns`）。C2a 的 `TurnLedger` 仍是进程内的“session → 在途 turn”登记，审计持久化由 store 负责。
+**关键区分**：PG 管 Session 的归属与元数据，不存 Session 正文；DSH JSONL 是执行态，不是审计真相。Turn/工具审计事实已由 v3/v9 落到 PG（`tool_authorizations`、`web_turns`）；v14 的产品事件（Task / Attention / ResultPack 变更、`TURN_*`、`SPAWN_*` 等）落在 `session_events`。跨入口统一的持久化 Turn 账本仍待后续。C2a 的 `TurnLedger` 仍是进程内的“session → 在途 turn”登记，审计持久化由 store 负责。
 
 > 上表是**目标权威**。v3 已接入 PostgreSQL：身份、归属与会话绑定以 PG 为准；会话正文仍在
 > DSH JSONL。v4 已实现每 Principal UID 的文件隔离（Linux + `setpriv`，默认 required）；
 > v5 已接入 Agent 默认配置与 Session 级模型选择，Provider 目录是构建期内置只读目录；
 > C2a 已落地 `principal_roles`/`principal_tool_grants`、Tool Guard 授权/审批/工具审计与进程内 turn 绑定；v7 已把执行面接到 DSH，一期只做平台 allow/deny（审批关闭，ask 直接 deny）。
-> 持久化账本、事件与管理面仍未实现。
+> 统一持久化 Turn 账本与管理面仍未实现；v14 已新增 Task / Attention / ResultPack 与 `session_events` 等产品事件。
 
 ## 3. 三层平面
 
@@ -51,7 +51,7 @@ Tenant
 - Tenant / Principal / Workspace / Agent / Session 绑定；
 - Principal 角色与工具授权（`principal_roles` / `principal_tool_grants`，C2a）；
 - Session lease/fencing（后续）；
-- 持久化 Turn 账本与事件（后续）；工具审计事实已由 C2a 落 PG。
+- 跨入口统一的持久化 Turn 账本（后续）；工具审计事实已由 C2a 落 PG，v14 产品事件已落 `session_events`。
 
 ### 执行面
 
@@ -68,6 +68,7 @@ MossServer / MossHarness（harness 宿主）
 
 - **Web 入口（v9/v10）不走这条链**：`moss web` 启动一个 Principal 的 stock DSH Host，Turn 由 DSH 执行，Moss 通过 `agent/pre-step` 授权、通过 DSH 事件与 `web_turns` 审计；`TurnGateway` 仍是飞书/CLI 的执行入口。见 [v9 技术设计](../versions/v9-moss-web-entry/technical-design.md) 与 [ADR 0008](../decisions/0008-dsh-web-host.md)。
 - **v10 门户（M1 已实现）**：`core/portal`（Spring Boot）是浏览器入口，做 Grand Theory OIDC client、Moss 会话、`sub → Principal`、Host 管理器与到 Host 的 HTTP/WebSocket/SSE 反代；Host 仍是 DSH Web Host 子进程。BFF 与 Control/Host 管理器在同一个 JVM，DSH token 只在服务端。见 [v10 技术设计](../versions/v10-moss-portal/technical-design.md) 与 [ADR 0009](../decisions/0009-moss-portal-bff.md)。
+- **v14 个人工作台（已实现，本地验证）**：每个 HumanPrincipal 一个 MainSession；Task（界面称「项目」）是归类单位；ResultPack / Attention 落 PG，Web 界面扩展现有 DSH Web。Worker 有两个创建入口：MainSession 的 `task_spawn`（DSH 原生审批）和用户从项目行直接创建（v15 起，无需审批，审计 `WORKER_CREATED` actor=HUMAN）。见 [v14 技术设计](../versions/v14-personal-workbench/technical-design.md)、[v15 技术设计](../versions/v15-human-worker-session/technical-design.md) 与 [ADR 0016](../decisions/0016-personal-workbench-runtime.md)、[ADR 0017](../decisions/0017-dsh-web-product-surface.md)、[ADR 0018](../decisions/0018-v14-audit-corrections.md)、[ADR 0020](../decisions/0020-human-created-project-worker.md)。
 - `TurnGateway` 负责身份进入、一轮、stop/endSession；`MossServer` 负责在途计数、idle 回收与优雅停机；
 - `SessionKernelRegistry` 做注册、复用、关闭、idle/stop 生命周期；不自己起调度线程；
 - `KernelRuntimeFactory` 决定本机进程、沙箱或远程 Runtime；
@@ -77,7 +78,7 @@ MossServer / MossHarness（harness 宿主）
 ### 存储面
 
 - `tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`storages/`、`tmp/`、`home/`、私有 `.dsh-home/`；v4 创建并修正为 700、owner=`os_uid`（`principals/` 为 711），同时修正 v2/v3 遗留目录；
-- PG：身份、归属与会话绑定（v3 已实现）；Principal 角色/工具授权与工具审计事实（C2a 已实现）；持久化账本、事件后续补；
+- PG：身份、归属与会话绑定（v3 已实现）；Principal 角色/工具授权与工具审计事实（C2a 已实现）；v14 产品事件落 `session_events`；跨入口统一的持久化 Turn 账本后续补；
 - 文件隔离由每 Principal 一个 UID + 目录权限负责；Runtime 通过 `setpriv` 以 `os_uid` 启动。
 
 ## 4. 鉴权与隔离
@@ -154,6 +155,7 @@ DSH tools/pre-execute / guards / DSH self-consent
 | Session | 当前模型 | `session_model_selections` |
 
 - 没有 AgentDefinition 行时回退到部署默认模型 + 空 persona；
+- portal / Web Host 的 Provider 路由来自安装后的 `web/src/cordis.patch.yml`，与构建期目录是两份投影，改一处必须改另一处（见 [ADR 0019](../decisions/0019-mimo-anthropic-messages-endpoint.md)）；
 - Session 换模型只写“用户意图”并递增 Runtime generation；在途轮次继续用旧 Runtime，下一次能开始的 prompt 才关闭旧进程（在途期间提交的并发 prompt 按 busy 拒绝），新进程用新模型 `initialize` 后 `session/resume` 同一 Session；
 - DSH SDK 没有 `selectModel`，K1 用重启 + resume，换模型有一次进程重启延迟；
 - 验证状态：应用层与脚本化 DSH 已通过，PG 用例以 CI 为准，真实 DSH 跨模型验证（v5 T9）尚未执行。
@@ -186,7 +188,7 @@ domain ← application ← adapters
 
 - 飞书 channel（后续 adapter）；
 - 卡片协议与渲染；
-- 多 Agent 调度 / Subagent；
+- 多 Agent 组织 / 共享 Agent / AgentPrincipal / A2A；v14 的个人工作台只支持单 Principal 下的 MainSession + Worker；
 - K8s 编排；
 - 对外 EndUser 服务。
 
@@ -210,7 +212,7 @@ domain ← application ← adapters
 
 ## 8. 目标验收
 
-> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES` 已由 v4 的 Linux/CI 探针覆盖；C2a 已交付 Tool Guard 内核与 turn 绑定，v7 已交付 DSH 执行插件与 41 工具目录，并用真实 DSH 契约测试 + 真实 DSH headless 假 guard 验证 allow/deny。完整 `moss serve` + PG 审计仍需有 PG 的环境才能验收。
+> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES` 已由 v4 的 Linux/CI 探针覆盖；C2a 已交付 Tool Guard 内核与 turn 绑定，v7 已交付 DSH 执行插件，v14 后工具目录为 50 项（41 个 DSH 工具 + 9 个 Moss 工作台工具），并用真实 DSH 契约测试 + 真实 DSH headless 假 guard 验证 allow/deny。完整 `moss serve` + PG 审计仍需有 PG 的环境才能验收。
 
 - 两个 Principal 的 Workspace / Agent / Session 互不可见；
 - A 的 `bash` 读写 B 的文件返回 `EACCES`；

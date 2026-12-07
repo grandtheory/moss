@@ -1,0 +1,2160 @@
+window.__ModuleLoader__.load({
+  id: `@moss/workbench-client`,
+  factory: require => {
+    var module = { exports: {} }
+    var exports = module.exports
+    Object.defineProperty(exports, Symbol.toStringTag, { value: `Module` })
+
+    const React = require('react')
+    const {
+      useState,
+      useEffect,
+      useMemo,
+      useRef,
+      useSyncExternalStore,
+      createElement: h,
+    } = React
+    const {
+      Menu,
+      Modal,
+      Button,
+      IconChecklistOutlineRegular,
+      IconEllipsisOutlineRegular,
+      IconFolderOpenRegular,
+      IconNewChatOutlineRegular,
+      IconSearchOutlineRegular,
+      IconCloseFillRegular,
+      IconSlidersTwoOutlineRegular,
+      IconProjectAddOutlineRegular,
+      IconFlatListOutlineRegular,
+      IconClockOutlineRegular,
+      IconListPenOutlineRegular,
+      IconArchiveOffOutlineRegular,
+      IconArchiveOutlineRegular,
+      IconArchiveCheckOutlineRegular,
+      IconUnarchiveOutlineRegular,
+    } = require('@deepseek-ai/dsh-client-ui-primitives/client')
+
+    const PACKAGE = '@moss/workbench-client'
+    const TASK_PANEL = 'moss-task-detail'
+    const ATTENTION_PANEL = 'moss-attention'
+
+    function codec(typeSymbol) {
+      return {
+        mode: 'strict',
+        typeSymbol,
+        create: () => ({ parse: value => value }),
+      }
+    }
+
+    function method(methodName, parameterType) {
+      return {
+        id: `${PACKAGE}#mossWorkbench/${methodName}`,
+        service: 'mossWorkbench',
+        namespace: 'mossWorkbench',
+        method: methodName,
+        invocation: { kind: 'direct' },
+        parameters: parameterType === undefined
+          ? []
+          : [{
+            name: 'request',
+            wire: 'request',
+            source: 'json',
+            codec: codec(`${PACKAGE}#${parameterType}`),
+          }],
+        result: codec(`${PACKAGE}#${methodName}Result`),
+      }
+    }
+
+    const DESCRIPTORS = [
+      method('getWorkbench'),
+      method('getTask', 'GetTaskRequest'),
+      method('createTask', 'CreateTaskRequest'),
+      method('updateTask', 'UpdateTaskRequest'),
+      method('linkTaskSession', 'LinkTaskSessionRequest'),
+      method('discardTaskSession', 'DiscardTaskSessionRequest'),
+      method('resolveAttention', 'ResolveAttentionRequest'),
+      method('getResultPack', 'GetResultPackRequest'),
+    ]
+
+    const EMPTY = Object.freeze({
+      loading: true,
+      error: null,
+      errors: {},
+      mainSessionId: null,
+      tasks: [],
+      inbox: [],
+      attention: [],
+      selectedTaskId: null,
+      expanded: [],
+      seenDone: [],
+      order: {},
+      creatingTaskId: null,
+      createError: null,
+    })
+
+    function createStore() {
+      let state = EMPTY
+      const listeners = new Set()
+      return {
+        getSnapshot: () => state,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+        update(patch) {
+          state = { ...state, ...patch }
+          for (const listener of listeners) listener()
+        },
+      }
+    }
+
+    function resultValue(result) {
+      if (result !== null && typeof result === 'object' && result.ok === true) {
+        return result.value
+      }
+      const message = result && typeof result === 'object' && result.error
+        ? result.error.message ?? result.error.code
+        : '请求失败'
+      throw new Error(message)
+    }
+
+    function orderedTasks(tasks, needsTasks, sortBy) {
+      return [...tasks].sort((a, b) => {
+        const needs = Number(needsTasks.has(b.taskId)) - Number(needsTasks.has(a.taskId))
+        if (needs !== 0) return needs
+        if (sortBy === 'title') {
+          return String(a.title ?? '').localeCompare(String(b.title ?? ''), 'zh-Hans-CN')
+        }
+        if (sortBy === 'updated') {
+          return String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''))
+        }
+        const created = String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? ''))
+        return created !== 0 ? created : String(a.taskId).localeCompare(String(b.taskId))
+      })
+    }
+
+    function visibleTasks(tasks, archivedFilter) {
+      if (archivedFilter === 'only') {
+        return tasks.filter(task => task.status === 'ARCHIVED')
+      }
+      if (archivedFilter === 'all') return tasks
+      return tasks.filter(task => task.status !== 'ARCHIVED')
+    }
+
+    function orderedSessions(sessions, needs, order) {
+      const rank = sessionId => {
+        const value = order[sessionId]
+        return value === undefined ? Number.MAX_SAFE_INTEGER : value
+      }
+      return [...sessions].sort((a, b) => {
+        const pinned = Number(needs.has(b.sessionId)) - Number(needs.has(a.sessionId))
+        if (pinned !== 0) return pinned
+        const stable = rank(a.sessionId) - rank(b.sessionId)
+        if (stable !== 0) return stable
+        return String(b.lastActiveAt ?? '').localeCompare(String(a.lastActiveAt ?? ''))
+      })
+    }
+
+    function attentionFor(attention, sessionId) {
+      return attention.filter(item => item.sessionId === sessionId)
+    }
+
+    function IconButton({ title, onClick, children, disabled }) {
+      return h('button', {
+        type: 'button',
+        className: 'mw-icon-button',
+        title,
+        'aria-label': title,
+        disabled: disabled === true,
+        'aria-disabled': disabled === true ? 'true' : undefined,
+        onClick: event => {
+          event.stopPropagation()
+          if (disabled === true) return
+          onClick()
+        },
+      }, children)
+    }
+
+    /** 用户新建的会话在 DSH 自动命名前，标题只是任务目录名；显示成“新会话”。 */
+    function sessionLabel(session, task, sessions) {
+      if (session.subagentLabel) return session.subagentLabel
+      const display = sessions.byId?.[session.sessionId]?.displayTitle
+      if (!display || display === task.taskId) return '新会话'
+      return display
+    }
+
+    function isCreatableStatus(status) {
+      return status === 'INBOX' || status === 'ACTIVE'
+    }
+
+    function statusErrorCode(status) {
+      switch (status) {
+        case 'ARCHIVED': return 'E_TASK_ARCHIVED'
+        case 'DONE': return 'E_TASK_DONE'
+        case 'WAITING': return 'E_TASK_WAITING'
+        default: return 'E_TASK_NOT_ACTIVE'
+      }
+    }
+
+    function statusDot({ needs, running, done, focused }) {
+      if (focused) return null
+      const state = needs ? 'warning' : running ? 'ongoing' : done ? 'done' : null
+      if (state === null) return null
+      const label = state === 'warning'
+        ? '待处理' : state === 'ongoing' ? '进行中' : '本轮完成'
+      return h('span', {
+        className: `mw-status-dot is-${state}`,
+        role: 'img',
+        title: label,
+        'aria-label': label,
+      })
+    }
+
+    function WorkbenchSidebar(props) {
+      const { workbench, actions } = props
+      const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
+      const sessions = props.useSessions(state => state)
+      const statuses = props.useSessionStatus(state => state)
+      const panelInfo = props.usePanelInfo(info => info)
+      const [creating, setCreating] = useState(false)
+      const [searching, setSearching] = useState(false)
+      const [query, setQuery] = useState('')
+      const [contentHits, setContentHits] = useState([])
+      const [contentLoading, setContentLoading] = useState(false)
+      const [sortBy, setSortBy] = useState('created')
+      const [groupBy, setGroupBy] = useState('task')
+      const [archivedFilter, setArchivedFilter] = useState('default')
+      const [optionsOpen, setOptionsOpen] = useState(false)
+      const [rowMenuTaskId, setRowMenuTaskId] = useState(null)
+      const searchRef = useRef(null)
+      const searchInputRef = useRef(null)
+
+      // 对齐原生 DSH：点空白处先失焦；只有输入为空时才收起搜索。
+      useEffect(() => {
+        if (!searching) return undefined
+        function onPointerDown(event) {
+          if (searchRef.current !== null && searchRef.current.contains(event.target)) return
+          searchInputRef.current?.blur()
+          if (query.trim() === '') collapseSearch()
+        }
+        document.addEventListener('mousedown', onPointerDown, true)
+        return () => document.removeEventListener('mousedown', onPointerDown, true)
+      }, [searching, query])
+
+      useEffect(() => {
+        if (searching) searchInputRef.current?.focus()
+      }, [searching])
+
+      // 标题由左栏本地匹配；正文交给 DSH 的 Session 内容检索，250ms 防抖。
+      useEffect(() => {
+        const text = query.trim()
+        if (!searching || text === '' || typeof props.searchSessions !== 'function') {
+          setContentHits([])
+          setContentLoading(false)
+          return undefined
+        }
+        const controller = new AbortController()
+        const timer = setTimeout(() => {
+          setContentLoading(true)
+          void Promise.resolve(props.searchSessions(text, controller.signal))
+            .then(result => {
+              if (controller.signal.aborted) return
+              setContentHits(result?.ok === true && Array.isArray(result.value?.items)
+                ? result.value.items
+                : [])
+            })
+            .catch(() => {
+              if (!controller.signal.aborted) setContentHits([])
+            })
+            .finally(() => {
+              if (!controller.signal.aborted) setContentLoading(false)
+            })
+        }, 250)
+        return () => {
+          clearTimeout(timer)
+          controller.abort()
+        }
+      }, [searching, query])
+
+      const focusedSession = useMemo(() => {
+        if (panelInfo !== null && panelInfo.activePanelId !== null) return null
+        const rows = Object.values(sessions.byId ?? {})
+        const focused = rows.find(row => (row.retainedBy?.mainView ?? 0) > 0)
+        return focused === undefined ? null : focused.id
+      }, [sessions, panelInfo])
+
+      // 新的一轮开始运行后，上一轮的“已读”就不再适用；完成后应重新亮绿点。
+      useEffect(() => {
+        const running = []
+        for (const [sessionId, status] of statuses) {
+          if (status?.running === true) running.push(sessionId)
+        }
+        actions.clearSeen(running)
+      }, [statuses])
+
+      // 橙色提醒有两个来源：Moss 的待处理项，以及 DSH 原生的待审批/提问。
+      const needsSessions = useMemo(() => {
+        const set = new Set()
+        for (const item of snapshot.attention) {
+          if (item.sessionId) set.add(item.sessionId)
+        }
+        for (const [sessionId, status] of statuses) {
+          if (status?.pendingInteraction !== undefined) set.add(sessionId)
+        }
+        return set
+      }, [snapshot.attention, statuses])
+
+      const needsTasks = useMemo(() => {
+        const set = new Set()
+        for (const item of snapshot.attention) {
+          if (item.taskId) set.add(item.taskId)
+        }
+        for (const task of snapshot.tasks) {
+          if ((task.sessions ?? []).some(session => needsSessions.has(session.sessionId))) {
+            set.add(task.taskId)
+          }
+        }
+        return set
+      }, [snapshot.attention, snapshot.tasks, needsSessions])
+
+      const shownTasks = useMemo(
+        () => visibleTasks(snapshot.tasks, archivedFilter),
+        [snapshot.tasks, archivedFilter])
+      const tasks = useMemo(
+        () => orderedTasks(shownTasks, needsTasks, sortBy),
+        [shownTasks, needsTasks, sortBy])
+
+      const seenDone = useMemo(() => new Set(snapshot.seenDone), [snapshot.seenDone])
+
+      // 任何会话状态变化都展开父任务；排序只由“需要处理”决定。
+      const statusKeyRef = useRef(null)
+      const statusTaskSessionsRef = useRef(new Map())
+      useEffect(() => {
+        const previous = statusKeyRef.current
+        const next = new Map()
+        const taskSessions = new Map()
+        for (const task of snapshot.tasks) {
+          if (task.detailError) {
+            // 只冻结这个任务的状态键；恢复后按旧键比较，不把手动收起强行展开。
+            const known = statusTaskSessionsRef.current.get(task.taskId)
+            if (known !== undefined) {
+              taskSessions.set(task.taskId, known)
+              if (previous !== null) {
+                for (const sessionId of known) {
+                  if (previous.has(sessionId)) next.set(sessionId, previous.get(sessionId))
+                }
+              }
+            }
+            continue
+          }
+          const ids = []
+          for (const session of task.sessions ?? []) {
+            const status = statuses.get(session.sessionId)
+            const key = needsSessions.has(session.sessionId)
+              ? 'needs'
+              : status?.running === true
+                ? 'running'
+                : status?.completionUnread === true ? 'done' : 'idle'
+            next.set(session.sessionId, key)
+            ids.push(session.sessionId)
+            if (previous !== null && previous.get(session.sessionId) !== key) {
+              actions.expandTask(task.taskId)
+            }
+          }
+          taskSessions.set(task.taskId, ids)
+        }
+        statusKeyRef.current = next
+        statusTaskSessionsRef.current = taskSessions
+      }, [snapshot.tasks, statuses, needsSessions])
+
+      // 蓝/绿不重排：会话首次出现时固定顺序，“需要处理”只在置顶区临时前移。
+      useEffect(() => {
+        const ids = []
+        for (const task of snapshot.tasks) {
+          for (const session of task.sessions ?? []) ids.push(session.sessionId)
+        }
+        for (const session of snapshot.inbox) ids.push(session.sessionId)
+        actions.rememberSessions(ids)
+      }, [snapshot.tasks, snapshot.inbox])
+
+      async function handleCreateTask(input) {
+        const created = await actions.createTask(input)
+        if (created !== undefined && created !== null && created.taskId !== undefined) {
+          actions.selectTask(created.taskId)
+        }
+      }
+
+      function closeSearch() {
+        setSearching(false)
+        setQuery('')
+        setContentHits([])
+      }
+
+      function renderDot(sessionId) {
+        const status = statuses.get(sessionId)
+        return statusDot({
+          needs: needsSessions.has(sessionId),
+          running: status?.running === true || sessions.byId?.[sessionId]?.running === true,
+          done: status?.completionUnread === true && !seenDone.has(sessionId),
+          focused: focusedSession === sessionId,
+        })
+      }
+
+      const rows = []
+
+      // 对齐原生 DSH 工作区搜索：放大镜在标题行内展开输入框，
+      // 标题和右侧操作按钮让位；Esc / 清除按钮收起。
+      rows.push(h('div', { key: 'tasks-head', className: 'mw-group-head' }, [
+        h('span', {
+          key: 'label',
+          className: `mw-section-label${searching ? ' mw-section-label-hidden' : ''}`,
+        }, '项目'),
+        h('div', {
+          key: 'search',
+          ref: searchRef,
+          className: `mw-search-box${searching ? ' expanded' : ''}`,
+          onClick: () => {
+            setCreating(false)
+            setOptionsOpen(false)
+            if (!searching) setSearching(true)
+            searchInputRef.current?.focus()
+          },
+        }, [
+          h('button', {
+            key: 'toggle',
+            type: 'button',
+            className: 'mw-search-button',
+            'aria-label': '搜索',
+            'aria-expanded': searching ? 'true' : 'false',
+            onClick: event => {
+              event.stopPropagation()
+              setCreating(false)
+              setOptionsOpen(false)
+              if (searching) closeSearch()
+              else setSearching(true)
+            },
+          }, h(IconSearchOutlineRegular, { size: searching ? 11 : 14 })),
+          searching
+            ? h('input', {
+              key: 'input',
+              ref: searchInputRef,
+              className: 'mw-search-input',
+              value: query,
+              placeholder: '搜索项目或会话',
+              onChange: event => setQuery(event.target.value),
+              onKeyDown: event => {
+                if (event.key === 'Escape') {
+                  setQuery('')
+                  closeSearch()
+                }
+              },
+            })
+            : null,
+          searching
+            ? h('button', {
+              key: 'clear',
+              type: 'button',
+              className: 'mw-search-clear',
+              'aria-label': '清除搜索',
+              onClick: event => {
+                event.stopPropagation()
+                setQuery('')
+                closeSearch()
+              },
+            }, h(IconCloseFillRegular, { size: 12 }))
+            : null,
+        ]),
+        searching
+          ? null
+          : h(Menu, {
+            key: 'options',
+            open: optionsOpen,
+            anchor: h('button', {
+              type: 'button',
+              className: 'mw-icon-button',
+              'aria-label': '视图选项',
+              onClick: () => setOptionsOpen(value => !value),
+            }, h(IconSlidersTwoOutlineRegular, { size: 14 })),
+            items: [
+              { type: 'label', id: 'group-label', text: '分组方式' },
+              {
+                id: 'task',
+                label: '按项目',
+                icon: h(IconChecklistOutlineRegular, { size: 16 }),
+              },
+              {
+                id: 'flat',
+                label: '单列表',
+                icon: h(IconFlatListOutlineRegular, { size: 16 }),
+              },
+              { type: 'separator', id: 'sep-group' },
+              { type: 'label', id: 'sort-label', text: '排序方式' },
+              {
+                id: 'created',
+                label: '创建顺序',
+                icon: h(IconChecklistOutlineRegular, { size: 16 }),
+              },
+              {
+                id: 'updated',
+                label: '最近更新',
+                icon: h(IconClockOutlineRegular, { size: 16 }),
+              },
+              {
+                id: 'title',
+                label: '名称',
+                icon: h(IconListPenOutlineRegular, { size: 16 }),
+              },
+              { type: 'separator', id: 'sep-sort' },
+              { type: 'label', id: 'filter-label', text: '筛选项目' },
+              {
+                id: 'default',
+                label: '隐藏已归档',
+                icon: h(IconArchiveOffOutlineRegular, { size: 16 }),
+              },
+              {
+                id: 'all',
+                label: '全部项目（显示已归档）',
+                icon: h(IconArchiveOutlineRegular, { size: 16 }),
+              },
+              {
+                id: 'only',
+                label: '仅显示已归档',
+                icon: h(IconArchiveCheckOutlineRegular, { size: 16 }),
+              },
+            ],
+            selectedIds: [groupBy, sortBy, archivedFilter],
+            onSelect: id => {
+              if (id === 'task' || id === 'flat') setGroupBy(id)
+              else if (id === 'created' || id === 'updated' || id === 'title') setSortBy(id)
+              else setArchivedFilter(id)
+              setOptionsOpen(false)
+            },
+            onClose: () => setOptionsOpen(false),
+            align: 'end',
+            side: 'bottom',
+            portal: true,
+          }),
+        searching
+          ? null
+          : h(IconButton, {
+            key: 'add',
+            title: '新建项目',
+            onClick: () => {
+              closeSearch()
+              setOptionsOpen(false)
+              setCreating(true)
+            },
+          }, h(IconProjectAddOutlineRegular, { size: 14 })),
+      ]))
+
+      if (searching && query.trim() !== '') {
+        if (snapshot.error || snapshot.errors?.tasks) {
+          rows.push(h('div', { key: 'search-task-error', className: 'mw-hint mw-error' }, [
+            h('span', { key: 'text' }, '无法加载项目。你的登录仍然有效。'),
+            h('button', {
+              key: 'retry',
+              type: 'button',
+              className: 'mw-button',
+              onClick: () => actions.refresh(),
+            }, '重试'),
+          ]))
+        } else if (snapshot.errors?.main) {
+          rows.push(h('div', { key: 'search-main-error', className: 'mw-hint mw-error' }, [
+            h('span', { key: 'text' }, '无法加载主会话。你的登录仍然有效。'),
+            h('button', {
+              key: 'retry',
+              type: 'button',
+              className: 'mw-button',
+              onClick: () => actions.refresh(),
+            }, '重试'),
+          ]))
+        }
+        if (snapshot.errors?.entry) {
+          rows.push(h('div', { key: 'search-inbox-error', className: 'mw-hint mw-error' }, [
+            h('span', { key: 'text' }, '无法加载收件箱。'),
+            h('button', {
+              key: 'retry',
+              type: 'button',
+              className: 'mw-button',
+              onClick: () => actions.refresh(),
+            }, '重试'),
+          ]))
+        }
+        const searchText = query.trim().toLowerCase()
+        const taskHits = shownTasks.filter(task =>
+          task.title.toLowerCase().includes(searchText)
+          || (task.goal ?? '').toLowerCase().includes(searchText)
+          || (task.acceptance ?? '').toLowerCase().includes(searchText))
+        const sessionHits = []
+        if (searchText !== '') {
+          const mainTitle = '主会话'
+          const displayTitle = sessions.byId?.[snapshot.mainSessionId]?.displayTitle
+          if (mainTitle.includes(searchText)
+              || (typeof displayTitle === 'string'
+                && displayTitle.toLowerCase().includes(searchText))) {
+            sessionHits.push({ main: true, label: mainTitle })
+          }
+          for (const task of shownTasks) {
+            for (const session of task.sessions ?? []) {
+              const label = sessionLabel(session, task, sessions)
+              if (label.toLowerCase().includes(searchText)) {
+                sessionHits.push({ task, session, label })
+              }
+            }
+          }
+          for (const session of snapshot.inbox) {
+            const label = sessions.byId?.[session.sessionId]?.displayTitle ?? '新会话'
+            if (label.toLowerCase().includes(searchText)) {
+              sessionHits.push({ task: null, session, label })
+            }
+          }
+        }
+        function contentLabel(sessionId) {
+          if (sessionId === snapshot.mainSessionId) return '主会话'
+          for (const task of shownTasks) {
+            for (const session of task.sessions ?? []) {
+              if (session.sessionId === sessionId) {
+                return `${task.title} · ${sessionLabel(session, task, sessions)}`
+              }
+            }
+          }
+          return sessions.byId?.[sessionId]?.displayTitle ?? '会话'
+        }
+        function hit(key, title, subtitle, onClick) {
+          return h('button', {
+            key,
+            type: 'button',
+            className: 'mw-row mw-search-hit',
+            onClick,
+          }, [
+            h('span', { key: 'title', className: 'mw-search-hit-title' }, title),
+            subtitle === null || subtitle === undefined
+              ? null
+              : h('span', { key: 'sub', className: 'mw-search-hit-sub' }, subtitle),
+          ])
+        }
+
+        if (taskHits.length > 0) {
+          rows.push(h('div', { key: 'h-task', className: 'mw-group-head' },
+            h('span', null, '项目')))
+          for (const task of taskHits) {
+            rows.push(hit(`hit-task-${task.taskId}`, task.title, task.goal, () => {
+              closeSearch()
+              actions.selectTask(task.taskId)
+            }))
+          }
+        }
+        if (sessionHits.length > 0) {
+          rows.push(h('div', { key: 'h-session', className: 'mw-group-head' },
+            h('span', null, '会话')))
+          for (const match of sessionHits) {
+            if (match.main) {
+              rows.push(hit('hit-main', '主会话', null, () => {
+                closeSearch()
+                actions.openMain()
+              }))
+            } else {
+              rows.push(hit(
+                `hit-session-${match.session.sessionId}`,
+                match.label,
+                match.task?.title ?? '收件箱',
+                () => {
+                  closeSearch()
+                  actions.openSession(match.session.sessionId)
+                }))
+            }
+          }
+        }
+        if (contentHits.length > 0) {
+          rows.push(h('div', { key: 'h-content', className: 'mw-group-head' },
+            h('span', null, '会话内容')))
+          for (const item of contentHits) {
+            rows.push(hit(
+              `hit-content-${item.sessionId}`,
+              item.snippet,
+              contentLabel(item.sessionId),
+              () => {
+                closeSearch()
+                if (item.sessionId === snapshot.mainSessionId) actions.openMain()
+                else actions.openSession(item.sessionId)
+              }))
+          }
+        }
+        if (contentLoading) {
+          rows.push(h('div', { key: 'search-loading', className: 'mw-hint' }, '正在搜索会话内容…'))
+        }
+        if (taskHits.length === 0 && sessionHits.length === 0
+            && contentHits.length === 0 && !contentLoading
+            && !snapshot.error && !snapshot.errors?.tasks && !snapshot.errors?.main) {
+          rows.push(h('div', { key: 'search-empty', className: 'mw-hint' }, '没有匹配。'))
+        }
+        rows.push(h(TaskCreateDialog, {
+          key: 'create-dialog',
+          open: creating,
+          onClose: () => setCreating(false),
+          onCreate: handleCreateTask,
+        }))
+        return h('div', { className: 'mw-sidebar' }, rows)
+      }
+
+      if (snapshot.loading) {
+        rows.push(h('div', { key: 'loading', className: 'mw-hint' }, '正在读取项目…'))
+      } else if (snapshot.error || snapshot.errors?.tasks) {
+        rows.push(h('div', { key: 'error', className: 'mw-hint mw-error' }, [
+          h('span', { key: 'text' }, '无法加载项目。你的登录仍然有效。'),
+          h('button', {
+            key: 'retry',
+            type: 'button',
+            className: 'mw-button',
+            onClick: () => actions.refresh(),
+          }, '重试'),
+        ]))
+      } else if (snapshot.errors?.main) {
+        rows.push(h('div', { key: 'main-error', className: 'mw-hint mw-error' }, [
+          h('span', { key: 'text' }, '无法加载主会话。你的登录仍然有效。'),
+          h('button', {
+            key: 'retry',
+            type: 'button',
+            className: 'mw-button',
+            onClick: () => actions.refresh(),
+          }, '重试'),
+        ]))
+      } else if (shownTasks.length === 0) {
+        rows.push(h('div', { key: 'empty', className: 'mw-hint' },
+          archivedFilter === 'only' ? '没有已归档的项目。' : '还没有项目。去主会话说一件事。'))
+      }
+      if (!snapshot.loading && snapshot.mainSessionId === null
+          && !snapshot.errors?.main) {
+        rows.push(h('div', { key: 'no-main', className: 'mw-hint' },
+          '主会话还没有准备好，暂时不能新建项目会话。'))
+      }
+
+      // 单列表：不显示任务行，把所有任务的会话铺成一列；收件箱也在这列里。
+      if (groupBy === 'flat' && !snapshot.loading && !snapshot.error
+          && !snapshot.errors?.tasks) {
+        if (snapshot.errors?.entry) {
+          rows.push(h('div', { key: 'inbox-error', className: 'mw-hint mw-error' }, [
+            h('span', { key: 'text' }, '无法加载收件箱。'),
+            h('button', {
+              key: 'retry',
+              type: 'button',
+              className: 'mw-button',
+              onClick: () => actions.refresh(),
+            }, '重试'),
+          ]))
+        }
+        if (tasks.some(task => task.detailError)) {
+          rows.push(h('div', { key: 'flat-detail-error', className: 'mw-hint mw-error' }, [
+            h('span', { key: 'text' }, '部分项目详情无法加载。'),
+            h('button', {
+              key: 'retry',
+              type: 'button',
+              className: 'mw-button',
+              onClick: () => actions.refresh(),
+            }, '重试'),
+          ]))
+        }
+        if (snapshot.createError !== null) {
+          rows.push(h('div', {
+            key: 'flat-create-error',
+            className: 'mw-hint mw-create-error',
+          }, snapshot.createError.message))
+        }
+        const flat = []
+        for (const task of tasks) {
+          for (const session of task.sessions ?? []) flat.push({ task, session })
+        }
+        for (const session of snapshot.inbox) flat.push({ task: null, session })
+        const labelOf = entry => entry.task === null
+          ? (sessions.byId?.[entry.session.sessionId]?.displayTitle ?? '新会话')
+          : sessionLabel(entry.session, entry.task, sessions)
+        const rank = sessionId => snapshot.order[sessionId] ?? Number.MAX_SAFE_INTEGER
+        flat.sort((a, b) => {
+          const needs = Number(needsSessions.has(b.session.sessionId))
+            - Number(needsSessions.has(a.session.sessionId))
+          if (needs !== 0) return needs
+          if (sortBy === 'title') {
+            return labelOf(a).localeCompare(labelOf(b), 'zh-Hans-CN')
+          }
+          if (sortBy === 'created') {
+            const stable = rank(a.session.sessionId) - rank(b.session.sessionId)
+            if (stable !== 0) return stable
+          }
+          return String(b.session.lastActiveAt ?? '')
+            .localeCompare(String(a.session.lastActiveAt ?? ''))
+        })
+        if (flat.length === 0) {
+          rows.push(h('div', { key: 'flat-empty', className: 'mw-hint' }, '还没有会话。'))
+        }
+        for (const entry of flat) {
+          const { task, session } = entry
+          const focused = focusedSession === session.sessionId
+          rows.push(h('button', {
+            key: `flat-${session.sessionId}`,
+            type: 'button',
+            className: `mw-row mw-session-row mw-flat-session${focused ? ' selected' : ''}`,
+            'data-session-id': session.sessionId,
+            onClick: () => actions.openSession(session.sessionId),
+          }, [
+            h('span', { key: 'title', className: 'mw-title' }, labelOf(entry)),
+            h('span', { key: 'task', className: 'mw-flat-task' }, task?.title ?? '收件箱'),
+            h('span', { key: 'dot', className: 'mw-dot' }, renderDot(session.sessionId)),
+          ]))
+        }
+        rows.push(h(TaskCreateDialog, {
+          key: 'create-dialog',
+          open: creating,
+          onClose: () => setCreating(false),
+          onCreate: handleCreateTask,
+        }))
+        return h('div', { className: 'mw-sidebar' }, rows)
+      }
+
+      const taskPanelOpen = panelInfo !== null && panelInfo !== undefined
+        && panelInfo.activePanelId === TASK_PANEL
+      const focusedTaskId = focusedSession === null || focusedSession === undefined
+        ? null
+        : tasks.find(task =>
+          (task.sessions ?? []).some(session => session.sessionId === focusedSession))?.taskId ?? null
+      const expanded = new Set(snapshot.expanded)
+      for (const task of tasks) {
+        // 与 DSH 原生侧栏一致：选中的背景只给唯一一个会话行 / 打开的项目详情行；
+        // 项目行只把前导图标点亮，表示它包含当前会话。
+        const isSelected = taskPanelOpen && snapshot.selectedTaskId === task.taskId
+        const containsFocused = focusedTaskId === task.taskId
+        const archived = task.status === 'ARCHIVED'
+        const busy = snapshot.creatingTaskId !== null
+        const creating = snapshot.creatingTaskId === task.taskId
+        const creatable = isCreatableStatus(task.status) && snapshot.mainSessionId !== null
+        rows.push(h('div', {
+          key: `task-${task.taskId}`,
+          className: `mw-task-row${isSelected ? ' selected' : ''}${
+            rowMenuTaskId === task.taskId ? ' menu-open' : ''}`,
+        }, [
+          h('button', {
+            key: 'main',
+            type: 'button',
+            className: 'mw-task-main',
+            onClick: () => actions.selectTask(task.taskId),
+          }, [
+            h('span', {
+              key: 'icon',
+              className: `mw-icon${containsFocused ? ' mw-icon-active' : ''}`,
+            }, h(IconChecklistOutlineRegular, { size: 16 })),
+            h('span', { key: 'title', className: 'mw-title' }, task.title),
+          ]),
+          h('span', { key: 'actions', className: 'mw-actions' }, [
+            creatable ? h(IconButton, {
+              key: 'new',
+              title: creating ? '正在新建会话…' : busy ? '正在新建另一个会话…' : '新建会话',
+              disabled: busy,
+              onClick: () => { void actions.createTaskSession(task.taskId) },
+            }, creating
+              ? h('span', { className: 'mw-spinner' })
+              : h(IconNewChatOutlineRegular, { size: 14 })) : null,
+            h(IconButton, {
+              key: 'files',
+              title: '项目详情',
+              onClick: () => actions.selectTask(task.taskId),
+            }, h(IconFolderOpenRegular, { size: 14 })),
+            h(Menu, {
+              key: 'more',
+              open: rowMenuTaskId === task.taskId,
+              anchor: h('button', {
+                type: 'button',
+                className: 'mw-icon-button',
+                'aria-label': '更多',
+                onClick: () => setRowMenuTaskId(
+                  rowMenuTaskId === task.taskId ? null : task.taskId),
+              }, h(IconEllipsisOutlineRegular, { size: 14 })),
+              items: archived
+                ? [{
+                  id: 'restore',
+                  label: '取消归档',
+                  icon: h(IconUnarchiveOutlineRegular, { size: 16 }),
+                }]
+                : [{
+                  id: 'archive',
+                  label: '归档项目',
+                  icon: h(IconArchiveOutlineRegular, { size: 16 }),
+                }],
+              onSelect: id => {
+                setRowMenuTaskId(null)
+                void actions.updateTask(task.taskId, {
+                  status: id === 'archive' ? 'ARCHIVED' : 'INBOX',
+                })
+              },
+              onClose: () => setRowMenuTaskId(null),
+              align: 'end',
+              side: 'bottom',
+              portal: true,
+            }),
+          ]),
+        ]))
+
+        if (snapshot.createError !== null && snapshot.createError.taskId === task.taskId) {
+          rows.push(h('div', {
+            key: `task-${task.taskId}-create-error`,
+            className: 'mw-session-empty mw-create-error',
+          }, snapshot.createError.message))
+        }
+        if (!expanded.has(task.taskId)) continue
+        const taskSessions = orderedSessions(task.sessions ?? [], needsSessions, snapshot.order)
+        if (task.detailError) {
+          rows.push(h('div', {
+            key: `task-${task.taskId}-error`,
+            className: 'mw-session-empty',
+          }, '无法加载会话。'))
+        } else if (taskSessions.length === 0) {
+          rows.push(h('div', {
+            key: `task-${task.taskId}-empty`,
+            className: 'mw-session-empty',
+          }, '还没有会话'))
+        }
+        for (const session of taskSessions) {
+          const focused = focusedSession === session.sessionId
+          rows.push(h('button', {
+            key: `session-${session.sessionId}`,
+            type: 'button',
+            className: `mw-row mw-session-row${focused ? ' selected' : ''}`,
+            'data-session-id': session.sessionId,
+            onClick: () => actions.openSession(session.sessionId),
+          }, [
+            h('span', { key: 'title', className: 'mw-title' }, sessionLabel(session, task, sessions)),
+            h('span', { key: 'dot', className: 'mw-dot' }, renderDot(session.sessionId)),
+          ]))
+        }
+      }
+
+      if (snapshot.errors?.entry) {
+        rows.push(h('div', { key: 'inbox-error', className: 'mw-hint mw-error' }, [
+          h('span', { key: 'text' }, '无法加载收件箱。'),
+          h('button', {
+            key: 'retry',
+            type: 'button',
+            className: 'mw-button',
+            onClick: () => actions.refresh(),
+          }, '重试'),
+        ]))
+      } else if (snapshot.inbox.length > 0) {
+        rows.push(h('div', {
+          key: 'inbox-head',
+          className: 'mw-group-head',
+        }, [h('span', { key: 'label', className: 'mw-section-label' }, '收件箱')]))
+        for (const session of snapshot.inbox) {
+          const focused = focusedSession === session.sessionId
+          const label = sessions.byId?.[session.sessionId]?.displayTitle ?? '新会话'
+          rows.push(h('button', {
+            key: `inbox-${session.sessionId}`,
+            type: 'button',
+            className: `mw-row mw-session-row${focused ? ' selected' : ''}`,
+            'data-session-id': session.sessionId,
+            onClick: () => actions.openSession(session.sessionId),
+          }, [
+            h('span', { key: 'title', className: 'mw-title' }, label),
+            h('span', { key: 'dot', className: 'mw-dot' }, renderDot(session.sessionId)),
+          ]))
+        }
+      }
+
+      rows.push(h(TaskCreateDialog, {
+        key: 'create-dialog',
+        open: creating,
+        onClose: () => setCreating(false),
+        onCreate: handleCreateTask,
+      }))
+      return h('div', { className: 'mw-sidebar' }, rows)
+    }
+
+    /** 新建任务卡片：名称、目标、验收标准一次配置完，目录由任务自动创建。 */
+    function TaskCreateDialog(props) {
+      const { open, onClose, onCreate } = props
+      const [title, setTitle] = useState('')
+      const [goal, setGoal] = useState('')
+      const [acceptance, setAcceptance] = useState('')
+      const [saving, setSaving] = useState(false)
+      const [error, setError] = useState(null)
+
+      useEffect(() => {
+        if (!open) return
+        setTitle('')
+        setGoal('')
+        setAcceptance('')
+        setSaving(false)
+        setError(null)
+      }, [open])
+
+      async function submit() {
+        if (saving) return
+        if (title.trim() === '') {
+          setError('项目名称不能为空')
+          return
+        }
+        setSaving(true)
+        setError(null)
+        try {
+          await onCreate({
+            title: title.trim(),
+            goal: goal.trim(),
+            acceptance: acceptance.trim(),
+          })
+          onClose()
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : String(failure))
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      function submitOnShortcut(event) {
+        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+          event.preventDefault()
+          void submit()
+        }
+      }
+
+      return h(Modal, {
+        open,
+        onClose,
+        title: '新建项目',
+        closeLabel: '关闭',
+        className: 'mw-task-dialog',
+        footer: [
+          h(Button, {
+            key: 'cancel',
+            variant: 'outline',
+            onClick: onClose,
+            disabled: saving,
+          }, '取消'),
+          h(Button, {
+            key: 'create',
+            variant: 'primary',
+            onClick: () => { void submit() },
+            disabled: saving || title.trim() === '',
+          }, saving ? '创建中…' : '创建项目'),
+        ],
+      }, h('div', { className: 'mw-dialog-body' }, [
+        h('div', { key: 'title', className: 'mw-field' }, [
+          h('label', { key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-title' },
+            '项目名称'),
+          h('input', {
+            key: 'input',
+            id: 'mw-task-title',
+            className: 'mw-field-input',
+            value: title,
+            placeholder: '例如：竞品分析',
+            'data-modal-autofocus': '',
+            onChange: event => setTitle(event.target.value),
+            onKeyDown: submitOnShortcut,
+          }),
+        ]),
+        h('div', { key: 'goal', className: 'mw-field' }, [
+          h('label', { key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-goal' },
+            '目标'),
+          h('textarea', {
+            key: 'input',
+            id: 'mw-task-goal',
+            className: 'mw-field-textarea',
+            rows: 4,
+            value: goal,
+            placeholder: '这个项目要达成什么？',
+            onChange: event => setGoal(event.target.value),
+            onKeyDown: submitOnShortcut,
+          }),
+        ]),
+        h('div', { key: 'acceptance', className: 'mw-field' }, [
+          h('label', {
+            key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-acceptance',
+          }, '验收标准'),
+          h('textarea', {
+            key: 'input',
+            id: 'mw-task-acceptance',
+            className: 'mw-field-textarea',
+            rows: 4,
+            value: acceptance,
+            placeholder: '做到什么程度算完成？',
+            onChange: event => setAcceptance(event.target.value),
+            onKeyDown: submitOnShortcut,
+          }),
+        ]),
+        error === null
+          ? null
+          : h('div', { key: 'error', className: 'mw-dialog-error' }, error),
+      ]))
+    }
+
+    function PageHeader({ title, subtitle, actions }) {
+      return h('div', { className: 'mw-page-header' }, [
+        h('div', { key: 'text' }, [
+          h('h1', { key: 'title' }, title),
+          subtitle === undefined
+            ? null
+            : h('div', { key: 'subtitle', className: 'mw-page-subtitle' }, subtitle),
+        ]),
+        h('div', { key: 'actions', className: 'mw-page-actions' }, actions),
+      ])
+    }
+
+    function TaskDetailPage(props) {
+      const { workbench, actions } = props
+      const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
+      const sessions = props.useSessions(state => state)
+      const statuses = props.useSessionStatus(state => state)
+      const [editing, setEditing] = useState(false)
+      const [goal, setGoal] = useState('')
+      const [acceptance, setAcceptance] = useState('')
+      const [saving, setSaving] = useState(false)
+      const [saveError, setSaveError] = useState(null)
+
+      const task = snapshot.tasks.find(item => item.taskId === snapshot.selectedTaskId)
+      const taskId = task?.taskId
+
+      // 切换任务时退出编辑，避免把上一个任务的草稿带到下一个任务。
+      useEffect(() => {
+        setEditing(false)
+        setSaveError(null)
+      }, [taskId])
+
+      function beginEdit() {
+        if (task.status === 'ARCHIVED') return
+        setGoal(task.goal ?? '')
+        setAcceptance(task.acceptance ?? '')
+        setSaveError(null)
+        setEditing(true)
+      }
+
+      async function saveEdit() {
+        setSaving(true)
+        setSaveError(null)
+        try {
+          await actions.updateTask(task.taskId, {
+            goal: goal.trim(),
+            acceptance: acceptance.trim(),
+          })
+          setEditing(false)
+        } catch (error) {
+          setSaveError(error instanceof Error ? error.message : String(error))
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      if (task === undefined) {
+        return h('div', { className: 'mw-page' }, [
+          h(PageHeader, { key: 'header', title: '项目', actions: [] }),
+          snapshot.errors?.tasks
+            ? h('div', { key: 'error', className: 'mw-hint mw-error' }, [
+              h('span', { key: 'text' }, '无法加载项目。你的登录仍然有效。'),
+              h('button', {
+                key: 'retry',
+                type: 'button',
+                className: 'mw-button',
+                onClick: () => actions.refresh(),
+              }, '重试'),
+            ])
+            : h('div', { key: 'empty', className: 'mw-hint' }, '在左侧选择一个项目。'),
+        ])
+      }
+      const archived = task.status === 'ARCHIVED'
+      const creatable = isCreatableStatus(task.status) && snapshot.mainSessionId !== null
+      const busy = snapshot.creatingTaskId !== null
+      const creating = snapshot.creatingTaskId === task.taskId
+      const needsSessions = new Set(
+        snapshot.attention.filter(item => item.sessionId).map(item => item.sessionId))
+      for (const [sessionId, status] of statuses) {
+        if (status?.pendingInteraction !== undefined) needsSessions.add(sessionId)
+      }
+      const seenDone = new Set(snapshot.seenDone)
+
+      const readActions = [
+        h('button', {
+          key: 'back',
+          type: 'button',
+          className: 'mw-button mw-button-ghost',
+          onClick: () => actions.openMain(),
+        }, '回到主会话'),
+        h('button', {
+          key: 'refresh',
+          type: 'button',
+          className: 'mw-button mw-button-ghost',
+          onClick: () => actions.refresh(),
+        }, '刷新'),
+      ]
+      const headerActions = archived
+        ? readActions
+        : editing
+        ? [
+          h('button', {
+            key: 'cancel',
+            type: 'button',
+            className: 'mw-button mw-button-ghost',
+            onClick: () => setEditing(false),
+            disabled: saving,
+          }, '取消'),
+          h('button', {
+            key: 'save',
+            type: 'button',
+            className: 'mw-button',
+            onClick: () => { void saveEdit() },
+            disabled: saving,
+          }, saving ? '保存中…' : '保存配置'),
+        ]
+        : [
+          h('button', {
+            key: 'edit',
+            type: 'button',
+            className: 'mw-button',
+            onClick: beginEdit,
+          }, '编辑配置'),
+          h('button', {
+            key: 'archive',
+            type: 'button',
+            className: 'mw-button mw-button-ghost',
+            onClick: () => { void actions.updateTask(task.taskId, { status: 'ARCHIVED' }) },
+          }, '归档项目'),
+          h('button', {
+            key: 'back',
+            type: 'button',
+            className: 'mw-button mw-button-ghost',
+            onClick: () => actions.openMain(),
+          }, '回到主会话'),
+          h('button', {
+            key: 'refresh',
+            type: 'button',
+            className: 'mw-button mw-button-ghost',
+            onClick: () => actions.refresh(),
+          }, '刷新'),
+        ]
+
+      return h('div', { className: 'mw-page' }, [
+        h(PageHeader, {
+          key: 'header',
+          title: task.title,
+          subtitle: archived ? '已归档' : undefined,
+          actions: headerActions,
+        }),
+        saveError === null
+          ? null
+          : h('div', { key: 'save-error', className: 'mw-hint' },
+            `保存失败：${saveError}`),
+        snapshot.createError !== null && snapshot.createError.taskId === task.taskId
+          ? h('div', { key: 'create-error', className: 'mw-hint mw-create-error' },
+            snapshot.createError.message)
+          : null,
+        task.detailError
+          ? h('div', { key: 'detail-error', className: 'mw-hint mw-error' }, [
+            h('span', { key: 'text' }, '无法加载项目。你的登录仍然有效。'),
+            h('button', {
+              key: 'retry',
+              type: 'button',
+              className: 'mw-button',
+              onClick: () => actions.refresh(),
+            }, '重试'),
+          ])
+          : null,
+        h('section', { key: 'goal', className: 'mw-section' }, [
+          h('h2', { key: 'h' }, '目标'),
+          editing
+            ? h('textarea', {
+              key: 'edit',
+              className: 'mw-textarea',
+              rows: 3,
+              value: goal,
+              placeholder: '这个项目要达成什么？',
+              onChange: event => setGoal(event.target.value),
+            })
+            : task.goal
+              ? h('p', { key: 'p' }, task.goal)
+              : h('div', { key: 'empty', className: 'mw-hint' }, '还没有填写。'),
+        ]),
+        h('section', { key: 'acceptance', className: 'mw-section' }, [
+          h('h2', { key: 'h' }, '验收'),
+          editing
+            ? h('textarea', {
+              key: 'edit',
+              className: 'mw-textarea',
+              rows: 3,
+              value: acceptance,
+              placeholder: '做到什么程度算完成？',
+              onChange: event => setAcceptance(event.target.value),
+            })
+            : task.acceptance
+              ? h('p', { key: 'p' }, task.acceptance)
+              : h('div', { key: 'empty', className: 'mw-hint' }, '还没有填写。'),
+        ]),
+        h('section', { key: 'sessions', className: 'mw-section' }, [
+          h('h2', { key: 'h' }, '会话'),
+          task.detailError
+            ? h('div', { key: 'unavailable', className: 'mw-hint' }, '无法加载会话。')
+            : (task.sessions ?? []).length === 0
+            ? h('div', { key: 'empty', className: 'mw-hint' }, [
+              h('span', { key: 'text' }, '这个项目还没有会话。'),
+              snapshot.mainSessionId === null
+                ? h('span', { key: 'no-main' },
+                  '主会话还没有准备好，暂时不能新建会话。')
+                : null,
+              h('div', { key: 'actions', className: 'mw-create-actions' }, [
+                creatable
+                  ? h('button', {
+                    key: 'new',
+                    type: 'button',
+                    className: 'mw-button',
+                    disabled: busy,
+                    onClick: () => { void actions.createTaskSession(task.taskId) },
+                  }, creating ? '正在新建…' : '新建会话')
+                  : null,
+                h('button', {
+                  key: 'back',
+                  type: 'button',
+                  className: 'mw-button mw-button-ghost',
+                  onClick: () => actions.openMain(),
+                }, '回主会话'),
+              ]),
+            ])
+            : h('div', { key: 'list' }, orderedSessions(task.sessions ?? [], needsSessions, snapshot.order)
+              .map(session => {
+                const status = statuses.get(session.sessionId)
+                return h('button', {
+                  key: session.sessionId,
+                  type: 'button',
+                  className: 'mw-card mw-card-row',
+                  onClick: () => actions.openSession(session.sessionId),
+                }, [
+                  h('span', { key: 'title', className: 'mw-card-title' },
+                    sessionLabel(session, task, sessions)),
+                  h('span', { key: 'dot' }, statusDot({
+                    needs: needsSessions.has(session.sessionId),
+                    running: status?.running === true,
+                    done: status?.completionUnread === true
+                      && !seenDone.has(session.sessionId),
+                    focused: false,
+                  })),
+                  h('span', { key: 'open', className: 'mw-card-action' }, '打开'),
+                ])
+              })),
+        ]),
+        h('section', { key: 'results', className: 'mw-section' }, [
+          h('h2', { key: 'h' }, '结果'),
+          task.detailError
+            ? h('div', { key: 'unavailable', className: 'mw-hint' }, '无法加载结果。')
+            : (task.results ?? []).length === 0
+            ? h('div', { key: 'empty', className: 'mw-hint' }, '还没有结果。')
+            : h('div', { key: 'list' }, (task.results ?? []).map(result => {
+              const artifacts = Array.isArray(result.artifacts) ? result.artifacts : []
+              return h('div', { key: result.resultId, className: 'mw-card' }, [
+                h('div', { key: 'summary', className: 'mw-card-text' }, result.summary),
+                artifacts.length === 0
+                  ? null
+                  : h('div', { key: 'artifacts', className: 'mw-card-meta' },
+                    artifacts.join(' · ')),
+              ])
+            })),
+        ]),
+      ])
+    }
+
+    function AttentionPage(props) {
+      const { workbench, actions } = props
+      const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
+      const sessions = props.useSessions(state => state)
+      const taskTitle = taskId => snapshot.tasks.find(task => task.taskId === taskId)?.title
+      const sessionTitle = sessionId => {
+        if (!sessionId) return ''
+        if (sessionId === snapshot.mainSessionId) return '主会话'
+        for (const task of snapshot.tasks) {
+          const session = (task.sessions ?? [])
+            .find(candidate => candidate.sessionId === sessionId)
+          if (session !== undefined) return sessionLabel(session, task, sessions)
+        }
+        return sessions.byId?.[sessionId]?.displayTitle ?? '会话'
+      }
+
+      function primaryAction(item) {
+        switch (item.kind) {
+          case 'APPROVAL':
+            return { label: '去审批', run: () => actions.openMain() }
+          case 'REVIEW':
+            return { label: '去验收', run: () => open(item) }
+          case 'CLARIFICATION':
+            return { label: '去回答', run: () => open(item) }
+          case 'BLOCKED':
+            return { label: '查看原因', run: () => open(item) }
+          default:
+            return { label: '打开', run: () => open(item) }
+        }
+      }
+
+      function open(item) {
+        if (item.sessionId) actions.openSession(item.sessionId)
+        else if (item.taskId) actions.selectTask(item.taskId)
+      }
+
+      const header = h(PageHeader, {
+        key: 'header',
+        title: snapshot.loading || snapshot.error || snapshot.errors?.attention
+          ? '待处理' : `待处理 ${snapshot.attention.length}`,
+        subtitle: '只放需要你决定的事；处理完才消失。',
+        actions: [h('button', {
+          key: 'refresh',
+          type: 'button',
+          className: 'mw-button',
+          onClick: () => actions.refresh(),
+        }, '刷新')],
+      })
+
+      if (snapshot.loading) {
+        return h('div', { className: 'mw-page' }, [header,
+          h('div', { key: 'loading', className: 'mw-empty' }, '正在读取待处理…')])
+      }
+      if (snapshot.error || snapshot.errors?.attention) {
+        return h('div', { className: 'mw-page' }, [header,
+          h('div', { key: 'error', className: 'mw-empty mw-error' }, [
+            h('span', { key: 'text' }, '无法加载待处理。你的登录仍然有效。'),
+            h('button', {
+              key: 'retry',
+              type: 'button',
+              className: 'mw-button',
+              onClick: () => actions.refresh(),
+            }, '重试'),
+          ])])
+      }
+
+      return h('div', { className: 'mw-page' }, [
+        header,
+        snapshot.attention.length === 0
+          ? h('div', { key: 'empty', className: 'mw-empty' }, '没有待处理事项。')
+          : h('div', { key: 'list' }, snapshot.attention.map(item => {
+            const action = primaryAction(item)
+            return h('div', { key: item.attentionId, className: 'mw-attention' }, [
+              h('div', { key: 'title', className: 'mw-attention-title' }, item.title),
+              h('div', { key: 'context', className: 'mw-attention-context' },
+                [taskTitle(item.taskId), sessionTitle(item.sessionId)]
+                  .filter(Boolean).join(' · ')),
+              item.kind === 'BLOCKED'
+                ? h('div', { key: 'body', className: 'mw-attention-body' },
+                  typeof item.body === 'string' && item.body.trim()
+                    ? item.body
+                    : '子会话未能完成，请打开会话查看。')
+                : null,
+              h('div', { key: 'actions', className: 'mw-attention-actions' }, [
+                h('button', {
+                  key: 'primary',
+                  type: 'button',
+                  className: 'mw-button',
+                  onClick: action.run,
+                }, action.label),
+                item.kind === 'APPROVAL'
+                  ? null
+                  : h('button', {
+                    key: 'resolve',
+                    type: 'button',
+                    className: 'mw-button mw-button-ghost',
+                    onClick: () => actions.resolveAttention(item.attentionId),
+                  }, '标记已处理'),
+              ]),
+            ])
+          })),
+      ])
+    }
+
+    function AttentionPanelIcon({ size }) {
+      return h(IconChecklistOutlineRegular, { size })
+    }
+
+    /** 顶部只做品牌：登录页的大写 M + Moss 字标。 */
+    function MossBrandMark({ size }) {
+      return h('span', { className: 'mw-brand-mark', 'aria-hidden': 'true' },
+        h('svg', {
+          viewBox: '0 0 24 24',
+          width: size,
+          height: size,
+          fill: 'none',
+          'aria-hidden': 'true',
+        }, [
+          h('path', {
+            key: 'm',
+            d: 'M4 19V7.5L12 14l8-6.5V19',
+            stroke: 'currentColor',
+            'stroke-width': 1.9,
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+          }),
+          h('path', {
+            key: 'stem',
+            d: 'M4 19V5',
+            stroke: 'currentColor',
+            'stroke-width': 1.9,
+            'stroke-linecap': 'round',
+          }),
+          h('circle', { key: 'dot', cx: 20, cy: 5, r: 1.6, fill: 'currentColor' }),
+        ]))
+    }
+
+    function MossBrandName({ actions }) {
+      const ref = useRef(null)
+
+      // 顶部品牌只保留“点 logo 回主会话”的快捷方式；原生品牌按钮是
+      // “新建会话”快捷键，这里接管它，不再让它产生无归属会话。
+      useEffect(() => {
+        const element = ref.current
+        if (element === null) return undefined
+        const host = element.closest('button')
+          ?? element.closest('[class*="brandIdentity"]')?.parentElement
+          ?? null
+        if (host === null) return undefined
+        const isButton = host.tagName === 'BUTTON'
+        const label = '打开 Moss'
+        const previous = {
+          ariaLabel: host.getAttribute('aria-label'),
+          ariaKeyshortcuts: host.getAttribute('aria-keyshortcuts'),
+          title: host.getAttribute('title'),
+          role: host.getAttribute('role'),
+          tabindex: host.getAttribute('tabindex'),
+        }
+        const apply = () => {
+          if (host.getAttribute('aria-label') !== label) {
+            host.setAttribute('aria-label', label)
+          }
+          if (host.getAttribute('aria-keyshortcuts') !== null) {
+            host.removeAttribute('aria-keyshortcuts')
+          }
+          if (host.getAttribute('title') !== label) host.setAttribute('title', label)
+          if (!isButton) {
+            if (host.getAttribute('role') !== 'button') host.setAttribute('role', 'button')
+            if (host.getAttribute('tabindex') !== '0') host.setAttribute('tabindex', '0')
+          }
+        }
+        apply()
+        const observer = new MutationObserver(apply)
+        observer.observe(host, {
+          attributes: true,
+          attributeFilter: ['aria-label', 'aria-keyshortcuts', 'title', 'role', 'tabindex'],
+        })
+        const onClick = event => {
+          event.preventDefault()
+          event.stopPropagation()
+          actions.openMain()
+        }
+        const onKeyDown = event => {
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          event.stopPropagation()
+          actions.openMain()
+        }
+        host.addEventListener('click', onClick, true)
+        if (!isButton) host.addEventListener('keydown', onKeyDown, true)
+        return () => {
+          observer.disconnect()
+          host.removeEventListener('click', onClick, true)
+          if (!isButton) host.removeEventListener('keydown', onKeyDown, true)
+          for (const [name, value] of [
+            ['aria-label', previous.ariaLabel],
+            ['aria-keyshortcuts', previous.ariaKeyshortcuts],
+            ['title', previous.title],
+            ['role', previous.role],
+            ['tabindex', previous.tabindex],
+          ]) {
+            if (value === null) host.removeAttribute(name)
+            else host.setAttribute(name, value)
+          }
+        }
+      }, [actions])
+
+      return h('span', { ref, className: 'mw-brand-name' }, 'Moss')
+    }
+
+    /** 主会话入口：原生“新会话”同款按钮，右侧只留运行/新结果灯。 */
+    function MainSessionButton(props) {
+      const { workbench, actions, wide } = props
+      const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
+      const sessions = props.useSessions(state => state)
+      const statuses = props.useSessionStatus(state => state)
+      const panelInfo = props.usePanelInfo(info => info)
+      const mainSessionId = snapshot.mainSessionId
+      const hasMain = mainSessionId !== null && mainSessionId !== undefined
+      const status = hasMain ? statuses.get(mainSessionId) : undefined
+      const focused = panelInfo !== null && panelInfo !== undefined
+        && panelInfo.activePanelId === null
+        && (sessions.byId?.[mainSessionId]?.retainedBy?.mainView ?? 0) > 0
+      const seenDone = new Set(snapshot.seenDone)
+      const running = status?.running === true
+        || sessions.byId?.[mainSessionId]?.running === true
+
+      // DSH 对“主视图仍保留”的 Session 不暴露 completionUnread；主会话
+      // 常驻主视图，所以这里用 running 的 true→false 边沿自己记一次完成。
+      const [completed, setCompleted] = useState(false)
+      const wasRunning = useRef(false)
+      useEffect(() => {
+        if (!hasMain || focused || running) {
+          wasRunning.current = running
+          setCompleted(false)
+          return
+        }
+        if (wasRunning.current) {
+          wasRunning.current = false
+          setCompleted(true)
+        }
+      }, [hasMain, focused, running])
+
+      if (!wide) return null
+      const done = completed
+        || (status?.completionUnread === true && !seenDone.has(mainSessionId))
+      const light = !hasMain || focused
+        ? null
+        : running ? 'running' : done ? 'done' : null
+      return h('button', {
+        type: 'button',
+        className: 'mw-main-session',
+        onClick: () => actions.openMain(),
+        disabled: !hasMain,
+        'aria-label': '打开主会话',
+        title: '打开主会话',
+      }, [
+        h('span', { key: 'label', className: 'mw-main-session-label' }, '主会话'),
+        light === null
+          ? null
+          : h('span', {
+            key: 'light',
+            className: `mw-main-session-light is-${light}`,
+          }),
+      ])
+    }
+
+    async function apply(ctx) {
+      // $mount 自己把卸载挂在调用方 fiber 上；这里无需重复登记。
+      await ctx.remote.$mount({
+        package: PACKAGE,
+        descriptors: DESCRIPTORS,
+      })
+
+      // `$mount` 之后该命名空间才存在；用 reflect.get 读取，避免在静态
+      // inject 里等待一个由本插件事后才创建的依赖。
+      const remote = ctx.reflect.get('remote.mossWorkbench', false)
+      if (remote === undefined) {
+        throw new Error('moss-workbench: remote.mossWorkbench is unavailable after mount')
+      }
+      const store = createStore()
+      let refreshing = false
+      let expandedInitialized = false
+
+      async function refresh() {
+        if (refreshing) return
+        refreshing = true
+        try {
+          const value = resultValue(await remote.getWorkbench())
+          const tasks = Array.isArray(value.tasks) ? value.tasks : []
+          const inbox = Array.isArray(value.inbox) ? value.inbox : []
+          const attention = Array.isArray(value.attention) ? value.attention : []
+          const current = store.getSnapshot()
+          const kept = current.expanded.filter(id => tasks.some(task => task.taskId === id))
+          // 首次加载优先展开当前选中的项目；没有选中时才回退到第一项。
+          const selected = current.selectedTaskId !== null
+            && tasks.some(task => task.taskId === current.selectedTaskId)
+            ? current.selectedTaskId : null
+          const fallback = selected !== null
+            ? [selected]
+            : tasks.length > 0 ? [tasks[0].taskId] : []
+          const expanded = !expandedInitialized && kept.length === 0 ? fallback : kept
+          // 首次加载失败时不要锁定初始化状态；恢复后仍应展开当前项目。
+          if (!value.errors?.tasks && !value.errors?.main) {
+            expandedInitialized = true
+          }
+          store.update({
+            loading: false,
+            error: null,
+            errors: value.errors ?? {},
+            mainSessionId: value.mainSessionId ?? null,
+            tasks,
+            inbox,
+            attention,
+            expanded,
+          })
+        } catch (error) {
+          store.update({
+            loading: false,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        } finally {
+          refreshing = false
+        }
+      }
+
+      const seenDone = new Set()
+      let createErrorTimer = null
+
+      function createErrorMessage(error) {
+        const code = error instanceof Error ? error.message : String(error)
+        switch (code) {
+          case 'E_TASK_ARCHIVED':
+            return '这个项目已经归档，不能再新建会话。'
+          case 'E_TASK_DONE':
+            return '这个项目已经完成，不能再新建会话。'
+          case 'E_TASK_WAITING':
+            return '这个项目在等待中，暂时不能新建会话。'
+          case 'E_TASK_NOT_ACTIVE':
+            return '这个项目当前不能新建会话。'
+          case 'E_NO_MAIN_SESSION':
+            return '主会话还没有准备好，请先打开主会话。'
+          case 'E_SESSION_BECAME_MAIN':
+            return '当前没有可用的主会话，刚创建的会话已成为主会话，请刷新后从主会话进入。'
+          case 'E_SESSION_IS_MAIN':
+            return '这条会话是主会话，不能挂到项目下。'
+          case 'E_SESSION_LINKED_OTHER':
+            return '这条会话已经归属其他项目，请刷新后重试。'
+          case 'E_SESSION_DISCARDED':
+            return '这次创建已取消，请重试。'
+          case 'E_TASK_NOT_FOUND':
+            return '项目不存在或你没有权限，请刷新后重试。'
+          case 'E_ACCESS_DENIED':
+            return '没有权限在这个项目里新建会话。'
+          case 'E_UNAVAILABLE':
+            return '服务暂时不可用，请稍后重试。'
+          case 'E_WORKSPACE_UNAVAILABLE':
+          case 'E_TASK_CWD':
+            return '项目目录还没有准备好，请刷新后重试。'
+          default:
+            return '新建会话失败，请重试。'
+        }
+      }
+
+      function showCreateError(taskId, error) {
+        if (createErrorTimer !== null) clearTimeout(createErrorTimer)
+        store.update({
+          creatingTaskId: null,
+          createError: { taskId, message: createErrorMessage(error) },
+        })
+        createErrorTimer = setTimeout(() => {
+          const current = store.getSnapshot()
+          if (current.createError !== null && current.createError.taskId === taskId) {
+            store.update({ createError: null })
+          }
+          createErrorTimer = null
+        }, 2600)
+        if (typeof createErrorTimer === 'object' && createErrorTimer !== null
+            && typeof createErrorTimer.unref === 'function') {
+          createErrorTimer.unref()
+        }
+      }
+
+      const actions = {
+        refresh,
+        openMain() {
+          const state = store.getSnapshot()
+          if (state.mainSessionId === null) return
+          seenDone.add(state.mainSessionId)
+          store.update({ seenDone: [...seenDone] })
+          ctx.layout.selectPanel(null)
+          ctx.uiWorkspace.openSession(state.mainSessionId)
+        },
+        openSession(sessionId) {
+          const state = store.getSnapshot()
+          const parent = state.tasks.find(task =>
+            (task.sessions ?? []).some(session => session.sessionId === sessionId))
+          if (parent !== undefined && !state.expanded.includes(parent.taskId)) {
+            store.update({ expanded: [...state.expanded, parent.taskId] })
+          }
+          seenDone.add(sessionId)
+          store.update({ seenDone: [...seenDone] })
+          ctx.layout.selectPanel(null)
+          ctx.uiWorkspace.openSession(sessionId)
+          if (typeof document !== 'undefined') {
+            setTimeout(() => {
+              document.querySelector(`[data-session-id="${sessionId}"]`)
+                ?.scrollIntoView({ block: 'nearest' })
+            }, 80)
+          }
+        },
+        clearSeen(ids) {
+          let changed = false
+          for (const id of ids) {
+            if (seenDone.delete(id)) changed = true
+          }
+          if (changed) store.update({ seenDone: [...seenDone] })
+        },
+        selectTask(taskId) {
+          const state = store.getSnapshot()
+          const expanded = new Set(state.expanded)
+          if (state.selectedTaskId === taskId && expanded.has(taskId)) {
+            expanded.delete(taskId)
+          } else {
+            expanded.add(taskId)
+          }
+          store.update({ selectedTaskId: taskId, expanded: [...expanded] })
+          ctx.layout.selectPanel(TASK_PANEL)
+        },
+        expandTask(taskId) {
+          const state = store.getSnapshot()
+          if (state.expanded.includes(taskId)) return
+          store.update({ expanded: [...state.expanded, taskId] })
+        },
+        rememberSessions(sessionIds) {
+          const state = store.getSnapshot()
+          const order = { ...state.order }
+          let next = Object.keys(order).length
+          let changed = false
+          for (const sessionId of sessionIds) {
+            if (!(sessionId in order)) {
+              order[sessionId] = next++
+              changed = true
+            }
+          }
+          if (changed) store.update({ order })
+        },
+        openAttention() {
+          ctx.layout.selectPanel(ATTENTION_PANEL)
+        },
+        async createTask(input) {
+          const created = resultValue(await remote.createTask(input))
+          await refresh()
+          return created
+        },
+        async updateTask(taskId, patch) {
+          resultValue(await remote.updateTask({ taskId, ...patch }))
+          await refresh()
+        },
+        /**
+         * 项目行 `+`：让 DSH 建一条空白会话，再登记成该项目的 Worker。
+         * 不弹表单、不预填内容；失败时不留下半成品会话。
+         */
+        async createTaskSession(taskId) {
+          const state = store.getSnapshot()
+          if (state.creatingTaskId !== null) return null
+          const taskRow = state.tasks.find(task => task.taskId === taskId)
+          if (taskRow === undefined) return null
+          // 没有 MAIN 时不能建：session/created 会把这条例会话升格成 MAIN。
+          if (state.mainSessionId === null) {
+            showCreateError(taskId, new Error('E_NO_MAIN_SESSION'))
+            return null
+          }
+          if (!isCreatableStatus(taskRow.status)) {
+            showCreateError(taskId, new Error(statusErrorCode(taskRow.status)))
+            return null
+          }
+          const expanded = state.expanded.includes(taskId)
+            ? state.expanded
+            : [...state.expanded, taskId]
+          store.update({ creatingTaskId: taskId, createError: null, expanded })
+          let sessionId = null
+          let failure = null
+          try {
+            const task = resultValue(await remote.getTask({ taskId }))
+            if (!isCreatableStatus(task.status)) {
+              throw new Error(statusErrorCode(task.status))
+            }
+            if (typeof task.cwd !== 'string' || task.cwd === '') {
+              throw new Error('E_WORKSPACE_UNAVAILABLE')
+            }
+            // 有 DSH workspace 时按 workspaceId 创建，打开后才是普通会话页面；
+            // 没有时才退回 cwd。
+            const options = task.workspaceId !== undefined && task.workspaceId !== null
+              ? { workspaceId: task.workspaceId }
+              : { cwd: task.cwd }
+            const created = await ctx.sessions.create(options)
+            sessionId = typeof created === 'string' ? created : created?.sessionId
+            if (typeof sessionId !== 'string' || sessionId === '') {
+              throw new Error('E_CREATE_FAILED')
+            }
+            resultValue(await remote.linkTaskSession({
+              taskId,
+              sessionId,
+              cwd: task.cwd,
+            }))
+          } catch (error) {
+            failure = error
+          }
+          if (failure !== null && sessionId !== null) {
+            // link 的响应可能在服务端已提交后丢失；先问 discard：
+            // 已归属本 Task 说明 link 实际成功；MAIN 或未知错误不归档。
+            let discarded = false
+            try {
+              resultValue(await remote.discardTaskSession({ sessionId }))
+              discarded = true
+            } catch (discardError) {
+              const code = discardError instanceof Error
+                ? discardError.message : String(discardError)
+              if (code === 'E_SESSION_LINKED') {
+                // 只在本 Task 真的包含这条会话时才认作成功。
+                try {
+                  const check = resultValue(await remote.getTask({ taskId }))
+                  const linked = (check.sessions ?? [])
+                    .some(session => session.sessionId === sessionId)
+                  if (linked) {
+                    failure = null
+                  } else {
+                    failure = new Error('E_SESSION_LINKED_OTHER')
+                  }
+                } catch {
+                  failure = new Error('E_SESSION_LINKED_OTHER')
+                }
+              }
+              // MAIN / 已放弃 / 网络错误：状态未知，不归档，避免删掉可能仍有效的会话。
+            }
+            if (discarded) {
+              try {
+                await Promise.resolve(ctx.uiWorkspace.archiveSession(sessionId))
+              } catch { /* 归档失败不阻塞错误提示 */ }
+            }
+          }
+          if (failure !== null) {
+            showCreateError(taskId, failure)
+            return null
+          }
+          const current = store.getSnapshot()
+          const expandedNow = current.expanded.includes(taskId)
+            ? current.expanded
+            : [...current.expanded, taskId]
+          seenDone.add(sessionId)
+          store.update({
+            creatingTaskId: null,
+            createError: null,
+            expanded: expandedNow,
+            seenDone: [...seenDone],
+          })
+          await refresh()
+          actions.openSession(sessionId)
+          return sessionId
+        },
+        async resolveAttention(attentionId) {
+          resultValue(await remote.resolveAttention({ attentionId, state: 'RESOLVED' }))
+          await refresh()
+        },
+      }
+
+      const injected = {
+        workbench: store,
+        actions,
+        searchSessions: (query, signal) => ctx.sessions.search(query, signal),
+      }
+      ctx.effect(() => {
+        void refresh()
+        const timer = setInterval(() => { void refresh() }, 2500)
+        return () => clearInterval(timer)
+      }, 'moss-workbench: refresh')
+
+      // 原生 session.new 快捷键仍会创建无归属会话；品牌接管后把它改成打开 Moss。
+      // 读取 catalog 里的实际 binding，用户改键后依然匹配。
+      ctx.effect(() => {
+        if (typeof window === 'undefined'
+            || typeof window.addEventListener !== 'function') return undefined
+        function onKeyDown(event) {
+          if (event.defaultPrevented || event.repeat) return
+          const shortcuts = ctx.shortcuts
+          if (shortcuts === undefined) return
+          const row = shortcuts.catalog.getSnapshot()
+            .find(item => item.id === 'session.new')
+          const binding = row?.binding
+          if (binding === null || binding === undefined) return
+          if (binding.code !== event.code) return
+          const modifiers = new Set(binding.modifiers)
+          if (event.ctrlKey !== modifiers.has('control')
+              || event.altKey !== modifiers.has('alt')
+              || event.shiftKey !== modifiers.has('shift')
+              || event.metaKey !== modifiers.has('meta')) return
+          // 没有主会话时也不能让原生快捷键新开一个无归属会话。
+          event.preventDefault()
+          event.stopPropagation()
+          if (store.getSnapshot().mainSessionId === null) return
+          actions.openMain()
+        }
+        window.addEventListener('keydown', onKeyDown, true)
+        return () => window.removeEventListener('keydown', onKeyDown, true)
+      }, 'moss-workbench: brand owns new-session shortcut')
+
+      ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
+        name: 'sidebar.workspaces',
+        priority: -1,
+        inject: () => injected,
+      }, WorkbenchSidebar))
+
+      // 方案 B：顶部品牌行即主会话入口。用更低的优先级遮蔽官方品牌，
+      // 名字槽同时负责状态点和“点击 = 打开 Moss”。
+      ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({
+        name: 'sidebar.brand.mark',
+        priority: -1,
+      }, MossBrandMark))
+
+      ctx.slots.inject('sidebar.brand.name', () => ctx.slots.register({
+        name: 'sidebar.brand.name',
+        priority: -1,
+        inject: () => injected,
+      }, MossBrandName))
+
+      // 原生“新会话”行改为主会话入口；任务会话从任务行创建。
+      ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
+        name: 'sidebar.session.action',
+        id: 'moss-main-session',
+        inject: () => injected,
+      }, MainSessionButton))
+
+      ctx.slots.inject('main', () => ctx.slots.register({
+        name: 'main',
+        key: TASK_PANEL,
+        inject: () => injected,
+      }, TaskDetailPage))
+
+      ctx.slots.inject('main', () => ctx.slots.register({
+        name: 'main',
+        key: ATTENTION_PANEL,
+        inject: () => injected,
+      }, AttentionPage))
+
+      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+        name: 'sidebar.panellist',
+        id: ATTENTION_PANEL,
+        order: 20,
+        label: () => '待处理',
+        inject: () => injected,
+      }, AttentionPanelIcon))
+
+      ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
+        name: 'sidebar.panellist.trailing',
+        id: ATTENTION_PANEL,
+        inject: () => injected,
+      }, AttentionTrailing))
+
+      // 会话归属由创建入口决定，这里不再提供任务切换；原生工作区标签
+      // 只保留静态的任务名，下拉菜单整体留空。
+      ctx.slots.inject('conversation.hero.workspace', () => ctx.slots.register({
+        name: 'conversation.hero.workspace',
+        priority: -1,
+        inject: () => ({}),
+      }, () => null))
+    }
+
+    function AttentionTrailing({ workbench }) {
+      const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
+      if (snapshot.attention.length === 0) return null
+      return h('span', { className: 'mw-trailing-count' }, String(snapshot.attention.length))
+    }
+
+    exports.apply = apply
+    exports.inject = ['slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts']
+    return module.exports
+  },
+  meta: () => ({
+    stylesheets: {
+      'moss-workbench.css': {
+        text: () => `
+.mw-sidebar{display:flex;flex-direction:column;gap:1px;padding:4px 8px 12px;min-width:0}
+.mw-row{display:flex;align-items:center;gap:6px;width:100%;min-width:0;height:32px;padding:0 8px;border:0;border-radius:var(--dsw-radius-md);background:transparent;background-clip:padding-box;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;font:inherit;font-size:14px;line-height:20px}
+.mw-row:hover{background-color:var(--dsw-alias-interactive-bg-hover)}
+.mw-row.selected{background-color:var(--dsw-alias-interactive-bg-hover)}
+.mw-row:disabled{cursor:default;color:var(--dsw-alias-label-tertiary)}
+.mw-row:disabled:hover{background-color:transparent}
+.mw-row:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.mw-brand-name{display:inline-flex;align-items:center;min-width:0}
+.mw-brand-mark{display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-primary)}
+[data-slot='sidebar.session.action']:has(.mw-main-session),
+[data-slot-children='sidebar.session.action']:has(.mw-main-session){flex:1 1 auto;min-width:0;display:flex}
+.mw-main-session{position:relative;flex:1 1 auto;width:100%;min-width:0;display:flex;align-items:center;justify-content:center;height:38px;padding:8px 12px;box-sizing:border-box;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-button-elevated-fill);color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.mw-main-session:hover{background:var(--dsw-alias-button-floating-hover)}
+.mw-main-session:disabled{cursor:default;opacity:.55}
+.mw-main-session:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));outline-offset:-2px}
+.mw-main-session-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-main-session-light{position:absolute;top:6px;right:8px;width:8px;height:8px;border-radius:50%;pointer-events:none}
+.mw-main-session-light.is-running{background:var(--dsw-alias-state-business-primary);animation:mw-main-light-breathe 2s ease-in-out infinite}
+.mw-main-session-light.is-done{background:var(--dsw-alias-state-success-primary);box-shadow:0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-success-primary) 22%, transparent)}
+@keyframes mw-main-light-breathe{0%,100%{box-shadow:0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);opacity:.7}50%{box-shadow:0 0 0 5px color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, transparent);opacity:1}}
+@media (prefers-reduced-motion: reduce){.mw-main-session-light.is-running{animation:none}}
+.mw-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:20px;flex:none;color:var(--dsw-alias-label-tertiary)}
+.mw-task-row .mw-icon-active{color:var(--dsw-alias-state-business-primary)}
+.mw-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-dot{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
+.mw-status-dot{width:6px;height:6px;border-radius:50%;flex:none}
+.mw-status-dot.is-warning{background:var(--dsw-alias-state-warning-primary)}
+.mw-status-dot.is-done{background:var(--dsw-alias-state-success-primary)}
+.mw-status-dot.is-ongoing{background:var(--dsw-alias-state-business-primary);animation:mw-main-light-breathe 2s ease-in-out infinite}
+.mw-error{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.mw-actions{display:flex;align-items:center;gap:1px;flex:none;opacity:0;visibility:hidden}
+.mw-task-row{display:flex;align-items:center;gap:2px;min-width:0;border-radius:var(--dsw-radius-md);padding-right:4px}
+.mw-task-row:hover,.mw-task-row.selected{background-color:var(--dsw-alias-interactive-bg-hover)}
+.mw-task-row:hover .mw-actions,.mw-task-row:focus-within .mw-actions,.mw-task-row.menu-open .mw-actions{opacity:1;visibility:visible}
+.mw-task-main{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;padding:0 8px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:20px;text-align:left;cursor:pointer}
+.mw-task-main:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.mw-icon-button{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.mw-icon-button:hover{background-color:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.mw-icon-button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.mw-icon-button:disabled{opacity:.55;cursor:default}
+.mw-icon-button:disabled:hover{background-color:transparent;color:var(--dsw-alias-label-secondary)}
+.mw-spinner{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:mw-spin .8s linear infinite}
+.mw-create-error{color:var(--dsw-alias-state-error-primary)}
+.mw-create-actions{display:flex;gap:8px;margin-top:4px}
+@media (prefers-reduced-motion: reduce){.mw-spinner{animation-duration:2.4s}}
+@keyframes mw-spin{to{transform:rotate(360deg)}}
+.mw-session-row{padding-left:30px;color:var(--dsw-alias-label-secondary)}
+.mw-session-row .mw-title{font-size:14px}
+.mw-session-empty{margin:0 0 2px 30px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.mw-flat-session{padding-left:8px}
+.mw-flat-task{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.mw-group-head{display:flex;align-items:center;gap:4px;min-height:28px;padding:8px 8px 2px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;font-weight:500}
+.mw-section-label{flex:none;max-width:45%;overflow:hidden;white-space:nowrap;transition:max-width .18s var(--ds-ease-in-out),opacity .12s var(--ds-ease-in-out),margin-right .18s var(--ds-ease-in-out)}
+.mw-section-label-hidden{max-width:0;opacity:0;visibility:hidden;margin-right:-4px}
+.mw-search-box{display:flex;align-items:center;gap:2px;flex:0 1 auto;min-width:28px;height:28px;margin-left:auto;border:1px solid transparent;border-radius:var(--dsw-radius-sm);cursor:text}
+.mw-search-box:not(.expanded):hover{background-color:var(--dsw-alias-interactive-bg-hover)}
+.mw-search-box.expanded{flex:1;min-width:0;margin-left:0;padding:0 4px;background-color:var(--dsw-alias-bg-base);border-color:var(--dsw-alias-border-l2)}
+.mw-group-head .mw-icon-button{width:26px;height:26px}
+.mw-search-button{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;padding:0;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.mw-search-button:hover{color:var(--dsw-alias-label-primary)}
+.mw-search-button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.mw-search-input{flex:1;min-width:0;height:26px;padding:0 2px;border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:26px;outline:none}
+.mw-search-input::placeholder{color:var(--dsw-alias-label-tertiary)}
+.mw-search-clear{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:none;padding:0;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.mw-search-clear:hover{color:var(--dsw-alias-label-primary);background-color:var(--dsw-alias-interactive-bg-hover)}
+.mw-group-actions{display:flex;align-items:center;gap:2px;margin-left:auto}
+.mw-search-hit{height:auto;flex-direction:column;align-items:flex-start;gap:2px;padding:6px 8px}
+.mw-search-hit-title{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px;color:var(--dsw-alias-label-primary)}
+.mw-search-hit-sub{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.mw-hint{padding:6px 10px 10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.mw-create{display:flex;gap:4px;padding:0 4px 6px 8px}
+.mw-create-input{flex:1;min-width:0;height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
+.mw-create-input:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-1px}
+.mw-create-submit{height:28px;padding:0 10px;border:0;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-foreground);font:inherit;font-size:13px;cursor:pointer}
+.mw-page{height:100%;overflow:auto;padding:32px 40px;box-sizing:border-box;color:var(--dsw-alias-label-primary)}
+.mw-page-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:24px}
+.mw-page-header h1{margin:0;font-size:24px;line-height:32px;font-weight:600}
+.mw-page-subtitle{margin-top:4px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
+.mw-page-actions{display:flex;gap:8px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.mw-button{height:30px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer}
+.mw-button:hover{background-color:var(--dsw-alias-interactive-bg-hover)}
+.mw-button-ghost{border-color:transparent;background:transparent;color:var(--dsw-alias-label-secondary)}
+.mw-button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.mw-section{margin:24px 0}
+.mw-section h2{margin:0 0 8px;font-size:12px;line-height:18px;font-weight:500;color:var(--dsw-alias-label-tertiary)}
+.mw-section p{margin:0;font-size:14px;line-height:22px;white-space:pre-wrap}
+.mw-textarea{display:block;width:100%;min-height:64px;box-sizing:border-box;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:22px;resize:vertical}
+.mw-textarea:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-1px}
+.mw-task-dialog{width:min(760px,calc(100vw - 48px));max-height:calc(100vh - 48px)}
+.mw-dialog-body{display:flex;flex-direction:column;gap:20px;min-width:0}
+.mw-field{display:flex;flex-direction:column;gap:8px;min-width:0}
+.mw-field-label{font-size:13px;line-height:18px;font-weight:500;color:var(--dsw-alias-label-secondary)}
+.mw-field-input,.mw-field-textarea{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:22px}
+.mw-field-input{height:40px}
+.mw-field-textarea{min-height:140px;resize:vertical}
+.mw-field-input:focus,.mw-field-textarea:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-1px}
+.mw-field-hint{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.mw-folder{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px}
+.mw-folder-icon{display:inline-flex;color:var(--dsw-alias-label-tertiary)}
+.mw-dialog-error{padding:8px 10px;border:1px solid var(--dsw-alias-state-error-primary);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-state-error-primary);font-size:13px;line-height:20px}
+.mw-card{padding:12px 14px;margin-bottom:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-card-fill);font-size:14px;line-height:22px}
+.mw-card-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;cursor:pointer;text-align:left;color:var(--dsw-alias-label-primary);font:inherit}
+.mw-card-row:hover{background-color:var(--dsw-alias-card-fill-hover)}
+.mw-card-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-card-action{flex:none;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
+.mw-card-text{white-space:pre-wrap}
+.mw-card-meta{margin-top:4px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;word-break:break-all}
+.mw-empty{padding:32px 0;color:var(--dsw-alias-label-tertiary);font-size:14px}
+.mw-attention{padding:14px 16px;margin-bottom:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-card-fill)}
+.mw-attention-title{font-size:14px;line-height:22px;font-weight:500}
+.mw-attention-context{margin-top:4px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap}
+.mw-attention-body{margin-top:6px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word}
+.mw-attention-actions{display:flex;gap:8px;margin-top:12px}
+.mw-trailing-count{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
+/* 会话归属由创建入口决定：把原生工作区触发按钮收成静态标签。 */
+button[aria-label="选择工作区"]{pointer-events:none;cursor:default}
+button[aria-label="选择工作区"]>svg:last-child{display:none}
+`,
+      },
+    },
+  }),
+})

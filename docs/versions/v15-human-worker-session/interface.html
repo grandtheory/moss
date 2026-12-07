@@ -1,0 +1,364 @@
+<title>v15 新建项目会话</title>
+<style>
+  :root {
+    --ink: #1c1d1a;
+    --muted: #6b6f66;
+    --line: #e3e4dd;
+    --paper: #f6f6f1;
+    --card: #ffffff;
+    --side: #ecece6;
+    --accent: #2f6f5e;
+    --accent-soft: #e3f0eb;
+    --warn: #9a4a2f;
+    --shadow: 0 18px 50px rgba(28, 29, 26, 0.08);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink: #eceee7;
+      --muted: #a2a69b;
+      --line: #34372f;
+      --paper: #171814;
+      --card: #1f211c;
+      --side: #24261f;
+      --accent: #7fc2aa;
+      --accent-soft: #24362f;
+      --warn: #e2a58b;
+      --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ink: #eceee7;
+    --muted: #a2a69b;
+    --line: #34372f;
+    --paper: #171814;
+    --card: #1f211c;
+    --side: #24261f;
+    --accent: #7fc2aa;
+    --accent-soft: #24362f;
+    --warn: #e2a58b;
+    --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    line-height: 1.6;
+    padding-inline: max(18px, env(safe-area-inset-left, 0px)) max(18px, env(safe-area-inset-right, 0px));
+  }
+  .page { max-width: 1180px; margin: 0 auto; padding-block: 44px 72px; }
+  .eyebrow {
+    font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--accent); font-weight: 650; margin: 0 0 10px;
+  }
+  h1 { font-size: clamp(28px, 4vw, 42px); line-height: 1.15; margin: 0 0 14px; text-wrap: balance; letter-spacing: -0.02em; }
+  .lede { max-width: 62ch; color: var(--muted); font-size: 16px; margin: 0 0 26px; }
+  .rules {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+    margin: 0 0 38px;
+  }
+  .rule {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 16px; box-shadow: var(--shadow);
+  }
+  .rule strong { display: block; font-size: 14px; margin-bottom: 4px; }
+  .rule span { color: var(--muted); font-size: 13px; }
+
+  .scenes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+  .scene { min-width: 0; }
+  .scene h2 { font-size: 15px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .scene p { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+
+  .app {
+    display: grid; grid-template-columns: 214px minmax(0, 1fr);
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    overflow: hidden; box-shadow: var(--shadow); min-height: 280px;
+  }
+  .side { background: var(--side); border-right: 1px solid var(--line); padding: 14px 10px; font-size: 12.5px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; padding: 2px 8px 14px; }
+  .brand i { display: block; width: 18px; height: 18px; border-radius: 6px; background: var(--accent); }
+  .row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; color: var(--ink); }
+  .row .dot { width: 6px; height: 6px; border-radius: 50%; background: transparent; margin-left: auto; }
+  .row .dot.blue { background: #4d8dd8; }
+  .row .dot.green { background: #4d9c68; }
+  .row .dot.orange { background: #d28a3c; }
+  .row.main { font-weight: 600; }
+  .row.muted { color: var(--muted); }
+  .row.selected { background: var(--accent-soft); }
+  .section { margin-top: 14px; }
+  .section-label { font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); padding: 0 8px 4px; }
+  .project {
+    display: flex; align-items: center; gap: 7px; padding: 7px 8px; border-radius: 8px; font-weight: 600;
+    position: relative;
+  }
+  .project .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .project .actions { margin-left: auto; display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
+  .project.hover .actions, .project:hover .actions { opacity: 1; }
+  .icon {
+    width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 5px;
+    color: var(--muted); background: transparent; flex: none;
+  }
+  .icon.plus { color: var(--accent); font-weight: 700; font-size: 15px; }
+  .icon.spin { color: var(--accent); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .child { padding-left: 24px; }
+  .tooltip {
+    position: absolute; right: 2px; top: -26px; z-index: 2;
+    background: var(--ink); color: var(--paper); font-size: 11px; font-weight: 500;
+    padding: 3px 7px; border-radius: 5px; white-space: nowrap;
+  }
+  .tooltip::after {
+    content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%);
+    border: 4px solid transparent; border-top-color: var(--ink);
+  }
+
+  .main { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .chat-head { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); font-weight: 650; font-size: 13.5px; }
+  .chat-head .badge { font-weight: 500; font-size: 11px; color: var(--muted); margin-left: auto; }
+  .empty-chat { flex: 1; display: grid; place-items: center; color: var(--muted); font-size: 12.5px; }
+  .composer { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--muted); font-size: 12.5px; background: var(--paper); }
+  .bubble { align-self: flex-end; max-width: 85%; background: var(--accent-soft); color: var(--ink); border-radius: 10px 10px 3px 10px; padding: 8px 11px; font-size: 12.5px; }
+  .reply { max-width: 90%; color: var(--muted); font-size: 12.5px; }
+
+  .detail { padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .detail h3 { margin: 0; font-size: 16px; }
+  .detail .sub { color: var(--muted); font-size: 12.5px; }
+  .empty-state { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; }
+  .empty-state p { margin: 0; font-size: 12.5px; color: var(--muted); }
+  .btns { display: flex; gap: 8px; }
+  .btn { font-size: 12px; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+  .err { color: var(--warn); font-size: 11.5px; padding: 0 8px; }
+  .caption { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .caption code { font-size: 11.5px; background: var(--side); padding: 1px 4px; border-radius: 4px; }
+
+  .notes { margin-top: 38px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; box-shadow: var(--shadow); }
+  .notes h2 { font-size: 15px; margin: 0 0 10px; }
+  .notes ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
+  .notes li { margin: 5px 0; }
+  .notes strong { color: var(--ink); font-weight: 650; }
+
+  @media (max-width: 860px) {
+    .rules { grid-template-columns: 1fr; }
+    .scenes { grid-template-columns: 1fr; }
+    .app { grid-template-columns: 178px minmax(0, 1fr); }
+  }
+</style>
+
+<div class="page">
+  <p class="eyebrow">Moss v15 · 界面草案</p>
+  <h1>项目里直接新建会话</h1>
+  <p class="lede">项目行 <code>+</code> 不再跳主会话。点一下就得到一条属于该项目的空白 Worker 会话，标题先叫「新会话」，DSH 在第一条消息后自动命名。没有表单，没有名称输入。</p>
+
+  <div class="rules">
+    <div class="rule"><strong>一个动作</strong><span>点 <code>+</code> 直接创建，不弹窗、不填名称。</span></div>
+    <div class="rule"><strong>默认标题</strong><span>先显示「新会话」，有内容后由 DSH 自动命名。</span></div>
+    <div class="rule"><strong>项目归属</strong><span>新会话立即出现在项目树下，并自动打开。</span></div>
+  </div>
+
+  <div class="scenes">
+    <section class="scene">
+      <h2>1 · 悬停项目行</h2>
+      <p>提示从「让主会话新建会话」改成「新建会话」；图标不变。</p>
+      <div class="app">
+        <aside class="side">
+          <div class="brand"><i></i>Moss</div>
+          <div class="row main"><span>主会话</span><span class="dot blue"></span></div>
+          <div class="row muted"><span>待处理</span><span>3</span></div>
+          <div class="section">
+            <div class="section-label">项目</div>
+            <div class="project hover">
+              <span>Q4 竞品分析</span>
+              <span class="actions">
+                <span class="icon plus">+</span>
+                <span class="icon">▢</span>
+                <span class="icon">…</span>
+              </span>
+              <span class="tooltip">新建会话</span>
+            </div>
+            <div class="row child"><span>A1 定价收集</span><span class="dot orange"></span></div>
+            <div class="row child"><span>A2 功能对比</span><span class="dot green"></span></div>
+            <div class="project"><span>10 月报销</span></div>
+            <div class="project"><span>招聘 JD</span></div>
+          </div>
+        </aside>
+        <div class="main">
+          <div class="chat-head">Q4 竞品分析 <span class="badge">项目详情</span></div>
+          <div class="detail">
+            <h3>目标</h3>
+            <div class="sub">整理 Q4 竞品定价与功能差异，产出对比表。</div>
+            <h3>验收</h3>
+            <div class="sub">覆盖 3 家竞品；每个结论带来源。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="scene">
+      <h2>2 · 点击之后（创建中）</h2>
+      <p><code>+</code> 立即禁用并转圈；重复点击被忽略，不出现对话框。</p>
+      <div class="app">
+        <aside class="side">
+          <div class="brand"><i></i>Moss</div>
+          <div class="row main"><span>主会话</span><span class="dot blue"></span></div>
+          <div class="row muted"><span>待处理</span><span>3</span></div>
+          <div class="section">
+            <div class="section-label">项目</div>
+            <div class="project hover">
+              <span>Q4 竞品分析</span>
+              <span class="actions">
+                <span class="icon spin">◌</span>
+                <span class="icon">▢</span>
+                <span class="icon">…</span>
+              </span>
+            </div>
+            <div class="row child"><span>A1 定价收集</span><span class="dot orange"></span></div>
+            <div class="row child"><span>A2 功能对比</span><span class="dot green"></span></div>
+            <div class="project"><span>10 月报销</span></div>
+          </div>
+        </aside>
+        <div class="main">
+          <div class="chat-head">Q4 竞品分析 <span class="badge">项目详情</span></div>
+          <div class="detail">
+            <h3>目标</h3>
+            <div class="sub">整理 Q4 竞品定价与功能差异，产出对比表。</div>
+            <h3>验收</h3>
+            <div class="sub">覆盖 3 家竞品；每个结论带来源。</div>
+            <div class="err">正在创建会话…</div>
+          </div>
+        </div>
+      </div>
+      <div class="caption">失败时这里显示「新建会话失败，请重试」，<code>+</code> 恢复可用，不留下半成品会话行。</div>
+    </section>
+
+    <section class="scene">
+      <h2>3 · 创建成功</h2>
+      <p>项目树出现「新会话」并选中，主区打开空白 DSH 会话；不自动发消息。</p>
+      <div class="app">
+        <aside class="side">
+          <div class="brand"><i></i>Moss</div>
+          <div class="row main"><span>主会话</span><span class="dot blue"></span></div>
+          <div class="row muted"><span>待处理</span><span>3</span></div>
+          <div class="section">
+            <div class="section-label">项目</div>
+            <div class="project"><span>Q4 竞品分析</span></div>
+            <div class="row child"><span>A1 定价收集</span><span class="dot orange"></span></div>
+            <div class="row child"><span>A2 功能对比</span><span class="dot green"></span></div>
+            <div class="row child selected"><span>新会话</span></div>
+            <div class="project"><span>10 月报销</span></div>
+          </div>
+        </aside>
+        <div class="main">
+          <div class="chat-head">新会话 <span class="badge">Q4 竞品分析</span></div>
+          <div class="empty-chat">输入消息，开始这条会话</div>
+          <div class="composer">输入消息…</div>
+        </div>
+      </div>
+      <div class="caption">标题在第一条用户消息之前保持「新会话」；状态点规则与 v14 一致，空闲不挂点。</div>
+    </section>
+
+    <section class="scene">
+      <h2>4 · 有内容后自动命名</h2>
+      <p>DSH 生成标题后，项目树与聊天头部同步更新，其他行为不变。</p>
+      <div class="app">
+        <aside class="side">
+          <div class="brand"><i></i>Moss</div>
+          <div class="row main"><span>主会话</span><span class="dot blue"></span></div>
+          <div class="row muted"><span>待处理</span><span>3</span></div>
+          <div class="section">
+            <div class="section-label">项目</div>
+            <div class="project"><span>Q4 竞品分析</span></div>
+            <div class="row child"><span>A1 定价收集</span><span class="dot orange"></span></div>
+            <div class="row child"><span>A2 功能对比</span><span class="dot green"></span></div>
+            <div class="row child selected"><span>定价与促销机制调研</span><span class="dot blue"></span></div>
+            <div class="project"><span>10 月报销</span></div>
+          </div>
+        </aside>
+        <div class="main">
+          <div class="chat-head">定价与促销机制调研 <span class="badge">Q4 竞品分析</span></div>
+          <div class="bubble">帮我调研三家主要竞品的定价与促销机制，先给一个对比框架。</div>
+          <div class="reply">我先拆成：定价结构、促销节奏、会员/满减规则、公开价格来源。然后逐项填表。</div>
+          <div class="composer">输入消息…</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="scene">
+      <h2>5 · 项目没有会话</h2>
+      <p>空态给两个入口：「新建会话」等同项目行 <code>+</code>；「回主会话」保持原入口。</p>
+      <div class="app">
+        <aside class="side">
+          <div class="brand"><i></i>Moss</div>
+          <div class="row main"><span>主会话</span><span class="dot blue"></span></div>
+          <div class="section">
+            <div class="section-label">项目</div>
+            <div class="project"><span>Q4 竞品分析</span></div>
+            <div class="project selected"><span>招聘 JD</span></div>
+          </div>
+        </aside>
+        <div class="main">
+          <div class="chat-head">招聘 JD <span class="badge">项目详情</span></div>
+          <div class="detail">
+            <h3>目标</h3>
+            <div class="sub">为高级后端岗位整理 JD 与面试题。</div>
+            <h3>验收</h3>
+            <div class="sub">JD 覆盖职责、要求、加分项。</div>
+            <div class="empty-state">
+              <p>这个项目还没有会话。</p>
+              <div class="btns"><span class="btn primary">新建会话</span><span class="btn">回主会话</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="scene">
+      <h2>6 · 归档项目</h2>
+      <p>归档项目不显示 <code>+</code>，避免点了才报错；会话仍可打开查看。</p>
+      <div class="app">
+        <aside class="side">
+          <div class="brand"><i></i>Moss</div>
+          <div class="row main"><span>主会话</span><span class="dot blue"></span></div>
+          <div class="section">
+            <div class="section-label">项目</div>
+            <div class="project hover">
+              <span>Q4 竞品分析</span>
+              <span class="actions">
+                <span class="icon">▢</span>
+                <span class="icon">…</span>
+              </span>
+            </div>
+            <div class="row child"><span>A1 定价收集</span><span class="dot green"></span></div>
+          </div>
+        </aside>
+        <div class="main">
+          <div class="chat-head">Q4 竞品分析 <span class="badge">已归档</span></div>
+          <div class="detail">
+            <h3>目标</h3>
+            <div class="sub">整理 Q4 竞品定价与功能差异，产出对比表。</div>
+            <div class="empty-state">
+              <p>项目已归档，不能新建会话。</p>
+              <div class="btns"><span class="btn">回主会话</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="notes">
+    <h2>交互约定</h2>
+    <ul>
+      <li><strong>没有表单。</strong>点 <code>+</code> 就创建，和 DSH 原生「新会话」一致，只是带上项目归属。</li>
+      <li><strong>标题先默认。</strong>第一条用户消息前显示「新会话」；DSH 自动命名后同步项目树与聊天头部。</li>
+      <li><strong>状态与 v14 一致。</strong>运行中蓝、未读完成绿、待处理橙；空闲会话不挂点。</li>
+      <li><strong>失败不留下半成品。</strong>创建失败只出提示，不出现会话行、不打开空白页。</li>
+      <li><strong>主会话不变。</strong>顶部「主会话」和 <code>task_spawn</code> 都保留；人创建与 Agent 创建是两条入口、同一套归属规则。</li>
+    </ul>
+  </section>
+</div>

@@ -1,0 +1,51 @@
+package io.github.grandtheory.moss.harness.memory;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+import io.github.grandtheory.moss.application.port.TaskStore;
+import io.github.grandtheory.moss.domain.Task;
+import io.github.grandtheory.moss.domain.TaskStatus;
+
+/** 契约测试与无数据库模式用的 Task 表。 */
+public final class InMemoryTaskStore implements TaskStore {
+
+    private final Map<String, Task> tasks = new ConcurrentHashMap<>();
+
+    @Override
+    public Task create(Task task) {
+        Task existing = tasks.putIfAbsent(task.taskId(), task);
+        if (existing != null) {
+            throw new IllegalStateException("Task 已存在: " + task.taskId());
+        }
+        return task;
+    }
+
+    @Override
+    public Optional<Task> find(String taskId) {
+        return Optional.ofNullable(tasks.get(taskId));
+    }
+
+    @Override
+    public List<Task> list(String tenantId, String principalId, Set<TaskStatus> statuses) {
+        return tasks.values().stream()
+                .filter(task -> task.tenantId().equals(tenantId))
+                .filter(task -> task.principalId().equals(principalId))
+                .filter(task -> statuses == null || statuses.isEmpty()
+                        || statuses.contains(task.status()))
+                .sorted(Comparator.comparing(Task::updatedAt).reversed())
+                .toList();
+    }
+
+    @Override
+    public void update(Task task) {
+        if (!tasks.containsKey(task.taskId())) {
+            throw new IllegalStateException("Task 不存在: " + task.taskId());
+        }
+        tasks.put(task.taskId(), task);
+    }
+}
