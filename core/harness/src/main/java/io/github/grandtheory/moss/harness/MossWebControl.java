@@ -10,6 +10,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -81,6 +82,8 @@ public final class MossWebControl implements AutoCloseable {
     private static final int RESULT_SUMMARY_MAX_CHARS = 2000;
     private static final int RESULT_ARTIFACT_MAX = 50;
     private static final int ATTENTION_BODY_MAX_CHARS = 2000;
+    /** 清理请求可能早于 DSH 的 session/created 采纳；墓碑保留一段时间。 */
+    private static final Duration DISCARD_TTL = Duration.ofMinutes(10);
 
     private final MossServer server;
     private final String tenantId;
@@ -104,6 +107,7 @@ public final class MossWebControl implements AutoCloseable {
     private final AtomicReference<Path> workspaceRoot = new AtomicReference<>();
     private final ConcurrentHashMap<String, String> turnIds = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> activeTurns = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Instant> discardedSessions = new ConcurrentHashMap<>();
     private final AtomicBoolean running = new AtomicBoolean();
     private final Object entering = new Object();
 
@@ -266,6 +270,8 @@ public final class MossWebControl implements AutoCloseable {
                 case "/moss/web/session/disposed" -> sessionDisposed(exchange);
                 case "/moss/web/events" -> workbenchEvents(exchange);
                 case "/moss/web/task/reserve" -> taskReserve(exchange);
+                case "/moss/web/task/session" -> taskSessionLink(exchange);
+                case "/moss/web/task/session/discard" -> taskSessionDiscard(exchange);
                 case "/moss/web/task/spawned" -> taskSpawned(exchange);
                 case "/moss/web/task/spawn-failed" -> taskSpawnFailed(exchange);
                 case "/moss/web/turn/authorize" -> turnAuthorize(exchange);
@@ -642,6 +648,231 @@ public final class MossWebControl implements AutoCloseable {
         json(exchange, 200, sessionView(session));
     }
 
+    /**
+     * 人在项目里直接新建 Worker：浏览器先让 DSH 建好空白会话，再把它登记到 Task。
+     *
+     * <p>与 {@link #taskReserve} 的区别：人点击就是确认，不经过 DSH 审批；parent 固定为
+     * 当前 Principal 的 MAIN，cwd 必须是 Task 的私有目录。审计记 {@code actor=HUMAN}。
+     */
+    private void taskSessionLink(HttpExchange exchange) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String taskId = text(request, "taskId");
+        String sessionId = text(request, "sessionId");
+        String cwd = text(request, "cwd");
+        if (taskId == null || taskId.isBlank()) {
+            error(exchange, 400, "E_TASK_NOT_FOUND");
+            return;
+        }
+        if (sessionId == null || sessionId.isBlank()) {
+            error(exchange, 400, "E_SESSION_ID_REQUIRED");
+            return;
+        }
+        // discard 之后的迟到 link 不能把已放弃的会话重新挂回项目。
+        if (discardedSessions.containsKey(sessionId)) {
+            error(exchange, 409, "E_SESSION_DISCARDED");
+            return;
+        }
+        PrincipalContext who = identity();
+        Task task = tasks.find(taskId).orElse(null);
+        if (task == null || !task.tenantId().equals(who.tenant().tenantId())
+                || !task.principalId().equals(who.principal().principalId())) {
+            error(exchange, 404, "E_TASK_NOT_FOUND");
+            return;
+        }
+        Session existing = sessions.find(sessionId).orElse(null);
+        // 会话 id 来自浏览器；共享 PG 下不能碰别的 Principal 的会话。
+        if (existing != null && !existing.scope().equals(currentScope())) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return;
+        }
+        // DSH 的 session/created 可能已抢先采纳：没有 MAIN 时它会把这条例会话升成 MAIN。
+        // 这条创建流程已经失败，把刚升格、尚未归属 Task 的会话收掉，原 MAIN 之后仍可恢复。
+        if (existing != null && existing.role() == SessionRole.MAIN) {
+            abandonUnlinked(sessionId);
+            error(exchange, 409, "E_SESSION_BECAME_MAIN");
+            return;
+        }
+        if (task.status() != TaskStatus.INBOX && task.status() != TaskStatus.ACTIVE) {
+            error(exchange, 409, "E_TASK_NOT_ACTIVE");
+            return;
+        }
+        Path root = workspaceRoot.get();
+        if (root == null) {
+            error(exchange, 503, "E_WORKSPACE_UNAVAILABLE");
+            return;
+        }
+        if (!taskCwdMatches(root, task, cwd)) {
+            error(exchange, 400, "E_TASK_CWD");
+            return;
+        }
+        Session main = sessions.findMain(who.tenant().tenantId(),
+                who.principal().principalId()).filter(Session::resumable).orElse(null);
+        if (main == null) {
+            // 客户端不会清理这个分支；这里自己记墓碑并结束还没归属的会话，
+            // 避免迟到的 session/created 把它升成新的 MAIN。
+            abandonUnlinked(sessionId);
+            error(exchange, 409, "E_NO_MAIN_SESSION");
+            return;
+        }
+        if (main.sessionId().equals(sessionId)) {
+            abandonUnlinked(sessionId);
+            error(exchange, 409, "E_SESSION_BECAME_MAIN");
+            return;
+        }
+        boolean alreadyLinked = existing != null && taskId.equals(existing.taskId());
+        // 先做 Task 状态迁移：并发归档 / 两个标签页同时链接时，先失败的一方不能留下 Worker。
+        if (task.status() == TaskStatus.INBOX) {
+            try {
+                Task active = tasks.markActive(taskId);
+                recordEvent("task-" + taskId, taskId, SessionEventType.TASK_UPDATED,
+                        taskView(active));
+            } catch (IllegalStateException concurrent) {
+                Task current = tasks.find(taskId).orElse(null);
+                if (current == null || current.status() != TaskStatus.ACTIVE) {
+                    error(exchange, 409, "E_TASK_NOT_ACTIVE");
+                    return;
+                }
+            }
+        }
+        // 迁移后到挂载前仍可能被并发归档 / 完成；落库前再确认一次可写状态。
+        Task latest = tasks.find(taskId).orElse(null);
+        if (latest == null
+                || (latest.status() != TaskStatus.INBOX && latest.status() != TaskStatus.ACTIVE)) {
+            error(exchange, 409, "E_TASK_NOT_ACTIVE");
+            return;
+        }
+        // 入口检查之后仍可能被 discard；落库前再看一次墓碑。
+        if (discardedSessions.containsKey(sessionId)) {
+            error(exchange, 409, "E_SESSION_DISCARDED");
+            return;
+        }
+        Session worker;
+        try {
+            worker = sessions.adoptWorker(currentScope(), sessionId, taskId,
+                    main.sessionId(), null, Instant.now());
+        } catch (TenancyAccessException failure) {
+            // findMain 之后、adoptWorker 之前被并发采纳成 MAIN：收掉这条新会话再报错。
+            Session current = sessions.find(sessionId).orElse(null);
+            if (current != null && current.role() == SessionRole.MAIN
+                    && current.taskId() == null) {
+                abandonUnlinked(sessionId);
+                error(exchange, 409, "E_SESSION_BECAME_MAIN");
+                return;
+            }
+            throw failure;
+        }
+        if (!alreadyLinked) {
+            ObjectNode payload = JsonNodeFactory.instance.objectNode();
+            payload.put("actor", "HUMAN");
+            payload.put("taskId", taskId);
+            payload.put("sessionId", sessionId);
+            payload.put("cwd", cwd);
+            // 确定性 eventId：并发重复链接由 session_events 的唯一约束去重。
+            recordEvent("evt-worker-created-" + taskId + "-" + sessionId,
+                    sessionId, taskId, SessionEventType.WORKER_CREATED, payload);
+        }
+        json(exchange, 200, sessionView(worker));
+    }
+
+    /** 放弃一次未完成的创建：记墓碑；重读当前行，未归属 Task 的会话直接结束（MAIN 也一样）。 */
+    private void abandonUnlinked(String sessionId) {
+        purgeDiscarded();
+        discardedSessions.put(sessionId, Instant.now());
+        Session current = sessions.find(sessionId).orElse(null);
+        // 重读时可能冒出别的 Principal 的行；只结束本 Control 归属链下的会话。
+        if (current == null || !current.scope().equals(currentScope())
+                || current.taskId() != null) {
+            return;
+        }
+        sessions.end(sessionId);
+        ObjectNode payload = JsonNodeFactory.instance.objectNode();
+        payload.put("actor", "HUMAN");
+        payload.put("reason", "create-failed");
+        recordEvent(sessionId, null, SessionEventType.SESSION_ENDED, payload);
+    }
+
+    /** 链接失败时结束刚创建、尚未归属 Task 的会话；已归属/MAIN 一律拒绝。 */
+    private void taskSessionDiscard(HttpExchange exchange) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "POST");
+        String sessionId = text(body(exchange), "sessionId");
+        if (sessionId == null || sessionId.isBlank()) {
+            error(exchange, 400, "E_SESSION_ID_REQUIRED");
+            return;
+        }
+        PrincipalContext who = identity();
+        Session session = sessions.find(sessionId).orElse(null);
+        if (session == null) {
+            // DSH 的 session/created 采纳可能还在路上。先记墓碑；采纳到达时直接结束，
+            // 避免在收件箱留下半成品。
+            abandonUnlinked(sessionId);
+            ObjectNode pending = JsonNodeFactory.instance.objectNode();
+            pending.put("discarded", true);
+            pending.put("pending", true);
+            json(exchange, 200, pending);
+            return;
+        }
+        if (!session.scope().tenantId().equals(who.tenant().tenantId())
+                || !session.scope().principalId().equals(who.principal().principalId())) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return;
+        }
+        if (session.role() == SessionRole.MAIN) {
+            error(exchange, 409, "E_SESSION_IS_MAIN");
+            return;
+        }
+        if (session.taskId() != null) {
+            error(exchange, 409, "E_SESSION_LINKED");
+            return;
+        }
+        // 墓碑保留到 TTL：discard 之后迟到的 link 必须被拒绝，不能 revive 已放弃的会话。
+        abandoned(sessionId);
+        sessions.end(sessionId);
+        ObjectNode payload = JsonNodeFactory.instance.objectNode();
+        payload.put("actor", "HUMAN");
+        payload.put("reason", "create-failed");
+        recordEvent(sessionId, null, SessionEventType.SESSION_ENDED, payload);
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("discarded", true);
+        json(exchange, 200, response);
+    }
+
+    private void abandoned(String sessionId) {
+        purgeDiscarded();
+        discardedSessions.put(sessionId, Instant.now());
+    }
+
+    private void purgeDiscarded() {
+        Instant cutoff = Instant.now().minus(DISCARD_TTL);
+        discardedSessions.entrySet().removeIf(entry -> entry.getValue().isBefore(cutoff));
+    }
+
+    /** 浏览器把 getTask 返回的 cwd 原样传回；允许挂载点符号链接，但不接受越界路径。 */
+    private boolean taskCwdMatches(Path root, Task task, String cwd) {
+        if (cwd == null || cwd.isBlank()) {
+            return false;
+        }
+        Path expected;
+        Path provided;
+        try {
+            expected = root.resolve(task.relativePath()).normalize();
+            provided = Path.of(cwd).normalize();
+        } catch (java.nio.file.InvalidPathException invalid) {
+            return false;
+        }
+        if (provided.equals(expected)) {
+            return true;
+        }
+        try {
+            return Files.exists(expected) && Files.exists(provided)
+                    && Files.isSameFile(expected, provided);
+        } catch (IOException failure) {
+            return false;
+        }
+    }
+
     private void taskSpawned(HttpExchange exchange) throws IOException {
         requireWorkbench();
         requireMethod(exchange, "POST");
@@ -713,8 +944,8 @@ public final class MossWebControl implements AutoCloseable {
      * Worker 的 turn/end 是结果收口点：只有正常完成且有最终文本才写 ResultPack
      * 并开 REVIEW；中断、超限、阻塞、异常都开 BLOCKED，不产出结果包。
      *
-     * <p>只有 task_spawn 创建的 Worker（subagentLabel 非空）参与派生；用户从
-     * 项目行手动关联的会话是普通对话，每轮都产验收事项会把待处理变成噪音。
+     * <p>所有归属项目的 Worker 都参与派生：Agent 经 task_spawn 创建的与人从项目行
+     * 直接创建的 Worker 在结果面上一视同仁；entry Worker（taskId 为空）不参与。
      * 事件本身已经落库，派生失败不能让 Host 以为事件没送到。
      */
     private void deriveWorkerOutcome(SessionEventType eventType, String sessionId,
@@ -726,7 +957,7 @@ public final class MossWebControl implements AutoCloseable {
         try {
             Session session = sessions.find(sessionId).orElse(null);
             if (session == null || session.role() != SessionRole.WORKER
-                    || session.taskId() == null || session.subagentLabel() == null) {
+                    || session.taskId() == null) {
                 return;
             }
             Task task = tasks.find(session.taskId()).orElse(null);
@@ -916,6 +1147,9 @@ public final class MossWebControl implements AutoCloseable {
         node.put("acceptance", task.acceptance());
         node.put("status", task.status().name());
         node.put("relativePath", task.relativePath());
+        Path root = workspaceRoot.get();
+        node.put("cwd", root == null ? null
+                : root.resolve(task.relativePath()).toString());
         node.put("createdAt", task.createdAt().toString());
         node.put("updatedAt", task.updatedAt().toString());
         node.put("archivedAt", task.archivedAt() == null ? null : task.archivedAt().toString());
@@ -936,12 +1170,17 @@ public final class MossWebControl implements AutoCloseable {
 
     private void recordEvent(String sessionId, String taskId, SessionEventType type,
                              ObjectNode payload) {
+        recordEvent("evt_" + UUID.randomUUID(), sessionId, taskId, type, payload);
+    }
+
+    private void recordEvent(String eventId, String sessionId, String taskId,
+                             SessionEventType type, ObjectNode payload) {
         if (events == null) {
             return;
         }
         try {
             PrincipalContext who = identity();
-            events.append(new SessionEvent(0, "evt_" + UUID.randomUUID(),
+            events.append(new SessionEvent(0, eventId,
                     who.tenant().tenantId(), who.principal().principalId(),
                     taskId, sessionId, type, payload == null ? "{}" : payload.toString(),
                     Instant.now()));
@@ -1037,6 +1276,20 @@ public final class MossWebControl implements AutoCloseable {
         adoptedPayload.put("role", adopted.role().name());
         recordEvent(adopted.sessionId(), adopted.taskId(),
                 SessionEventType.SESSION_ADOPTED, adoptedPayload);
+        // 链接失败后客户端可能已经请求过 discard；采纳迟到时把未归属的会话直接收掉。
+        // 重读当前行：采纳与 link 可能并发，已经挂到 Task 的 Worker 不能误结束。
+        Instant discardedAt = discardedSessions.get(adopted.sessionId());
+        if (discardedAt != null) {
+            Session current = sessions.find(adopted.sessionId()).orElse(adopted);
+            if (current.taskId() == null) {
+                sessions.end(adopted.sessionId());
+                ObjectNode ended = JsonNodeFactory.instance.objectNode();
+                ended.put("actor", "HUMAN");
+                ended.put("reason", "create-failed");
+                recordEvent(adopted.sessionId(), null,
+                        SessionEventType.SESSION_ENDED, ended);
+            }
+        }
         ObjectNode response = JsonNodeFactory.instance.objectNode();
         response.put("accepted", true);
         response.put("sessionId", adopted.sessionId());

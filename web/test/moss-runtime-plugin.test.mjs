@@ -293,8 +293,8 @@ test('registers the mossWorkbench Remote namespace', async () => {
     { services: [], events: [], objects: [] })
   assert.deepEqual(
     contributions[0].invocations.map(invocation => invocation.method).sort(),
-    ['createTask', 'getResultPack', 'getTask', 'getWorkbench',
-      'resolveAttention', 'updateTask'])
+    ['createTask', 'discardTaskSession', 'getResultPack', 'getTask', 'getWorkbench',
+      'linkTaskSession', 'resolveAttention', 'updateTask'])
   assert.ok(contributions[0].invocations.every(invocation =>
     invocation.service === 'mossWorkbench'
     && invocation.namespace === 'mossWorkbench'
@@ -336,6 +336,29 @@ test('resolves a task cwd', async () => {
   const task = await services.mossWorkbench.getTask({ taskId: 't_1' })
   assert.equal(task.cwd, '/workspace/tasks/t_1')
   assert.equal(task.workspaceId, 'w_/workspace/tasks/t_1')
+})
+
+test('links and discards project sessions through Control', async () => {
+  const { control, services } = await configured()
+
+  await services.mossWorkbench.linkTaskSession({
+    taskId: 't_1', sessionId: 's_1', cwd: '/workspace/tasks/t_1',
+  })
+  await services.mossWorkbench.discardTaskSession({ sessionId: 's_1' })
+
+  const [link, discard] = control.requests.slice(-2)
+  assert.deepEqual(link, {
+    path: '/moss/web/task/session',
+    method: 'POST',
+    authorization: 'Bearer service-token',
+    body: { taskId: 't_1', sessionId: 's_1', cwd: '/workspace/tasks/t_1' },
+  })
+  assert.deepEqual(discard, {
+    path: '/moss/web/task/session/discard',
+    method: 'POST',
+    authorization: 'Bearer service-token',
+    body: { sessionId: 's_1' },
+  })
 })
 
 test('fails closed when Control is not configured', async () => {

@@ -153,3 +153,7 @@ v14 实现完成后做了一轮代码对文档的审计。初版文档（ADR 001
 - v14 五份文档与 HTML 原型统一口径：HTML 顶部标注历史可读版，`.md` 为准。
 - 测试方案增加 Worker 结束派生矩阵、部署 allowlist 检查，并把 T14 改为项目树 e2e。
 - 后续如要恢复「项目行直接建会话 / 重命名 / 复制目录 / feature flag」，需要新的 ADR 和代码，不在 v14。
+
+## 补记（v15，2026-12-07）
+
+v15 恢复了「项目行直接建会话」：人从项目行 `+` 创建 Worker，重新引入 `/moss/web/task/session` 与 Remote `linkTaskSession`；§2「`+` 只打开 MainSession」与 §4「只有 `subagent_label` 非空才派生」由 [ADR 0020](0020-human-created-project-worker.md) 取代。§6 的事件生产者增加 `WORKER_CREATED`（人创建）。其余纠偏继续有效。

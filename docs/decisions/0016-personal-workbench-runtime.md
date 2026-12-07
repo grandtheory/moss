@@ -129,3 +129,7 @@ v13 已经定下「个人工作台 = HumanPrincipal 的 Runtime」，但没有�
 - 不引入 `MOSS_WORKBENCH` feature flag；v14 工作台随 profile 插件启用。
 - 安全口径：外部动作审批不在 v14 范围，Tool Guard `ask` 失败关闭并表现为 BLOCKED；项目目录不是安全边界，隔离只靠每 Principal UID。
 - 客户端安装 / 构建口径（`index.mjs` + `client.js`、不用 esbuild）见 [ADR 0017](0017-dsh-web-product-surface.md) 补记与 [ADR 0018](0018-v14-audit-corrections.md) §9。
+
+## 补记（v15，2026-12-07）
+
+v15 起，人可以直接从项目行创建 Worker，重新引入 `/moss/web/task/session` 与 Remote `linkTaskSession`，并放宽 ResultPack 派生范围。本补记取代上一节（v14 补记）中「项目行 `+` 只打开 MainSession」「只有 `task_spawn` 创建、`subagent_label` 非空才派生」两条，以及 [ADR 0018](0018-v14-audit-corrections.md) §2/§4；详见 [ADR 0020](0020-human-created-project-worker.md)。`task_spawn` 路径与审批保持不变。

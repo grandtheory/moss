@@ -420,6 +420,35 @@ abstract class StoreContractTest {
         }
     }
 
+    /** session/created 的迟到采纳不能把已挂到 Task 的 Worker 退回 entry。 */
+    @Test
+    void adoptRootKeepsLinkedWorker() {
+        try (var stores = fixture()) {
+            stores.tenants().ensure(tenant(stores));
+            Principal principal = stores.principals().saveHumanWithIdentity(
+                    principal(stores, "p_link"), identity(stores, "p_link", "cli", "acct_link"));
+            Workspace workspace = workspace(stores, "ws_link", principal.principalId());
+            stores.workspaces().save(workspace);
+            stores.agents().save(agent(stores, "main@" + principal.principalId(), principal.principalId()));
+            stores.tasks().create(task(stores, principal, workspace, "t_link"));
+            SessionScope scope = new SessionScope(stores.tenantId(), principal.principalId(),
+                    "ws_link", "main@" + principal.principalId());
+
+            stores.sessions().adoptRoot(new Session("s_main_link", scope, SessionStatus.ACTIVE,
+                    NOW, SessionRole.MAIN, null, null, null));
+            stores.sessions().adoptWorker(new Session("s_linked", scope, SessionStatus.ACTIVE,
+                    NOW, SessionRole.WORKER, "t_link", "s_main_link", null));
+            // 模拟同时到达的 entry 采纳：task/parent 都是 null。
+            stores.sessions().adoptRoot(new Session("s_linked", scope, SessionStatus.ACTIVE,
+                    NOW, SessionRole.WORKER, null, null, null));
+
+            Session linked = stores.sessions().find("s_linked").orElseThrow();
+            assertThat(linked.role()).isEqualTo(SessionRole.WORKER);
+            assertThat(linked.taskId()).isEqualTo("t_link");
+            assertThat(linked.parentSessionId()).isEqualTo("s_main_link");
+        }
+    }
+
     @Test
     void sessionRolesAndEvents() {
         try (var stores = fixture()) {
