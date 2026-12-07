@@ -196,15 +196,19 @@ public final class JdbcSessionStore implements SessionStore {
 
     @Override
     public void adoptRoot(Session session) {
-        adoptWithRole(session);
+        adoptWithRole(session, true);
     }
 
     @Override
     public void adoptWorker(Session session) {
-        adoptWithRole(session);
+        adoptWithRole(session, false);
     }
 
-    private void adoptWithRole(Session session) {
+    /**
+     * @param keepLinkedWorker 为 true 时，已挂到 Task 的行不被迟到的 root 采纳覆盖
+     *                         （session/created 与人工链接可能并发到达）
+     */
+    private void adoptWithRole(Session session, boolean keepLinkedWorker) {
         connections.with(connection -> {
             try (var statement = connection.prepareStatement("""
                     INSERT INTO sessions (
@@ -218,7 +222,7 @@ public final class JdbcSessionStore implements SessionStore {
                         task_id = EXCLUDED.task_id,
                         parent_session_id = EXCLUDED.parent_session_id,
                         subagent_label = EXCLUDED.subagent_label
-                    """)) {
+                    """ + (keepLinkedWorker ? " WHERE sessions.task_id IS NULL" : ""))) {
                 bindAdopted(statement, session);
                 statement.executeUpdate();
                 return null;

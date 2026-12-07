@@ -116,3 +116,7 @@ DSH Web 的客户端是插件化的：侧边栏、主面板、会话面板、聊
 - 「待处理」panellist id 为 `moss-attention`；主会话在 `sidebar.session.action`，项目树在 `sidebar.workspaces`。
 - 不引入 `MOSS_WORKBENCH` feature flag；v14 工作台随 profile 插件启用。
 - 事件生产者、Task 状态与 Worker 结果派生口径见 [ADR 0016](0016-personal-workbench-runtime.md) 补记与 [ADR 0018](0018-v14-audit-corrections.md) §4–§6。
+
+## 补记（v15，2026-12-07）
+
+v15 起，项目行 `+` 直接创建 Worker，重新引入 Remote `linkTaskSession` 与 `/moss/web/task/session`；本补记取代上一节（v14 补记）中「`+` 只打开 MainSession / 已移除」一条，以及 [ADR 0018](0018-v14-audit-corrections.md) §2。详见 [ADR 0020](0020-human-created-project-worker.md)。

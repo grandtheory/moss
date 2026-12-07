@@ -112,8 +112,10 @@ public final class SessionService {
             if (!existing.resumable()) {
                 sessions.revive(sessionId, at);
             }
+            // 人创建路径不传 label；不能把它已经有的 task_spawn 标签抹掉。
+            String label = subagentLabel == null ? existing.subagentLabel() : subagentLabel;
             Session worker = sessions.find(sessionId).orElse(existing)
-                    .asWorker(taskId, parentSessionId, subagentLabel);
+                    .asWorker(taskId, parentSessionId, label);
             sessions.adoptWorker(worker);
             return sessions.find(sessionId).orElse(worker);
         }).orElseGet(() -> {

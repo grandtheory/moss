@@ -60,13 +60,19 @@ public final class InMemorySessionStore implements SessionStore {
 
     @Override
     public synchronized void adoptRoot(Session session) {
+        Session existing = sessions.get(session.sessionId());
+        if (existing != null && existing.taskId() != null) {
+            // 迟到的 session/created 不能把已挂到 Task 的 Worker 退回 entry。
+            adopted.add(session.sessionId());
+            return;
+        }
         if (session.role() == SessionRole.MAIN) {
             boolean otherMain = sessions.values().stream()
-                    .anyMatch(existing -> existing.role() == SessionRole.MAIN
-                            && existing.resumable()
-                            && existing.scope().tenantId().equals(session.scope().tenantId())
-                            && existing.scope().principalId().equals(session.scope().principalId())
-                            && !existing.sessionId().equals(session.sessionId()));
+                    .anyMatch(other -> other.role() == SessionRole.MAIN
+                            && other.resumable()
+                            && other.scope().tenantId().equals(session.scope().tenantId())
+                            && other.scope().principalId().equals(session.scope().principalId())
+                            && !other.sessionId().equals(session.sessionId()));
             if (otherMain) {
                 throw new IllegalStateException("同一 Principal 只能有一条未结束 MAIN");
             }

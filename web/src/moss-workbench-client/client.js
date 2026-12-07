@@ -71,6 +71,8 @@ window.__ModuleLoader__.load({
       method('getTask', 'GetTaskRequest'),
       method('createTask', 'CreateTaskRequest'),
       method('updateTask', 'UpdateTaskRequest'),
+      method('linkTaskSession', 'LinkTaskSessionRequest'),
+      method('discardTaskSession', 'DiscardTaskSessionRequest'),
       method('resolveAttention', 'ResolveAttentionRequest'),
       method('getResultPack', 'GetResultPackRequest'),
     ]
@@ -87,6 +89,8 @@ window.__ModuleLoader__.load({
       expanded: [],
       seenDone: [],
       order: {},
+      creatingTaskId: null,
+      createError: null,
     })
 
     function createStore() {
@@ -156,14 +160,17 @@ window.__ModuleLoader__.load({
       return attention.filter(item => item.sessionId === sessionId)
     }
 
-    function IconButton({ title, onClick, children }) {
+    function IconButton({ title, onClick, children, disabled }) {
       return h('button', {
         type: 'button',
         className: 'mw-icon-button',
         title,
         'aria-label': title,
+        disabled: disabled === true,
+        'aria-disabled': disabled === true ? 'true' : undefined,
         onClick: event => {
           event.stopPropagation()
+          if (disabled === true) return
           onClick()
         },
       }, children)
@@ -175,6 +182,19 @@ window.__ModuleLoader__.load({
       const display = sessions.byId?.[session.sessionId]?.displayTitle
       if (!display || display === task.taskId) return '新会话'
       return display
+    }
+
+    function isCreatableStatus(status) {
+      return status === 'INBOX' || status === 'ACTIVE'
+    }
+
+    function statusErrorCode(status) {
+      switch (status) {
+        case 'ARCHIVED': return 'E_TASK_ARCHIVED'
+        case 'DONE': return 'E_TASK_DONE'
+        case 'WAITING': return 'E_TASK_WAITING'
+        default: return 'E_TASK_NOT_ACTIVE'
+      }
     }
 
     function statusDot({ needs, running, done, focused }) {
@@ -704,6 +724,11 @@ window.__ModuleLoader__.load({
         rows.push(h('div', { key: 'empty', className: 'mw-hint' },
           archivedFilter === 'only' ? '没有已归档的项目。' : '还没有项目。去主会话说一件事。'))
       }
+      if (!snapshot.loading && snapshot.mainSessionId === null
+          && !snapshot.errors?.main) {
+        rows.push(h('div', { key: 'no-main', className: 'mw-hint' },
+          '主会话还没有准备好，暂时不能新建项目会话。'))
+      }
 
       // 单列表：不显示任务行，把所有任务的会话铺成一列；收件箱也在这列里。
       if (groupBy === 'flat' && !snapshot.loading && !snapshot.error
@@ -729,6 +754,12 @@ window.__ModuleLoader__.load({
               onClick: () => actions.refresh(),
             }, '重试'),
           ]))
+        }
+        if (snapshot.createError !== null) {
+          rows.push(h('div', {
+            key: 'flat-create-error',
+            className: 'mw-hint mw-create-error',
+          }, snapshot.createError.message))
         }
         const flat = []
         for (const task of tasks) {
@@ -791,6 +822,9 @@ window.__ModuleLoader__.load({
         const isSelected = (taskPanelOpen && snapshot.selectedTaskId === task.taskId)
           || focusedTaskId === task.taskId
         const archived = task.status === 'ARCHIVED'
+        const busy = snapshot.creatingTaskId !== null
+        const creating = snapshot.creatingTaskId === task.taskId
+        const creatable = isCreatableStatus(task.status) && snapshot.mainSessionId !== null
         rows.push(h('div', {
           key: `task-${task.taskId}`,
           className: `mw-task-row${isSelected ? ' selected' : ''}${
@@ -807,11 +841,14 @@ window.__ModuleLoader__.load({
             h('span', { key: 'title', className: 'mw-title' }, task.title),
           ]),
           h('span', { key: 'actions', className: 'mw-actions' }, [
-            h(IconButton, {
+            creatable ? h(IconButton, {
               key: 'new',
-              title: '让主会话新建会话',
-              onClick: () => actions.openMain(),
-            }, h(IconNewChatOutlineRegular, { size: 14 })),
+              title: creating ? '正在新建会话…' : busy ? '正在新建另一个会话…' : '新建会话',
+              disabled: busy,
+              onClick: () => { void actions.createTaskSession(task.taskId) },
+            }, creating
+              ? h('span', { className: 'mw-spinner' })
+              : h(IconNewChatOutlineRegular, { size: 14 })) : null,
             h(IconButton, {
               key: 'files',
               title: '项目详情',
@@ -852,6 +889,12 @@ window.__ModuleLoader__.load({
           ]),
         ]))
 
+        if (snapshot.createError !== null && snapshot.createError.taskId === task.taskId) {
+          rows.push(h('div', {
+            key: `task-${task.taskId}-create-error`,
+            className: 'mw-session-empty mw-create-error',
+          }, snapshot.createError.message))
+        }
         if (!expanded.has(task.taskId)) continue
         const taskSessions = orderedSessions(task.sessions ?? [], needsSessions, snapshot.order)
         if (task.detailError) {
@@ -1110,6 +1153,9 @@ window.__ModuleLoader__.load({
         ])
       }
       const archived = task.status === 'ARCHIVED'
+      const creatable = isCreatableStatus(task.status) && snapshot.mainSessionId !== null
+      const busy = snapshot.creatingTaskId !== null
+      const creating = snapshot.creatingTaskId === task.taskId
       const needsSessions = new Set(
         snapshot.attention.filter(item => item.sessionId).map(item => item.sessionId))
       for (const [sessionId, status] of statuses) {
@@ -1188,6 +1234,10 @@ window.__ModuleLoader__.load({
           ? null
           : h('div', { key: 'save-error', className: 'mw-hint' },
             `保存失败：${saveError}`),
+        snapshot.createError !== null && snapshot.createError.taskId === task.taskId
+          ? h('div', { key: 'create-error', className: 'mw-hint mw-create-error' },
+            snapshot.createError.message)
+          : null,
         task.detailError
           ? h('div', { key: 'detail-error', className: 'mw-hint mw-error' }, [
             h('span', { key: 'text' }, '无法加载项目。你的登录仍然有效。'),
@@ -1234,14 +1284,29 @@ window.__ModuleLoader__.load({
           task.detailError
             ? h('div', { key: 'unavailable', className: 'mw-hint' }, '无法加载会话。')
             : (task.sessions ?? []).length === 0
-            ? h('div', { key: 'empty', className: 'mw-hint mw-error' }, [
-              h('span', { key: 'text' }, '主会话还没有为这件事创建会话。'),
-              h('button', {
-                key: 'ask',
-                type: 'button',
-                className: 'mw-button',
-                onClick: () => actions.openMain(),
-              }, '让主会话拆一下'),
+            ? h('div', { key: 'empty', className: 'mw-hint' }, [
+              h('span', { key: 'text' }, '这个项目还没有会话。'),
+              snapshot.mainSessionId === null
+                ? h('span', { key: 'no-main' },
+                  '主会话还没有准备好，暂时不能新建会话。')
+                : null,
+              h('div', { key: 'actions', className: 'mw-create-actions' }, [
+                creatable
+                  ? h('button', {
+                    key: 'new',
+                    type: 'button',
+                    className: 'mw-button',
+                    disabled: busy,
+                    onClick: () => { void actions.createTaskSession(task.taskId) },
+                  }, creating ? '正在新建…' : '新建会话')
+                  : null,
+                h('button', {
+                  key: 'back',
+                  type: 'button',
+                  className: 'mw-button mw-button-ghost',
+                  onClick: () => actions.openMain(),
+                }, '回主会话'),
+              ]),
             ])
             : h('div', { key: 'list' }, orderedSessions(task.sessions ?? [], needsSessions, snapshot.order)
               .map(session => {
@@ -1612,6 +1677,62 @@ window.__ModuleLoader__.load({
       }
 
       const seenDone = new Set()
+      let createErrorTimer = null
+
+      function createErrorMessage(error) {
+        const code = error instanceof Error ? error.message : String(error)
+        switch (code) {
+          case 'E_TASK_ARCHIVED':
+            return '这个项目已经归档，不能再新建会话。'
+          case 'E_TASK_DONE':
+            return '这个项目已经完成，不能再新建会话。'
+          case 'E_TASK_WAITING':
+            return '这个项目在等待中，暂时不能新建会话。'
+          case 'E_TASK_NOT_ACTIVE':
+            return '这个项目当前不能新建会话。'
+          case 'E_NO_MAIN_SESSION':
+            return '主会话还没有准备好，请先打开主会话。'
+          case 'E_SESSION_BECAME_MAIN':
+            return '当前没有可用的主会话，刚创建的会话已成为主会话，请刷新后从主会话进入。'
+          case 'E_SESSION_IS_MAIN':
+            return '这条会话是主会话，不能挂到项目下。'
+          case 'E_SESSION_LINKED_OTHER':
+            return '这条会话已经归属其他项目，请刷新后重试。'
+          case 'E_SESSION_DISCARDED':
+            return '这次创建已取消，请重试。'
+          case 'E_TASK_NOT_FOUND':
+            return '项目不存在或你没有权限，请刷新后重试。'
+          case 'E_ACCESS_DENIED':
+            return '没有权限在这个项目里新建会话。'
+          case 'E_UNAVAILABLE':
+            return '服务暂时不可用，请稍后重试。'
+          case 'E_WORKSPACE_UNAVAILABLE':
+          case 'E_TASK_CWD':
+            return '项目目录还没有准备好，请刷新后重试。'
+          default:
+            return '新建会话失败，请重试。'
+        }
+      }
+
+      function showCreateError(taskId, error) {
+        if (createErrorTimer !== null) clearTimeout(createErrorTimer)
+        store.update({
+          creatingTaskId: null,
+          createError: { taskId, message: createErrorMessage(error) },
+        })
+        createErrorTimer = setTimeout(() => {
+          const current = store.getSnapshot()
+          if (current.createError !== null && current.createError.taskId === taskId) {
+            store.update({ createError: null })
+          }
+          createErrorTimer = null
+        }, 2600)
+        if (typeof createErrorTimer === 'object' && createErrorTimer !== null
+            && typeof createErrorTimer.unref === 'function') {
+          createErrorTimer.unref()
+        }
+      }
+
       const actions = {
         refresh,
         openMain() {
@@ -1687,6 +1808,108 @@ window.__ModuleLoader__.load({
         async updateTask(taskId, patch) {
           resultValue(await remote.updateTask({ taskId, ...patch }))
           await refresh()
+        },
+        /**
+         * 项目行 `+`：让 DSH 建一条空白会话，再登记成该项目的 Worker。
+         * 不弹表单、不预填内容；失败时不留下半成品会话。
+         */
+        async createTaskSession(taskId) {
+          const state = store.getSnapshot()
+          if (state.creatingTaskId !== null) return null
+          const taskRow = state.tasks.find(task => task.taskId === taskId)
+          if (taskRow === undefined) return null
+          // 没有 MAIN 时不能建：session/created 会把这条例会话升格成 MAIN。
+          if (state.mainSessionId === null) {
+            showCreateError(taskId, new Error('E_NO_MAIN_SESSION'))
+            return null
+          }
+          if (!isCreatableStatus(taskRow.status)) {
+            showCreateError(taskId, new Error(statusErrorCode(taskRow.status)))
+            return null
+          }
+          const expanded = state.expanded.includes(taskId)
+            ? state.expanded
+            : [...state.expanded, taskId]
+          store.update({ creatingTaskId: taskId, createError: null, expanded })
+          let sessionId = null
+          let failure = null
+          try {
+            const task = resultValue(await remote.getTask({ taskId }))
+            if (!isCreatableStatus(task.status)) {
+              throw new Error(statusErrorCode(task.status))
+            }
+            if (typeof task.cwd !== 'string' || task.cwd === '') {
+              throw new Error('E_WORKSPACE_UNAVAILABLE')
+            }
+            // 有 DSH workspace 时按 workspaceId 创建，打开后才是普通会话页面；
+            // 没有时才退回 cwd。
+            const options = task.workspaceId !== undefined && task.workspaceId !== null
+              ? { workspaceId: task.workspaceId }
+              : { cwd: task.cwd }
+            const created = await ctx.sessions.create(options)
+            sessionId = typeof created === 'string' ? created : created?.sessionId
+            if (typeof sessionId !== 'string' || sessionId === '') {
+              throw new Error('E_CREATE_FAILED')
+            }
+            resultValue(await remote.linkTaskSession({
+              taskId,
+              sessionId,
+              cwd: task.cwd,
+            }))
+          } catch (error) {
+            failure = error
+          }
+          if (failure !== null && sessionId !== null) {
+            // link 的响应可能在服务端已提交后丢失；先问 discard：
+            // 已归属本 Task 说明 link 实际成功；MAIN 或未知错误不归档。
+            let discarded = false
+            try {
+              resultValue(await remote.discardTaskSession({ sessionId }))
+              discarded = true
+            } catch (discardError) {
+              const code = discardError instanceof Error
+                ? discardError.message : String(discardError)
+              if (code === 'E_SESSION_LINKED') {
+                // 只在本 Task 真的包含这条会话时才认作成功。
+                try {
+                  const check = resultValue(await remote.getTask({ taskId }))
+                  const linked = (check.sessions ?? [])
+                    .some(session => session.sessionId === sessionId)
+                  if (linked) {
+                    failure = null
+                  } else {
+                    failure = new Error('E_SESSION_LINKED_OTHER')
+                  }
+                } catch {
+                  failure = new Error('E_SESSION_LINKED_OTHER')
+                }
+              }
+              // MAIN / 已放弃 / 网络错误：状态未知，不归档，避免删掉可能仍有效的会话。
+            }
+            if (discarded) {
+              try {
+                await Promise.resolve(ctx.uiWorkspace.archiveSession(sessionId))
+              } catch { /* 归档失败不阻塞错误提示 */ }
+            }
+          }
+          if (failure !== null) {
+            showCreateError(taskId, failure)
+            return null
+          }
+          const current = store.getSnapshot()
+          const expandedNow = current.expanded.includes(taskId)
+            ? current.expanded
+            : [...current.expanded, taskId]
+          seenDone.add(sessionId)
+          store.update({
+            creatingTaskId: null,
+            createError: null,
+            expanded: expandedNow,
+            seenDone: [...seenDone],
+          })
+          await refresh()
+          actions.openSession(sessionId)
+          return sessionId
         },
         async resolveAttention(attentionId) {
           resultValue(await remote.resolveAttention({ attentionId, state: 'RESOLVED' }))
@@ -1847,6 +2070,13 @@ window.__ModuleLoader__.load({
 .mw-icon-button{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .mw-icon-button:hover{background-color:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .mw-icon-button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.mw-icon-button:disabled{opacity:.55;cursor:default}
+.mw-icon-button:disabled:hover{background-color:transparent;color:var(--dsw-alias-label-secondary)}
+.mw-spinner{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:mw-spin .8s linear infinite}
+.mw-create-error{color:var(--dsw-alias-state-error-primary)}
+.mw-create-actions{display:flex;gap:8px;margin-top:4px}
+@media (prefers-reduced-motion: reduce){.mw-spinner{animation-duration:2.4s}}
+@keyframes mw-spin{to{transform:rotate(360deg)}}
 .mw-session-row{padding-left:30px;color:var(--dsw-alias-label-secondary)}
 .mw-session-row .mw-title{font-size:14px}
 .mw-session-empty{margin:0 0 2px 30px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}

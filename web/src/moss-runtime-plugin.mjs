@@ -89,6 +89,8 @@ export const workbenchDescriptors = Object.freeze([
   method('getTask', 'GetTaskRequest'),
   method('createTask', 'CreateTaskRequest'),
   method('updateTask', 'UpdateTaskRequest'),
+  method('linkTaskSession', 'LinkTaskSessionRequest'),
+  method('discardTaskSession', 'DiscardTaskSessionRequest'),
   method('resolveAttention', 'ResolveAttentionRequest'),
   method('getResultPack', 'GetResultPackRequest'),
 ])
@@ -198,6 +200,18 @@ function createWorkbenchService(ctx) {
       }
       return controlRequest(
         'PATCH', `/moss/web/tasks/${encodeURIComponent(String(request.taskId))}`, body)
+    },
+    async linkTaskSession(request) {
+      return controlRequest('POST', '/moss/web/task/session', {
+        taskId: request.taskId,
+        sessionId: request.sessionId,
+        cwd: request.cwd,
+      })
+    },
+    async discardTaskSession(request) {
+      return controlRequest('POST', '/moss/web/task/session/discard', {
+        sessionId: request.sessionId,
+      })
     },
     async resolveAttention(request) {
       return controlRequest(

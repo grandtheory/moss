@@ -27,7 +27,12 @@ public interface SessionStore {
     /** 未归类的 entry Worker：没有 Task、也没有 parent；左栏「收件箱」用。 */
     List<Session> listEntry(String tenantId, String principalId);
 
-    /** 采纳 root Session：没有 MAIN 时落 MAIN，否则落 entry WORKER。 */
+    /**
+     * 采纳 root Session：没有 MAIN 时落 MAIN，否则落 entry WORKER。
+     *
+     * <p>同一 id 已被 {@link #adoptWorker} 挂到 Task 时，本方法不得把 task_id/parent
+     * 覆盖回 NULL：DSH 的 {@code session/created} 与人工链接可能并发到达。
+     */
     void adoptRoot(Session session);
 
     /** 采纳 task_spawn 创建的 Worker：role=WORKER，带 task_id/parent/label。 */

@@ -22,6 +22,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.grandtheory.moss.adapter.dsh.DshSettings;
 import io.github.grandtheory.moss.application.PrincipalContext;
+import io.github.grandtheory.moss.application.PrincipalContext;
+import io.github.grandtheory.moss.domain.Session;
+import io.github.grandtheory.moss.domain.SessionEventType;
+import io.github.grandtheory.moss.domain.SessionRole;
+import io.github.grandtheory.moss.domain.SessionStatus;
 import io.github.grandtheory.moss.domain.TenancyAccessException;
 import io.github.grandtheory.moss.harness.fake.FakeDshMain;
 
@@ -599,6 +604,181 @@ class MossWebControlTest {
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_late_worker\","
                         + "\"parentSessionId\":\"s_main_scope\",\"label\":\"迟到\"}")
                 .statusCode()).isEqualTo(409);
+    }
+
+    @Test
+    void humanCreatesProjectWorkerWithoutApprovalAndFeedsResultPack() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_human\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"渠道复盘\",\"goal\":\"找出掉量原因\","
+                        + "\"actorSessionId\":\"s_main_human\"}").body(), "taskId");
+
+        String taskBody = get("/moss/web/tasks/" + taskId).body();
+        String cwd = field(taskBody, "cwd");
+        assertThat(cwd).endsWith("tasks/" + taskId);
+
+        // cwd 不对：拒绝，不登记 Worker。
+        assertThat(post("/moss/web/task/session",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_bad_cwd\","
+                        + "\"cwd\":\"/tmp/elsewhere\"}").statusCode()).isEqualTo(400);
+
+        HttpResponse<String> linked = post("/moss/web/task/session",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_human_worker\","
+                        + "\"cwd\":\"" + cwd + "\"}");
+        assertThat(linked.statusCode()).isEqualTo(200);
+        assertThat(linked.body())
+                .contains("\"role\":\"WORKER\"")
+                .contains("\"taskId\":\"" + taskId + "\"")
+                .contains("\"parentSessionId\":\"s_main_human\"")
+                .contains("\"subagentLabel\":null");
+        assertThat(get("/moss/web/tasks/" + taskId).body()).contains("\"status\":\"ACTIVE\"");
+
+        // 审计：人创建写 WORKER_CREATED，actor=HUMAN；没有 APPROVAL。
+        var events = assembly.workbenchEventService()
+                .listAfter("s_human_worker", 0, 20);
+        assertThat(events).anyMatch(event -> event.type() == SessionEventType.WORKER_CREATED
+                && event.payload().contains("\"actor\":\"HUMAN\"")
+                && event.payload().contains(taskId)
+                && event.payload().contains("\"sessionId\":\"s_human_worker\"")
+                && event.payload().contains("\"cwd\":"));
+        assertThat(assembly.workbenchEventService().listAfter("task-" + taskId, 0, 50))
+                .anyMatch(event -> event.type() == SessionEventType.TASK_UPDATED);
+        assertThat(get("/moss/web/attention").body()).doesNotContain("APPROVAL");
+
+        // 人创建的 Worker 同样参与 ResultPack / REVIEW。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_human_worker\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"掉量来自素材疲劳\"}}").statusCode())
+                .isEqualTo(200);
+        assertThat(get("/moss/web/results/s_human_worker").body())
+                .contains("掉量来自素材疲劳");
+        assertThat(get("/moss/web/attention").body())
+                .contains("\"kind\":\"REVIEW\"")
+                .contains("s_human_worker");
+
+        // 重复链接不重复写 WORKER_CREATED（此时项目仍是 ACTIVE）。
+        assertThat(post("/moss/web/task/session",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_human_worker\","
+                        + "\"cwd\":\"" + cwd + "\"}").statusCode()).isEqualTo(200);
+        assertThat(assembly.workbenchEventService()
+                .listAfter("s_human_worker", 0, 50).stream()
+                .filter(event -> event.type() == SessionEventType.WORKER_CREATED)
+                .count()).isEqualTo(1);
+
+        // 中断同样开 BLOCKED；entry 会话（无 taskId）不派生。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_human_worker\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"interrupted\"}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/attention").body())
+                .contains("\"kind\":\"BLOCKED\"")
+                .contains("blocked:s_human_worker:2");
+        // WAITING 项目不再接受新 Worker。
+        assertThat(post("/moss/web/task/session",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_waiting\","
+                        + "\"cwd\":\"" + cwd + "\"}").statusCode()).isEqualTo(409);
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_plain_entry\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_plain_entry\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"entry\"}}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/results/s_plain_entry").statusCode()).isEqualTo(404);
+
+        // 链接失败清理：只结束未归属 Task 的会话；已归属的拒绝。
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_blank_entry\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/task/session/discard",
+                "{\"sessionId\":\"s_blank_entry\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/session/entry").body()).doesNotContain("s_blank_entry");
+        assertThat(post("/moss/web/task/session/discard",
+                "{\"sessionId\":\"s_human_worker\"}").statusCode()).isEqualTo(409);
+
+        // discard 早于 session/created 时留墓碑；迟到的采纳不会变成收件箱里的半成品。
+        assertThat(post("/moss/web/task/session/discard",
+                "{\"sessionId\":\"s_late_entry\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_late_entry\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/session/entry").body()).doesNotContain("s_late_entry");
+    }
+
+    @Test
+    void humanWorkerCreationRequiresMainAndActiveTask() throws Exception {
+        startWorkbench();
+        // 没有 MAIN 时不能登记 Worker。
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"没有主会话\"}").body(), "taskId");
+        String cwd = field(get("/moss/web/tasks/" + taskId).body(), "cwd");
+        // 不存在 / 伪造 taskId：404。
+        assertThat(post("/moss/web/task/session",
+                "{\"taskId\":\"t_missing\",\"sessionId\":\"s_forged\","
+                        + "\"cwd\":\"" + cwd + "\"}").statusCode()).isEqualTo(404);
+        HttpResponse<String> noMain = post("/moss/web/task/session",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_no_main\","
+                        + "\"cwd\":\"" + cwd + "\"}");
+        assertThat(noMain.statusCode()).isEqualTo(409);
+        assertThat(noMain.body()).contains("E_NO_MAIN_SESSION");
+        // 同一会话重试被墓碑拒绝，不能把已放弃的会话重新挂回项目。
+        assertThat(post("/moss/web/task/session",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_no_main\","
+                        + "\"cwd\":\"" + cwd + "\"}").body()).contains("E_SESSION_DISCARDED");
+        assertThat(get("/moss/web/tasks/" + taskId).body()).contains("\"sessions\":[]");
+
+        // session/created 抢先采纳、把这条空白会话升成 MAIN：链接必须拒绝。
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_first_main\"}").statusCode()).isEqualTo(200);
+        HttpResponse<String> becameMain = post("/moss/web/task/session",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_first_main\","
+                        + "\"cwd\":\"" + cwd + "\"}");
+        assertThat(becameMain.statusCode()).isEqualTo(409);
+        assertThat(becameMain.body()).contains("E_SESSION_BECAME_MAIN");
+
+        // 已完成项目拒绝（同一状态分支）。
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_human\"}").statusCode()).isEqualTo(200);
+        String doneTask = field(post("/moss/web/tasks",
+                "{\"title\":\"已完成\",\"actorSessionId\":\"s_main_human\"}").body(), "taskId");
+        assertThat(patch("/moss/web/tasks/" + doneTask,
+                "{\"status\":\"ACTIVE\"}").statusCode()).isEqualTo(200);
+        assertThat(patch("/moss/web/tasks/" + doneTask,
+                "{\"status\":\"DONE\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/task/session",
+                "{\"taskId\":\"" + doneTask + "\",\"sessionId\":\"s_done\","
+                        + "\"cwd\":\"" + cwd + "\"}").statusCode()).isEqualTo(409);
+
+        // 归档项目拒绝。
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"status\":\"ARCHIVED\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/task/session",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_archived\","
+                        + "\"cwd\":\"" + cwd + "\"}").statusCode()).isEqualTo(409);
+    }
+
+    @Test
+    void linkCannotTouchAnotherPrincipalsSession() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_owner_main\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"owner\",\"actorSessionId\":\"s_owner_main\"}").body(), "taskId");
+        String cwd = field(get("/moss/web/tasks/" + taskId).body(), "cwd");
+
+        PrincipalContext other = assembly.server().resolve(
+                "t_default", "cli", "other", "Other");
+        assembly.server().adoptSession(other, "s_other_main");
+        assertThat(assembly.sessionService().find("s_other_main").orElseThrow().role())
+                .isEqualTo(SessionRole.MAIN);
+
+        assertThat(post("/moss/web/task/session",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_other_main\","
+                        + "\"cwd\":\"" + cwd + "\"}").statusCode()).isEqualTo(404);
+
+        Session untouched = assembly.sessionService().find("s_other_main").orElseThrow();
+        assertThat(untouched.role()).isEqualTo(SessionRole.MAIN);
+        assertThat(untouched.status()).isEqualTo(SessionStatus.ACTIVE);
     }
 
     /** 从 attention 列表 JSON 里取指定 kind 的 attentionId。 */
