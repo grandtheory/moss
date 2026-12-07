@@ -819,8 +819,10 @@ window.__ModuleLoader__.load({
           (task.sessions ?? []).some(session => session.sessionId === focusedSession))?.taskId ?? null
       const expanded = new Set(snapshot.expanded)
       for (const task of tasks) {
-        const isSelected = (taskPanelOpen && snapshot.selectedTaskId === task.taskId)
-          || focusedTaskId === task.taskId
+        // 与 DSH 原生侧栏一致：选中的背景只给唯一一个会话行 / 打开的项目详情行；
+        // 项目行只把前导图标点亮，表示它包含当前会话。
+        const isSelected = taskPanelOpen && snapshot.selectedTaskId === task.taskId
+        const containsFocused = focusedTaskId === task.taskId
         const archived = task.status === 'ARCHIVED'
         const busy = snapshot.creatingTaskId !== null
         const creating = snapshot.creatingTaskId === task.taskId
@@ -836,8 +838,10 @@ window.__ModuleLoader__.load({
             className: 'mw-task-main',
             onClick: () => actions.selectTask(task.taskId),
           }, [
-            h('span', { key: 'icon', className: 'mw-icon' },
-              h(IconChecklistOutlineRegular, { size: 16 })),
+            h('span', {
+              key: 'icon',
+              className: `mw-icon${containsFocused ? ' mw-icon-active' : ''}`,
+            }, h(IconChecklistOutlineRegular, { size: 16 })),
             h('span', { key: 'title', className: 'mw-title' }, task.title),
           ]),
           h('span', { key: 'actions', className: 'mw-actions' }, [
@@ -2054,6 +2058,7 @@ window.__ModuleLoader__.load({
 @keyframes mw-main-light-breathe{0%,100%{box-shadow:0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);opacity:.7}50%{box-shadow:0 0 0 5px color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, transparent);opacity:1}}
 @media (prefers-reduced-motion: reduce){.mw-main-session-light.is-running{animation:none}}
 .mw-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:20px;flex:none;color:var(--dsw-alias-label-tertiary)}
+.mw-task-row .mw-icon-active{color:var(--dsw-alias-state-business-primary)}
 .mw-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-dot{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
 .mw-status-dot{width:6px;height:6px;border-radius:50%;flex:none}

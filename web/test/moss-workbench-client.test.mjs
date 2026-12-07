@@ -413,6 +413,55 @@ test('does not archive when discard itself fails', async () => {
   }
 })
 
+test('highlights only the focused session row, like DSH', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+  const tree = workspace.component({
+    workbench: injected.workbench,
+    actions: injected.actions,
+    useSessions: selector => selector({
+      byId: { s_worker: { id: 's_worker', retainedBy: { mainView: 1 } } },
+    }),
+    useSessionStatus: selector => selector(new Map()),
+    usePanelInfo: selector => selector(null),
+  })
+
+  try {
+    const elements = []
+    const walk = node => {
+      if (node === null || typeof node !== 'object') return
+      if (Array.isArray(node)) {
+        for (const child of node) walk(child)
+        return
+      }
+      if (node.type !== undefined) elements.push(node)
+      for (const child of node.children ?? []) walk(child)
+    }
+    walk(tree)
+
+    const hasClass = (node, name) =>
+      typeof node.props?.className === 'string' && node.props.className.split(/\s+/).includes(name)
+    const selected = elements.filter(node => hasClass(node, 'selected'))
+    assert.equal(selected.length, 1)
+    assert.equal(selected[0].props['data-session-id'], 's_worker')
+
+    const taskRow = elements.find(node => hasClass(node, 'mw-task-row'))
+    assert.ok(taskRow, 'task row was not rendered')
+    assert.ok(!hasClass(taskRow, 'selected'), 'task row must not share the session highlight')
+    const activeIcon = elements.find(node => hasClass(node, 'mw-icon-active'))
+    assert.ok(activeIcon, 'task row icon should mark the project of the focused session')
+  } finally {
+    for (const dispose of fake.effects) {
+      if (typeof dispose === 'function') await dispose()
+    }
+  }
+})
+
 test('treats a linked session as success when the link response was lost', async () => {
   const { module } = loadClient()
   const fake = fakeContext()
