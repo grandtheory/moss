@@ -284,17 +284,21 @@ support/                       测试替身（clock / id / uid / fake runtime）
 
 harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly` 是 CLI/serve 共用的唯一组合根，v9 起 Web 也通过它装配，`MossServer` 提供在途计数、idle 回收、stop/endSession、健康与优雅停机。DSH 适配器已实现（v2 基础适配器在本机真实 DSH 跑通过一轮；v7 的 `DshToolGuardContractTest` 用真实 DSH 进程验证插件加载与 allow/deny，完整 `moss serve` + PG 审计仍待 PG 环境）；PG 适配器已实现（v3），没有数据库配置时回退内存 stores；文件系统适配器已实现（v4），Linux CI 用 `scripts/verify-file-isolation.sh` 验证跨 UID 拒绝。
 
-### `web/`（v9，Node 运行时资产）
+### `web/`（v9 起，v14 扩展的 Node 运行时资产）
 
 ```text
 web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）
-web/src/cordis.patch.yml      MiMo provider、禁用 DeepSeek、插入两个 Moss 插件
+web/src/cordis.patch.yml      MiMo provider（Anthropic Messages 端点）、禁用 DeepSeek、插入 Moss 插件
 web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计
 web/src/moss-tool-guard.mjs   tools/execute allow/deny、root session 归并、派发标记
-web/test/                     两个插件的 node:test 契约测试（假 Control）
+web/src/moss-task-tools.mjs   task_create/update/spawn 与工作台读写工具
+web/src/moss-workbench-client/  项目树 / 待处理界面（client-capable package）
+web/test/                     插件的 node:test 契约测试（假 Control）
 ```
 
 `web/` 不 in-process 依赖 Java；它通过回环 HTTP + service token 调 `MossWebControl`。V1 的 `moss-session-controller.ts` / `moss-workspace-controller.ts` 已不被安装流程引用，待 v1 清理单元删除。
+
+portal / Web Host 的 provider 路由以安装后的 `cordis.patch.yml` 为准；CLI / `moss serve` 的会话 patch 由 `StaticModelProviderCatalog` 渲染。两处必须同步，见 [ADR 0019](../decisions/0019-mimo-anthropic-messages-endpoint.md)。
 
 ## 3. 为什么把 `WorkspaceService` 拆开
 

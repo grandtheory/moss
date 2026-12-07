@@ -155,6 +155,7 @@ DSH tools/pre-execute / guards / DSH self-consent
 | Session | 当前模型 | `session_model_selections` |
 
 - 没有 AgentDefinition 行时回退到部署默认模型 + 空 persona；
+- portal / Web Host 的 Provider 路由来自安装后的 `web/src/cordis.patch.yml`，与构建期目录是两份投影，改一处必须改另一处（见 [ADR 0019](../decisions/0019-mimo-anthropic-messages-endpoint.md)）；
 - Session 换模型只写“用户意图”并递增 Runtime generation；在途轮次继续用旧 Runtime，下一次能开始的 prompt 才关闭旧进程（在途期间提交的并发 prompt 按 busy 拒绝），新进程用新模型 `initialize` 后 `session/resume` 同一 Session；
 - DSH SDK 没有 `selectModel`，K1 用重启 + resume，换模型有一次进程重启延迟；
 - 验证状态：应用层与脚本化 DSH 已通过，PG 用例以 CI 为准，真实 DSH 跨模型验证（v5 T9）尚未执行。
