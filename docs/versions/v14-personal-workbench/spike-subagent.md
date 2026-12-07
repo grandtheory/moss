@@ -37,7 +37,7 @@ cd /tmp/moss-spike
 dsh --profile headless --json "Use the subagent tool to create ..."
 ```
 
-`headless` profile 的 patch：
+`headless` profile 的 patch（下面这段是 ADR 0019 之前的历史证据；现行 Xiaomi 路由已改走 Anthropic Messages 端点，见 [ADR 0019](../../decisions/0019-mimo-anthropic-messages-endpoint.md)）：
 
 ```yaml
 - id: llm-pi-ai
