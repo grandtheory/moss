@@ -135,14 +135,14 @@ record Task(
     String goal,
     String acceptance,
     TaskStatus status,
-    String relativePath,        // tasks/<task-id>
+    String relativePath,        // tasks/<task-id>，相对 DSH Runtime workspace 根
     Instant createdAt,
     Instant updatedAt,
     Instant archivedAt
 ) {}
 ```
 
-- `relativePath` 相对 Principal Workspace；目录由 `TaskService` 创建。
+- `relativePath` 相对 DSH Runtime workspace 根（`<principal>/workspace/`）；目录由 `TaskService` 创建。
 - Task 不持有 model/tool/policy。
 
 ### 4.4 `AttentionItem`
@@ -396,8 +396,8 @@ interface TaskFiles {
     record TaskLocation(
         String tenantId,
         String principalId,
-        String workspaceRelativePath,
-        String taskRelativePath,
+        String principalRelativePath,   // Workspace.relativePath()：Principal 目录
+        String taskRelativePath,        // 相对 DSH Runtime workspace 根：tasks/<id>
         int osUid) {}
 }
 ```
@@ -451,6 +451,7 @@ interface TaskFiles {
 
 - REVIEW / BLOCKED 的去重键都包含 session；有 turn 时再带 turn，避免同一会话后续轮次被锁死。
 - BLOCKED 在 Task 为 `ACTIVE` 时置 `WAITING`；REVIEW 不改 Task 状态。
+- BLOCKED 的 `body` 优先取 `reason.error.message`（兼容旧的 `reason.message`）；非 completed、无 message 且有 code 时取 `运行时错误：<code>`；再回退最后一段文本或通用说明。`body` 与 `evidence.error` / `errorCode` 都受 `ATTENTION_BODY_MAX_CHARS` 限制。`evidence` 为 `{reason,turn[,errorCode][,error]}`。
 
 **`WorkbenchEventService`**
 
@@ -794,18 +795,19 @@ Remote 没有 `linkTaskSession`。
 ## 12. 文件布局
 
 ```text
-<principal>/workspace/
-  tasks/
-    <task-id>/
-      files/                  # 项目存储：输入 / 产物
-      sessions/
-        <child-name>/         # task_spawn 的 cwd；child 私有可写
-  sessions/                   # DSH JSONL 根（现有）
+<principal>/
+  workspace/
+    tasks/
+      <task-id>/
+        files/                  # 项目存储：输入 / 产物
+        sessions/
+          <child-name>/         # task_spawn 的 cwd；child 私有可写
+  sessions/                     # DSH JSONL 根（现有），与 workspace/ 同级
 ```
 
-- MainSession cwd = Principal workspace 根。
-- `task_spawn` 创建 `tasks/<id>/sessions/<name>/` 并作为 child cwd。
-- child 的输入通过 brief 指向 `tasks/<id>/files/`；产物通过 `result_submit` 声明，或写入 `tasks/<id>/files/` 后被 ResultPack 扫描；没有自动 publish 步骤。
+- MainSession cwd = Principal workspace 根（`<principal>/workspace/`）。
+- `task_spawn` 创建 `workspace/tasks/<id>/sessions/<name>/` 并作为 child cwd。
+- child 的输入通过 brief 指向 `workspace/tasks/<id>/files/`；产物通过 `result_submit` 声明，或写入 `workspace/tasks/<id>/files/` 后被 ResultPack 扫描；没有自动 publish 步骤。
 - 文件硬隔离仍是 Principal UID；Task 目录不是安全边界，v14 不做 per-task POSIX ACL。
 - v14 假定每个 Principal 当前只有一个 Workspace；Task / Session / ResultPack 查询按 tenant + principal 收敛，未再加 workspace 维度。多 Workspace 进入产品范围时需要补这一层过滤。
 
@@ -842,7 +844,7 @@ Remote 没有 `linkTaskSession`。
 |---|---|
 | domain | 无独立 domain 测试；Task 状态迁移与目录由 `TaskServiceTest` 覆盖（含 `ARCHIVED → INBOX`） |
 | store | `StoreContractTest` / `MemoryStoreContractTest` / `PostgresStoreContractTest` / `PostgresMigrationTest`：V7 迁移、MAIN 唯一、`session_events` 幂等、ResultPack 按 session 覆盖；entry 唯一只有索引定义断言；`listEntry` 过滤无独立断言，排序次键由两种实现对齐 |
-| 服务（harness） | `TaskServiceTest`（创建目录 + 迁移白名单）、`SessionServiceWorkbenchTest`（MAIN / entry / Worker 采纳与 parent 校验）、`AttentionServiceTest`（去重 + resolve 事件） |
+| 服务（harness） | `TaskServiceTest`（创建目录 + 迁移白名单）、`PosixTaskFilesTest`（workspace/tasks 层级、700、符号链接、未 provision）、`SessionServiceWorkbenchTest`（MAIN / entry / Worker 采纳与 parent 校验）、`AttentionServiceTest`（去重 + resolve 事件） |
 | application | 无独立 application 模块测试；REVIEW → DONE / BLOCKED → WAITING 由 `MossWebControlTest` 覆盖，其余按人工验收 |
 | Control | `MossWebControlTest`：工作台端点、`actorSessionId` / APPROVAL 的 MAIN 约束、PATCH 清空与 409、ResultPack 派生与 artifacts 保留 / 覆盖、状态迁移 |
 | plugin contract | `web/test/moss-task-tools.test.mjs`：9 工具参数、`result_submit` / `attention_ask`、`task_spawn` 审批后创建、非 MAIN 硬失败、abort 后清理 APPROVAL；`moss-tool-guard.test.mjs`：原始 subagent deny |
@@ -857,7 +859,7 @@ Remote 没有 `linkTaskSession`。
 |---|---|
 | client plugin 加载 | 已用 path entry + `package.json#dsh.client` 验证；`sidebar.workspaces` 以 `priority: -1` 遮蔽 stock 组件 |
 | `task_spawn` 创建与审批 | 已实现：APPROVAL 待处理 → DSH 原生审批 → reserve → `startActivation` |
-| Worker 事件形状 | 以 `turn/start` / `turn/end` 的 `reason.kind` 与 `lastAssistantMessage` 校准；非正常完成不写 ResultPack |
+| Worker 事件形状 | 以 `turn/start` / `turn/end` 的 `reason.kind`、`reason.error.message` 与 `lastAssistantMessage` 校准；非正常完成不写 ResultPack，BLOCKED 正文与 evidence 带错误原因 |
 | ResultPack artifacts | 只扫 `files/` 下普通文件，最多 `RESULT_ARTIFACT_MAX = 50` 个相对路径；扫描为空时保留 `result_submit` 已提交的 artifacts；不做内容寻址版本 |
 | MainSession 预创建 | v14 不预创建；第一个 root 成为 MAIN |
 | 项目目录不是安全边界 | 明确不是；硬隔离仍靠每 Principal UID |

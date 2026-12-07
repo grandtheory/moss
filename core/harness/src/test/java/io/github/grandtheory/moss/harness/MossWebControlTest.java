@@ -470,6 +470,43 @@ class MossWebControlTest {
                 .contains("会话完成但没有最终文本")
                 .contains("blocked:s_worker_workbench:3");
 
+        // 异常结束要给出运行时错误，而不是模型的畸形最后一段文本。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":4,\"reason\":{\"kind\":\"error\","
+                        + "\"error\":{\"code\":\"UNKNOWN\","
+                        + "\"message\":\"format v4 tool/result at seq 403 requires toolCallId\"}},"
+                        + "\"lastAssistantMessage\":\"<tool_call><function=b=bash\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/attention").body())
+                .contains("blocked:s_worker_workbench:4")
+                .contains("\"reason\":\"error\"")
+                .contains("\"errorCode\":\"UNKNOWN\"")
+                .contains("format v4 tool/result at seq 403")
+                .doesNotContain("<tool_call>");
+
+        // 兼容旧的 reason.message 形状。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":5,\"reason\":{\"kind\":\"error\","
+                        + "\"message\":\"legacy runtime failure\"},"
+                        + "\"lastAssistantMessage\":\"<tool_call>\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/attention").body())
+                .contains("blocked:s_worker_workbench:5")
+                .contains("legacy runtime failure");
+
+        // 只有 error.code 时也不能回落到畸形文本。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":6,\"reason\":{\"kind\":\"error\","
+                        + "\"error\":{\"code\":\"UNKNOWN\"}},"
+                        + "\"lastAssistantMessage\":\"<tool_call>\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/attention").body())
+                .contains("blocked:s_worker_workbench:6")
+                .contains("运行时错误：UNKNOWN");
+
     }
 
     @Test

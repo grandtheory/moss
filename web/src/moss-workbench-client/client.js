@@ -1362,6 +1362,12 @@ window.__ModuleLoader__.load({
               h('div', { key: 'context', className: 'mw-attention-context' },
                 [taskTitle(item.taskId), sessionTitle(item.sessionId)]
                   .filter(Boolean).join(' · ')),
+              item.kind === 'BLOCKED'
+                ? h('div', { key: 'body', className: 'mw-attention-body' },
+                  typeof item.body === 'string' && item.body.trim()
+                    ? item.body
+                    : '子会话未能完成，请打开会话查看。')
+                : null,
               h('div', { key: 'actions', className: 'mw-attention-actions' }, [
                 h('button', {
                   key: 'primary',
@@ -1906,6 +1912,7 @@ window.__ModuleLoader__.load({
 .mw-attention{padding:14px 16px;margin-bottom:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-card-fill)}
 .mw-attention-title{font-size:14px;line-height:22px;font-weight:500}
 .mw-attention-context{margin-top:4px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap}
+.mw-attention-body{margin-top:6px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word}
 .mw-attention-actions{display:flex;gap:8px;margin-top:12px}
 .mw-trailing-count{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
 /* 会话归属由创建入口决定：把原生工作区触发按钮收成静态标签。 */

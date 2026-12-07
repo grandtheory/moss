@@ -149,8 +149,8 @@
 - 步骤：
   1. 查 `result_packs`（summary、artifacts、evidence、openQuestions、nextSteps）；
   2. 让 Worker 用 `result_submit` 提交五个字段（summary / artifacts / evidence / openQuestions / nextSteps），查 PG 落库；
-  3. 在 `files/` 为空时让 Worker 再完成一轮，查 artifacts 仍保留上一步 `result_submit` 提交的值；
-  4. 往 `tasks/<id>/files/` 写入一个普通文件，再完成一轮，查 artifacts 被扫描结果覆盖；
+  3. 在 `workspace/tasks/<id>/files/` 为空时让 Worker 再完成一轮，查 artifacts 仍保留上一步 `result_submit` 提交的值；
+  4. 往 `workspace/tasks/<id>/files/` 写入一个普通文件，再完成一轮，查 artifacts 被扫描结果覆盖；
   5. 查 `attention_items`（REVIEW，OPEN）与 `session_events` 的 `RESULT_READY`（payload 含 `resultId`）；
   6. 查 MainSession 收到的自动结果；
   7. 在「待处理」页面打开 REVIEW，接受；
@@ -167,9 +167,9 @@
   3. 上报 `interrupted` / `aborted`；查 BLOCKED「会话已中断」，且 Task 为 `ACTIVE` 时变为 `WAITING`。
   4. 上报 `max-tokens`；查 BLOCKED「会话超出输出上限」，且旧 ResultPack 未被覆盖。
   5. 上报 `blocked`；查 BLOCKED「会话被阻塞」。
-  6. 上报 `error` / 未知 reason；查 BLOCKED「会话异常结束」。
+  6. 上报 `error` / 未知 reason；查 BLOCKED「会话异常结束」；再上报一次带 `error:{code,message}` 的事件，查待处理正文为 message、`evidence` 含 `errorCode` 与 `error`；只带 `error.code` 时正文为「运行时错误：<code>」。
   7. 手动关联的普通会话（`subagent_label=null`）上报 turn/end，不派生任何一项（ResultPack / REVIEW / BLOCKED）。
-- 期望：只有第 1 步写 ResultPack + REVIEW；其余只开 BLOCKED；BLOCKED 若 Task 为 ACTIVE 则置 WAITING；非正常完成不写、不覆盖 ResultPack；BLOCKED 去重键含 session + turn；手动关联会话完全跳过派生。
+- 期望：只有第 1 步写 ResultPack + REVIEW；其余只开 BLOCKED；BLOCKED 若 Task 为 ACTIVE 则置 WAITING；非正常完成不写、不覆盖 ResultPack；BLOCKED 去重键含 session + turn；BLOCKED 正文优先显示 `reason.error.message`（兼容 `reason.message`），非 completed 且无 message 有 code 时显示「运行时错误：<code>」，再回退最后一段文本或通用说明；手动关联会话完全跳过派生。
 
 ### T8c · Worker 澄清与用户处理
 
@@ -195,7 +195,7 @@
 
 - 前置：T4 的 Worker；Tool Guard on。
 - 步骤：
-  1. Worker 调一个需要路径的工具（如 `read`）读 `tasks/<id>/files/`；
+  1. Worker 调一个需要路径的工具（如 `read`）读 `tasks/<id>/files/`（工具 `path` 相对 workspace 根，不带 `workspace/` 前缀）；
   2. 查 `tool_authorizations` 的 actor/session/turn；
   3. Worker 尝试一个需要审批的外部动作（用测试工具/负向用例）；
   4. 检查 child 的 `approval/policy`。
@@ -205,10 +205,10 @@
 
 - 前置：T4 的 2 个 Worker。
 - 步骤：
-  1. 两个 Worker 同时写 `tasks/<id>/sessions/<name>/same.txt`；
+  1. 两个 Worker 同时在各自 cwd（`workspace/tasks/<id>/sessions/<name>/`）写 `same.txt`；
   2. 检查各自文件内容；
   3. 尝试从 Worker 写另一个 Worker 的目录（负向）；
-  4. 把结果复制到 `tasks/<id>/files/`。
+  4. 把结果复制到 `workspace/tasks/<id>/files/`。
 - 期望：各自目录不互相覆盖；跨 Worker 写被 POSIX 权限/路径策略拒绝（至少记录为未隔离风险，v14 不是 per-task ACL）；自动结果包只扫描 Task `files/`，`result_submit` 声明的任意路径不作为隔离证明。
 
 ### T12 · 焦点不变式
@@ -244,7 +244,7 @@
   6. 点「项目」分组标题 `+` → 打开「项目名称 / 目标 / 验收标准」对话框；点项目行 hover `+` → 打开 MainSession（标题「让主会话新建会话」），不直接建会话；创建 Worker 时看到 DSH 原生审批卡；
   7. 点项目行文件夹 → 打开项目详情，不直接打开文件目录；`…` 只有归档 / 取消归档，没有重命名 / 复制目录；
   8. 项目详情显示结果卡片摘要和产物路径；有「回到主会话」和归档；
-  9. 待处理标题显示「待处理 N」；每行有按类型的主操作（去审批 / 去验收 / 去回答 / 查看原因）；APPROVAL 行只有「去审批」、没有「标记已处理」，其他类型仍有「标记已处理」；点主操作打开对应 Session；上下文里的主会话显示为「主会话」；
+  9. 待处理标题显示「待处理 N」；每行有按类型的主操作（去审批 / 去验收 / 去回答 / 查看原因）；APPROVAL 行只有「去审批」、没有「标记已处理」，其他类型仍有「标记已处理」；点主操作打开对应 Session；上下文里的主会话显示为「主会话」；BLOCKED 行在上下文下显示原因正文（无正文时显示通用说明）；
   10. 打开一个进行中的会话：该会话自己的蓝点消失；切到别的会话，蓝点回来；
   11. 打开一个已完成会话：绿点消失；离开后不再出现；未打开过的完成会话仍显示绿点；
   12. 让一个未聚焦会话进入待审批：父项目自动展开并置顶，会话在项目内置顶；聚焦该会话时橙点消失，离开且未处理时橙点回来；手动收起父项目后轮询不强行展开；

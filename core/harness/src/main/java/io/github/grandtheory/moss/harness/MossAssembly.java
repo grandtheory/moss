@@ -79,6 +79,7 @@ import io.github.grandtheory.moss.application.toolguard.ToolPermissionStore;
 import io.github.grandtheory.moss.application.toolguard.ToolRisk;
 import io.github.grandtheory.moss.application.toolguard.TurnLedger;
 import io.github.grandtheory.moss.domain.ModelSelection;
+import io.github.grandtheory.moss.domain.Workspace;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
@@ -333,7 +334,7 @@ public final class MossAssembly implements AutoCloseable {
                 identity.workspace().workspaceId(),
                 identity.principal().osUid(),
                 root,
-                root.resolve("workspace"),
+                root.resolve(Workspace.RUNTIME_DIR),
                 root.resolve("sessions"),
                 root.resolve("tmp"),
                 root.resolve("home"),
