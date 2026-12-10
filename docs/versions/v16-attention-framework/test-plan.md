@@ -1,6 +1,6 @@
 # v16 待处理 Inbox 与项目元数据 · 测试方案
 
-> 状态：本地大部分执行完成（2026-12-10）；T11 用临时 PostgreSQL 手工跑通、T12 未自动化、T13 部分通过；预发 T1/T12 待补。
+> 状态：本地大部分执行完成（2026-12-10）；T11 用临时 PostgreSQL 手工跑通、T12 已本地 UI 走查但未自动化、T13 部分通过；预发 T1/T12 待补。
 >
 > 输入：[需求](prd.md)、[技术设计](technical-design.md)、[界面](interface.md)、[ADR 0021](../../decisions/0021-attention-inbox.md)。
 
@@ -184,18 +184,18 @@
 | T8 默认无轮次回执 | 通过 | 控制测试 completed / interrupted 默认都不进 inbox，ResultPack 仍写入 |
 | T9 项目归档 | 通过 | 控制测试 APPROVAL + ASK_QUESTION 两条 OPEN 均 `CANCELLED`，归档后历史结果与会话仍可读，reserve 返回 409 `E_TASK_ARCHIVED`；取消归档后可继续 |
 | T10 Task 去状态 | 通过 | 控制测试 `taskView` 无 `status`、PATCH `status` 返回 400、`archived` 往返 |
-| T11 迁移 | 通过 | 本机 Docker 不可用；用临时 PostgreSQL 16 顺序执行 V1–V8，并用 V7 造数验证：旧 ARCHIVED 行回填 `archived_at`；超长 title/body/dedupeKey 截断到 200/4000/200；`evidence` 重命名为 `payload` 且内容保留；APPROVAL/CLARIFICATION → `moss.task-tools`，REVIEW → `moss.core`；OPEN REVIEW 取消并写 `evt-v16-*` `ATTENTION_CANCELLED`（`system:v16`）。`PostgresMigrationTest` 的索引/表断言已同步，CI 仍需跑一次 |
-| T12 前端通用渲染 | 未执行 | 客户端已改：`actions[0]`、行内失败文案、archived；当前 `web/test` 未覆盖 AttentionPage 的 DOM 渲染 |
+| T11 迁移 | 通过 | 本机 Docker 不可用；用临时 PostgreSQL 16 新库顺序执行 V1–V8，并用 V7 造数验证：`tasks.status` 列不存在，旧 ARCHIVED 回填 `archived_at`；`evidence` 重命名为 `payload` 且内容保留；OPEN REVIEW / BLOCKED 变 CANCELLED（`system:v16`），APPROVAL / CLARIFICATION 保留且 producer 为 `moss.task-tools`，普通旧行 producer 为 `moss.core`；空白 title 回填 `迁移事项`，超长 title/body/dedupeKey 截断到 200/4000/200；审计事件 `evt-v16-*` 按 `s_task` / `principal-p_t11` 分流；旧唯一约束消失、`attention_open_dedupe_idx` 存在。`PostgresMigrationTest` 的索引/表断言已同步，CI 仍需跑一次 |
+| T12 前端通用渲染 | 通过（本地 UI） | 本机 18080 + 系统 Chrome：待处理 3 条时 ASK_QUESTION 有「去回答」「标记已处理」，APPROVAL / TOOL_APPROVAL 只有「去审批」、无「标记已处理」；项目详情无状态 / 完成按钮；归档后项目从普通树隐藏、详情显示「已归档」；通过项目行「更多」菜单「取消归档」后恢复，归档按钮回来 |
 | T13 构建与审计 | 部分通过 | `mvn -B -f core/pom.xml verify` 全绿；`check_docs.py` 通过；`lijinzhao/code-audit` 跑了一轮，增量审计修复了审批桥接 prepend / dedupe、`ask_user_question` allowlist、Task 审批主会话校验与归档分页等问题；预发仍需补跑 |
 | T14 用户插件服务接入 | 通过 | `web/test/moss-attention.test.mjs`、`moss-attention-hooks.test.mjs`；`web/test/moss-task-tools.test.mjs` 用真实服务插件 |
-| T15 审批桥接 | 通过（本地真实 DSH） | `web/test/moss-attention-approvals.test.mjs`：允许 / 拒绝 / 取消 / 不可用、`task_spawn` 跳转、emit 失败不阻塞原生审批、`prepend` 注册、按 session 去重、abort 收口；本机真实模型触发 `write` 越界审批，`TOOL_APPROVAL` 从 OPEN 到原生「允许一次」后 RESOLVED |
+| T15 审批桥接 | 通过（本地真实 DSH） | `web/test/moss-attention-approvals.test.mjs`：允许 / 拒绝 / 取消 / 不可用、`task_spawn` 跳转、emit 失败不阻塞原生审批、`prepend` 注册、按 session 去重、abort 收口；2026-12-10 用本地新构建跑真实模型 `write` 越界审批：待处理从 2 变 3，`TOOL_APPROVAL` 为 OPEN，原生「允许一次」后 item RESOLVED、待处理回到 2，文件写入成功 |
 
 Web 测试合计 52 个全部通过（`node --test test/*.test.mjs`）。核心默认策略是五条：APPROVAL / ASK_QUESTION / TOOL_APPROVAL 默认开启，TURN_COMPLETED / TURN_ERROR 默认关闭。
 
 ## 已知问题
 
 - 本机 Docker 不可用，Testcontainers 的 PG/迁移用例未执行；T11 已用本机临时 PostgreSQL 16 手工跑通，`PostgresMigrationTest` 目前只断言表 / 索引，数据级断言仍需 CI 或预发补跑。
-- T12 的 AttentionPage 渲染没有自动化 DOM 测试；界面行为已在控制 API 与客户端代码层验证，预发时人工走一遍。
+- T12 已用本机 18080 + 系统 Chrome 走查通过（待处理动作、项目详情、归档 / 取消归档），但仍没有自动化 DOM 测试；预发需再走一遍。
 - Host 崩溃 / 插件卸载时，未收口的 `TOOL_APPROVAL`（`dismissible=false`、无 TTL）可能留在 OPEN；本期没有启动对账，需在 V17 补 reconciliation 或手工清理。
 - `ask_user_question` 的 `exec.arguments` 形状以 DSH 实际版本为准；hook 对 `question` / `questions[0].question` 做了兜底。
 - 真实 DSH 插件加载不在单元测试里；`moss-attention` / `moss-attention-approvals` 的加载顺序和真实审批链路已在本机验证，预发仍需补一次。
