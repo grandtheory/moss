@@ -4,8 +4,10 @@
  *
  * The profile is stock DSH (`dsh-base` + `dsh-web-app`) plus the Moss Host
  * plugins. No DSH controller or client half is replaced; the Host-side
- * additions are `plugins/moss-runtime-plugin`, `plugins/moss-tool-guard` and
- * `plugins/moss-task-tools`.
+ * additions are `plugins/moss-attention`, `plugins/moss-runtime-plugin`,
+ * `plugins/moss-tool-guard`, `plugins/moss-task-tools`,
+ * `plugins/moss-attention-hooks`, `plugins/moss-attention-approvals` and the
+ * workbench client.
  *
  * Usage:
  *   node web/src/install-profile.mjs \
@@ -76,7 +78,9 @@ writeFileSync(join(profileDir, 'pnpm-workspace.yaml'), [
 writeFileSync(join(profileDir, 'cordis.yml'), '# Composed from bundle patches and cordis.patch.yml; do not edit.\n[]\n')
 
 for (const plugin of [
-  'moss-runtime-plugin', 'moss-tool-guard', 'moss-task-tools', 'moss-workbench-client',
+  'moss-attention', 'moss-runtime-plugin', 'moss-tool-guard',
+  'moss-task-tools', 'moss-attention-hooks', 'moss-attention-approvals',
+  'moss-workbench-client',
 ]) {
   const pluginDir = join(pluginsDir, plugin)
   // Swap the directory in one rename so a running Host never loads a

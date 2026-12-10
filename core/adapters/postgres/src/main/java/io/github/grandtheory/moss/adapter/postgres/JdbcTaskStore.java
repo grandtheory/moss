@@ -3,22 +3,21 @@ package io.github.grandtheory.moss.adapter.postgres;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
-import java.util.stream.Collectors;
 
+import io.github.grandtheory.moss.application.port.ArchivedFilter;
 import io.github.grandtheory.moss.application.port.TaskStore;
 import io.github.grandtheory.moss.domain.Task;
-import io.github.grandtheory.moss.domain.TaskStatus;
 
-/** tasks 表的 JDBC 实现。 */
+/** tasks 表的 JDBC 实现；没有工作流状态，归档只由 archived_at 派生。 */
 public final class JdbcTaskStore implements TaskStore {
 
     private static final String COLUMNS = """
             task_id, tenant_id, principal_id, workspace_id, title, goal, acceptance,
-            status, relative_path, created_at, updated_at, archived_at
+            relative_path, created_at, updated_at, archived_at
             """;
 
     private final JdbcConnections connections;
@@ -33,8 +32,8 @@ public final class JdbcTaskStore implements TaskStore {
             try (var statement = connection.prepareStatement("""
                     INSERT INTO tasks (
                         task_id, tenant_id, principal_id, workspace_id, title, goal,
-                        acceptance, status, relative_path, created_at, updated_at, archived_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        acceptance, relative_path, created_at, updated_at, archived_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """)) {
                 bind(statement, task);
                 statement.executeUpdate();
@@ -57,29 +56,24 @@ public final class JdbcTaskStore implements TaskStore {
     }
 
     @Override
-    public List<Task> list(String tenantId, String principalId, Set<TaskStatus> statuses) {
+    public List<Task> list(String tenantId, String principalId, ArchivedFilter archived) {
+        ArchivedFilter filter = archived == null ? ArchivedFilter.ALL : archived;
+        String condition = switch (filter) {
+            case HIDE -> " AND archived_at IS NULL";
+            case ONLY -> " AND archived_at IS NOT NULL";
+            case ALL -> "";
+        };
         return connections.with(connection -> {
-            String filter = statuses == null || statuses.isEmpty()
-                    ? ""
-                    : " AND status IN (" + statuses.stream()
-                    .map(status -> "?")
-                    .collect(Collectors.joining(", ")) + ")";
             try (var statement = connection.prepareStatement("""
                     SELECT
                     """ + COLUMNS + """
                     FROM tasks
-                    WHERE tenant_id = ? AND principal_id = ?""" + filter + """
+                    WHERE tenant_id = ? AND principal_id = ?""" + condition + """
 
                     ORDER BY updated_at DESC, task_id
                     """)) {
-                int index = 1;
-                statement.setString(index++, tenantId);
-                statement.setString(index++, principalId);
-                if (statuses != null) {
-                    for (TaskStatus status : statuses) {
-                        statement.setString(index++, status.name());
-                    }
-                }
+                statement.setString(1, tenantId);
+                statement.setString(2, principalId);
                 try (ResultSet rows = statement.executeQuery()) {
                     List<Task> result = new ArrayList<>();
                     while (rows.next()) {
@@ -96,19 +90,18 @@ public final class JdbcTaskStore implements TaskStore {
         connections.with(connection -> {
             try (var statement = connection.prepareStatement("""
                     UPDATE tasks SET
-                        title = ?, goal = ?, acceptance = ?, status = ?,
+                        title = ?, goal = ?, acceptance = ?,
                         relative_path = ?, updated_at = ?, archived_at = ?
                     WHERE task_id = ?
                     """)) {
                 statement.setString(1, task.title());
                 statement.setString(2, task.goal());
                 statement.setString(3, task.acceptance());
-                statement.setString(4, task.status().name());
-                statement.setString(5, task.relativePath());
-                statement.setTimestamp(6, Timestamp.from(task.updatedAt()));
-                statement.setTimestamp(7, task.archivedAt() == null
+                statement.setString(4, task.relativePath());
+                statement.setTimestamp(5, Timestamp.from(task.updatedAt()));
+                statement.setTimestamp(6, task.archivedAt() == null
                         ? null : Timestamp.from(task.archivedAt()));
-                statement.setString(8, task.taskId());
+                statement.setString(7, task.taskId());
                 if (statement.executeUpdate() != 1) {
                     throw new IllegalStateException("Task 不存在: " + task.taskId());
                 }
@@ -126,11 +119,10 @@ public final class JdbcTaskStore implements TaskStore {
         statement.setString(5, task.title());
         statement.setString(6, task.goal());
         statement.setString(7, task.acceptance());
-        statement.setString(8, task.status().name());
-        statement.setString(9, task.relativePath());
-        statement.setTimestamp(10, Timestamp.from(task.createdAt()));
-        statement.setTimestamp(11, Timestamp.from(task.updatedAt()));
-        statement.setTimestamp(12, task.archivedAt() == null
+        statement.setString(8, task.relativePath());
+        statement.setTimestamp(9, Timestamp.from(task.createdAt()));
+        statement.setTimestamp(10, Timestamp.from(task.updatedAt()));
+        statement.setTimestamp(11, task.archivedAt() == null
                 ? null : Timestamp.from(task.archivedAt()));
     }
 
@@ -144,7 +136,6 @@ public final class JdbcTaskStore implements TaskStore {
                 rows.getString("title"),
                 rows.getString("goal"),
                 rows.getString("acceptance"),
-                TaskStatus.valueOf(rows.getString("status")),
                 rows.getString("relative_path"),
                 rows.getTimestamp("created_at").toInstant(),
                 rows.getTimestamp("updated_at").toInstant(),

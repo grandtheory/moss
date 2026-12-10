@@ -66,7 +66,7 @@ public final class MossWeb {
                     guardEnabled ? assembly.turnLedger() : null,
                     assembly.webTurns(), assembly.taskService(), assembly.attentionService(),
                     assembly.resultPackService(), assembly.workbenchEventService(),
-                    assembly.sessionService());
+                    assembly.sessionService(), assembly.attentionPolicyService());
             control.start();
             log.info("moss web control listening at {}", control.baseUrl());
 

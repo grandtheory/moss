@@ -12,7 +12,6 @@ import io.github.grandtheory.moss.domain.Session;
 import io.github.grandtheory.moss.domain.SessionRole;
 import io.github.grandtheory.moss.domain.SessionScope;
 import io.github.grandtheory.moss.domain.Task;
-import io.github.grandtheory.moss.domain.TaskStatus;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryTaskStore;
 import io.github.grandtheory.moss.harness.support.FixedClock;
@@ -30,7 +29,7 @@ class SessionServiceWorkbenchTest {
                 new SequentialIdGenerator(), new FixedClock(NOW));
         SessionScope scope = new SessionScope("t_1", "p_1", "ws_1", "main@p_1");
         tasks.create(new Task("t_1", "t_1", "p_1", "ws_1", "Task", null, null,
-                TaskStatus.INBOX, "tasks/t_1", NOW, NOW, null));
+                "tasks/t_1", NOW, NOW, null));
 
         Session main = service.adoptRoot(scope, "s_main", NOW);
         assertThat(main.role()).isEqualTo(SessionRole.MAIN);
@@ -56,7 +55,7 @@ class SessionServiceWorkbenchTest {
                 new SequentialIdGenerator(), new FixedClock(NOW));
         SessionScope scope = new SessionScope("t_1", "p_1", "ws_1", "main@p_1");
         tasks.create(new Task("t_1", "t_1", "p_1", "ws_1", "Task", null, null,
-                TaskStatus.INBOX, "tasks/t_1", NOW, NOW, null));
+                "tasks/t_1", NOW, NOW, null));
         service.adoptRoot(scope, "s_main", NOW);
         service.adoptRoot(scope, "s_entry", NOW.plusSeconds(1));
 

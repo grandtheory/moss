@@ -14,11 +14,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -35,7 +36,13 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import io.github.grandtheory.moss.application.AttentionEnvelope;
+import io.github.grandtheory.moss.application.AttentionAccessException;
+import io.github.grandtheory.moss.application.AttentionNotFoundException;
+import io.github.grandtheory.moss.application.AttentionPolicyException;
+import io.github.grandtheory.moss.application.AttentionPolicyService;
 import io.github.grandtheory.moss.application.AttentionService;
+import io.github.grandtheory.moss.application.AttentionTransitionException;
 import io.github.grandtheory.moss.application.PrincipalContext;
 import io.github.grandtheory.moss.application.ResultPackService;
 import io.github.grandtheory.moss.application.SessionService;
@@ -43,6 +50,8 @@ import io.github.grandtheory.moss.application.TaskService;
 import io.github.grandtheory.moss.application.TenancyContext;
 import io.github.grandtheory.moss.application.WorkbenchEventService;
 import io.github.grandtheory.moss.application.audit.WebTurn;
+import io.github.grandtheory.moss.application.port.ArchivedFilter;
+import io.github.grandtheory.moss.application.port.AttentionQuery;
 import io.github.grandtheory.moss.application.port.TurnEvent;
 import io.github.grandtheory.moss.application.port.TurnResult;
 import io.github.grandtheory.moss.application.port.WebTurnStore;
@@ -53,7 +62,8 @@ import io.github.grandtheory.moss.application.toolguard.ToolGuardService;
 import io.github.grandtheory.moss.application.toolguard.ToolRequest;
 import io.github.grandtheory.moss.application.toolguard.TurnLedger;
 import io.github.grandtheory.moss.domain.AttentionItem;
-import io.github.grandtheory.moss.domain.AttentionKind;
+import io.github.grandtheory.moss.domain.AttentionKinds;
+import io.github.grandtheory.moss.domain.AttentionPolicy;
 import io.github.grandtheory.moss.domain.AttentionState;
 import io.github.grandtheory.moss.domain.ResultPack;
 import io.github.grandtheory.moss.domain.Session;
@@ -62,7 +72,6 @@ import io.github.grandtheory.moss.domain.SessionRole;
 import io.github.grandtheory.moss.domain.SessionEventType;
 import io.github.grandtheory.moss.domain.SessionScope;
 import io.github.grandtheory.moss.domain.Task;
-import io.github.grandtheory.moss.domain.TaskStatus;
 import io.github.grandtheory.moss.domain.TenancyAccessException;
 
 /**
@@ -96,6 +105,7 @@ public final class MossWebControl implements AutoCloseable {
     private final WebTurnStore webTurns;
     private final TaskService tasks;
     private final AttentionService attention;
+    private final AttentionPolicyService attentionPolicies;
     private final ResultPackService results;
     private final WorkbenchEventService events;
     private final SessionService sessions;
@@ -117,6 +127,7 @@ public final class MossWebControl implements AutoCloseable {
 
     private HttpServer http;
     private ExecutorService executor;
+    private ScheduledExecutorService expiry;
 
     /**
      * @param server - 已启动的 Moss 宿主
@@ -146,6 +157,18 @@ public final class MossWebControl implements AutoCloseable {
                           WebTurnStore webTurns, TaskService tasks,
                           AttentionService attention, ResultPackService results,
                           WorkbenchEventService events, SessionService sessions) {
+        this(server, tenantId, provider, accountId, displayName, serviceToken,
+                toolGuard, turnLedger, webTurns, tasks, attention, results,
+                events, sessions, null);
+    }
+
+    public MossWebControl(MossServer server, String tenantId, String provider,
+                          String accountId, String displayName, String serviceToken,
+                          ToolGuardService toolGuard, TurnLedger turnLedger,
+                          WebTurnStore webTurns, TaskService tasks,
+                          AttentionService attention, ResultPackService results,
+                          WorkbenchEventService events, SessionService sessions,
+                          AttentionPolicyService attentionPolicies) {
         this.server = server;
         this.tenantId = tenantId;
         this.provider = provider;
@@ -157,6 +180,7 @@ public final class MossWebControl implements AutoCloseable {
         this.webTurns = webTurns;
         this.tasks = tasks;
         this.attention = attention;
+        this.attentionPolicies = attentionPolicies;
         this.results = results;
         this.events = events;
         this.sessions = sessions;
@@ -200,6 +224,24 @@ public final class MossWebControl implements AutoCloseable {
         created.createContext("/moss/web/", this::handle);
         created.start();
         http = created;
+        expiry = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "moss-attention-expiry");
+            thread.setDaemon(true);
+            return thread;
+        });
+        expiry.scheduleWithFixedDelay(this::expireAttention, 60, 60, TimeUnit.SECONDS);
+    }
+
+    /** 时间 producer：每 60 秒把到期的 OPEN 事项置为 EXPIRED。 */
+    private void expireAttention() {
+        if (attention == null) {
+            return;
+        }
+        try {
+            attention.expire(identity().principal(), Instant.now());
+        } catch (RuntimeException failure) {
+            log.warn("moss attention expiry failed", failure);
+        }
     }
 
     String baseUrl() {
@@ -222,6 +264,10 @@ public final class MossWebControl implements AutoCloseable {
         if (executor != null) {
             executor.shutdownNow();
             executor = null;
+        }
+        if (expiry != null) {
+            expiry.shutdownNow();
+            expiry = null;
         }
     }
 
@@ -246,10 +292,27 @@ public final class MossWebControl implements AutoCloseable {
                 attentionCollection(exchange);
                 return;
             }
-            if (path.startsWith("/moss/web/attention/")
-                    && path.endsWith("/resolve")) {
-                attentionResolve(exchange, path.substring(
-                        "/moss/web/attention/".length(), path.length() - "/resolve".length()));
+            if (path.equals("/moss/web/attention/producers")) {
+                attentionProducers(exchange);
+                return;
+            }
+            if (path.equals("/moss/web/attention/policies")) {
+                attentionPoliciesCollection(exchange);
+                return;
+            }
+            if (path.startsWith("/moss/web/attention/")) {
+                String rest = path.substring("/moss/web/attention/".length());
+                if (rest.endsWith("/transition")) {
+                    attentionTransition(exchange, rest.substring(
+                            0, rest.length() - "/transition".length()));
+                    return;
+                }
+                if (rest.endsWith("/resolve")) {
+                    attentionTransition(exchange, rest.substring(
+                            0, rest.length() - "/resolve".length()));
+                    return;
+                }
+                attentionItem(exchange, rest);
                 return;
             }
             if (path.equals("/moss/web/results")) {
@@ -288,6 +351,14 @@ public final class MossWebControl implements AutoCloseable {
             }
         } catch (TenancyAccessException failure) {
             error(exchange, 403, "E_ACCESS_DENIED");
+        } catch (AttentionNotFoundException failure) {
+            error(exchange, 404, "E_ATTENTION_NOT_FOUND");
+        } catch (AttentionPolicyException failure) {
+            error(exchange, 403, "E_ATTENTION_POLICY");
+        } catch (AttentionAccessException failure) {
+            error(exchange, 403, "E_ACCESS_DENIED");
+        } catch (AttentionTransitionException failure) {
+            error(exchange, 409, "E_ATTENTION_TRANSITION");
         } catch (IllegalStateException failure) {
             error(exchange, 503, "E_UNAVAILABLE");
         } catch (IllegalArgumentException failure) {
@@ -338,12 +409,16 @@ public final class MossWebControl implements AutoCloseable {
     private void taskCollection(HttpExchange exchange) throws IOException {
         requireWorkbench();
         if ("GET".equals(exchange.getRequestMethod())) {
-            String status = queryParam(exchange, "status");
-            Set<TaskStatus> statuses = status == null || status.isBlank()
-                    ? Set.of() : Set.of(TaskStatus.valueOf(status.toUpperCase(Locale.ROOT)));
+            ArchivedFilter archived;
+            try {
+                archived = ArchivedFilter.parse(queryParam(exchange, "archived"));
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_ARCHIVED_FILTER");
+                return;
+            }
             PrincipalContext who = identity();
             ArrayNode array = mapper.createArrayNode();
-            tasks.list(who.tenant().tenantId(), who.principal().principalId(), statuses)
+            tasks.list(who.tenant().tenantId(), who.principal().principalId(), archived)
                     .forEach(task -> array.add(taskView(task)));
             ObjectNode response = JsonNodeFactory.instance.objectNode();
             response.set("tasks", array);
@@ -402,32 +477,38 @@ public final class MossWebControl implements AutoCloseable {
             if (!requireMainSession(actorSessionId, exchange)) {
                 return;
             }
+            if (request.has("status")) {
+                error(exchange, 400, "E_TASK_FIELD");
+                return;
+            }
             boolean hasTitle = request.has("title");
             boolean hasGoal = request.has("goal");
             boolean hasAcceptance = request.has("acceptance");
+            boolean hasArchived = request.has("archived");
             String title = optionalText(request, "title");
             String goal = optionalText(request, "goal");
             String acceptance = optionalText(request, "acceptance");
-            String status = optionalText(request, "status");
             if (hasTitle && title == null) {
                 error(exchange, 400, "E_TITLE_REQUIRED");
                 return;
             }
-            TaskStatus next = null;
-            if (status != null) {
-                try {
-                    next = TaskStatus.valueOf(status.toUpperCase(Locale.ROOT));
-                } catch (IllegalArgumentException invalid) {
-                    error(exchange, 400, "E_TASK_STATUS");
+            Boolean archived = null;
+            if (hasArchived) {
+                JsonNode node = request.get("archived");
+                if (node == null || !node.isBoolean()) {
+                    error(exchange, 400, "E_TASK_FIELD");
                     return;
                 }
-                if (!task.status().canTransitionTo(next)) {
-                    error(exchange, 409, "E_TASK_TRANSITION");
-                    return;
-                }
+                archived = node.asBoolean();
+            }
+            if (hasGoal) {
+                goal = optionalText(request, "goal");
+            }
+            if (hasAcceptance) {
+                acceptance = optionalText(request, "acceptance");
             }
             boolean contentChanged = hasTitle || hasGoal || hasAcceptance;
-            if (task.status() == TaskStatus.ARCHIVED && contentChanged) {
+            if (task.archived() && contentChanged) {
                 error(exchange, 409, "E_TASK_ARCHIVED");
                 return;
             }
@@ -438,13 +519,15 @@ public final class MossWebControl implements AutoCloseable {
                         hasGoal ? goal : task.goal(),
                         hasAcceptance ? acceptance : task.acceptance());
             }
-            if (next != null) {
-                updated = tasks.transition(taskId, next);
-                if (next == TaskStatus.DONE || next == TaskStatus.ARCHIVED) {
-                    cancelOpenApprovals(taskId);
+            boolean archivedChanged = archived != null && archived != task.archived();
+            if (archivedChanged) {
+                updated = tasks.setArchived(taskId, archived);
+                if (archived) {
+                    attention.cancelForTask(identity().principal(), taskId,
+                            "system:archive", "task archived");
                 }
             }
-            if (contentChanged || next != null) {
+            if (contentChanged || archivedChanged) {
                 recordEvent("task-" + taskId, taskId, SessionEventType.TASK_UPDATED,
                         taskView(updated));
             }
@@ -458,8 +541,15 @@ public final class MossWebControl implements AutoCloseable {
         requireWorkbench();
         PrincipalContext who = identity();
         if ("GET".equals(exchange.getRequestMethod())) {
+            AttentionQuery query;
+            try {
+                query = attentionQuery(exchange);
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_ATTENTION_FILTER");
+                return;
+            }
             ArrayNode array = mapper.createArrayNode();
-            attention.listOpen(who.tenant().tenantId(), who.principal().principalId())
+            attention.list(who.principal(), query)
                     .forEach(item -> array.add(attentionView(item)));
             ObjectNode response = JsonNodeFactory.instance.objectNode();
             response.set("attention", array);
@@ -468,90 +558,355 @@ public final class MossWebControl implements AutoCloseable {
         }
         if ("POST".equals(exchange.getRequestMethod())) {
             JsonNode request = body(exchange);
-            String kind = text(request, "kind");
-            String title = text(request, "title");
-            if (kind == null || title == null || title.isBlank()) {
-                error(exchange, 400, "E_ATTENTION_INCOMPLETE");
-                return;
-            }
-            AttentionKind attentionKind;
+            AttentionEnvelope envelope;
             try {
-                attentionKind = AttentionKind.valueOf(kind.toUpperCase(Locale.ROOT));
+                envelope = envelope(request);
             } catch (IllegalArgumentException invalid) {
-                error(exchange, 400, "E_ATTENTION_KIND");
+                error(exchange, 400, "E_ATTENTION_ENVELOPE");
                 return;
             }
-            String sessionId = optionalText(request, "sessionId");
-            if (attentionKind == AttentionKind.APPROVAL) {
+            if (envelope.actions() != null && !validActions(envelope.actions())) {
+                error(exchange, 400, "E_ATTENTION_ACTION");
+                return;
+            }
+            if (AttentionKinds.APPROVAL.equals(envelope.kind())
+                    && (AttentionPolicyService.DEFAULT_APPROVAL_PRODUCER.equals(
+                            envelope.producer())
+                        || "moss.task-tools".equals(envelope.producer()))) {
                 // 创建同意只属于 MainSession 的 task_spawn；Worker 不能开审批项。
-                if (sessionId == null || !requireMainSession(sessionId, exchange)) {
-                    if (sessionId == null) {
-                        error(exchange, 403, "E_NOT_MAIN_SESSION");
-                    }
+                if (envelope.sessionId() == null) {
+                    error(exchange, 403, "E_NOT_MAIN_SESSION");
+                    return;
+                }
+                if (!requireMainSession(envelope.sessionId(), exchange)) {
                     return;
                 }
             }
-            AttentionItem item = attention.open(
-                    who.principal(), optionalText(request, "taskId"),
-                    sessionId, attentionKind,
-                    title, optionalText(request, "body"),
-                    jsonText(request.get("evidence")), jsonText(request.get("actions")),
-                    optionalText(request, "dedupeKey"));
-            json(exchange, 201, attentionView(item));
+            AttentionService.EmitResult result =
+                    attention.emitResult(who.principal(), envelope);
+            json(exchange, result.deduped() ? 200 : 201,
+                    attentionView(result.item()));
             return;
         }
         error(exchange, 405, "E_METHOD");
     }
 
-    private void attentionResolve(HttpExchange exchange, String attentionId)
+    private AttentionQuery attentionQuery(HttpExchange exchange) {
+        String stateText = queryParam(exchange, "state");
+        AttentionState state;
+        if (stateText == null || stateText.isBlank()) {
+            state = AttentionState.OPEN;
+        } else if ("all".equalsIgnoreCase(stateText)) {
+            state = null;
+        } else {
+            state = AttentionState.valueOf(stateText.trim().toUpperCase(Locale.ROOT));
+        }
+        String limitText = queryParam(exchange, "limit");
+        int limit = 100;
+        if (limitText != null && !limitText.isBlank()) {
+            limit = Integer.parseInt(limitText.trim());
+        }
+        return new AttentionQuery(state,
+                blankToNull(queryParam(exchange, "producer")),
+                blankToNull(queryParam(exchange, "kind")),
+                blankToNull(queryParam(exchange, "taskId")),
+                blankToNull(queryParam(exchange, "sessionId")),
+                limit);
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
+    private AttentionEnvelope envelope(JsonNode request) {
+        int schemaVersion = 1;
+        JsonNode versionNode = request.get("schemaVersion");
+        if (versionNode != null && !versionNode.isNull()) {
+            if (!versionNode.isIntegralNumber()) {
+                throw new IllegalArgumentException("schemaVersion 必须是整数");
+            }
+            schemaVersion = versionNode.asInt();
+        }
+        if (!request.path("producer").isTextual()) {
+            throw new IllegalArgumentException("producer 必须是字符串");
+        }
+        if (!request.path("kind").isTextual()) {
+            throw new IllegalArgumentException("kind 必须是字符串");
+        }
+        if (!request.path("title").isTextual()) {
+            throw new IllegalArgumentException("title 必须是字符串");
+        }
+        String body = strictOptionalText(request, "body");
+        JsonNode refs = request.get("refs");
+        String taskId = null;
+        String sessionId = null;
+        if (refs != null && !refs.isNull()) {
+            if (!refs.isObject()) {
+                throw new IllegalArgumentException("refs 必须是对象");
+            }
+            taskId = strictOptionalText(refs, "taskId");
+            sessionId = strictOptionalText(refs, "sessionId");
+        }
+        if (taskId == null) {
+            taskId = strictOptionalText(request, "taskId");
+        }
+        if (sessionId == null) {
+            sessionId = strictOptionalText(request, "sessionId");
+        }
+        JsonNode actionsNode = request.get("actions");
+        if (actionsNode != null && !actionsNode.isNull() && !actionsNode.isArray()) {
+            throw new IllegalArgumentException("actions 必须是数组");
+        }
+        JsonNode payloadNode = request.get("payload");
+        if (payloadNode != null && !payloadNode.isNull()) {
+            if (!payloadNode.isObject()) {
+                throw new IllegalArgumentException("payload 必须是对象");
+            }
+            if (payloadNode.size() > 64) {
+                throw new IllegalArgumentException("payload 最多 64 个键");
+            }
+            if (payloadNode.toString().getBytes(StandardCharsets.UTF_8).length > 16 * 1024) {
+                throw new IllegalArgumentException("payload 超过 16 KiB");
+            }
+        }
+        Instant expiresAt = null;
+        String expires = strictOptionalText(request, "expiresAt");
+        if (expires != null) {
+            try {
+                expiresAt = Instant.parse(expires);
+            } catch (java.time.DateTimeException invalid) {
+                throw new IllegalArgumentException("expiresAt 不是合法时间", invalid);
+            }
+        }
+        JsonNode dismissibleNode = request.get("dismissible");
+        boolean dismissible = true;
+        if (dismissibleNode != null && !dismissibleNode.isNull()) {
+            if (!dismissibleNode.isBoolean()) {
+                throw new IllegalArgumentException("dismissible 必须是布尔值");
+            }
+            dismissible = dismissibleNode.asBoolean();
+        }
+        String dedupeKey = strictOptionalText(request, "dedupeKey");
+        if (dedupeKey != null && dedupeKey.length() > 200) {
+            throw new IllegalArgumentException("dedupeKey 超过 200 字符");
+        }
+        return new AttentionEnvelope(
+                schemaVersion,
+                request.path("producer").asText(),
+                request.path("kind").asText(),
+                request.path("title").asText(),
+                body,
+                taskId,
+                sessionId,
+                actionsNode == null || actionsNode.isNull() ? null : actionsNode.toString(),
+                dismissible,
+                dedupeKey,
+                expiresAt,
+                payloadNode == null || payloadNode.isNull() ? null : payloadNode.toString());
+    }
+
+    private static String strictOptionalText(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isTextual()) {
+            throw new IllegalArgumentException(field + " 必须是字符串");
+        }
+        return value.asText().isBlank() ? null : value.asText();
+    }
+
+    private boolean validActions(String actions) {
+        try {
+            JsonNode node = mapper.readTree(actions);
+            if (node == null || !node.isArray() || node.size() > 3) {
+                return false;
+            }
+            for (JsonNode action : node) {
+                if (!action.isObject()) {
+                    return false;
+                }
+                String id = text(action, "id");
+                String label = text(action, "label");
+                String target = text(action, "target");
+                if (id == null || id.isBlank() || id.length() > 32
+                        || label == null || label.isBlank() || label.length() > 40
+                        || !("main".equals(target) || "session".equals(target)
+                        || "task".equals(target))) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (RuntimeException invalid) {
+            return false;
+        }
+    }
+
+    private void attentionItem(HttpExchange exchange, String attentionId) throws IOException {
+        requireWorkbench();
+        if (attentionId.isBlank() || attentionId.contains("/")) {
+            error(exchange, 404, "E_ATTENTION_NOT_FOUND");
+            return;
+        }
+        requireMethod(exchange, "GET");
+        AttentionItem item = attention.get(identity().principal(), attentionId);
+        json(exchange, 200, attentionView(item));
+    }
+
+    private void attentionTransition(HttpExchange exchange, String attentionId)
             throws IOException {
         requireWorkbench();
         requireMethod(exchange, "POST");
-        PrincipalContext who = identity();
-        AttentionItem existing = attention.find(attentionId).orElse(null);
-        if (existing == null || !existing.tenantId().equals(who.tenant().tenantId())
-                || !existing.principalId().equals(who.principal().principalId())) {
+        if (attentionId.isBlank() || attentionId.contains("/")) {
             error(exchange, 404, "E_ATTENTION_NOT_FOUND");
             return;
         }
         JsonNode request = body(exchange);
-        AttentionState state = AttentionState.valueOf(
-                optionalText(request, "state") == null
-                        ? "RESOLVED"
-                        : optionalText(request, "state").toUpperCase(Locale.ROOT));
-        if (state == AttentionState.OPEN) {
+        String target = optionalText(request, "to");
+        if (target == null) {
+            target = optionalText(request, "state");
+        }
+        if (target == null) {
+            target = "RESOLVED";
+        }
+        AttentionState to;
+        try {
+            to = AttentionState.valueOf(target.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException invalid) {
             error(exchange, 400, "E_ATTENTION_STATE");
             return;
         }
-        AttentionItem resolved = attention.resolve(
-                attentionId, state, optionalText(request, "resolvedBy"));
-        if (resolved.kind() == AttentionKind.REVIEW
-                && state == AttentionState.RESOLVED
-                && resolved.taskId() != null) {
-            // APPROVAL 属于 task_spawn 流程，取消/拒绝由工具收口；
-            // 不把它算进“还有未处理事项”，否则孤儿审批会永久阻塞 DONE。
-            boolean anotherOpen = attention.listOpen(
-                            who.tenant().tenantId(), who.principal().principalId())
-                    .stream().anyMatch(item -> resolved.taskId().equals(item.taskId())
-                            && item.kind() != AttentionKind.APPROVAL);
-            if (!anotherOpen) {
-                Task task = tasks.find(resolved.taskId()).orElse(null);
-                boolean hasWorkers = !sessions.listByTask(
-                        who.tenant().tenantId(), who.principal().principalId(),
-                        resolved.taskId()).isEmpty();
-                if (hasWorkers && task != null && task.status() != TaskStatus.DONE
-                        && task.status() != TaskStatus.ARCHIVED) {
-                    if (task.status() == TaskStatus.INBOX) {
-                        task = tasks.markActive(task.taskId());
-                    }
-                    Task done = tasks.markDone(task.taskId());
-                    cancelOpenApprovals(done.taskId());
-                    recordEvent("task-" + done.taskId(), done.taskId(),
-                            SessionEventType.TASK_UPDATED, taskView(done));
-                }
-            }
+        if (to != AttentionState.RESOLVED && to != AttentionState.CANCELLED) {
+            error(exchange, 400, "E_ATTENTION_STATE");
+            return;
         }
-        json(exchange, 200, attentionView(resolved));
+        String by = optionalText(request, "by");
+        if (by == null) {
+            by = optionalText(request, "resolvedBy");
+        }
+        AttentionItem item = attention.transition(
+                identity().principal(), attentionId, to, by,
+                optionalText(request, "reason"));
+        json(exchange, 200, attentionView(item));
+    }
+
+    private void attentionProducers(HttpExchange exchange) throws IOException {
+        requireWorkbench();
+        if (attentionPolicies == null) {
+            error(exchange, 503, "E_ATTENTION_POLICY_UNAVAILABLE");
+            return;
+        }
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String producer = text(request, "producer");
+        JsonNode kindsNode = request.get("kinds");
+        if (producer == null || kindsNode == null || !kindsNode.isArray()
+                || kindsNode.isEmpty()) {
+            error(exchange, 400, "E_ATTENTION_PRODUCER");
+            return;
+        }
+        List<AttentionPolicy> kinds = new java.util.ArrayList<>();
+        try {
+            for (JsonNode kindNode : kindsNode) {
+                String kind = text(kindNode, "kind");
+                if (kind == null) {
+                    error(exchange, 400, "E_ATTENTION_PRODUCER");
+                    return;
+                }
+                JsonNode enabledNode = kindNode.get("defaultEnabled");
+                boolean enabled = enabledNode != null && enabledNode.isBoolean()
+                        && enabledNode.asBoolean();
+                Integer ttl = kindNode.path("ttlSeconds").isNumber()
+                        ? kindNode.path("ttlSeconds").asInt() : null;
+                kinds.add(new AttentionPolicy(producer, kind, enabled, ttl, null));
+            }
+            attentionPolicies.register(identity().principal(), producer, kinds);
+        } catch (IllegalArgumentException invalid) {
+            error(exchange, 400, "E_ATTENTION_PRODUCER");
+            return;
+        }
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("registered", true);
+        response.put("producer", producer);
+        json(exchange, 200, response);
+    }
+
+    private void attentionPoliciesCollection(HttpExchange exchange) throws IOException {
+        requireWorkbench();
+        if (attentionPolicies == null) {
+            error(exchange, 503, "E_ATTENTION_POLICY_UNAVAILABLE");
+            return;
+        }
+        PrincipalContext who = identity();
+        if ("GET".equals(exchange.getRequestMethod())) {
+            json(exchange, 200, policiesView(attentionPolicies.effective(who.principal())));
+            return;
+        }
+        if ("PUT".equals(exchange.getRequestMethod())) {
+            JsonNode request = body(exchange);
+            JsonNode policiesNode = request.get("policies");
+            if (policiesNode == null || !policiesNode.isArray() || policiesNode.isEmpty()) {
+                error(exchange, 400, "E_ATTENTION_POLICY");
+                return;
+            }
+            List<AttentionPolicy> updates = new java.util.ArrayList<>();
+            List<AttentionPolicy> current = attentionPolicies.effective(who.principal());
+            try {
+                for (JsonNode node : policiesNode) {
+                    String producer = text(node, "producer");
+                    String kind = text(node, "kind");
+                    JsonNode enabledNode = node.get("enabled");
+                    if (producer == null || kind == null || enabledNode == null
+                            || !enabledNode.isBoolean()) {
+                        error(exchange, 400, "E_ATTENTION_POLICY");
+                        return;
+                    }
+                    JsonNode ttlNode = node.get("ttlSeconds");
+                    Integer ttl;
+                    if (ttlNode == null || ttlNode.isNull()) {
+                        // 只改 enabled 时保留已有 TTL，避免顺手清空。
+                        ttl = current.stream()
+                                .filter(rule -> rule.producer().equals(producer)
+                                        && rule.kind().equals(kind))
+                                .findFirst()
+                                .map(AttentionPolicy::ttlSeconds)
+                                .orElse(null);
+                    } else if (ttlNode.isNumber()) {
+                        ttl = ttlNode.asInt();
+                    } else {
+                        error(exchange, 400, "E_ATTENTION_POLICY");
+                        return;
+                    }
+                    updates.add(new AttentionPolicy(producer, kind,
+                            enabledNode.asBoolean(), ttl, null));
+                }
+                json(exchange, 200, policiesView(
+                        attentionPolicies.update(who.principal(), updates)));
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_ATTENTION_POLICY");
+            }
+            return;
+        }
+        error(exchange, 405, "E_METHOD");
+    }
+
+    private ObjectNode policiesView(List<AttentionPolicy> policies) {
+        ArrayNode array = mapper.createArrayNode();
+        for (AttentionPolicy policy : policies) {
+            ObjectNode node = JsonNodeFactory.instance.objectNode();
+            node.put("producer", policy.producer());
+            node.put("kind", policy.kind());
+            node.put("enabled", policy.enabled());
+            if (policy.ttlSeconds() == null) {
+                node.putNull("ttlSeconds");
+            } else {
+                node.put("ttlSeconds", policy.ttlSeconds());
+            }
+            array.add(node);
+        }
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.set("policies", array);
+        return response;
     }
 
     private void resultSubmit(HttpExchange exchange) throws IOException {
@@ -633,18 +988,13 @@ public final class MossWebControl implements AutoCloseable {
             error(exchange, 404, "E_TASK_NOT_FOUND");
             return;
         }
-        // 审批期间项目可能已经 DONE / ARCHIVED；不能往已收口的项目里再启 Worker。
-        if (task.status() != TaskStatus.INBOX && task.status() != TaskStatus.ACTIVE) {
-            error(exchange, 409, "E_TASK_NOT_ACTIVE");
+        // 归档是只读边界；不能再往已归档的项目里启 Worker。
+        if (task.archived()) {
+            error(exchange, 409, "E_TASK_ARCHIVED");
             return;
         }
         Session session = sessions.adoptWorker(currentScope(), sessionId, taskId,
                 parentSessionId, label, Instant.now());
-        if (task.status() == TaskStatus.INBOX) {
-            Task active = tasks.markActive(taskId);
-            recordEvent("task-" + taskId, taskId, SessionEventType.TASK_UPDATED,
-                    taskView(active));
-        }
         json(exchange, 200, sessionView(session));
     }
 
@@ -694,8 +1044,8 @@ public final class MossWebControl implements AutoCloseable {
             error(exchange, 409, "E_SESSION_BECAME_MAIN");
             return;
         }
-        if (task.status() != TaskStatus.INBOX && task.status() != TaskStatus.ACTIVE) {
-            error(exchange, 409, "E_TASK_NOT_ACTIVE");
+        if (task.archived()) {
+            error(exchange, 409, "E_TASK_ARCHIVED");
             return;
         }
         Path root = workspaceRoot.get();
@@ -722,25 +1072,10 @@ public final class MossWebControl implements AutoCloseable {
             return;
         }
         boolean alreadyLinked = existing != null && taskId.equals(existing.taskId());
-        // 先做 Task 状态迁移：并发归档 / 两个标签页同时链接时，先失败的一方不能留下 Worker。
-        if (task.status() == TaskStatus.INBOX) {
-            try {
-                Task active = tasks.markActive(taskId);
-                recordEvent("task-" + taskId, taskId, SessionEventType.TASK_UPDATED,
-                        taskView(active));
-            } catch (IllegalStateException concurrent) {
-                Task current = tasks.find(taskId).orElse(null);
-                if (current == null || current.status() != TaskStatus.ACTIVE) {
-                    error(exchange, 409, "E_TASK_NOT_ACTIVE");
-                    return;
-                }
-            }
-        }
-        // 迁移后到挂载前仍可能被并发归档 / 完成；落库前再确认一次可写状态。
+        // 并发归档可能发生在入口检查之后；落库前再确认一次可写状态。
         Task latest = tasks.find(taskId).orElse(null);
-        if (latest == null
-                || (latest.status() != TaskStatus.INBOX && latest.status() != TaskStatus.ACTIVE)) {
-            error(exchange, 409, "E_TASK_NOT_ACTIVE");
+        if (latest == null || latest.archived()) {
+            error(exchange, 409, "E_TASK_ARCHIVED");
             return;
         }
         // 入口检查之后仍可能被 discard；落库前再看一次墓碑。
@@ -918,7 +1253,13 @@ public final class MossWebControl implements AutoCloseable {
             eventId = "evt_" + UUID.randomUUID();
         }
         String occurred = optionalText(request, "occurredAt");
-        Instant at = occurred == null ? Instant.now() : Instant.parse(occurred);
+        Instant at;
+        try {
+            at = occurred == null ? Instant.now() : Instant.parse(occurred);
+        } catch (java.time.DateTimeException invalid) {
+            error(exchange, 400, "E_EVENT_TIME");
+            return;
+        }
         SessionEventType eventType = sessionEventType(type);
         JsonNode payload = request.get("payload");
         String taskId = optionalText(request, "taskId");
@@ -941,11 +1282,11 @@ public final class MossWebControl implements AutoCloseable {
     }
 
     /**
-     * Worker 的 turn/end 是结果收口点：只有正常完成且有最终文本才写 ResultPack
-     * 并开 REVIEW；中断、超限、阻塞、异常都开 BLOCKED，不产出结果包。
+     * Worker 的 turn/end 是结果收口点：正常完成且有最终文本时写 ResultPack。
      *
-     * <p>所有归属项目的 Worker 都参与派生：Agent 经 task_spawn 创建的与人从项目行
-     * 直接创建的 Worker 在结果面上一视同仁；entry Worker（taskId 为空）不参与。
+     * <p>待处理不产生“会话完成”：完成只留蓝 / 绿点与 ResultPack。只有
+     * {@code moss.core.events/TURN_ERROR} 策略被当前 Principal 打开时，异常轮次
+     * 才投递一条 TURN_ERROR；默认关闭。entry Worker（taskId 为空）不参与。
      * 事件本身已经落库，派生失败不能让 Host 以为事件没送到。
      */
     private void deriveWorkerOutcome(SessionEventType eventType, String sessionId,
@@ -983,62 +1324,50 @@ public final class MossWebControl implements AutoCloseable {
                         JsonNodeFactory.instance.objectNode()
                                 .put("resultId", pack.resultId())
                                 .put("taskId", task.taskId()));
-                String dedupe = turn.isEmpty()
-                        ? "review:" + sessionId
-                        : "review:" + sessionId + ":" + turn;
-                String evidence = JsonNodeFactory.instance.objectNode()
-                        .put("kind", "completed").put("turn", turn).toString();
-                attention.open(identity().principal(), task.taskId(), sessionId,
-                        AttentionKind.REVIEW, "等待验收", summary,
-                        evidence, "[]", dedupe);
-            } else {
-                String title = switch (reason) {
-                    case "interrupted", "aborted" -> "会话已中断";
-                    case "max-tokens" -> "会话超出输出上限";
-                    case "blocked" -> "会话被阻塞";
-                    case "completed" -> "会话完成但没有最终文本";
-                    default -> "会话异常结束";
-                };
-                // 异常结束时最后一段文本可能是模型的畸形输出；能拿到原因就用原因。
-                String errorNotice = errorMessage == null
-                        ? null : truncate(errorMessage, ATTENTION_BODY_MAX_CHARS);
-                String body;
-                if (errorNotice != null) {
-                    body = errorNotice;
-                } else if (!completed && errorCode != null) {
-                    body = "运行时错误：" + errorCode;
-                } else if (summary == null) {
-                    body = completed ? "子会话已结束，但没有最终文本" : "子会话未能完成本轮（" + reason + "）";
-                } else {
-                    body = summary;
-                }
-                body = truncate(body, ATTENTION_BODY_MAX_CHARS);
-                String boundedCode = errorCode == null
-                        ? null : truncate(errorCode, ATTENTION_BODY_MAX_CHARS);
-                String dedupe = turn.isEmpty()
-                        ? "blocked:" + sessionId
-                        : "blocked:" + sessionId + ":" + turn;
-                ObjectNode evidenceNode = JsonNodeFactory.instance.objectNode()
-                        .put("reason", reason)
-                        .put("turn", turn);
-                if (boundedCode != null) {
-                    evidenceNode.put("errorCode", boundedCode);
-                }
-                if (errorNotice != null) {
-                    evidenceNode.put("error", errorNotice);
-                }
-                String evidence = evidenceNode.toString();
-                attention.open(identity().principal(), task.taskId(), sessionId,
-                        AttentionKind.BLOCKED, title, body, evidence, "[]", dedupe);
-                if (task.status() == TaskStatus.ACTIVE) {
-                    Task waiting = tasks.markWaiting(task.taskId());
-                    recordEvent("task-" + task.taskId(), task.taskId(),
-                            SessionEventType.TASK_UPDATED, taskView(waiting));
-                }
+            }
+            if (!completed) {
+                emitTurnAttention(task, session, summary, reason, errorCode, errorMessage, turn);
             }
         } catch (RuntimeException failure) {
             // 事件已持久化；派生失败记日志，不把已接受的事件变成 500。
             log.warn("moss web derive worker outcome failed: session={}", sessionId, failure);
+        }
+    }
+
+    private void emitTurnAttention(Task task, Session session, String summary,
+                                   String reason, String errorCode,
+                                   String errorMessage, String turn) {
+        String kind = AttentionKinds.TURN_ERROR;
+        if (!attention.isEnabled(identity().principal(),
+                AttentionPolicyService.DEFAULT_EVENT_PRODUCER, kind)) {
+            log.debug("moss web attention policy off: session={} kind={}",
+                    session.sessionId(), kind);
+            return;
+        }
+        String title = "会话异常结束";
+        String body;
+        if (errorMessage != null) {
+            body = truncate(errorMessage, ATTENTION_BODY_MAX_CHARS);
+        } else if (errorCode != null) {
+            body = "运行时错误：" + truncate(errorCode, ATTENTION_BODY_MAX_CHARS);
+        } else if (summary != null) {
+            body = truncate(summary, ATTENTION_BODY_MAX_CHARS);
+        } else {
+            body = "子会话未能完成本轮（" + reason + "）";
+        }
+        ObjectNode payload = JsonNodeFactory.instance.objectNode();
+        payload.put("turn", turn);
+        payload.put("reason", reason);
+        String actions = "[{\"id\":\"open\",\"label\":\"打开会话\",\"target\":\"session\"}]";
+        String dedupe = "turn:" + session.sessionId() + ":" + turn;
+        try {
+            attention.emitResult(identity().principal(), new AttentionEnvelope(
+                    1, AttentionPolicyService.DEFAULT_EVENT_PRODUCER, kind,
+                    title, body, task.taskId(), session.sessionId(),
+                    actions, true, dedupe, null, payload.toString()));
+        } catch (RuntimeException failure) {
+            log.warn("moss web attention emit failed: session={} kind={}",
+                    session.sessionId(), kind, failure);
         }
     }
 
@@ -1052,25 +1381,6 @@ public final class MossWebControl implements AutoCloseable {
             end--;
         }
         return value.substring(0, end);
-    }
-
-    /**
-     * 项目收口时关闭仍挂起的 APPROVAL：审批流程已不可能再完成，
-     * 留下会让待处理页出现无法关闭的孤儿项。
-     */
-    private void cancelOpenApprovals(String taskId) {
-        PrincipalContext who = identity();
-        attention.listOpen(who.tenant().tenantId(), who.principal().principalId()).stream()
-                .filter(item -> taskId.equals(item.taskId())
-                        && item.kind() == AttentionKind.APPROVAL)
-                .forEach(item -> {
-                    try {
-                        attention.resolve(item.attentionId(), AttentionState.CANCELLED, "system");
-                    } catch (RuntimeException failure) {
-                        log.warn("moss web cancel approval failed: attention={}",
-                                item.attentionId(), failure);
-                    }
-                });
     }
 
     /**
@@ -1127,8 +1437,8 @@ public final class MossWebControl implements AutoCloseable {
     }
 
     private void requireWorkbench() {
-        if (tasks == null || attention == null || results == null
-                || events == null || sessions == null) {
+        if (tasks == null || attention == null
+                || results == null || events == null || sessions == null) {
             throw new IllegalStateException("workbench services are not configured");
         }
     }
@@ -1145,7 +1455,7 @@ public final class MossWebControl implements AutoCloseable {
         node.put("title", task.title());
         node.put("goal", task.goal());
         node.put("acceptance", task.acceptance());
-        node.put("status", task.status().name());
+        node.put("archived", task.archived());
         node.put("relativePath", task.relativePath());
         Path root = workspaceRoot.get();
         node.put("cwd", root == null ? null
@@ -1192,16 +1502,23 @@ public final class MossWebControl implements AutoCloseable {
 
     private ObjectNode attentionView(AttentionItem item) {
         ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("schemaVersion", 1);
         node.put("attentionId", item.attentionId());
-        node.put("taskId", item.taskId());
-        node.put("sessionId", item.sessionId());
-        node.put("kind", item.kind().name());
+        node.put("producer", item.producer());
+        node.put("kind", item.kind());
         node.put("state", item.state().name());
         node.put("title", item.title());
         node.put("body", item.body());
-        node.set("evidence", jsonValue(item.evidence()));
+        ObjectNode refs = JsonNodeFactory.instance.objectNode();
+        refs.put("taskId", item.taskId());
+        refs.put("sessionId", item.sessionId());
+        node.set("refs", refs);
         node.set("actions", jsonValue(item.actions()));
+        node.put("dismissible", item.dismissible());
         node.put("dedupeKey", item.dedupeKey());
+        node.put("expiresAt", item.expiresAt() == null
+                ? null : item.expiresAt().toString());
+        node.set("payload", jsonValue(item.payload()));
         node.put("createdAt", item.createdAt().toString());
         node.put("updatedAt", item.updatedAt().toString());
         node.put("resolvedAt", item.resolvedAt() == null ? null : item.resolvedAt().toString());
@@ -1369,7 +1686,7 @@ public final class MossWebControl implements AutoCloseable {
         try {
             server.requireAdoptedSession(identity(), sessionId);
         } catch (TenancyAccessException denied) {
-            // 拒绝也要有审计：生成 turnId 并落一条 DENIED，后续 turn/end 收口为 BLOCKED。
+            // 拒绝也要有审计：生成 turnId 并落一条 DENIED，后续 turn/end 统一收口。
             // 只有属于本 Principal 的 session 才写，避免跨 scope 的请求污染别人的审计。
             String deniedTurnId = turnIds.computeIfAbsent(
                     sessionId + ":" + turn, key -> turnIdFor(sessionId, turn));

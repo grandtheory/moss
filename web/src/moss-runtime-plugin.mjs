@@ -195,7 +195,7 @@ function createWorkbenchService(ctx) {
     },
     async updateTask(request) {
       const body = {}
-      for (const key of ['title', 'goal', 'acceptance', 'status']) {
+      for (const key of ['title', 'goal', 'acceptance', 'archived']) {
         if (request[key] !== undefined) body[key] = request[key]
       }
       return controlRequest(
@@ -216,8 +216,12 @@ function createWorkbenchService(ctx) {
     async resolveAttention(request) {
       return controlRequest(
         'POST',
-        `/moss/web/attention/${encodeURIComponent(String(request.attentionId))}/resolve`,
-        { state: request.state ?? 'RESOLVED', resolvedBy: request.resolvedBy })
+        `/moss/web/attention/${encodeURIComponent(String(request.attentionId))}/transition`,
+        {
+          to: request.to ?? request.state ?? 'RESOLVED',
+          by: request.by ?? request.resolvedBy,
+          reason: request.reason,
+        })
     },
     async getResultPack(request) {
       try {

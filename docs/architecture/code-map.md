@@ -35,11 +35,13 @@ Workspace.java  WorkspaceStatus.java
 Agent.java  AgentKind.java  AgentStatus.java
 Session.java  SessionScope.java  SessionStatus.java
 AgentDefinition.java  ModelProvider.java  ProviderModel.java  ModelSelection.java
-Task.java  TaskStatus.java  SessionRole.java
-AttentionItem.java  AttentionKind.java  AttentionState.java
+Task.java  SessionRole.java
+AttentionItem.java  AttentionPolicy.java  AttentionKinds.java  AttentionState.java
 ResultPack.java  SessionEvent.java  SessionEventType.java
 TenancyRules.java  TenancyAccessException.java  DomainChecks.java
 ```
+
+`TaskStatus.java` / `AttentionKind.java` 已在 v16 删除；当前用 `AttentionKinds` 枚举内置 kind。
 
 这里放**没有 IO 的模型和规则**：
 
@@ -68,8 +70,9 @@ ModelSelectionValidator.java  provider/model/effort 目录校验（应用层共�
 SessionModelService.java      Session 级模型选择：校验、持久化、失效
 SessionAgentRuntimeLookup.java 启动前解析定义 + 生效选择 + Provider
 IdentityAlreadyBoundException.java 身份已被其他 Principal 占用
-TaskService.java              Task 创建 / 更新 / 状态迁移 / 目录
-AttentionService.java         待处理的创建、去重、解决与事件
+TaskService.java              Task 创建 / 更新 / 归档与目录（无工作流状态）
+AttentionService.java         待处理 inbox：投递、去重、列表、迁移、到期、审计
+AttentionPolicyService.java   默认策略 + Principal 覆盖；producer 注册
 ResultPackService.java        Worker 结果包（按 session 覆盖）
 WorkbenchEventService.java    session_events 追加与去重
 
@@ -79,7 +82,9 @@ port/
   AgentDefinitionCatalog.java   Agent 默认配置
   ModelProviderCatalog.java     构建期内置只读 Provider 目录
   SessionModelSelectionStore.java  Session 级模型选择
-  TaskStore.java  AttentionStore.java  ResultPackStore.java  SessionEventStore.java
+  TaskStore.java  AttentionStore.java  AttentionPolicyStore.java
+  AttentionQuery.java  ArchivedFilter.java
+  ResultPackStore.java  SessionEventStore.java
   TaskFiles.java                Task 目录与 files/
   AgentRuntimeConfig.java  AgentRuntimeLookup.java  启动 Runtime 的已解析配置
   KernelInvalidation.java       下一次 prompt 换新 Runtime
@@ -154,7 +159,8 @@ JdbcTransactions.java         TransactionRunner 实现
 JdbcTenantStore.java / JdbcPrincipalStore.java / JdbcWorkspaceStore.java
 JdbcAgentCatalog.java / JdbcSessionStore.java / JdbcUidAllocator.java
 JdbcAgentDefinitionCatalog.java / JdbcSessionModelSelectionStore.java
-JdbcTaskStore.java / JdbcAttentionStore.java / JdbcResultPackStore.java / JdbcSessionEventStore.java
+JdbcTaskStore.java / JdbcAttentionStore.java / JdbcAttentionPolicyStore.java
+JdbcResultPackStore.java / JdbcSessionEventStore.java
 JdbcToolPermissionStore.java  principal_roles / principal_tool_grants 读取
 JdbcToolGuardStore.java       授权 + 审批同事务写入、单次派发
 db/migration/V1__init.sql     六张表、约束、索引与 UID sequence
@@ -164,6 +170,7 @@ db/migration/V4__web_turn_audit.sql  web_turns 审计
 db/migration/V5__adopt_dsh_sessions.sql  会话 source + 单开索引
 db/migration/V6__portal_events.sql        门户审计事件
 db/migration/V7__personal_workbench.sql   tasks / attention_items / result_packs / session_events 与 sessions 角色列
+db/migration/V8__attention_inbox_and_task_metadata.sql  Task 去状态、Attention producer/payload、策略表、旧事项迁移
 ```
 
 ### 当前已实现（v10 门户）
@@ -229,7 +236,7 @@ ToolGuardSettings.java         guard 开关、approvalsEnabled、审批超时、
 ToolGuardHttpServer.java       只绑回环的 /moss/tools/* 端点
 ToolGuardTokenRegistry.java    每 Runtime 一个绑定身份的 token
 StaticToolCatalog.java         构建期只读工具目录；baseline() 读 tool-catalog.json
-resources/tool-catalog.json    50 个工具：41 个 DSH 实际工具 + 9 个 Moss 工作台工具，及 scope/risk/path 基线
+resources/tool-catalog.json    49 个工具：41 个 DSH 实际工具 + 8 个 Moss 工作台工具，及 scope/risk/path 基线
 StoreToolResourceLookup.java   用现有 stores 校验跨 Principal 资源
 IdleRuntimeReaper.java         周期性调用 SessionKernelRegistry.reapIdle
 UuidIdGenerator.java           生产 id
@@ -258,7 +265,7 @@ SessionRuntimeLocatorTest.java 归属链 → 路径
 DshRuntimeFactoryTest.java     patch 内容/mode、命令、profile/key 预检、osUid 与 provision 顺序、guard 凭据注入/撤销、插件安装
 DshToolGuardPluginTest.java    插件资源安装、mode、幂等
 ToolGuardPluginNodeTest.java   Node 可用时跑插件 allow/deny/超时/路径/digest 单测
-ToolCatalogBaselineTest.java   50 工具目录（41 DSH + 9 Moss）与模型可见子集
+ToolCatalogBaselineTest.java   49 工具目录（41 DSH + 8 Moss）与模型可见子集
 src/test/js/moss-tool-guard.test.mjs  插件 Node 契约测试（node:test）
 MossHarnessTest.java           CLI 退出码、隔离开关/warn、显式注入空环境、guard 需 serve
 ToolGuardServiceTest.java      平台授权、路径、跨 Principal/外部审批、turn 绑定、审计失败/并发恢复
@@ -293,7 +300,10 @@ web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + ds
 web/src/cordis.patch.yml      MiMo provider（Anthropic Messages 端点）、禁用 DeepSeek、插入 Moss 插件
 web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计
 web/src/moss-tool-guard.mjs   tools/execute allow/deny、root session 归并、派发标记
-web/src/moss-task-tools.mjs   task_create/update/spawn 与工作台读写工具
+web/src/moss-attention.mjs    待处理服务插件：ctx.provide('mossAttention')
+web/src/moss-attention-hooks.mjs  原生提问适配（ask_user_question → ASK_QUESTION）
+web/src/moss-attention-approvals.mjs 原生工具 / 沙箱审批适配（approval/request → TOOL_APPROVAL）
+web/src/moss-task-tools.mjs   task_* / result_* / attention_list
 web/src/moss-workbench-client/  项目树 / 待处理界面（client-capable package）
 web/test/                     插件的 node:test 契约测试（假 Control）
 ```
