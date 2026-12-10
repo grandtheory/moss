@@ -136,10 +136,18 @@ window.__ModuleLoader__.load({
 
     function visibleTasks(tasks, archivedFilter) {
       if (archivedFilter === 'only') {
-        return tasks.filter(task => task.status === 'ARCHIVED')
+        return tasks.filter(task => task.archived === true)
       }
       if (archivedFilter === 'all') return tasks
-      return tasks.filter(task => task.status !== 'ARCHIVED')
+      return tasks.filter(task => task.archived !== true)
+    }
+
+    function attentionSessionId(item) {
+      return item?.refs?.sessionId ?? item?.sessionId
+    }
+
+    function attentionTaskId(item) {
+      return item?.refs?.taskId ?? item?.taskId
     }
 
     function orderedSessions(sessions, needs, order) {
@@ -154,10 +162,6 @@ window.__ModuleLoader__.load({
         if (stable !== 0) return stable
         return String(b.lastActiveAt ?? '').localeCompare(String(a.lastActiveAt ?? ''))
       })
-    }
-
-    function attentionFor(attention, sessionId) {
-      return attention.filter(item => item.sessionId === sessionId)
     }
 
     function IconButton({ title, onClick, children, disabled }) {
@@ -182,19 +186,6 @@ window.__ModuleLoader__.load({
       const display = sessions.byId?.[session.sessionId]?.displayTitle
       if (!display || display === task.taskId) return '新会话'
       return display
-    }
-
-    function isCreatableStatus(status) {
-      return status === 'INBOX' || status === 'ACTIVE'
-    }
-
-    function statusErrorCode(status) {
-      switch (status) {
-        case 'ARCHIVED': return 'E_TASK_ARCHIVED'
-        case 'DONE': return 'E_TASK_DONE'
-        case 'WAITING': return 'E_TASK_WAITING'
-        default: return 'E_TASK_NOT_ACTIVE'
-      }
     }
 
     function statusDot({ needs, running, done, focused }) {
@@ -297,7 +288,8 @@ window.__ModuleLoader__.load({
       const needsSessions = useMemo(() => {
         const set = new Set()
         for (const item of snapshot.attention) {
-          if (item.sessionId) set.add(item.sessionId)
+          const sessionId = attentionSessionId(item)
+          if (sessionId) set.add(sessionId)
         }
         for (const [sessionId, status] of statuses) {
           if (status?.pendingInteraction !== undefined) set.add(sessionId)
@@ -308,7 +300,8 @@ window.__ModuleLoader__.load({
       const needsTasks = useMemo(() => {
         const set = new Set()
         for (const item of snapshot.attention) {
-          if (item.taskId) set.add(item.taskId)
+          const taskId = attentionTaskId(item)
+          if (taskId) set.add(taskId)
         }
         for (const task of snapshot.tasks) {
           if ((task.sessions ?? []).some(session => needsSessions.has(session.sessionId))) {
@@ -514,7 +507,7 @@ window.__ModuleLoader__.load({
               },
               {
                 id: 'all',
-                label: '全部项目（显示已归档）',
+                label: '全部项目',
                 icon: h(IconArchiveOutlineRegular, { size: 16 }),
               },
               {
@@ -823,10 +816,10 @@ window.__ModuleLoader__.load({
         // 项目行只把前导图标点亮，表示它包含当前会话。
         const isSelected = taskPanelOpen && snapshot.selectedTaskId === task.taskId
         const containsFocused = focusedTaskId === task.taskId
-        const archived = task.status === 'ARCHIVED'
+        const archived = task.archived === true
         const busy = snapshot.creatingTaskId !== null
         const creating = snapshot.creatingTaskId === task.taskId
-        const creatable = isCreatableStatus(task.status) && snapshot.mainSessionId !== null
+        const creatable = !archived && snapshot.mainSessionId !== null
         rows.push(h('div', {
           key: `task-${task.taskId}`,
           className: `mw-task-row${isSelected ? ' selected' : ''}${
@@ -881,9 +874,7 @@ window.__ModuleLoader__.load({
                 }],
               onSelect: id => {
                 setRowMenuTaskId(null)
-                void actions.updateTask(task.taskId, {
-                  status: id === 'archive' ? 'ARCHIVED' : 'INBOX',
-                })
+                void actions.updateTask(task.taskId, { archived: id === 'archive' })
               },
               onClose: () => setRowMenuTaskId(null),
               align: 'end',
@@ -1117,7 +1108,7 @@ window.__ModuleLoader__.load({
       }, [taskId])
 
       function beginEdit() {
-        if (task.status === 'ARCHIVED') return
+        if (task.archived === true) return
         setGoal(task.goal ?? '')
         setAcceptance(task.acceptance ?? '')
         setSaveError(null)
@@ -1156,12 +1147,14 @@ window.__ModuleLoader__.load({
             : h('div', { key: 'empty', className: 'mw-hint' }, '在左侧选择一个项目。'),
         ])
       }
-      const archived = task.status === 'ARCHIVED'
-      const creatable = isCreatableStatus(task.status) && snapshot.mainSessionId !== null
+      const archived = task.archived === true
+      const creatable = !archived && snapshot.mainSessionId !== null
       const busy = snapshot.creatingTaskId !== null
       const creating = snapshot.creatingTaskId === task.taskId
       const needsSessions = new Set(
-        snapshot.attention.filter(item => item.sessionId).map(item => item.sessionId))
+        snapshot.attention
+          .map(attentionSessionId)
+          .filter(sessionId => sessionId))
       for (const [sessionId, status] of statuses) {
         if (status?.pendingInteraction !== undefined) needsSessions.add(sessionId)
       }
@@ -1211,7 +1204,7 @@ window.__ModuleLoader__.load({
             key: 'archive',
             type: 'button',
             className: 'mw-button mw-button-ghost',
-            onClick: () => { void actions.updateTask(task.taskId, { status: 'ARCHIVED' }) },
+            onClick: () => { void actions.updateTask(task.taskId, { archived: true }) },
           }, '归档项目'),
           h('button', {
             key: 'back',
@@ -1358,6 +1351,7 @@ window.__ModuleLoader__.load({
       const { workbench, actions } = props
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const sessions = props.useSessions(state => state)
+      const [resolveError, setResolveError] = useState(null)
       const taskTitle = taskId => snapshot.tasks.find(task => task.taskId === taskId)?.title
       const sessionTitle = sessionId => {
         if (!sessionId) return ''
@@ -1370,24 +1364,45 @@ window.__ModuleLoader__.load({
         return sessions.byId?.[sessionId]?.displayTitle ?? '会话'
       }
 
-      function primaryAction(item) {
-        switch (item.kind) {
-          case 'APPROVAL':
-            return { label: '去审批', run: () => actions.openMain() }
-          case 'REVIEW':
-            return { label: '去验收', run: () => open(item) }
-          case 'CLARIFICATION':
-            return { label: '去回答', run: () => open(item) }
-          case 'BLOCKED':
-            return { label: '查看原因', run: () => open(item) }
-          default:
-            return { label: '打开', run: () => open(item) }
+      function openTarget(item, target) {
+        if (target === 'main') {
+          actions.openMain()
+        } else if (target === 'task') {
+          if (attentionTaskId(item)) actions.selectTask(attentionTaskId(item))
+        } else if (target === 'session') {
+          if (attentionSessionId(item)) actions.openSession(attentionSessionId(item))
         }
       }
 
-      function open(item) {
-        if (item.sessionId) actions.openSession(item.sessionId)
-        else if (item.taskId) actions.selectTask(item.taskId)
+      function primaryAction(item) {
+        const first = Array.isArray(item.actions) ? item.actions[0] : undefined
+        if (first !== undefined && typeof first.label === 'string'
+            && first.label.trim() !== '') {
+          return { label: first.label, run: () => openTarget(item, first.target) }
+        }
+        if (attentionSessionId(item)) {
+          return {
+            label: '打开会话',
+            run: () => actions.openSession(attentionSessionId(item)),
+          }
+        }
+        if (attentionTaskId(item)) {
+          return {
+            label: '打开项目',
+            run: () => actions.selectTask(attentionTaskId(item)),
+          }
+        }
+        return null
+      }
+
+      async function markResolved(item) {
+        setResolveError(null)
+        try {
+          await actions.resolveAttention(item.attentionId, 'RESOLVED')
+        } catch (error) {
+          setResolveError({ attentionId: item.attentionId })
+          console.debug?.('moss-attention resolve failed', error)
+        }
       }
 
       const header = h(PageHeader, {
@@ -1426,32 +1441,36 @@ window.__ModuleLoader__.load({
           ? h('div', { key: 'empty', className: 'mw-empty' }, '没有待处理事项。')
           : h('div', { key: 'list' }, snapshot.attention.map(item => {
             const action = primaryAction(item)
+            const body = typeof item.body === 'string' ? item.body.trim() : ''
             return h('div', { key: item.attentionId, className: 'mw-attention' }, [
               h('div', { key: 'title', className: 'mw-attention-title' }, item.title),
               h('div', { key: 'context', className: 'mw-attention-context' },
-                [taskTitle(item.taskId), sessionTitle(item.sessionId)]
+                [taskTitle(attentionTaskId(item)), sessionTitle(attentionSessionId(item))]
                   .filter(Boolean).join(' · ')),
-              item.kind === 'BLOCKED'
-                ? h('div', { key: 'body', className: 'mw-attention-body' },
-                  typeof item.body === 'string' && item.body.trim()
-                    ? item.body
-                    : '子会话未能完成，请打开会话查看。')
+              body === ''
+                ? null
+                : h('div', { key: 'body', className: 'mw-attention-body' }, body),
+              resolveError?.attentionId === item.attentionId
+                ? h('div', { key: 'resolve-error', className: 'mw-hint mw-error' },
+                  '处理失败，请重试。')
                 : null,
               h('div', { key: 'actions', className: 'mw-attention-actions' }, [
-                h('button', {
-                  key: 'primary',
-                  type: 'button',
-                  className: 'mw-button',
-                  onClick: action.run,
-                }, action.label),
-                item.kind === 'APPROVAL'
+                action === null
                   ? null
                   : h('button', {
+                    key: 'primary',
+                    type: 'button',
+                    className: 'mw-button',
+                    onClick: action.run,
+                  }, action.label),
+                item.dismissible === true
+                  ? h('button', {
                     key: 'resolve',
                     type: 'button',
                     className: 'mw-button mw-button-ghost',
-                    onClick: () => actions.resolveAttention(item.attentionId),
-                  }, '标记已处理'),
+                    onClick: () => { void markResolved(item) },
+                  }, '标记已处理')
+                  : null,
               ]),
             ])
           })),
@@ -1688,12 +1707,6 @@ window.__ModuleLoader__.load({
         switch (code) {
           case 'E_TASK_ARCHIVED':
             return '这个项目已经归档，不能再新建会话。'
-          case 'E_TASK_DONE':
-            return '这个项目已经完成，不能再新建会话。'
-          case 'E_TASK_WAITING':
-            return '这个项目在等待中，暂时不能新建会话。'
-          case 'E_TASK_NOT_ACTIVE':
-            return '这个项目当前不能新建会话。'
           case 'E_NO_MAIN_SESSION':
             return '主会话还没有准备好，请先打开主会话。'
           case 'E_SESSION_BECAME_MAIN':
@@ -1827,8 +1840,8 @@ window.__ModuleLoader__.load({
             showCreateError(taskId, new Error('E_NO_MAIN_SESSION'))
             return null
           }
-          if (!isCreatableStatus(taskRow.status)) {
-            showCreateError(taskId, new Error(statusErrorCode(taskRow.status)))
+          if (taskRow.archived === true) {
+            showCreateError(taskId, new Error('E_TASK_ARCHIVED'))
             return null
           }
           const expanded = state.expanded.includes(taskId)
@@ -1839,8 +1852,8 @@ window.__ModuleLoader__.load({
           let failure = null
           try {
             const task = resultValue(await remote.getTask({ taskId }))
-            if (!isCreatableStatus(task.status)) {
-              throw new Error(statusErrorCode(task.status))
+            if (task.archived === true) {
+              throw new Error('E_TASK_ARCHIVED')
             }
             if (typeof task.cwd !== 'string' || task.cwd === '') {
               throw new Error('E_WORKSPACE_UNAVAILABLE')
@@ -1915,8 +1928,10 @@ window.__ModuleLoader__.load({
           actions.openSession(sessionId)
           return sessionId
         },
-        async resolveAttention(attentionId) {
-          resultValue(await remote.resolveAttention({ attentionId, state: 'RESOLVED' }))
+        async resolveAttention(attentionId, to = 'RESOLVED') {
+          resultValue(await remote.resolveAttention({
+            attentionId, to, by: 'user', reason: 'marked by user',
+          }))
           await refresh()
         },
       }
@@ -2148,7 +2163,7 @@ window.__ModuleLoader__.load({
 .mw-attention-title{font-size:14px;line-height:22px;font-weight:500}
 .mw-attention-context{margin-top:4px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap}
 .mw-attention-body{margin-top:6px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word}
-.mw-attention-actions{display:flex;gap:8px;margin-top:12px}
+.mw-attention-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .mw-trailing-count{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
 /* 会话归属由创建入口决定：把原生工作区触发按钮收成静态标签。 */
 button[aria-label="选择工作区"]{pointer-events:none;cursor:default}

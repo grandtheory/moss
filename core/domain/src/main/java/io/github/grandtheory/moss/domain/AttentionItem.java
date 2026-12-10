@@ -1,11 +1,13 @@
 package io.github.grandtheory.moss.domain;
 
 import java.time.Instant;
+import java.util.regex.Pattern;
 
 /**
- * 决策收件箱的一条事项；只放需要用户决定的事，不放消息流。
+ * Inbox 中的一条事项；只放 producer 投递的、需要用户决定的事。
  *
- * <p>{@code evidence} 与 {@code actions} 是 JSON 文本，domain 不依赖 Jackson。
+ * <p>{@code payload} 与 {@code actions} 是 JSON 文本，domain 不依赖 Jackson。
+ * inbox 不解释 {@code kind} / {@code payload}；它们只用于 producer 自己的展示与关闭逻辑。
  */
 public record AttentionItem(
         String attentionId,
@@ -13,17 +15,25 @@ public record AttentionItem(
         String principalId,
         String taskId,
         String sessionId,
-        AttentionKind kind,
+        String producer,
+        String kind,
         AttentionState state,
         String title,
         String body,
-        String evidence,
+        String payload,
         String actions,
+        boolean dismissible,
         String dedupeKey,
+        Instant expiresAt,
         Instant createdAt,
         Instant updatedAt,
         Instant resolvedAt,
         String resolvedBy) {
+
+    private static final Pattern PRODUCER = Pattern.compile("^[a-z0-9][a-z0-9._-]{0,63}$");
+    private static final Pattern KIND = Pattern.compile("^[A-Z][A-Z0-9_]{1,63}$");
+    private static final int TITLE_MAX = 200;
+    private static final int BODY_MAX = 4000;
 
     public AttentionItem {
         DomainChecks.requireId(attentionId, "attentionId");
@@ -35,15 +45,28 @@ public record AttentionItem(
         if (sessionId != null) {
             DomainChecks.requireId(sessionId, "sessionId");
         }
-        DomainChecks.requirePresent(kind, "kind");
+        DomainChecks.requireText(producer, "producer");
+        if (!PRODUCER.matcher(producer).matches()) {
+            throw new IllegalArgumentException("producer 格式不合法: " + producer);
+        }
+        DomainChecks.requireText(kind, "kind");
+        if (!KIND.matcher(kind).matches()) {
+            throw new IllegalArgumentException("kind 格式不合法: " + kind);
+        }
         DomainChecks.requirePresent(state, "state");
         DomainChecks.requireText(title, "title");
-        DomainChecks.requirePresent(evidence, "evidence");
+        if (title.length() > TITLE_MAX) {
+            throw new IllegalArgumentException("title 超过 " + TITLE_MAX + " 字符");
+        }
+        if (body != null && body.length() > BODY_MAX) {
+            throw new IllegalArgumentException("body 超过 " + BODY_MAX + " 字符");
+        }
+        DomainChecks.requirePresent(payload, "payload");
         DomainChecks.requirePresent(actions, "actions");
         DomainChecks.requirePresent(createdAt, "createdAt");
         DomainChecks.requirePresent(updatedAt, "updatedAt");
-        if (dedupeKey != null) {
-            DomainChecks.requireText(dedupeKey, "dedupeKey");
+        if (dedupeKey != null && dedupeKey.length() > 200) {
+            throw new IllegalArgumentException("dedupeKey 超过 200 字符");
         }
         if (state == AttentionState.OPEN && (resolvedAt != null || resolvedBy != null)) {
             throw new IllegalArgumentException("OPEN Attention 不能有 resolvedAt/resolvedBy");
@@ -58,7 +81,7 @@ public record AttentionItem(
             throw new IllegalArgumentException("resolve 目标不能是 OPEN");
         }
         return new AttentionItem(attentionId, tenantId, principalId, taskId, sessionId,
-                kind, next, title, body, evidence, actions, dedupeKey,
-                createdAt, at, at, by);
+                producer, kind, next, title, body, payload, actions, dismissible, dedupeKey,
+                expiresAt, createdAt, at, at, by);
     }
 }

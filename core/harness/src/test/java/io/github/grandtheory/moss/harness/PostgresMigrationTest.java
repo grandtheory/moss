@@ -49,7 +49,8 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "principal_roles", "principal_tool_grants",
                     "tool_authorizations", "tool_approvals", "tool_dispatches",
                     "web_turns", "portal_events", "flyway_schema_history",
-                    "tasks", "attention_items", "result_packs", "session_events");
+                    "tasks", "attention_items", "attention_policies",
+                    "result_packs", "session_events");
 
             List<String> indexes = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -66,9 +67,10 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(indexes).contains(
                     "agents_one_main", "sessions_one_open_main", "sessions_one_open_entry",
                     "principal_identities_pkey", "portal_events_principal_idx",
-                    "portal_events_event_idx", "tasks_principal_status_idx",
-                    "attention_open_idx", "result_packs_task_idx",
-                    "session_events_principal_idx")
+                    "portal_events_event_idx", "tasks_principal_active_idx",
+                    "tasks_principal_archived_idx", "attention_open_idx",
+                    "attention_open_dedupe_idx", "attention_policies_pkey",
+                    "result_packs_task_idx", "session_events_principal_idx")
                     .doesNotContain("sessions_one_open", "sessions_one_open_moss");
 
             List<String> identityKeyColumns = database.connections().with(connection -> {

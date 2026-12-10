@@ -38,12 +38,19 @@
     openAt: first-search
 
 - insert:
+    # 服务插件排在消费者之前；消费者用 inject: ['mossAttention'] 拿到 client。
+    - id: moss-attention
+      name: ./plugins/moss-attention/index.mjs
     - id: moss-runtime-plugin
       name: ./plugins/moss-runtime-plugin/index.mjs
     - id: moss-tool-guard
       name: ./plugins/moss-tool-guard/index.mjs
     - id: moss-task-tools
       name: ./plugins/moss-task-tools/index.mjs
+    - id: moss-attention-hooks
+      name: ./plugins/moss-attention-hooks/index.mjs
+    - id: moss-attention-approvals
+      name: ./plugins/moss-attention-approvals/index.mjs
     - id: moss-workbench-client
       name: ./plugins/moss-workbench-client/index.mjs
 

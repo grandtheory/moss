@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { apply, inject, name } from '../src/moss-task-tools.mjs'
+import { apply as applyAttention } from '../src/moss-attention.mjs'
 
 const servers = []
 const workspaces = []
@@ -24,6 +25,7 @@ function fakeControl() {
   const requests = []
   const state = {
     approval: 'allowed-once', forbidApproval: false, approvalCode: 'E_NOT_MAIN_SESSION',
+    approvalStatus: 403,
   }
   const server = createServer((request, response) => {
     let body = ''
@@ -37,14 +39,22 @@ function fakeControl() {
         body: body === '' ? undefined : JSON.parse(body),
       })
       response.setHeader('Content-Type', 'application/json')
-      if (request.method === 'GET' && request.url === '/moss/web/tasks') {
+      if (request.method === 'GET' && request.url.startsWith('/moss/web/tasks?')) {
         response.end(JSON.stringify({
-          tasks: [{ taskId: 't_1', title: '竞品分析', status: 'ACTIVE',
+          tasks: [{ taskId: 't_1', title: '竞品分析', archived: false,
+            relativePath: 'tasks/t_1' }],
+        }))
+      } else if (request.method === 'GET' && request.url === '/moss/web/tasks') {
+        response.end(JSON.stringify({
+          tasks: [{ taskId: 't_1', title: '竞品分析', archived: false,
             relativePath: 'tasks/t_1' }],
         }))
       } else if (request.method === 'GET' && request.url === '/moss/web/attention') {
         response.end(JSON.stringify({
-          attention: [{ attentionId: 'att_1', kind: 'REVIEW', title: '等待验收' }],
+          attention: [{
+            attentionId: 'att_1', producer: 'moss.tools', kind: 'ASK_QUESTION',
+            title: '等待回答', refs: { sessionId: 's_1' },
+          }],
         }))
       } else if (request.method === 'GET' && request.url === '/moss/web/results/s_1') {
         response.end(JSON.stringify({
@@ -61,22 +71,27 @@ function fakeControl() {
         }))
       } else if (request.method === 'POST' && request.url === '/moss/web/attention') {
         if (state.forbidApproval && body.includes('"kind":"APPROVAL"')) {
-          response.writeHead(403, { 'Content-Type': 'application/json' })
+          response.writeHead(state.approvalStatus, { 'Content-Type': 'application/json' })
           response.end(JSON.stringify({ error: state.approvalCode }))
           return
         }
-        response.end(JSON.stringify({ attentionId: 'att_1', kind: 'CLARIFICATION' }))
+        const parsed = body === '' ? {} : JSON.parse(body)
+        response.end(JSON.stringify({
+          attentionId: 'att_1', producer: parsed.producer, kind: parsed.kind, refs: parsed.refs,
+        }))
       } else if (request.method === 'GET' && request.url.startsWith('/moss/web/tasks/')) {
         response.end(JSON.stringify({
-          taskId: 't_1', title: '竞品分析', status: 'ACTIVE', relativePath: 'tasks/t_1',
+          taskId: 't_1', title: '竞品分析', archived: false, relativePath: 'tasks/t_1',
         }))
       } else if (request.method === 'POST' && request.url === '/moss/web/tasks') {
         response.end(JSON.stringify({
-          taskId: 't_1', title: '竞品分析', status: 'INBOX', relativePath: 'tasks/t_1',
+          taskId: 't_1', title: '竞品分析', archived: false, relativePath: 'tasks/t_1',
         }))
       } else if (request.method === 'PATCH') {
+        const patch = body === '' ? {} : JSON.parse(body)
         response.end(JSON.stringify({
-          taskId: 't_1', title: '竞品分析', status: 'ACTIVE', relativePath: 'tasks/t_1',
+          taskId: 't_1', title: '竞品分析', archived: patch.archived === true,
+          relativePath: 'tasks/t_1',
         }))
       } else {
         response.end('{"accepted":true}')
@@ -96,7 +111,14 @@ function fakeContext() {
   const approvals = []
   const activations = []
   const logs = []
+  const services = new Map()
   const ctx = {
+    provide(serviceName, value) {
+      services.set(serviceName, value)
+    },
+    get(serviceName) {
+      return services.get(serviceName)
+    },
     logger: {
       info: message => logs.push(['info', message]),
       warn: message => logs.push(['warn', message]),
@@ -128,6 +150,7 @@ function fakeContext() {
       return typeof disposer === 'function' ? disposer : () => {}
     },
   }
+  applyAttention(ctx)
   return { ctx, tools, approvals, activations, logs }
 }
 
@@ -162,9 +185,9 @@ function exec(signal = new AbortController().signal) {
 test('registers the workbench tools', async () => {
   const { tools } = await configured()
   assert.equal(name, 'moss-task-tools')
-  assert.deepEqual(inject, ['tools', 'subagents', 'approval', 'sessions'])
+  assert.deepEqual(inject, ['tools', 'subagents', 'approval', 'sessions', 'mossAttention'])
   assert.deepEqual(tools.map(candidate => candidate.name).sort(),
-    ['attention_ask', 'attention_list', 'result_get', 'result_submit', 'task_create',
+    ['attention_list', 'result_get', 'result_submit', 'task_create',
       'task_get', 'task_list', 'task_spawn', 'task_update'])
   assert.deepEqual(tool(tools, 'task_spawn').parameters.required, ['taskId', 'label', 'brief'])
 })
@@ -175,25 +198,29 @@ test('creates and updates tasks through Control', async () => {
   const created = await tool(tools, 'task_create').execute(
     { title: '竞品分析', goal: '对比 5 家' }, exec())
   assert.deepEqual(created, {
-    taskId: 't_1', title: '竞品分析', status: 'INBOX', relativePath: 'tasks/t_1',
+    taskId: 't_1', title: '竞品分析', archived: false, relativePath: 'tasks/t_1',
   })
-  assert.deepEqual(control.requests[0], {
-    path: '/moss/web/tasks',
-    method: 'POST',
-    authorization: 'Bearer service-token',
-    body: { title: '竞品分析', goal: '对比 5 家', actorSessionId: 's_main' },
-  })
+  assert.deepEqual(
+    control.requests.find(request => request.path === '/moss/web/tasks'
+      && request.method === 'POST'),
+    {
+      path: '/moss/web/tasks',
+      method: 'POST',
+      authorization: 'Bearer service-token',
+      body: { title: '竞品分析', goal: '对比 5 家', actorSessionId: 's_main' },
+    })
 
   const updated = await tool(tools, 'task_update').execute(
-    { taskId: 't_1', status: 'ACTIVE' }, exec())
-  assert.equal(updated.status, 'ACTIVE')
-  assert.equal(control.requests[1].method, 'PATCH')
-  assert.equal(control.requests[1].path, '/moss/web/tasks/t_1')
-  assert.deepEqual(control.requests[1].body, { status: 'ACTIVE', actorSessionId: 's_main' })
+    { taskId: 't_1', archived: true }, exec())
+  assert.equal(updated.archived, true)
+  const patch = control.requests.filter(request => request.method === 'PATCH')
+  assert.equal(patch[0].path, '/moss/web/tasks/t_1')
+  assert.deepEqual(patch[0].body, { archived: true, actorSessionId: 's_main' })
 
   // 显式空串清空目标，而不是当作“未提供”。
   await tool(tools, 'task_update').execute({ taskId: 't_1', goal: '' }, exec())
-  assert.deepEqual(control.requests[2].body, { goal: '', actorSessionId: 's_main' })
+  const patches = control.requests.filter(request => request.method === 'PATCH')
+  assert.deepEqual(patches[1].body, { goal: '', actorSessionId: 's_main' })
 })
 
 test('reads projects, attention and results; submits structured results', async () => {
@@ -213,7 +240,8 @@ test('reads projects, attention and results; submits structured results', async 
   assert.deepEqual(missing, { found: false })
 
   const attention = await tool(tools, 'attention_list').execute({}, exec())
-  assert.equal(attention.attention[0].kind, 'REVIEW')
+  assert.equal(attention.attention[0].kind, 'ASK_QUESTION')
+  assert.equal(attention.attention[0].refs.sessionId, 's_1')
 
   await tool(tools, 'result_submit').execute({
     taskId: 't_1',
@@ -235,12 +263,6 @@ test('reads projects, attention and results; submits structured results', async 
     nextSteps: ['继续'],
   })
 
-  await tool(tools, 'attention_ask').execute({
-    taskId: 't_1', sessionId: 's_1', title: '选哪家？',
-  }, exec())
-  const ask = control.requests.find(request =>
-    request.path === '/moss/web/attention' && request.body?.kind === 'CLARIFICATION')
-  assert.equal(ask.body.title, '选哪家？')
 })
 
 test('spawns a worker only after native approval', async () => {
@@ -264,10 +286,12 @@ test('spawns a worker only after native approval', async () => {
   const approvalItem = control.requests.find(request =>
     request.path === '/moss/web/attention' && request.body?.kind === 'APPROVAL')
   assert.ok(approvalItem)
+  assert.equal(approvalItem.body.producer, 'moss.approval')
+  assert.deepEqual(approvalItem.body.refs, { taskId: 't_1', sessionId: 's_main' })
   assert.equal(approvalItem.body.title, '批准创建会话：定价收集')
   assert.ok(control.requests.some(request =>
-    request.path === '/moss/web/attention/att_1/resolve'
-    && request.body?.state === 'RESOLVED'))
+    request.path === '/moss/web/attention/att_1/transition'
+    && request.body?.to === 'RESOLVED' && request.body?.by === 'moss.approval'))
   assert.ok(control.requests.some(request =>
     request.path === '/moss/web/events' && request.body?.type === 'SPAWN_PROPOSED'))
   assert.ok(control.requests.some(request =>
@@ -318,27 +342,31 @@ test('an unavailable approval fails closed', async () => {
   assert.equal(control.requests.some(request => request.path === '/moss/web/task/reserve'), false)
 })
 
-test('fails closed before approval when the actor is not MainSession', async () => {
-  const { control, tools, approvals } = await configured()
+test('transient attention failure does not block the native approval flow', async () => {
+  approver = { outcome: 'allowed-once' }
+  const { control, tools, approvals, logs } = await configured()
   control.state.forbidApproval = true
+  control.state.approvalStatus = 503
+  control.state.approvalCode = 'E_UNAVAILABLE'
 
-  await assert.rejects(
-    tool(tools, 'task_spawn').execute({ taskId: 't_1', label: '定价', brief: '调研' }, exec()),
-    error => error.code === 'E_NOT_MAIN_SESSION')
-  assert.equal(approvals.length, 0)
-  assert.equal(control.requests.some(request => request.path === '/moss/web/events'), false)
+  const result = await tool(tools, 'task_spawn').execute(
+    { taskId: 't_1', label: '定价', brief: '调研' }, exec())
+  assert.equal(result.taskId, 't_1')
+  assert.equal(approvals.length, 1)
+  assert.ok(logs.some(([level, message]) =>
+    level === 'warn' && message.includes('approval attention create failed')))
 })
 
-test('fails closed on any 403 when creating the approval attention', async () => {
+test('a non-main session fails before requesting native approval', async () => {
   const { control, tools, approvals } = await configured()
   control.state.forbidApproval = true
-  control.state.approvalCode = 'E_ACCESS_DENIED'
 
   await assert.rejects(
-    tool(tools, 'task_spawn').execute({ taskId: 't_1', label: '定价', brief: '调研' }, exec()),
-    error => error.code === 'E_ACCESS_DENIED' && error.statusCode === 403)
+    tool(tools, 'task_spawn').execute(
+      { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
+    error => error.code === 'E_NOT_MAIN_SESSION')
   assert.equal(approvals.length, 0)
-  assert.equal(control.requests.some(request => request.path === '/moss/web/events'), false)
+  assert.equal(control.requests.some(request => request.path === '/moss/web/task/reserve'), false)
 })
 
 test('closes the approval attention even when the turn signal aborts', async () => {
@@ -352,8 +380,8 @@ test('closes the approval attention even when the turn signal aborts', async () 
     error => error.code === 'E_APPROVAL_UNAVAILABLE')
 
   assert.ok(control.requests.some(request =>
-    request.path === '/moss/web/attention/att_1/resolve'
-    && request.body?.state === 'CANCELLED'))
+    request.path === '/moss/web/attention/att_1/transition'
+    && request.body?.to === 'CANCELLED'))
   assert.ok(control.requests.some(request =>
     request.path === '/moss/web/events'
     && request.body?.type === 'SPAWN_REJECTED'
