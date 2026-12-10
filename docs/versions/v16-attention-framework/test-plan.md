@@ -68,19 +68,20 @@
 - 前置：全新 Principal，没有策略覆盖。
 - 步骤：
   1. 用 `moss.approval/APPROVAL`、`moss.tools/ASK_QUESTION`、`moss.tools/TOOL_APPROVAL` 投递。
-  2. 用 `moss.core.events/TURN_COMPLETED`、`TURN_ERROR` 投递。
+  2. 用 `moss.core.events/TURN_ERROR` 和已移除的 `TURN_COMPLETED` 投递。
   3. `GET /moss/web/attention/policies`。
-- 期望：步骤 1 成功；步骤 2 返回 403 `E_ATTENTION_POLICY`；步骤 3 返回五条核心默认策略：APPROVAL / ASK_QUESTION / TOOL_APPROVAL enabled=true，TURN_COMPLETED / TURN_ERROR false。
+- 期望：步骤 1 成功；步骤 2 均返回 403 `E_ATTENTION_POLICY`；步骤 3 返回四条核心默认策略：APPROVAL / ASK_QUESTION / TOOL_APPROVAL enabled=true，TURN_ERROR false，且没有 TURN_COMPLETED。
 
 ### T6 · 事件 producer 开关
 
-- 前置：一个 Worker Session，`TURN_ENDED` completed 且有最终文本；策略默认关闭。
+- 前置：一个 Worker Session；`TURN_ERROR` 默认关闭。
 - 步骤：
-  1. 上报 `TURN_ENDED`。
-  2. `PUT /policies` 开启 `moss.core.events/TURN_COMPLETED`。
-  3. 再上报一轮 completed。
-  4. 关闭策略，再上报。
-- 期望：步骤 1 无事项、ResultPack 存在；步骤 3 出现一条 `TURN_COMPLETED`，`refs` 指向 task/session；步骤 4 不再新增。
+  1. 上报一轮 completed，有最终文本。
+  2. 上报一轮异常（如 max-tokens）。
+  3. `PUT /policies` 开启 `moss.core.events/TURN_ERROR`，再上报异常。
+  4. 再上报一轮 completed。
+  5. 关闭 `TURN_ERROR`，再上报异常。
+- 期望：步骤 1、2 无事项且 ResultPack 存在；步骤 3 出现一条 `TURN_ERROR`，`refs` 指向 task/session；步骤 4 仍不出现 `TURN_COMPLETED` / 「会话完成」；步骤 5 不再新增。
 
 ### T7 · 审批 producer
 
@@ -178,10 +179,10 @@
 | T2 dedupe | 通过 | 同上第二次 POST 200 且 attentionId 相同；`AttentionServiceTest.dedupesOpenItemsAndWritesTransitionEvents`；`StoreContractTest.attentionDedupeScopedToOpen` |
 | T3 transition | 通过 | 控制测试 `to:"OPEN"` 400、二次迁移 409；`AttentionServiceTest` 断言 `AttentionTransitionException`，并检查审计 payload 的 `by/reason` |
 | T4 到期 | 通过 | `AttentionServiceTest.expiresByExplicitTtl`：到期、二次 expire 幂等；`usesPolicyTtlWhenEnvelopeHasNoExpiry`：信封无 `expiresAt` 时回填策略 TTL |
-| T5 默认策略 | 通过 | 控制测试 `moss.approval` / `moss.tools/ASK_QUESTION` / `moss.tools/TOOL_APPROVAL` 默认成功、`acme.review` 403、`GET /policies` 断言五条默认规则及各自 kind；`AttentionServiceTest` 覆盖注册但 `enabled:false` 仍 403、注册不覆盖显式策略、策略 TTL 回填 |
-| T6 事件 producer | 通过 | 控制测试默认无 `TURN_COMPLETED`，开启后出现、关闭后同一会话下一轮不再出现；`TURN_ERROR` 默认静默，开启后出现 |
+| T5 默认策略 | 通过 | 控制测试 `moss.approval` / `moss.tools/ASK_QUESTION` / `moss.tools/TOOL_APPROVAL` 默认成功、`acme.review` 403、`GET /policies` 断言四条默认规则及各自 kind、没有 `TURN_COMPLETED`；`AttentionServiceTest` 覆盖注册但 `enabled:false` 仍 403、注册不覆盖显式策略、策略 TTL 回填 |
+| T6 事件 producer | 通过 | 控制测试正常完成始终不产生待处理；`TURN_ERROR` 默认静默，开启后异常出现，关闭后同一会话下一轮不再出现 |
 | T7 审批 producer | 通过 | `web/test/moss-task-tools.test.mjs`：APPROVAL 投递、`transition RESOLVED/CANCELLED` |
-| T8 默认无轮次回执 | 通过 | 控制测试 completed / interrupted 默认都不进 inbox，ResultPack 仍写入 |
+| T8 默认无轮次回执 | 通过 | 控制测试 completed 始终不进 inbox，interrupted 默认不进；ResultPack 仍写入 |
 | T9 项目归档 | 通过 | 控制测试 APPROVAL + ASK_QUESTION 两条 OPEN 均 `CANCELLED`，归档后历史结果与会话仍可读，reserve 返回 409 `E_TASK_ARCHIVED`；取消归档后可继续 |
 | T10 Task 去状态 | 通过 | 控制测试 `taskView` 无 `status`、PATCH `status` 返回 400、`archived` 往返 |
 | T11 迁移 | 通过 | 本机 Docker 不可用；用临时 PostgreSQL 16 新库顺序执行 V1–V8，并用 V7 造数验证：`tasks.status` 列不存在，旧 ARCHIVED 回填 `archived_at`；`evidence` 重命名为 `payload` 且内容保留；OPEN REVIEW / BLOCKED 变 CANCELLED（`system:v16`），APPROVAL / CLARIFICATION 保留且 producer 为 `moss.task-tools`，普通旧行 producer 为 `moss.core`；空白 title 回填 `迁移事项`，超长 title/body/dedupeKey 截断到 200/4000/200；审计事件 `evt-v16-*` 按 `s_task` / `principal-p_t11` 分流；旧唯一约束消失、`attention_open_dedupe_idx` 存在。`PostgresMigrationTest` 的索引/表断言已同步，CI 仍需跑一次 |
@@ -190,7 +191,7 @@
 | T14 用户插件服务接入 | 通过 | `web/test/moss-attention.test.mjs`、`moss-attention-hooks.test.mjs`；`web/test/moss-task-tools.test.mjs` 用真实服务插件 |
 | T15 审批桥接 | 通过（本地真实 DSH） | `web/test/moss-attention-approvals.test.mjs`：允许 / 拒绝 / 取消 / 不可用、`task_spawn` 跳转、emit 失败不阻塞原生审批、`prepend` 注册、按 session 去重、abort 收口；2026-12-10 用本地新构建跑真实模型 `write` 越界审批：待处理从 2 变 3，`TOOL_APPROVAL` 为 OPEN，原生「允许一次」后 item RESOLVED、待处理回到 2，文件写入成功 |
 
-Web 测试合计 52 个全部通过（`node --test test/*.test.mjs`）。核心默认策略是五条：APPROVAL / ASK_QUESTION / TOOL_APPROVAL 默认开启，TURN_COMPLETED / TURN_ERROR 默认关闭。
+Web 测试合计 52 个全部通过（`node --test test/*.test.mjs`）。核心默认策略是四条：APPROVAL / ASK_QUESTION / TOOL_APPROVAL 默认开启，TURN_ERROR 默认关闭；正常完成不提供 `TURN_COMPLETED` producer。
 
 ## 已知问题
 

@@ -38,12 +38,13 @@
      - `moss.tools / ASK_QUESTION`：原生 `ask_user_question` 的 hook；**默认开启**，用户回答后由工具完成回调置 RESOLVED。
      - `moss.tools / TOOL_APPROVAL`：DSH 原生 `approval/request` 的桥接；工具 / 沙箱审批默认进待处理，原生允许 → RESOLVED，其余 → CANCELLED。
    - 事件 producer：
-     - `moss.core.events / TURN_COMPLETED`、`TURN_ERROR`：轮次结束事件适配器；**默认关闭**，由策略开启。
+     - `moss.core.events / TURN_ERROR`：轮次异常事件适配器；**默认关闭**，由策略开启。
+     - 轮次正常完成不投递待处理：只写 ResultPack，并在侧栏留绿点；不提供 `TURN_COMPLETED` producer。
      - 项目归档：取消该项目 OPEN 事项，属于内置生命周期规则。
    - 时间 producer：`expiresAt` + 到期任务；本期不做延迟投递和重复提醒。
 
 3. **策略层**
-   - 核心默认策略：`moss.approval/APPROVAL` 开、`moss.tools/ASK_QUESTION` 开、`moss.tools/TOOL_APPROVAL` 开、`moss.core.events/TURN_COMPLETED` 与 `TURN_ERROR` 关；未注册的 producer 默认关。
+   - 核心默认策略：`moss.approval/APPROVAL` 开、`moss.tools/ASK_QUESTION` 开、`moss.tools/TOOL_APPROVAL` 开、`moss.core.events/TURN_ERROR` 关；未注册的 producer 默认关。
    - 用户插件可以在加载时通过 `register` 声明自己的默认值（如 `defaultEnabled:true`）；注册只插入缺失行，不覆盖 Principal 已经显式改过的策略。其余未声明 / 未注册的 producer 默认关，由 Principal 显式开启。
    - 每个 Principal 可以按 `producer + kind` 开启 / 关闭，并可设置默认 `ttlSeconds`；未配置时用默认策略。
    - 策略通过 API 读写；本期不做策略配置界面。
@@ -105,7 +106,7 @@
 | 原生提问 | 待处理页一行，主操作「去回答」 | `ask_user_question` → `moss.tools/ASK_QUESTION`；回答后 hook transition |
 | 项目会话审批 | 待处理页一行，主操作「去审批」 | `task_spawn` 投递 `moss.approval/APPROVAL`；原生审批后 transition |
 | 工具 / 沙箱审批 | 待处理页一行，主操作「去审批」 | `approval/request` → `moss.tools/TOOL_APPROVAL`；原生允许 / 拒绝后 transition |
-| 事件触发 | 待处理页出现 / 不出现 | `moss.core.events/TURN_COMPLETED` / `TURN_ERROR`，受策略控制 |
+| 事件触发 | 异常时待处理页出现 / 不出现 | `moss.core.events/TURN_ERROR`，受策略控制；正常完成只留绿点 |
 | 时间触发 | 事项从列表消失 | `expiresAt` → EXPIRED 到期任务 |
 | 用户处理 | 标记已处理 | `POST /moss/web/attention/{id}/transition` `{to:"RESOLVED"}` |
 | producer 关闭 | 事项消失 | `POST /moss/web/attention/{id}/transition` `{to:"CANCELLED"}` |
@@ -122,8 +123,8 @@
 | A2 | 同一 `producer + kind + dedupeKey` 在 OPEN 内重复投递返回同一条；resolved 后可再次投递新事项 | 契约测试 |
 | A3 | `transition` 只允许 OPEN → RESOLVED / CANCELLED；目标状态非法返回 400 `E_ATTENTION_STATE`，事项已非 OPEN 返回 409 `E_ATTENTION_TRANSITION`；每次迁移写审计 | 契约测试 + 事件断言 |
 | A4 | `expiresAt` 到期后事项变 EXPIRED，从 OPEN 列表消失；到期任务可重复执行且幂等 | 时间/服务测试 |
-| A5 | 默认策略：APPROVAL、ASK_QUESTION、TOOL_APPROVAL 可投递；TURN_COMPLETED / TURN_ERROR 默认不投递 | 策略契约测试 |
-| A6 | 打开 TURN_COMPLETED 策略后，轮次结束事件产生一条事项；关闭后不再产生 | 事件适配器测试 |
+| A5 | 默认策略：APPROVAL、ASK_QUESTION、TOOL_APPROVAL 可投递；TURN_ERROR 默认不投递 | 策略契约测试 |
+| A6 | 正常完成轮次不产生待处理事项；打开 TURN_ERROR 后异常轮次产生一条，关闭后不再产生 | 事件适配器测试 |
 | A7 | 审批：task_spawn 投递 APPROVAL；允许 → RESOLVED，拒绝 → CANCELLED，事项从待处理消失 | 契约测试 + 预发用例 |
 | A8 | 关掉所有事件 producer 后，人创建会话连续 3 轮完成、主动停止：待处理不增加；ResultPack 仍在 | 契约测试 + 预发用例 |
 | A9 | 项目归档：全部 OPEN 事项取消；项目隐藏；会话与结果仍可读；新建会话返回 409 `E_TASK_ARCHIVED` | 契约测试 + 预发用例 |

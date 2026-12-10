@@ -16,7 +16,7 @@ producers
   ├─ 内置：moss.approval / APPROVAL（task_spawn）
   ├─ 内置：moss.tools / ASK_QUESTION（原生提问 hook）
   ├─ 内置：moss.tools / TOOL_APPROVAL（原生工具 / 沙箱审批）
-  ├─ 事件：moss.core.events / TURN_COMPLETED、TURN_ERROR
+  ├─ 事件：moss.core.events / TURN_ERROR（正常完成只写 ResultPack + 绿点）
   └─ 时间：expiresAt → EXPIRED
         │  AttentionEnvelope
         ▼
@@ -65,7 +65,7 @@ consumers
 | 原生提问 | `moss.tools` | `ask_user_question` hook → POST attention | 一条 ASK_QUESTION；用户回答后 hook transition |
 | 启动子会话 | `moss.approval` | `task_spawn` → POST attention | 一条 APPROVAL；原生审批后 transition |
 | 工具 / 沙箱审批 | `moss.tools` | `approval/request` hook → POST attention | 一条 TOOL_APPROVAL；原生允许 / 拒绝后 transition |
-| 轮次完成 | `moss.core.events` | `TURN_ENDED` 适配器 → 策略检查 | 默认不投递；开启后一条 TURN_COMPLETED |
+| 轮次完成 | — | `TURN_ENDED` 适配器 → ResultPack | 不投递；只写 ResultPack 与侧栏绿点 |
 | 轮次异常 | `moss.core.events` | `TURN_ENDED` 适配器 → 策略检查 | 默认不投递；开启后一条 TURN_ERROR |
 | 任意工具 | 自定义 producer | POST attention | 策略允许即可见 |
 | 到期 | `system` | `MossWebControl` 到期线程 | OPEN → EXPIRED |
@@ -394,7 +394,6 @@ POST /moss/web/attention/att_01.../transition
     { "producer": "moss.approval", "kind": "APPROVAL", "enabled": true, "ttlSeconds": null },
     { "producer": "moss.tools", "kind": "ASK_QUESTION", "enabled": true, "ttlSeconds": null },
     { "producer": "moss.tools", "kind": "TOOL_APPROVAL", "enabled": true, "ttlSeconds": null },
-    { "producer": "moss.core.events", "kind": "TURN_COMPLETED", "enabled": false, "ttlSeconds": null },
     { "producer": "moss.core.events", "kind": "TURN_ERROR", "enabled": false, "ttlSeconds": null }
   ]
 }
@@ -405,7 +404,7 @@ POST /moss/web/attention/att_01.../transition
 ```json
 {
   "policies": [
-    { "producer": "moss.core.events", "kind": "TURN_COMPLETED", "enabled": true, "ttlSeconds": 86400 }
+    { "producer": "moss.core.events", "kind": "TURN_ERROR", "enabled": true, "ttlSeconds": 86400 }
   ]
 }
 ```
@@ -481,12 +480,12 @@ POST /moss/web/attention/{id}/transition
 
 | 事件 | kind | 默认策略 | 标题 / 正文 | 去重 |
 |---|---|---|---|---|
-| `TURN_ENDED`，completed 且有最终文本 | `TURN_COMPLETED` | 关 | 「会话完成」/ 摘要 | `turn:<sessionId>:<turn>` |
+| `TURN_ENDED`，completed 且有最终文本 | — | — | 不投递；写 ResultPack + 侧栏绿点 | — |
 | `TURN_ENDED`，其它原因 | `TURN_ERROR` | 关 | 「会话异常结束」/ 错误或原因 | `turn:<sessionId>:<turn>` |
 
 - 适配器只处理 `role=WORKER && taskId != null` 的会话；entry Worker 不投递。
-- 不论是否投递，正常完成仍写 ResultPack。
-- 策略检查 `moss.core.events` + kind；关时静默跳过并 debug 日志。
+- 正常完成不生成待处理事项，只写 ResultPack。
+- 策略检查 `moss.core.events/TURN_ERROR`；关时静默跳过并 debug 日志。
 - 动作：`[{ id:"open", label:"打开会话", target:"session" }]`。
 
 #### 时间 producer

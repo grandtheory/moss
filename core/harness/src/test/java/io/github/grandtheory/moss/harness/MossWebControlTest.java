@@ -456,7 +456,7 @@ class MossWebControlTest {
         assertThat(get("/moss/web/attention").body()).doesNotContain(attentionId);
 
         String policyBody = get("/moss/web/attention/policies").body();
-        assertThat(policyBody.split("\"producer\":", -1)).hasSize(6);
+        assertThat(policyBody.split("\"producer\":", -1)).hasSize(5);
         assertThat(policyBody)
                 .contains("\"producer\":\"moss.approval\"")
                 .contains("\"kind\":\"APPROVAL\"")
@@ -464,8 +464,8 @@ class MossWebControlTest {
                 .contains("\"kind\":\"ASK_QUESTION\"")
                 .contains("\"kind\":\"TOOL_APPROVAL\"")
                 .contains("\"producer\":\"moss.core.events\"")
-                .contains("\"kind\":\"TURN_COMPLETED\"")
-                .contains("\"kind\":\"TURN_ERROR\"");
+                .contains("\"kind\":\"TURN_ERROR\"")
+                .doesNotContain("TURN_COMPLETED");
 
         // 原生提问与工具审批默认开启。
         assertThat(post("/moss/web/attention",
@@ -517,7 +517,7 @@ class MossWebControlTest {
                 "{\"sessionId\":\"s_main_workbench\",\"type\":\"TURN_ENDED\","
                         + "\"payload\":{}}").statusCode()).isEqualTo(200);
 
-        // Worker 的 turn/end 收口成 ResultPack；TURN_COMPLETED 默认关闭，不进 inbox。
+        // Worker 的 turn/end 收口成 ResultPack；完成轮次不进 inbox。
         assertThat(post("/moss/web/events",
                 "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
                         + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
@@ -526,48 +526,57 @@ class MossWebControlTest {
         HttpResponse<String> result = get("/moss/web/results/s_worker_workbench");
         assertThat(result.statusCode()).isEqualTo(200);
         assertThat(result.body()).contains("三家定价对比完成");
-        assertThat(get("/moss/web/attention").body()).doesNotContain("TURN_COMPLETED");
-
-        // 打开 TURN_COMPLETED 后，同一 turn 的完成才投递；同 turn 去重。
-        assertThat(put("/moss/web/attention/policies",
-                "{\"policies\":[{\"producer\":\"moss.core.events\","
-                        + "\"kind\":\"TURN_COMPLETED\",\"enabled\":true}]}")
-                .statusCode()).isEqualTo(200);
-        assertThat(get("/moss/web/attention/policies").body())
-                .contains("\"producer\":\"moss.core.events\"")
-                .contains("\"kind\":\"TURN_COMPLETED\"")
-                .contains("\"enabled\":true");
-        assertThat(post("/moss/web/events",
-                "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
-                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"completed\"},"
-                        + "\"lastAssistantMessage\":\"第二轮完成\"}}")
-                .statusCode()).isEqualTo(200);
-        String completed = get("/moss/web/attention").body();
-        assertThat(completed).contains("\"kind\":\"TURN_COMPLETED\"")
-                .contains("会话完成").contains("turn:s_worker_workbench:2");
+        assertThat(get("/moss/web/attention").body())
+                .doesNotContain("TURN_COMPLETED").doesNotContain("会话完成");
 
         // 异常结束在 TURN_ERROR 关闭时静默；ResultPack 不被覆盖。
         assertThat(post("/moss/web/events",
                 "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
-                        + "\"payload\":{\"turn\":3,\"reason\":{\"kind\":\"max-tokens\"},"
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"max-tokens\"},"
                         + "\"lastAssistantMessage\":\"被截断的半句\"}}")
                 .statusCode()).isEqualTo(200);
         assertThat(get("/moss/web/attention").body()).doesNotContain("TURN_ERROR");
         assertThat(get("/moss/web/results/s_worker_workbench").body())
-                .contains("第二轮完成").doesNotContain("被截断的半句");
+                .contains("三家定价对比完成").doesNotContain("被截断的半句");
 
-        // 关闭策略后不再产生新事项。
+        // 打开 TURN_ERROR 后，异常轮次才投递。
         assertThat(put("/moss/web/attention/policies",
                 "{\"policies\":[{\"producer\":\"moss.core.events\","
-                        + "\"kind\":\"TURN_COMPLETED\",\"enabled\":false}]}")
+                        + "\"kind\":\"TURN_ERROR\",\"enabled\":true}]}")
                 .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":3,\"reason\":{\"kind\":\"max-tokens\"},"
+                        + "\"lastAssistantMessage\":\"第三轮异常\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/attention").body())
+                .contains("\"kind\":\"TURN_ERROR\"")
+                .contains("会话异常结束")
+                .contains("turn:s_worker_workbench:3");
+
+        // 正常完成仍然不进 inbox，只更新 ResultPack。
         assertThat(post("/moss/web/events",
                 "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
                         + "\"payload\":{\"turn\":4,\"reason\":{\"kind\":\"completed\"},"
                         + "\"lastAssistantMessage\":\"第四轮完成\"}}")
                 .statusCode()).isEqualTo(200);
         assertThat(get("/moss/web/attention").body())
-                .doesNotContain("turn:s_worker_workbench:4");
+                .doesNotContain("TURN_COMPLETED").doesNotContain("会话完成");
+        assertThat(get("/moss/web/results/s_worker_workbench").body())
+                .contains("第四轮完成");
+
+        // 关闭 TURN_ERROR 后，新的异常轮次不再投递。
+        assertThat(put("/moss/web/attention/policies",
+                "{\"policies\":[{\"producer\":\"moss.core.events\","
+                        + "\"kind\":\"TURN_ERROR\",\"enabled\":false}]}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_workbench\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":5,\"reason\":{\"kind\":\"max-tokens\"},"
+                        + "\"lastAssistantMessage\":\"第五轮异常\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/attention").body())
+                .doesNotContain("turn:s_worker_workbench:5");
     }
 
     @Test
@@ -710,7 +719,7 @@ class MossWebControlTest {
                 .noneMatch(event -> event.type() == SessionEventType.TASK_UPDATED);
         assertThat(get("/moss/web/attention").body()).doesNotContain("APPROVAL");
 
-        // 人创建的 Worker 同样写 ResultPack；默认不产生 TURN_COMPLETED。
+        // 人创建的 Worker 同样写 ResultPack；完成轮次不产生待处理事项。
         assertThat(post("/moss/web/events",
                 "{\"sessionId\":\"s_human_worker\",\"type\":\"TURN_ENDED\","
                         + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"

@@ -4,7 +4,6 @@ package io.github.grandtheory.moss.domain;
 public final class AttentionKinds {
 
     public static final String APPROVAL = "APPROVAL";
-    public static final String TURN_COMPLETED = "TURN_COMPLETED";
     public static final String TURN_ERROR = "TURN_ERROR";
     public static final String ASK_QUESTION = "ASK_QUESTION";
     public static final String TOOL_APPROVAL = "TOOL_APPROVAL";

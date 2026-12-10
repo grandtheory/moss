@@ -26,7 +26,6 @@ public final class AttentionPolicyService {
             new AttentionPolicy(DEFAULT_APPROVAL_PRODUCER, "APPROVAL", true, null, null),
             new AttentionPolicy(DEFAULT_TOOL_PRODUCER, "ASK_QUESTION", true, null, null),
             new AttentionPolicy(DEFAULT_TOOL_PRODUCER, "TOOL_APPROVAL", true, null, null),
-            new AttentionPolicy(DEFAULT_EVENT_PRODUCER, "TURN_COMPLETED", false, null, null),
             new AttentionPolicy(DEFAULT_EVENT_PRODUCER, "TURN_ERROR", false, null, null));
 
     private final AttentionPolicyStore store;

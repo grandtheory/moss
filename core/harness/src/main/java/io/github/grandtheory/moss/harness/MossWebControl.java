@@ -1284,9 +1284,9 @@ public final class MossWebControl implements AutoCloseable {
     /**
      * Worker 的 turn/end 是结果收口点：正常完成且有最终文本时写 ResultPack。
      *
-     * <p>待处理不再按轮次产生：只有 {@code moss.core.events/TURN_* } 策略被当前
-     * Principal 打开时才投递 TURN_COMPLETED / TURN_ERROR；默认关闭，避免每轮都
-     * 在 inbox 里留一条“等待验收”。entry Worker（taskId 为空）不参与。
+     * <p>待处理不产生“会话完成”：完成只留蓝 / 绿点与 ResultPack。只有
+     * {@code moss.core.events/TURN_ERROR} 策略被当前 Principal 打开时，异常轮次
+     * 才投递一条 TURN_ERROR；默认关闭。entry Worker（taskId 为空）不参与。
      * 事件本身已经落库，派生失败不能让 Host 以为事件没送到。
      */
     private void deriveWorkerOutcome(SessionEventType eventType, String sessionId,
@@ -1325,35 +1325,33 @@ public final class MossWebControl implements AutoCloseable {
                                 .put("resultId", pack.resultId())
                                 .put("taskId", task.taskId()));
             }
-            emitTurnAttention(task, session, completed && summary != null,
-                    summary, reason, errorCode, errorMessage, turn);
+            if (!completed) {
+                emitTurnAttention(task, session, summary, reason, errorCode, errorMessage, turn);
+            }
         } catch (RuntimeException failure) {
             // 事件已持久化；派生失败记日志，不把已接受的事件变成 500。
             log.warn("moss web derive worker outcome failed: session={}", sessionId, failure);
         }
     }
 
-    private void emitTurnAttention(Task task, Session session, boolean completed,
-                                   String summary, String reason, String errorCode,
+    private void emitTurnAttention(Task task, Session session, String summary,
+                                   String reason, String errorCode,
                                    String errorMessage, String turn) {
-        String kind = completed
-                ? AttentionKinds.TURN_COMPLETED : AttentionKinds.TURN_ERROR;
+        String kind = AttentionKinds.TURN_ERROR;
         if (!attention.isEnabled(identity().principal(),
                 AttentionPolicyService.DEFAULT_EVENT_PRODUCER, kind)) {
             log.debug("moss web attention policy off: session={} kind={}",
                     session.sessionId(), kind);
             return;
         }
-        String title = completed ? "会话完成" : "会话异常结束";
+        String title = "会话异常结束";
         String body;
         if (errorMessage != null) {
             body = truncate(errorMessage, ATTENTION_BODY_MAX_CHARS);
-        } else if (!completed && errorCode != null) {
+        } else if (errorCode != null) {
             body = "运行时错误：" + truncate(errorCode, ATTENTION_BODY_MAX_CHARS);
         } else if (summary != null) {
             body = truncate(summary, ATTENTION_BODY_MAX_CHARS);
-        } else if ("completed".equals(reason)) {
-            body = "会话完成但没有最终文本";
         } else {
             body = "子会话未能完成本轮（" + reason + "）";
         }
