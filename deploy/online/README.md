@@ -93,8 +93,8 @@ bootstrap 用 main 的脚本与 unit、目标 SHA 的 `web/src` 重装共享 pro
 
 ## 容量
 
-- Host 懒启动，空闲 30 分钟回收；`MOSS_PORTAL_HOST_MAX_ACTIVE`（试点 10）只限制同时运行的 Host，不限制已建档 Principal 数。
-- 10 是上限，不预分配内存：2c4G 上 0.23 占约 1.4G，真正 10 个 Host 同时活着会不够。上线后按 `free -m` 和每个 dsh 进程的 RSS 观测；持续打满就调低上限或加机器。
+- Host 懒启动，空闲 8 小时回收（`MOSS_PORTAL_HOST_IDLE` 可覆盖）；`MOSS_PORTAL_HOST_MAX_ACTIVE`（试点 10）只限制同时运行的 Host，不限制已建档 Principal 数。
+- 8 小时常驻意味着关掉页签后 Host 仍会保留约 8 小时（可能跨日），同时活着的 Host 数会比 30 分钟时更多。10 是上限，不预分配内存：2c4G 上 0.23 占约 1.4G，真正 10 个 Host 同时活着会不够。上线后按 `free -m` 和每个 dsh 进程的 RSS 观测；持续打满就调低上限或加机器。
 - 本机是单实例：Host 映射与 Spring 会话在进程内存。并发持续超过单机容量时，多机 + 负载均衡需要另开单元（粘性会话/共享状态），不是直接加机器。
 
 ## 生产隔离（按 Principal UID）

@@ -103,7 +103,7 @@ public record MossPortalProperties(
             Path moduleRoot,
             @DefaultValue("127.0.0.1") String bind,
             @DefaultValue("0") int port,
-            @DefaultValue("30m") Duration idle,
+            @DefaultValue("8h") Duration idle,
             @DefaultValue("1m") Duration reapInterval,
             @DefaultValue("240s") Duration startTimeout,
             List<String> toolGuardAllow,
@@ -118,7 +118,7 @@ public record MossPortalProperties(
             root = root == null ? cwdDefault : root.toAbsolutePath().normalize();
             moduleRoot = moduleRoot == null ? cwdDefault : moduleRoot.toAbsolutePath().normalize();
             bind = bind == null || bind.isBlank() ? "127.0.0.1" : bind;
-            idle = idle == null ? Duration.ofMinutes(30) : idle;
+            idle = idle == null ? Duration.ofHours(8) : idle;
             reapInterval = reapInterval == null ? Duration.ofMinutes(1) : reapInterval;
             startTimeout = startTimeout == null ? Duration.ofSeconds(240) : startTimeout;
             toolGuardAllow = toolGuardAllow == null ? List.of() : List.copyOf(toolGuardAllow);

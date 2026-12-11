@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const source = readFileSync(join(here, '../src/moss-workbench-client/client.js'), 'utf8')
 
-function loadClient() {
+function loadClient(overrides = {}) {
   let definition
   const window = {
     __ModuleLoader__: {
@@ -15,6 +15,7 @@ function loadClient() {
         definition = candidate
       },
     },
+    ...overrides,
   }
   new Function('window', source)(window)
   assert.ok(definition, 'client bundle did not register a module')
@@ -45,10 +46,98 @@ function loadClient() {
     if (!(name in modules)) throw new Error(`unexpected require: ${name}`)
     return modules[name]
   })
-  return { module, meta: definition.meta }
+  return { module, meta: definition.meta, window }
 }
 
-function fakeContext() {
+function stateStore(initial) {
+  let value = initial
+  const listeners = new Set()
+  return {
+    getSnapshot: () => value,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    set(next) {
+      value = next
+      for (const listener of listeners) listener()
+    },
+  }
+}
+
+function fakeWindow({ online = true, href = 'http://127.0.0.1:18080/?token=abc' } = {}) {
+  const listeners = new Map()
+  const appended = []
+  const document = {
+    body: {
+      appendChild(node) {
+        appended.push(node)
+        node.parentNode = document.body
+      },
+      removeChild(node) {
+        const index = appended.indexOf(node)
+        if (index >= 0) appended.splice(index, 1)
+      },
+    },
+    createElement(tag) {
+      return {
+        tagName: tag,
+        className: '',
+        textContent: '',
+        children: [],
+        parentNode: null,
+        appendChild(child) {
+          this.children.push(child)
+          child.parentNode = this
+        },
+        setAttribute() {},
+        remove() {
+          document.body.removeChild(this)
+        },
+      }
+    },
+  }
+  const window = {
+    document,
+    navigator: { onLine: online },
+    location: {
+      href,
+      reload() {
+        window.reloads += 1
+      },
+    },
+    sessionStorage: {
+      values: new Map(),
+      getItem(key) {
+        return this.values.has(key) ? this.values.get(key) : null
+      },
+      setItem(key, value) {
+        this.values.set(key, value)
+      },
+    },
+    addEventListener(type, listener) {
+      if (!listeners.has(type)) listeners.set(type, new Set())
+      listeners.get(type).add(listener)
+    },
+    removeEventListener(type, listener) {
+      listeners.get(type)?.delete(listener)
+    },
+    dispatch(type) {
+      for (const listener of listeners.get(type) ?? []) listener()
+    },
+    reloads: 0,
+    appended,
+  }
+  return window
+}
+
+function bannerText(window) {
+  const banner = window.appended.find(node => node.className === 'mw-reconnect-banner')
+  return banner?.children
+    .find(child => child.className === 'mw-reconnect-banner-text')?.textContent ?? null
+}
+
+function fakeContext(options = {}) {
   const registrations = []
   const effects = []
   const opened = []
@@ -58,7 +147,9 @@ function fakeContext() {
   const calls = []
   const menus = []
   const listed = new Set(['s_main', 's_worker', 's_created', 's_child'])
+  const connection = options.connection ?? { state: stateStore('connected') }
   const ctx = {
+    connection,
     reflect: {
       get(name) {
         return name === 'remote.mossWorkbench' ? ctx.remote.mossWorkbench : undefined
@@ -203,7 +294,9 @@ function fakeContext() {
       return typeof dispose === 'function' ? dispose : () => {}
     },
   }
-  return { ctx, registrations, effects, opened, archived, panels, mounted, calls, menus }
+  return {
+    ctx, registrations, effects, opened, archived, panels, mounted, calls, menus, connection,
+  }
 }
 
 async function settle() {
@@ -218,7 +311,7 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
 
   assert.deepEqual(module.inject,
     ['slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts',
-      'contextMenus', 'workspaces'])
+      'contextMenus', 'workspaces', 'connection'])
   assert.equal(fake.mounted.length, 1)
   assert.equal(fake.mounted[0].package, '@moss/workbench-client')
   assert.deepEqual(
@@ -274,6 +367,9 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
   const css = meta().stylesheets['moss-workbench.css'].text()
   assert.ok(css.includes('.mw-sidebar'))
   assert.ok(css.includes('data-moss-no-branch'))
+  assert.ok(css.includes('.mw-reconnect-banner'))
+  assert.ok(css.includes('--dsw-alias-state-warn-primary'))
+  assert.ok(!css.includes('--dsw-alias-state-warning-primary'))
   for (const label of [
     '在新对话中分支',
     'Branch into a new conversation',
@@ -650,5 +746,318 @@ test('treats a linked session as success when the link response was lost', async
   assert.equal(injected.workbench.getSnapshot().createError, null)
   for (const dispose of fake.effects) {
     if (typeof dispose === 'function') await dispose()
+  }
+})
+
+async function recoveryContext(initial = 'connected', options = {}) {
+  const state = stateStore(initial)
+  const window = fakeWindow(options)
+  const { module } = loadClient(window)
+  const fake = fakeContext({ connection: { state } })
+  await module.apply(fake.ctx)
+  return { fake, state, window }
+}
+
+async function disposeEffects(fake) {
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+}
+
+test('reloads once after five seconds without a connection', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    // DSH 在已连接之后重试时发布 connecting，而不是 disconnected。
+    state.set('connecting')
+
+    mock.timers.tick(2000)
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+
+    mock.timers.tick(2200)
+    assert.equal(bannerText(window), '正在重新进入工作台…')
+    assert.equal(window.reloads, 0)
+
+    mock.timers.tick(800)
+    assert.equal(window.reloads, 1)
+    assert.ok(window.sessionStorage.getItem('moss.workbench.lastAutoReloadAt'))
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('cancels the reload when the connection recovers within five seconds', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    state.set('disconnected')
+    mock.timers.tick(2000)
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+
+    state.set('connected')
+    mock.timers.tick(10000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), null)
+
+    // 恢复后再次断开：计时器必须从头开始，仍然 2 秒显示、5 秒刷新。
+    state.set('disconnected')
+    mock.timers.tick(1000)
+    assert.equal(bannerText(window), null)
+    mock.timers.tick(1000)
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+    mock.timers.tick(3000)
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('waits for the browser to come back online before reloading', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext('connected', { online: false })
+    state.set('disconnected')
+    mock.timers.tick(10000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), '网络已断开，恢复后将自动重连')
+
+    window.navigator.onLine = true
+    window.dispatch('online')
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+    mock.timers.tick(5800)
+
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('honours the sixty second cooldown between automatic reloads', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    window.sessionStorage.setItem(
+      'moss.workbench.lastAutoReloadAt', String(Date.now()))
+    state.set('disconnected')
+
+    mock.timers.tick(5000)
+    assert.equal(window.reloads, 0)
+
+    mock.timers.tick(55000)
+    assert.equal(window.reloads, 1)
+
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('still waits five seconds when the cooldown ends inside the confirmation window', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    // 冷却只剩 1.5 秒：刷新时刻取 max(断开+5s, 冷却结束)，仍应等满 5 秒，
+    // 提示条照常 2 秒出现、4.2 秒切文案，不提前刷新。
+    window.sessionStorage.setItem(
+      'moss.workbench.lastAutoReloadAt', String(Date.now() - 58500))
+    state.set('disconnected')
+
+    mock.timers.tick(2000)
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+    mock.timers.tick(2200)
+    assert.equal(bannerText(window), '正在重新进入工作台…')
+    mock.timers.tick(700)
+    assert.equal(window.reloads, 0)
+    mock.timers.tick(100)
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('cancels an already scheduled reload when the browser goes offline', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    state.set('connecting')
+    mock.timers.tick(1000)
+    window.navigator.onLine = false
+    window.dispatch('offline')
+    mock.timers.tick(6000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), '网络已断开，恢复后将自动重连')
+
+    window.navigator.onLine = true
+    window.dispatch('online')
+    mock.timers.tick(5000)
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('keeps the five second window when the state flaps from connecting to disconnected', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    state.set('connecting')
+    mock.timers.tick(2000)
+    state.set('disconnected')
+    mock.timers.tick(3000)
+
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('retries after the cooldown when the browser blocks the reload', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    window.location.reload = () => {
+      window.reloads += 1
+      throw new Error('reload blocked')
+    }
+    state.set('disconnected')
+    mock.timers.tick(5000)
+    assert.equal(window.reloads, 1)
+
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 1)
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+
+    mock.timers.tick(50000)
+    assert.equal(window.reloads, 2)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('does not reload while the connection is healthy', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('connected')
+    mock.timers.tick(10000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), null)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('does not reload while the first connection is still being established', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('connecting')
+    mock.timers.tick(10000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), null)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('does not reload when the first snapshot is disconnected', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('disconnected')
+    mock.timers.tick(10000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), null)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('shows the offline banner for a first disconnected snapshot without reloading', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('disconnected', { online: false })
+    assert.equal(bannerText(window), '网络已断开，恢复后将自动重连')
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 0)
+
+    window.navigator.onLine = true
+    window.dispatch('online')
+    assert.equal(bannerText(window), null)
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 0)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('shows the offline banner when the first snapshot is connected but the browser is offline', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('connected', { online: false })
+    assert.equal(bannerText(window), '网络已断开，恢复后将自动重连')
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 0)
+
+    window.navigator.onLine = true
+    window.dispatch('online')
+    assert.equal(bannerText(window), null)
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 0)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('shows and clears the offline banner even when DSH still reports connected', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('connected')
+    window.navigator.onLine = false
+    window.dispatch('offline')
+    assert.equal(bannerText(window), '网络已断开，恢复后将自动重连')
+
+    window.navigator.onLine = true
+    window.dispatch('online')
+    assert.equal(bannerText(window), null)
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 0)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('reloads the current address so the local token survives', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext('connected', {
+      href: 'http://127.0.0.1:18080/?token=abc',
+    })
+    state.set('disconnected')
+    mock.timers.tick(5800)
+
+    assert.equal(window.reloads, 1)
+    assert.equal(window.location.href, 'http://127.0.0.1:18080/?token=abc')
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
   }
 })

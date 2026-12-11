@@ -1761,6 +1761,216 @@ window.__ModuleLoader__.load({
       ])
     }
 
+    // 断线自愈：Host 被空闲回收后，DSH 自带重连没有入口重新拉起 Host，
+    // 只会一直停在“没有连接”。这里在确认断开后刷新当前地址，让 portal 的
+    // 根入口重新 ensureStarted；5 秒确认、60 秒冷却，避免网络抖动和刷新风暴。
+    const RECONNECT_WAIT_MS = 5000
+    const RECONNECT_SHOW_MS = 2000
+    const RECONNECT_COOLDOWN_MS = 60000
+    const RECONNECT_RELOAD_DELAY_MS = 800
+    const RECONNECT_STORAGE_KEY = 'moss.workbench.lastAutoReloadAt'
+    const RECONNECT_WAITING = '连接已断开，正在尝试恢复…'
+    const RECONNECT_RELOADING = '正在重新进入工作台…'
+    const RECONNECT_OFFLINE = '网络已断开，恢复后将自动重连'
+
+    function installConnectionRecovery(ctx) {
+      const connection = ctx.connection
+      const state = connection?.state
+      if (state === undefined || typeof state.getSnapshot !== 'function'
+          || typeof state.subscribe !== 'function') {
+        return
+      }
+      ctx.effect(() => {
+        if (typeof window === 'undefined') return undefined
+        const browser = window
+        const doc = browser.document
+        if (doc === undefined || doc === null) return undefined
+        let banner = null
+        let bannerText = null
+        let showTimer = null
+        let textTimer = null
+        let reloadTimer = null
+        let disconnectedAt = null
+        let reloading = false
+        let lastReload = 0
+        let connectedOnce = false
+
+        function clear(timer) {
+          if (timer !== null) clearTimeout(timer)
+          return null
+        }
+
+        function lastReloadAt() {
+          try {
+            const value = Number(browser.sessionStorage?.getItem(RECONNECT_STORAGE_KEY))
+            if (Number.isFinite(value) && value > 0) {
+              return Math.max(lastReload, value)
+            }
+          } catch {
+            // 存储不可用时只依赖当前页面的内存值。
+          }
+          return lastReload
+        }
+
+        function rememberReload(at) {
+          lastReload = at
+          try {
+            browser.sessionStorage?.setItem(RECONNECT_STORAGE_KEY, String(at))
+          } catch {
+            // 存储不可用时冷却只在当前页面生效。
+          }
+        }
+
+        function removeBanner() {
+          if (banner !== null) {
+            if (typeof banner.remove === 'function') banner.remove()
+            else if (banner.parentNode !== null) banner.parentNode.removeChild(banner)
+          }
+          banner = null
+          bannerText = null
+        }
+
+        function showBanner(text) {
+          if (banner === null) {
+            if (doc.body === undefined || doc.body === null) return
+            banner = doc.createElement('div')
+            banner.className = 'mw-reconnect-banner'
+            banner.setAttribute('role', 'status')
+            banner.setAttribute('aria-live', 'polite')
+            const dot = doc.createElement('span')
+            dot.className = 'mw-reconnect-banner-dot'
+            bannerText = doc.createElement('span')
+            bannerText.className = 'mw-reconnect-banner-text'
+            banner.appendChild(dot)
+            banner.appendChild(bannerText)
+            doc.body.appendChild(banner)
+          }
+          if (bannerText !== null) bannerText.textContent = text
+        }
+
+        function clearTimers() {
+          showTimer = clear(showTimer)
+          textTimer = clear(textTimer)
+          reloadTimer = clear(reloadTimer)
+        }
+
+        function reset() {
+          clearTimers()
+          disconnectedAt = null
+          removeBanner()
+        }
+
+        function schedule() {
+          if (reloading) return
+          const now = Date.now()
+          const lastReload = lastReloadAt()
+          const reloadAt = Math.max(
+            (disconnectedAt ?? now) + RECONNECT_WAIT_MS,
+            lastReload > 0 ? lastReload + RECONNECT_COOLDOWN_MS : 0)
+          const delay = Math.max(RECONNECT_RELOAD_DELAY_MS, reloadAt - now)
+          const textDelay = Math.max(0, delay - RECONNECT_RELOAD_DELAY_MS)
+          const showDelay = Math.min(RECONNECT_SHOW_MS, textDelay)
+          clearTimers()
+          showTimer = setTimeout(() => {
+            showTimer = null
+            showBanner(textDelay <= showDelay ? RECONNECT_RELOADING : RECONNECT_WAITING)
+          }, showDelay)
+          if (textDelay > showDelay) {
+            textTimer = setTimeout(() => {
+              textTimer = null
+              showBanner(RECONNECT_RELOADING)
+            }, textDelay)
+          }
+          reloadTimer = setTimeout(() => {
+            reloadTimer = null
+            reloading = true
+            rememberReload(Date.now())
+            try {
+              browser.location?.reload?.()
+            } catch {
+              // 刷新被拦截时不要卡死在“已断开但不再安排”的状态；
+              // 冷却已写入，下一次安排会自然退到 60 秒后。
+              reloading = false
+              disconnectedAt = null
+              schedule()
+            }
+          }, delay)
+        }
+
+        function isOnline() {
+          return browser.navigator?.onLine !== false
+        }
+
+        // 只有“曾经连上过”才自动恢复：首次连接中的 connecting 不算断线。
+        // DSH 在已连接后重试时发布 connecting；disconnected 只出现在浏览器离线。
+        function isLost() {
+          if (!connectedOnce) return false
+          const value = state.getSnapshot()
+          return value === 'disconnected' || value === 'connecting'
+        }
+
+        function onDisconnected() {
+          if (reloading || disconnectedAt !== null) return
+          disconnectedAt = Date.now()
+          if (!isOnline()) {
+            clearTimers()
+            showBanner(RECONNECT_OFFLINE)
+            return
+          }
+          schedule()
+        }
+
+        function onOffline() {
+          if (reloading) return
+          clearTimers()
+          disconnectedAt = null
+          showBanner(RECONNECT_OFFLINE)
+        }
+
+        function onOnline() {
+          if (reloading) return
+          if (!isLost()) {
+            removeBanner()
+            return
+          }
+          disconnectedAt = Date.now()
+          schedule()
+          // 网络已经回来，不要继续显示“网络已断开”。
+          showBanner(RECONNECT_WAITING)
+        }
+
+        function onState() {
+          const value = state.getSnapshot()
+          if (value === 'connected') {
+            connectedOnce = true
+            reset()
+            reloading = false
+            // 初始快照可能是本地缓存出来的 connected；浏览器已离线时仍要
+            // 如实提示，而不是等下一次 online/offline 事件。
+            if (!isOnline()) showBanner(RECONNECT_OFFLINE)
+            return
+          }
+          if (!connectedOnce) {
+            if (!isOnline()) showBanner(RECONNECT_OFFLINE)
+            else removeBanner()
+            return
+          }
+          if (isLost()) onDisconnected()
+        }
+
+        const unsubscribe = state.subscribe(onState)
+        browser.addEventListener?.('online', onOnline)
+        browser.addEventListener?.('offline', onOffline)
+        onState()
+        return () => {
+          if (typeof unsubscribe === 'function') unsubscribe()
+          browser.removeEventListener?.('online', onOnline)
+          browser.removeEventListener?.('offline', onOffline)
+          reset()
+        }
+      }, 'moss-workbench: reconnect after disconnect')
+    }
+
     async function apply(ctx) {
       // $mount 自己把卸载挂在调用方 fiber 上；这里无需重复登记。
       await ctx.remote.$mount({
@@ -1774,6 +1984,7 @@ window.__ModuleLoader__.load({
       if (remote === undefined) {
         throw new Error('moss-workbench: remote.mossWorkbench is unavailable after mount')
       }
+      installConnectionRecovery(ctx)
       const store = createStore()
       let refreshing = false
       let expandedInitialized = false
@@ -2282,7 +2493,7 @@ window.__ModuleLoader__.load({
     exports.apply = apply
     exports.inject = [
       'slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts',
-      'contextMenus', 'workspaces',
+      'contextMenus', 'workspaces', 'connection',
     ]
     return module.exports
   },
@@ -2299,6 +2510,10 @@ html[data-moss-no-branch] button[aria-label="Lancez-vous dans une nouvelle conve
 html[data-moss-no-branch] button[aria-label="Verzweigen Sie in ein neues Gespräch"],
 html[data-moss-no-branch] button[aria-label="Перейти к новому разговору"],
 html[data-moss-no-branch] button[aria-label="Ramifique para uma nova conversa"]{display:none!important}
+/* 断线自愈提示：顶部浮层，不改变 DSH 布局，不挡点击。 */
+.mw-reconnect-banner{box-sizing:border-box;position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:80;display:flex;align-items:center;gap:8px;max-width:min(420px,calc(100vw - 32px));padding:8px 14px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,var(--dsw-alias-button-elevated-fill));color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;box-shadow:0 4px 16px rgba(0,0,0,.12);pointer-events:none}
+.mw-reconnect-banner-dot{width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-state-warn-primary);flex:none}
+.mw-reconnect-banner-text{min-width:0;overflow-wrap:anywhere}
 .mw-sidebar{display:flex;flex-direction:column;gap:1px;padding:4px 8px 12px;min-width:0}
 .mw-row{display:flex;align-items:center;gap:6px;width:100%;min-width:0;height:32px;padding:0 8px;border:0;border-radius:var(--dsw-radius-md);background:transparent;background-clip:padding-box;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;font:inherit;font-size:14px;line-height:20px}
 .mw-row:hover{background-color:var(--dsw-alias-interactive-bg-hover)}
@@ -2326,7 +2541,7 @@ html[data-moss-no-branch] button[aria-label="Ramifique para uma nova conversa"]{
 .mw-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-dot{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
 .mw-status-dot{width:6px;height:6px;border-radius:50%;flex:none}
-.mw-status-dot.is-warning{background:var(--dsw-alias-state-warning-primary)}
+.mw-status-dot.is-warning{background:var(--dsw-alias-state-warn-primary)}
 .mw-status-dot.is-done{background:var(--dsw-alias-state-success-primary)}
 .mw-status-dot.is-ongoing{background:var(--dsw-alias-state-business-primary);animation:mw-main-light-breathe 2s ease-in-out infinite}
 .mw-error{display:flex;flex-direction:column;align-items:flex-start;gap:8px}

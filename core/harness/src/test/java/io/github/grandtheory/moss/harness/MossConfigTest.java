@@ -24,7 +24,7 @@ class MossConfigTest {
 
         assertThat(config.tenantId()).isEqualTo("t_default");
         assertThat(config.identityProvider()).isEqualTo("cli");
-        assertThat(config.idleTimeout()).isEqualTo(Duration.ofMinutes(30));
+        assertThat(config.idleTimeout()).isEqualTo(Duration.ofHours(8));
         assertThat(config.reapInterval()).isEqualTo(Duration.ofMinutes(1));
         assertThat(config.shutdownGrace()).isEqualTo(Duration.ofSeconds(10));
         assertThat(config.healthInterval()).isEqualTo(Duration.ofSeconds(30));
