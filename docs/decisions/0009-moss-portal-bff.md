@@ -1,6 +1,6 @@
 # 0009 · Moss 门户：Grand Theory OIDC + 同 JVM BFF
 
-- 状态：已接受（所有者确认，2026-12-05）
+- 状态：已接受（所有者确认，2026-12-05）；决策 4 的默认空闲回收由 [v18](../versions/v18-host-recovery/prd.md) 调整为 8 小时
 - 日期：2026-12-05
 - 关联：[ADR 0001](0001-security-boundary.md)、[ADR 0002](0002-identity-mapping.md)、[ADR 0008](0008-dsh-web-host.md)、[v10 技术设计](../versions/v10-moss-portal/technical-design.md)
 - 上游：Grand Theory 的 [ADR 0001](https://github.com/grandtheory/grandtheory/blob/main/docs/decisions/0001-three-systems-and-platform-boundary.md)、[ADR 0002](https://github.com/grandtheory/grandtheory/blob/main/docs/decisions/0002-one-principal-model-two-credential-types.md)
@@ -22,7 +22,7 @@ v10 要让员工通过公司身份进入 Moss，而不是使用 `moss web` 打�
 1. **身份只来自 Grand Theory**。Moss 不接飞书 OAuth，不建员工账号/密码/注册/找回；不提供第二条身份路径。Grand Theory 在登录链路中是服务端 302，不渲染页面。
 2. **一个 JVM**。新增 `core/portal`（Spring Boot）承载 BFF + Host 管理器；Host 仍是按 Principal 启动的 Node 子进程。不单独部署 Moss BFF。
 3. **Principal 映射**：`provider=grandtheory`、`externalId=sub`；首次登录 `TenancyService.resolve` provision，之后复用。M1 只允许一个测试 `sub`，并要求 access token 带 `moss` 角色。
-4. **Host 生命周期**：一个 Principal 一个 Host；懒启动、空闲 30 分钟回收；登出只清浏览器会话，不停 Host。
+4. **Host 生命周期**：一个 Principal 一个 Host；懒启动、空闲 30 分钟回收（v18 起默认改为 8 小时，见 [v18 需求](../versions/v18-host-recovery/prd.md)；30 分钟为 v10/v12 历史值）；登出只清浏览器会话，不停 Host。
 5. **反代**：DSH UI 挂在 Moss 根路径 `/`，BFF 内部经 `/workbench/` 前缀剥除后转发到 Host `/`；DSH launch token/Cookie 只在服务端，浏览器只持有 Moss 会话 Cookie。
 6. **会话**：24h 空闲 / 7d 绝对；M1 内存会话，重启后重登；access token 10m / refresh 8h 静默刷新。
 
