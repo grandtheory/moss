@@ -79,6 +79,20 @@ public final class TenancyService {
         return transactions.run(() -> sessions.adopt(scope, sessionId, Instant.now()));
     }
 
+    /** 会话的项目归属；分支门禁读这条唯一事实。 */
+    public SessionProject sourceProject(PrincipalContext identity, String sessionId) {
+        SessionScope scope = scopeOf(identity);
+        return transactions.run(() -> sessions.sourceProject(scope, sessionId));
+    }
+
+    /** 把 DSH 新建的分支会话挂到源会话所在项目。 */
+    public Session linkBranch(PrincipalContext identity,
+                              String sourceSessionId, String childSessionId) {
+        SessionScope scope = scopeOf(identity);
+        return transactions.run(() -> sessions.linkBranch(
+                scope, sourceSessionId, childSessionId, Instant.now()));
+    }
+
     /** 校验会话属于固定身份且仍可续跑；Turn 授权前调用。 */
     public Session requireAdoptedSession(PrincipalContext identity, String sessionId) {
         return transactions.run(() -> {

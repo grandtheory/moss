@@ -24,11 +24,8 @@ public interface SessionStore {
     /** 该 Task 下的 Worker；一个 Task 可以有 1..N 条。 */
     List<Session> listByTask(String tenantId, String principalId, String taskId);
 
-    /** 未归类的 entry Worker：没有 Task、也没有 parent；左栏「收件箱」用。 */
-    List<Session> listEntry(String tenantId, String principalId);
-
     /**
-     * 采纳 root Session：没有 MAIN 时落 MAIN，否则落 entry WORKER。
+     * 采纳 root Session：只用于没有 MAIN 时的首条主会话。
      *
      * <p>同一 id 已被 {@link #adoptWorker} 挂到 Task 时，本方法不得把 task_id/parent
      * 覆盖回 NULL：DSH 的 {@code session/created} 与人工链接可能并发到达。

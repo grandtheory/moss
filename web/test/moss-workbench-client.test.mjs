@@ -56,6 +56,8 @@ function fakeContext() {
   const panels = []
   const mounted = []
   const calls = []
+  const menus = []
+  const listed = new Set(['s_main', 's_worker', 's_created', 's_child'])
   const ctx = {
     reflect: {
       get(name) {
@@ -126,13 +128,43 @@ function fakeContext() {
           calls.push(['resolveAttention', input])
           return { ok: true, value: {} }
         },
+        async getSessionProject(input) {
+          calls.push(['getSessionProject', input])
+          return {
+            ok: true,
+            value: {
+              sessionId: input.sessionId,
+              taskId: 't_1',
+              taskTitle: '竞品分析',
+              archived: false,
+            },
+          }
+        },
+        async linkSessionBranch(input) {
+          calls.push(['linkSessionBranch', input])
+          return { ok: true, value: { sessionId: input.childSessionId, taskId: 't_1' } }
+        },
       },
     },
     sessions: {
+      list: {
+        getSnapshot: () => ({
+          byId: Object.fromEntries([...listed].map(id => [id, { id }])),
+        }),
+      },
       async create(options) {
         calls.push(['sessionCreate', options])
+        listed.add('s_created')
         return 's_created'
       },
+      async fork(options) {
+        calls.push(['sessionFork', options])
+        listed.add('s_child')
+        return 's_child'
+      },
+    },
+    workspaces: {
+      list: { getSnapshot: () => ({ archivedSessionIds: [] }) },
     },
     uiWorkspace: {
       openSession(sessionId) {
@@ -157,13 +189,21 @@ function fakeContext() {
         return () => {}
       },
     },
+    contextMenus: {
+      open(target, point) {
+        menus.push(['open', target, point])
+      },
+      notify(text) {
+        menus.push(['notify', text])
+      },
+    },
     effect(factory) {
       const dispose = factory()
       effects.push(dispose)
       return typeof dispose === 'function' ? dispose : () => {}
     },
   }
-  return { ctx, registrations, effects, opened, archived, panels, mounted, calls }
+  return { ctx, registrations, effects, opened, archived, panels, mounted, calls, menus }
 }
 
 async function settle() {
@@ -177,13 +217,15 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
   await settle()
 
   assert.deepEqual(module.inject,
-    ['slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts'])
+    ['slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts',
+      'contextMenus', 'workspaces'])
   assert.equal(fake.mounted.length, 1)
   assert.equal(fake.mounted[0].package, '@moss/workbench-client')
   assert.deepEqual(
     fake.mounted[0].descriptors.map(descriptor => descriptor.method).sort(),
-    ['createTask', 'discardTaskSession', 'getResultPack', 'getTask', 'getWorkbench',
-      'linkTaskSession', 'resolveAttention', 'updateTask'])
+    ['createTask', 'discardTaskSession', 'getResultPack', 'getSessionProject', 'getTask',
+      'getWorkbench', 'linkSessionBranch', 'linkTaskSession', 'resolveAttention',
+      'updateTask'])
 
   const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
   assert.ok(workspace)
@@ -229,7 +271,21 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
   assert.deepEqual(fake.calls.filter(call => Array.isArray(call))[1],
     ['updateTask', { taskId: 't_1', goal: '把价格摸清', acceptance: '有一句话结论' }])
 
-  assert.ok(meta().stylesheets['moss-workbench.css'].text().includes('.mw-sidebar'))
+  const css = meta().stylesheets['moss-workbench.css'].text()
+  assert.ok(css.includes('.mw-sidebar'))
+  assert.ok(css.includes('data-moss-no-branch'))
+  for (const label of [
+    '在新对话中分支',
+    'Branch into a new conversation',
+    '新しい会話に分岐',
+    'Pasar a una nueva conversación',
+    'Lancez-vous dans une nouvelle conversation',
+    'Verzweigen Sie in ein neues Gespräch',
+    'Перейти к новому разговору',
+    'Ramifique para uma nova conversa',
+  ]) {
+    assert.ok(css.includes(label), `branch label not hidden: ${label}`)
+  }
   for (const dispose of fake.effects) {
     if (typeof dispose === 'function') await dispose()
   }
@@ -334,6 +390,115 @@ test('does not create a session without a main session', async () => {
     taskId: 't_1',
     message: '主会话还没有准备好，请先打开主会话。',
   })
+
+  // 主会话不可用时「回主会话」不能静默无动作。
+  injected.actions.openMain()
+  assert.deepEqual(fake.menus.at(-1), ['notify', '主会话还没有准备好，请稍后重试'])
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('gates fork by source project and links the child', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  const child = await fake.ctx.sessions.fork({ sessionId: 's_worker' })
+  assert.equal(child, 's_child')
+  assert.deepEqual(
+    fake.calls.filter(call => Array.isArray(call)
+      && ['getSessionProject', 'sessionFork', 'linkSessionBranch'].includes(call[0])),
+    [
+      ['getSessionProject', { sessionId: 's_worker' }],
+      ['sessionFork', { sessionId: 's_worker' }],
+      ['linkSessionBranch', { sourceSessionId: 's_worker', childSessionId: 's_child' }],
+    ])
+
+  // 主会话没有项目：在 DSH fork 之前就拒绝。
+  fake.ctx.remote.mossWorkbench.getSessionProject = async input => ({
+    ok: true,
+    value: { sessionId: input.sessionId, taskId: null, taskTitle: null, archived: false },
+  })
+  await assert.rejects(
+    () => fake.ctx.sessions.fork({ sessionId: 's_main' }),
+    /E_SESSION_IS_MAIN/)
+  assert.equal(
+    fake.calls.filter(call => Array.isArray(call) && call[0] === 'sessionFork').length, 1)
+
+  // 归档项目：也在 fork 之前拒绝。
+  fake.ctx.remote.mossWorkbench.getSessionProject = async input => ({
+    ok: true,
+    value: { sessionId: input.sessionId, taskId: 't_1', taskTitle: '竞品分析', archived: true },
+  })
+  await assert.rejects(
+    () => fake.ctx.sessions.fork({ sessionId: 's_worker' }),
+    /E_TASK_ARCHIVED/)
+  assert.equal(
+    fake.calls.filter(call => Array.isArray(call) && call[0] === 'sessionFork').length, 1)
+
+  // DSH 原生已归档会话：同样拒绝。
+  fake.ctx.workspaces.list.getSnapshot = () => ({ archivedSessionIds: ['s_worker'] })
+  fake.ctx.remote.mossWorkbench.getSessionProject = async input => ({
+    ok: true,
+    value: { sessionId: input.sessionId, taskId: 't_1', taskTitle: '竞品分析', archived: false },
+  })
+  await assert.rejects(
+    () => fake.ctx.sessions.fork({ sessionId: 's_worker' }),
+    /E_SESSION_ARCHIVED/)
+  assert.equal(
+    fake.calls.filter(call => Array.isArray(call) && call[0] === 'sessionFork').length, 1)
+
+  // link 失败：归档 child 并把错误抛给原生 fork 调用方。
+  fake.ctx.workspaces.list.getSnapshot = () => ({ archivedSessionIds: [] })
+  fake.ctx.remote.mossWorkbench.getSessionProject = async input => ({
+    ok: true,
+    value: { sessionId: input.sessionId, taskId: 't_1', taskTitle: '竞品分析', archived: false },
+  })
+  fake.ctx.remote.mossWorkbench.linkSessionBranch = async () => { throw new Error('E_LINK') }
+  await assert.rejects(
+    () => fake.ctx.sessions.fork({ sessionId: 's_worker' }),
+    /E_LINK/)
+  assert.deepEqual(fake.archived, ['s_child'])
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('leaves non-branch forks such as side chat untouched', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  const child = await fake.ctx.sessions.fork({ sessionId: 's_worker', origin: 'side' })
+
+  assert.equal(child, 's_child')
+  assert.deepEqual(
+    fake.calls.filter(call => Array.isArray(call)
+      && ['getSessionProject', 'sessionFork', 'linkSessionBranch'].includes(call[0])),
+    [['sessionFork', { sessionId: 's_worker', origin: 'side' }]])
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('normalizes a fork result object before linking', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  fake.ctx.sessions.fork = async options => {
+    fake.calls.push(['sessionFork', options])
+    return { sessionId: 's_child_object' }
+  }
+  await module.apply(fake.ctx)
+  await settle()
+
+  const child = await fake.ctx.sessions.fork({ sessionId: 's_worker' })
+  assert.equal(child, 's_child_object')
+  assert.ok(fake.calls.some(call => Array.isArray(call)
+    && call[0] === 'linkSessionBranch'
+    && call[1].childSessionId === 's_child_object'))
   for (const dispose of fake.effects) {
     if (typeof dispose === 'function') await dispose()
   }
