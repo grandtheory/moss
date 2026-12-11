@@ -45,6 +45,9 @@ import io.github.grandtheory.moss.application.AttentionService;
 import io.github.grandtheory.moss.application.AttentionTransitionException;
 import io.github.grandtheory.moss.application.PrincipalContext;
 import io.github.grandtheory.moss.application.ResultPackService;
+import io.github.grandtheory.moss.application.SessionBranchException;
+import io.github.grandtheory.moss.application.SessionPendingException;
+import io.github.grandtheory.moss.application.SessionProject;
 import io.github.grandtheory.moss.application.SessionService;
 import io.github.grandtheory.moss.application.TaskService;
 import io.github.grandtheory.moss.application.TenancyContext;
@@ -323,13 +326,19 @@ public final class MossWebControl implements AutoCloseable {
                 resultItem(exchange, path.substring("/moss/web/results/".length()));
                 return;
             }
+            if (path.startsWith("/moss/web/session/") && path.endsWith("/project")) {
+                sessionProject(exchange, URLDecoder.decode(path.substring(
+                        "/moss/web/session/".length(),
+                        path.length() - "/project".length()), StandardCharsets.UTF_8));
+                return;
+            }
             switch (path) {
                 case "/moss/web/runtime/ready" -> runtimeReady(exchange);
                 case "/moss/web/runtime/stopped" -> runtimeStopped(exchange);
                 case "/moss/web/session/created" -> sessionCreated(exchange);
                 case "/moss/web/session/adopted" -> sessionCreated(exchange);
                 case "/moss/web/session/main" -> mainSession(exchange);
-                case "/moss/web/session/entry" -> entrySessions(exchange);
+                case "/moss/web/session/branch" -> sessionBranch(exchange);
                 case "/moss/web/session/disposed" -> sessionDisposed(exchange);
                 case "/moss/web/events" -> workbenchEvents(exchange);
                 case "/moss/web/task/reserve" -> taskReserve(exchange);
@@ -351,6 +360,11 @@ public final class MossWebControl implements AutoCloseable {
             }
         } catch (TenancyAccessException failure) {
             error(exchange, 403, "E_ACCESS_DENIED");
+        } catch (SessionPendingException pending) {
+            error(exchange, 409, "E_SESSION_UNASSIGNED");
+        } catch (SessionBranchException rejected) {
+            error(exchange, "E_SESSION_NOT_FOUND".equals(rejected.code()) ? 404 : 409,
+                    rejected.code());
         } catch (AttentionNotFoundException failure) {
             error(exchange, 404, "E_ATTENTION_NOT_FOUND");
         } catch (AttentionPolicyException failure) {
@@ -1141,7 +1155,7 @@ public final class MossWebControl implements AutoCloseable {
         Session session = sessions.find(sessionId).orElse(null);
         if (session == null) {
             // DSH 的 session/created 采纳可能还在路上。先记墓碑；采纳到达时直接结束，
-            // 避免在收件箱留下半成品。
+            // 避免留下无法归属的半成品会话。
             abandonUnlinked(sessionId);
             ObjectNode pending = JsonNodeFactory.instance.objectNode();
             pending.put("discarded", true);
@@ -1286,7 +1300,7 @@ public final class MossWebControl implements AutoCloseable {
      *
      * <p>待处理不产生“会话完成”：完成只留蓝 / 绿点与 ResultPack。只有
      * {@code moss.core.events/TURN_ERROR} 策略被当前 Principal 打开时，异常轮次
-     * 才投递一条 TURN_ERROR；默认关闭。entry Worker（taskId 为空）不参与。
+     * 才投递一条 TURN_ERROR；默认关闭。只处理已归属项目的 Worker。
      * 事件本身已经落库，派生失败不能让 Host 以为事件没送到。
      */
     private void deriveWorkerOutcome(SessionEventType eventType, String sessionId,
@@ -1584,15 +1598,31 @@ public final class MossWebControl implements AutoCloseable {
             error(exchange, 400, "E_SESSION_ID_REQUIRED");
             return;
         }
+        // 纵深防御：插件已经过滤 subagent，但 Control 不能依赖单个调用方。
+        if ("subagent".equals(text(request, "origin"))) {
+            ObjectNode ignored = JsonNodeFactory.instance.objectNode();
+            ignored.put("accepted", false);
+            ignored.put("reason", "subagent");
+            json(exchange, 200, ignored);
+            return;
+        }
         io.github.grandtheory.moss.domain.Session adopted =
                 server.adoptSession(identity(), sessionId);
         log.info("moss web session adopted id={} principal={} workspace={}",
                 adopted.sessionId(), adopted.scope().principalId(), adopted.scope().workspaceId());
-        ObjectNode adoptedPayload = JsonNodeFactory.instance.objectNode();
-        adoptedPayload.put("sessionId", adopted.sessionId());
-        adoptedPayload.put("role", adopted.role().name());
-        recordEvent(adopted.sessionId(), adopted.taskId(),
-                SessionEventType.SESSION_ADOPTED, adoptedPayload);
+        // 只有主会话由 session/created 采纳。项目会话先经项目行 `+` / task_spawn / 分支
+        // 显式 link 落库，各自已有 WORKER_CREATED / SESSION_ADOPTED(BRANCH)；插件迟到补报
+        // 不能把它再记成 ROOT。
+        if (adopted.taskId() == null) {
+            ObjectNode adoptedPayload = JsonNodeFactory.instance.objectNode();
+            adoptedPayload.put("sessionId", adopted.sessionId());
+            adoptedPayload.put("role", adopted.role().name());
+            adoptedPayload.put("taskId", adopted.taskId());
+            adoptedPayload.put("source", "ROOT");
+            adoptedPayload.put("parentSessionId", text(request, "parentSessionId"));
+            recordEvent("evt_session_adopted_" + adopted.sessionId(), adopted.sessionId(),
+                    adopted.taskId(), SessionEventType.SESSION_ADOPTED, adoptedPayload);
+        }
         // 链接失败后客户端可能已经请求过 discard；采纳迟到时把未归属的会话直接收掉。
         // 重读当前行：采纳与 link 可能并发，已经挂到 Task 的 Worker 不能误结束。
         Instant discardedAt = discardedSessions.get(adopted.sessionId());
@@ -1610,6 +1640,8 @@ public final class MossWebControl implements AutoCloseable {
         ObjectNode response = JsonNodeFactory.instance.objectNode();
         response.put("accepted", true);
         response.put("sessionId", adopted.sessionId());
+        response.put("role", adopted.role().name());
+        response.put("taskId", adopted.taskId());
         response.put("workspaceId", adopted.scope().workspaceId());
         response.put("agentId", adopted.scope().agentId());
         json(exchange, 200, response);
@@ -1630,16 +1662,48 @@ public final class MossWebControl implements AutoCloseable {
         json(exchange, 200, response);
     }
 
-    private void entrySessions(HttpExchange exchange) throws IOException {
+    /** 工作台分支门禁：只读源会话在 Session 表里的项目归属。 */
+    private void sessionProject(HttpExchange exchange, String sessionId) throws IOException {
         requireWorkbench();
         requireMethod(exchange, "GET");
-        PrincipalContext who = identity();
-        ArrayNode array = JsonNodeFactory.instance.arrayNode();
-        sessions.listEntry(who.tenant().tenantId(), who.principal().principalId())
-                .forEach(session -> array.add(sessionView(session)));
+        if (sessionId.isBlank()) {
+            error(exchange, 400, "E_SESSION_ID_REQUIRED");
+            return;
+        }
+        SessionProject project = server.sourceProject(identity(), sessionId);
         ObjectNode response = JsonNodeFactory.instance.objectNode();
-        response.set("sessions", array);
+        response.put("sessionId", project.sessionId());
+        response.put("taskId", project.taskId());
+        response.put("taskTitle", project.taskTitle());
+        response.put("archived", project.archived());
         json(exchange, 200, response);
+    }
+
+    /** 分支创建后把 child 挂回源会话的项目；权限与归属全部在服务端复核。 */
+    private void sessionBranch(HttpExchange exchange) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String sourceSessionId = text(request, "sourceSessionId");
+        String childSessionId = text(request, "childSessionId");
+        if (sourceSessionId == null || sourceSessionId.isBlank()
+                || childSessionId == null || childSessionId.isBlank()) {
+            error(exchange, 400, "E_SESSION_ID_REQUIRED");
+            return;
+        }
+        Session linked = server.linkBranch(identity(), sourceSessionId, childSessionId);
+        log.info("moss web session branch linked child={} task={}",
+                linked.sessionId(), linked.taskId());
+        ObjectNode payload = JsonNodeFactory.instance.objectNode();
+        payload.put("sessionId", linked.sessionId());
+        payload.put("role", linked.role().name());
+        payload.put("taskId", linked.taskId());
+        payload.put("parentSessionId", linked.parentSessionId());
+        payload.put("source", "BRANCH");
+        payload.put("sourceSessionId", sourceSessionId);
+        recordEvent("evt_session_adopted_" + linked.sessionId(), linked.sessionId(),
+                linked.taskId(), SessionEventType.SESSION_ADOPTED, payload);
+        json(exchange, 200, sessionView(linked));
     }
 
     private void sessionDisposed(HttpExchange exchange) throws IOException {

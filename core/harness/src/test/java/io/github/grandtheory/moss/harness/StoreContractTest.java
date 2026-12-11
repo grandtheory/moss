@@ -433,7 +433,7 @@ abstract class StoreContractTest {
         }
     }
 
-    /** session/created 的迟到采纳不能把已挂到 Task 的 Worker 退回 entry。 */
+    /** session/created 的迟到采纳不能把已挂到 Task 的 Worker 覆盖回未归属。 */
     @Test
     void adoptRootKeepsLinkedWorker() {
         try (var stores = fixture()) {

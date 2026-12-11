@@ -105,6 +105,20 @@ public final class MossServer implements AutoCloseable {
         return tenancy.adoptSession(identity, sessionId);
     }
 
+    /** 会话的项目归属；分支门禁读这条唯一事实。 */
+    public io.github.grandtheory.moss.application.SessionProject sourceProject(
+            PrincipalContext identity, String sessionId) {
+        requireOpen();
+        return tenancy.sourceProject(identity, sessionId);
+    }
+
+    /** 把 DSH 新建的分支会话挂到源会话所在项目。 */
+    public io.github.grandtheory.moss.domain.Session linkBranch(
+            PrincipalContext identity, String sourceSessionId, String childSessionId) {
+        requireOpen();
+        return tenancy.linkBranch(identity, sourceSessionId, childSessionId);
+    }
+
     /** 校验会话属于固定身份且仍可续跑。 */
     public io.github.grandtheory.moss.domain.Session requireAdoptedSession(
             PrincipalContext identity, String sessionId) {

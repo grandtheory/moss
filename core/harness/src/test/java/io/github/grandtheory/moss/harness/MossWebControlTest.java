@@ -385,9 +385,9 @@ class MossWebControlTest {
         assertThat(main.statusCode()).isEqualTo(200);
         assertThat(get("/moss/web/session/main").body()).contains("s_main_workbench");
 
-        // 创建同意只能由 MainSession 发起；entry Worker 不能开 APPROVAL。
+        // 创建同意只能由 MainSession 发起；未归属会话不能开 APPROVAL。
         assertThat(post("/moss/web/session/adopted",
-                "{\"sessionId\":\"s_entry_approval\"}").statusCode()).isEqualTo(200);
+                "{\"sessionId\":\"s_entry_approval\"}").statusCode()).isEqualTo(409);
         assertThat(post("/moss/web/attention",
                 "{\"producer\":\"moss.approval\",\"kind\":\"APPROVAL\",\"title\":\"越权\","
                         + "\"refs\":{\"sessionId\":\"s_entry_approval\"}}")
@@ -580,16 +580,19 @@ class MossWebControlTest {
     }
 
     @Test
-    void workbenchScopesWritesToMainSessionAndCoversEntryResultsAndArchive() throws Exception {
+    void workbenchScopesWritesToMainSessionAndCoversUnassignedResultsAndArchive()
+            throws Exception {
         startWorkbench();
 
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_scope\"}").statusCode()).isEqualTo(200);
-        assertThat(post("/moss/web/session/adopted",
-                "{\"sessionId\":\"s_entry_scope\"}").statusCode()).isEqualTo(200);
-        assertThat(get("/moss/web/session/entry").body()).contains("s_entry_scope");
+        // 已有 MAIN 后的空白 root 不落 ledger，只返回 pending。
+        HttpResponse<String> pending = post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_entry_scope\"}");
+        assertThat(pending.statusCode()).isEqualTo(409);
+        assertThat(pending.body()).contains("E_SESSION_UNASSIGNED");
 
-        // entry Worker 不是 MainSession：写工具被拒。
+        // 未归属会话不是 MainSession：写工具被拒。
         assertThat(post("/moss/web/tasks",
                 "{\"title\":\"x\",\"actorSessionId\":\"s_entry_scope\"}").statusCode()).isEqualTo(403);
         HttpResponse<String> created = post("/moss/web/tasks",
@@ -762,28 +765,109 @@ class MossWebControlTest {
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_waiting\","
                         + "\"cwd\":\"" + cwd + "\"}").statusCode()).isEqualTo(200);
         assertThat(post("/moss/web/session/adopted",
-                "{\"sessionId\":\"s_plain_entry\"}").statusCode()).isEqualTo(200);
+                "{\"sessionId\":\"s_plain_entry\"}").statusCode()).isEqualTo(409);
         assertThat(post("/moss/web/events",
                 "{\"sessionId\":\"s_plain_entry\",\"type\":\"TURN_ENDED\","
                         + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
-                        + "\"lastAssistantMessage\":\"entry\"}}").statusCode()).isEqualTo(200);
+                        + "\"lastAssistantMessage\":\"entry\"}}").statusCode()).isEqualTo(403);
         assertThat(get("/moss/web/results/s_plain_entry").statusCode()).isEqualTo(404);
 
         // 链接失败清理：只结束未归属 Task 的会话；已归属的拒绝。
         assertThat(post("/moss/web/session/adopted",
-                "{\"sessionId\":\"s_blank_entry\"}").statusCode()).isEqualTo(200);
+                "{\"sessionId\":\"s_blank_entry\"}").statusCode()).isEqualTo(409);
         assertThat(post("/moss/web/task/session/discard",
                 "{\"sessionId\":\"s_blank_entry\"}").statusCode()).isEqualTo(200);
-        assertThat(get("/moss/web/session/entry").body()).doesNotContain("s_blank_entry");
         assertThat(post("/moss/web/task/session/discard",
                 "{\"sessionId\":\"s_human_worker\"}").statusCode()).isEqualTo(409);
 
-        // discard 早于 session/created 时留墓碑；迟到的采纳不会变成收件箱里的半成品。
+        // discard 早于 session/created 时留墓碑；迟到的采纳仍然是 pending，不落库。
         assertThat(post("/moss/web/task/session/discard",
                 "{\"sessionId\":\"s_late_entry\"}").statusCode()).isEqualTo(200);
         assertThat(post("/moss/web/session/adopted",
-                "{\"sessionId\":\"s_late_entry\"}").statusCode()).isEqualTo(200);
-        assertThat(get("/moss/web/session/entry").body()).doesNotContain("s_late_entry");
+                "{\"sessionId\":\"s_late_entry\"}").statusCode()).isEqualTo(409);
+    }
+
+    @Test
+    void branchGateReadsSourceProjectAndLinksChild() throws Exception {
+        startWorkbench();
+        // v17 删除收件箱入口；旧路由不再存在。
+        assertThat(get("/moss/web/session/entry").statusCode()).isEqualTo(404);
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_branch\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"分支来源\",\"actorSessionId\":\"s_main_branch\"}").body(), "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_source_branch\","
+                        + "\"parentSessionId\":\"s_main_branch\",\"label\":\"来源\"}")
+                .statusCode()).isEqualTo(200);
+
+        HttpResponse<String> source = get(
+                "/moss/web/session/s_source_branch/project");
+        assertThat(source.statusCode()).isEqualTo(200);
+        assertThat(source.body()).contains("\"taskId\":\"" + taskId + "\"")
+                .contains("\"taskTitle\":\"分支来源\"").contains("\"archived\":false");
+        assertThat(get("/moss/web/session/s_main_branch/project").body())
+                .contains("\"taskId\":null");
+        assertThat(get("/moss/web/session/s_missing_branch/project").statusCode())
+                .isEqualTo(404);
+
+        HttpResponse<String> linked = post("/moss/web/session/branch",
+                "{\"sourceSessionId\":\"s_source_branch\","
+                        + "\"childSessionId\":\"s_child_branch\"}");
+        assertThat(linked.statusCode()).isEqualTo(200);
+        assertThat(linked.body()).contains("\"taskId\":\"" + taskId + "\"")
+                .contains("\"role\":\"WORKER\"");
+        // 幂等：重复 link 不报错，也不改归属。
+        assertThat(post("/moss/web/session/branch",
+                "{\"sourceSessionId\":\"s_source_branch\","
+                        + "\"childSessionId\":\"s_child_branch\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/tasks/" + taskId).body()).contains("s_child_branch");
+        // 插件迟到的 session/created 补报看到已有行：幂等 200，且不能再补一条 ROOT 事件。
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_child_branch\"}").statusCode()).isEqualTo(200);
+        var adoptedEvents = assembly.workbenchEventService()
+                .listAfter("s_child_branch", 0, 50).stream()
+                .filter(event -> event.type() == SessionEventType.SESSION_ADOPTED)
+                .toList();
+        assertThat(adoptedEvents).hasSize(1);
+        assertThat(adoptedEvents.getFirst().payload())
+                .contains("\"source\":\"BRANCH\"")
+                .contains("\"sourceSessionId\":\"s_source_branch\"");
+
+        HttpResponse<String> fromMain = post("/moss/web/session/branch",
+                "{\"sourceSessionId\":\"s_main_branch\","
+                        + "\"childSessionId\":\"s_child_from_main\"}");
+        assertThat(fromMain.statusCode()).isEqualTo(409);
+        assertThat(fromMain.body()).contains("E_SESSION_IS_MAIN");
+        assertThat(get("/moss/web/session/s_child_from_main/project").statusCode())
+                .isEqualTo(404);
+    }
+
+    @Test
+    void subagentOriginIsIgnoredAndAdoptionIsIdempotent() throws Exception {
+        startWorkbench();
+
+        HttpResponse<String> subagent = post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_sub\",\"origin\":\"subagent\"}");
+        assertThat(subagent.statusCode()).isEqualTo(200);
+        assertThat(subagent.body()).contains("\"accepted\":false").contains("\"reason\":\"subagent\"");
+        assertThat(assembly.sessionService().find("s_sub")).isEmpty();
+
+        HttpResponse<String> main = post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_idem\"}");
+        assertThat(main.statusCode()).isEqualTo(200);
+        assertThat(main.body()).contains("\"role\":\"MAIN\"").contains("\"taskId\":null");
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_idem\"}").statusCode()).isEqualTo(200);
+        assertThat(assembly.workbenchEventService().listAfter("s_main_idem", 0, 50).stream()
+                .filter(event -> event.type() == SessionEventType.SESSION_ADOPTED)
+                .count()).isEqualTo(1);
+
+        HttpResponse<String> parentOnly = post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_parent_only\",\"parentSessionId\":\"s_main_idem\"}");
+        assertThat(parentOnly.statusCode()).isEqualTo(409);
+        assertThat(parentOnly.body()).contains("E_SESSION_UNASSIGNED");
+        assertThat(assembly.sessionService().find("s_parent_only")).isEmpty();
     }
 
     @Test
