@@ -4,7 +4,7 @@
 >
 > 输入：[v20 需求](prd.md)（C1 与结构方向已确认）、[v20 界面说明](interface.md)（C2 已确认）。
 >
-> 关联：[ADR 0024](../../decisions/0024-persistent-sessions-as-roots.md)（持久会话统一为根会话）、[ADR 0025](../../decisions/0025-subagent-preset.md)（子代理 preset）、[ADR 0023](../../decisions/0023-session-role-tool-visibility.md)（会话角色）、[v19 技术设计](../v19-main-tool-surface/technical-design.md)、DSH `0.2.3-alpha.3` 的 `dsh-api-session-controller` / `dsh-subagent` / `dsh-agent-preset` / `dsh-workspace`。
+> 关联：[ADR 0026](../../decisions/0026-persistent-sessions-as-roots.md)（持久会话统一为根会话）、[ADR 0025](../../decisions/0025-subagent-preset.md)（子代理 preset）、[ADR 0023](../../decisions/0023-session-role-tool-visibility.md)（会话角色）、[v19 技术设计](../v19-main-tool-surface/technical-design.md)、DSH `0.2.3-alpha.3` 的 `dsh-api-session-controller` / `dsh-subagent` / `dsh-agent-preset` / `dsh-workspace`。
 
 ## 0. 术语
 
@@ -45,7 +45,7 @@ DSH 执行树（session header / subagent catalog）
 | 项目会话（`task_spawn`） | 同上 | root，cwd = `tasks/<taskId>` |
 | 子代理 | 无 | `origin=subagent` + `agentPreset=moss-subagent`，有 `parentSession` |
 
-工具面第一帧只读 session 形状：`agentPreset=moss-subagent` → SUBAGENT；`origin=subagent` → SUBAGENT；否则 `cwd` 在 `<workspace>/tasks/` 下 → WORKER；`isSeeded=true` 的普通分支 → WORKER；其余有 cwd 的根会话 → MAIN。
+工具面第一帧只读 session 形状，按顺序：`agentPreset=moss-subagent` 或 `origin=subagent` → SUBAGENT；`isSeeded=true` 的普通分支 → WORKER；`cwd` 在 `<workspace>/tasks/` 下 → WORKER；其余有 cwd 的根会话 → MAIN；都没有 → PENDING。
 
 ## 2. 第一部分：`task_spawn` 改为根会话
 
@@ -109,13 +109,14 @@ DSH 执行树（session header / subagent catalog）
 ] }
 ```
 
-子代理字段直接取 catalog 行（`id` / `name` / `depth` / `activity` / `hasChildren`），`label` 回退到 name/id，不自己发明状态。
+子代理字段直接取 catalog 行（`id` / `name` / `depth` / `activity` / `hasChildren`），`label` 优先取 catalog 的 `label`，再回退 name/id，不自己发明状态。
 
 - 主会话看到所有人创建/工具创建的项目会话 + 自己的子代理；项目会话的 ledger 子级为空，只看到自己的子代理；子代理不调用。
+- v15–v19 的旧 worker 仍在 ledger 里，会作为 project 行出现（只读）；它们不会因为持久化 catalog 里的同名行而重复出现或走子代理恢复路径。`message_agent` 对它们会失败（不是 Session），不提供兼容入口。
 
 ### 3.3 `message_agent`（Moss 工具，MAIN/WORKER）
 
-- 参数 `agent`（直接子级的 id 或 name）、`message`。
+- 参数 `agent`（项目会话或子代理的 id；或子代理的 name）、`message`。项目会话没有 name 路由。
 - 先用 3.2 的合并列表校验目标是直接子级；不是 → `E_NOT_DIRECT_CHILD`。
 - 项目子级：`sessionController.prompt({ sessionId, requestId: randomUUID(), mode: 'queue', content: [{ type:'text', text: prefixed }] }, exec.signal)`。消息文本固定前缀 `【来自父会话】\n\n<message>`；完成后项目会话的新 turn 由它自己的工具面执行。冷会话会被 resume。
 - 子代理子级：`ctx.subagents.sendMessage(caller, targetId, [{type:'text',text}], { signal })`。
@@ -191,20 +192,21 @@ DSH 执行树（session header / subagent catalog）
 
 | 项 | 内容 |
 |---|---|
-| 参数 | `brief`（必填）、`name`（可选，小写英文，字母开头，≤32）、`label`（可选，展示标题） |
+| 参数 | `brief`（必填）、`name`（可选，小写英文，字母开头，≤32；`lead` 是保留名，不能使用）、`label`（可选，展示标题） |
 | 结果 | 只在调用方提供 `name` 时返回 `name`；DSH 自动分配的名字不回传 |
-| 拒绝 | 调用者是子代理（`agentPreset='moss-subagent'`）或 `delegationDepth >= 2` → `E_SUBAGENT_LEAF`；`brief` 空 → `E_BAD_ARGS`；`name` 不合法 → `E_BAD_NAME`；DSH `ACTIVATION_LIMIT_REACHED` → `E_CAPACITY`；`DUPLICATE_AGENT_NAME`/`DUPLICATE_CHILD` → `E_NAME_TAKEN`；`DEPTH_EXCEEDED`/`INVALID_DEPTH` → `E_DEPTH`；`agent-preset/*` → `E_SUBAGENT_PRESET` |
+| 拒绝 | 调用者是子代理（`agentPreset='moss-subagent'` 或 `origin='subagent'`）或 `delegationDepth >= 2` → `E_SUBAGENT_LEAF`；`brief` 空 → `E_BAD_ARGS`；`name` 不合法或为 `lead` → `E_BAD_NAME`；DSH `ACTIVATION_LIMIT_REACHED` → `E_CAPACITY`；`DUPLICATE_AGENT_NAME`/`DUPLICATE_CHILD` → `E_NAME_TAKEN`；`DEPTH_EXCEEDED`/`INVALID_DEPTH` → `E_DEPTH`；`agent-preset/*` → `E_SUBAGENT_PRESET` |
 | 审批 | 无 |
 | 控制面 | 不写 Control、不建项目、不写结果包 |
 
 ```js
 const parent = exec.agent.session
 const depth = parent.header.delegationDepth ?? 0
-if (parent.header.agentPreset === 'moss-subagent' || depth >= 2) {
+if (parent.header.agentPreset === 'moss-subagent'
+    || parent.header.origin === 'subagent' || depth >= 2) {
   fail('E_SUBAGENT_LEAF', '子代理不能再开下一级')
 }
 const childId = randomUUID()
-const cwd = ctx.get('workingDirectory')?.get(exec.agent.session) ?? parent.header.cwd
+const cwd = ctx.workingDirectory?.get(exec.agent.session) ?? parent.header.cwd
 await ctx.subagents.startActivation({
   provider: 'spawn',
   childId,
@@ -229,7 +231,7 @@ await ctx.subagents.startActivation({
 - `SUBAGENT_DENY = MAIN_ONLY ∪ WORKER_ONLY ∪ REMOVED ∪ MOSS_AGENT_TOOLS ∪ {wait_agent}`；不注册主会话路径 context，不查 Control。Goal/present/wait_agent 等只在持久 preset 里注册的名字对子代理是缺失的，放入 `OPTIONAL_REMOVED` 避免每步重复 restrict。
 - `MOSS_AGENT_TOOLS = {agent_spawn, list_my_agents, message_agent}`：MAIN/WORKER 可见，PENDING 与 SUBAGENT 显式 deny。
 - 原生 `list_agents` / `send_message` 加入 `REMOVED`（两个持久角色都看不到）；`wait_agent` 从 MAIN_ONLY 移出。
-- 工具面预期增量（相对 v19，按本地 `standard` preset 口径）：MAIN −2（原生 list/send）+3 = +1；WORKER +1（wait）+3 = +4；SUBAGENT 为 11（含 `web_search`，取决于 web seam）。子代理 preset 不挂的工具由组合保证不可见；deny 只兜底全局 Moss 工具与持久 preset 名字。
+- 相对 v19 的工具面直接改动：MAIN 去 `list_agents` / `send_message`、加三个新工具；WORKER 加 `wait_agent` 与三个新工具；SUBAGENT 为 11（含 `web_search`，取决于 web seam）。子代理 preset 不挂的工具由组合保证不可见；deny 只兜底全局 Moss 工具与持久 preset 名字。本地真实 Host 实测总数为 MAIN 39 / WORKER 30；v19 本地实测为 33 / 21，v20 本地 profile 多挂了 `web_search`、`exit_plan_mode` 与三个 `office_*`，因此不按旧基线推算净增量。
 
 ## 5. 工作台
 
@@ -252,7 +254,7 @@ await ctx.subagents.startActivation({
 | `core/harness/src/main/resources/tool-catalog.json` | +3 条，48 → 51 |
 | `core/portal/src/main/resources/application.yml` | `tool-guard-allow` 加三条（Tool Guard 仍默认关） |
 | `.github/workflows/*-deploy.yml` | 工具循环加三条 |
-| `docs/decisions/0024-*.md`、`0025-*.md`、v20 文档 | 新增/更新 |
+| `docs/decisions/0026-*.md`、`0025-*.md`、v20 文档 | 新增/更新 |
 | `web/test/…`、`core/…/test` | 创建路径/角色/直接子级/过滤/catalog 用例 |
 
 不改数据库 schema、不改 Control 现有路径语义、不改 `core/domain` / `core/application/port`。
@@ -294,8 +296,8 @@ await ctx.subagents.startActivation({
 - `message_agent` 只对直接子级；越权目标在校验层拒绝。
 - 深度由 preset（没有委派工具）+ 工具拒绝 + DSH `maxDepth` 三层约束。
 
-## 10. 开放问题（C3）
+## 10. C3 已确认
 
-1. **Q1 · 完成信号**：项目会话（两类）都靠 `turn/end` → ResultPack/完成未读；主会话不收到 DSH 父子投递。当前倾向：接受，与 v15 人创建项目会话一致。可以吗？
+1. **Q1 · 完成信号（已确认）**：项目会话（两类）都靠 `turn/end` → ResultPack/完成未读；主会话不收到 DSH 父子投递，与 v15 人创建项目会话一致。
 
 已确认：项目会话工作目录统一为项目目录；`task_spawn` 删除 `name` 参数；`web_search` 允许；保留原生 `wait_agent`。

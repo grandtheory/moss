@@ -138,7 +138,7 @@ const LEDGER_CHILD = {
 }
 
 const SUBAGENT_ROW = {
-  kind: 'child', id: 's_helper', name: 'reader', parentId: 's_main', depth: 1,
+  kind: 'child', id: 's_subagent', name: 'reader', parentId: 's_main', depth: 1,
   activity: 'running', hasChildren: false,
 }
 
@@ -210,7 +210,7 @@ test('list_my_agents merges ledger children and direct subagents only', async ()
     ],
     descendants: [
       SUBAGENT_ROW,
-      { ...SUBAGENT_ROW, id: 's_grandhelper', parentId: 's_helper', depth: 2 },
+      { ...SUBAGENT_ROW, id: 's_grandsubagent', parentId: 's_subagent', depth: 2 },
       { ...SUBAGENT_ROW, id: 's_sibling', parentId: 's_other', depth: 1 },
       { kind: 'diagnostic', id: 's_broken', parentId: 's_main', depth: 1, reason: 'corrupt' },
     ],
@@ -228,7 +228,7 @@ test('list_my_agents merges ledger children and direct subagents only', async ()
   assert.equal(project.taskId, 't_1')
   assert.equal(project.live, true)
   const subagent = result.agents.find(agent => agent.kind === 'subagent')
-  assert.equal(subagent.id, 's_helper')
+  assert.equal(subagent.id, 's_subagent')
   assert.equal(subagent.name, 'reader')
   assert.equal(subagent.depth, 1)
   assert.equal(subagent.activity, 'running')
@@ -272,7 +272,7 @@ test('message_agent routes subagents through the subagent channel', async () => 
   }, exec())
 
   assert.equal(fake.sent.length, 1)
-  assert.equal(fake.sent[0].targetId, 's_helper')
+  assert.equal(fake.sent[0].targetId, 's_subagent')
   assert.deepEqual(fake.sent[0].content, [{ type: 'text', text: '只看 README' }])
   assert.ok(fake.sent[0].options.signal instanceof AbortSignal)
   assert.equal(result.messageId, 'msg_1')
@@ -283,15 +283,35 @@ test('message_agent rejects non-direct targets', async () => {
   const fake = await configured({
     children: [LEDGER_CHILD],
     descendants: [
-      { ...SUBAGENT_ROW, id: 's_grandhelper', parentId: 's_helper', depth: 2 },
+      { ...SUBAGENT_ROW, id: 's_grandsubagent', parentId: 's_subagent', depth: 2 },
     ],
   })
   await assert.rejects(
     tool(fake.tools, 'message_agent').execute(
-      { agent: 's_grandhelper', message: 'x' }, exec()),
+      { agent: 's_grandsubagent', message: 'x' }, exec()),
     error => error.code === 'E_NOT_DIRECT_CHILD')
   assert.equal(fake.sent.length, 0)
   assert.equal(fake.prompted.length, 0)
+})
+
+test('a legacy catalog row is not exposed as a subagent', async () => {
+  const fake = await configured({
+    children: [LEDGER_CHILD],
+    descendants: [{ ...SUBAGENT_ROW, id: 's_worker', name: 'pricing', parentId: 's_main' }],
+  })
+  const context = exec()
+  const result = await tool(fake.tools, 'list_my_agents').execute({}, context)
+  assert.equal(result.agents.length, 1)
+  assert.equal(result.agents[0].kind, 'project')
+  assert.equal(result.agents[0].id, 's_worker')
+  assert.equal(result.agents[0].name, undefined)
+
+  // 按 name 也只能落到 project 语义，不能走 sendMessage 重新激活旧 worker。
+  await tool(fake.tools, 'message_agent').execute(
+    { agent: 'pricing', message: 'x' }, context)
+  assert.equal(fake.sent.length, 0)
+  assert.equal(fake.prompted.length, 1)
+  assert.equal(fake.prompted[0].request.sessionId, 's_worker')
 })
 
 test('a catalog failure is reported, not treated as an empty child list', async () => {

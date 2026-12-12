@@ -206,8 +206,12 @@ async function findChild(ctx, agent, target, signal) {
   const byId = projects.find(child => child.id === target)
   if (byId !== undefined) return byId
   const subagents = await subagentChildren(ctx, agent, signal)
-  return subagents.find(child => child.name === target)
+  const match = subagents.find(child => child.name === target)
     ?? subagents.find(child => child.id === target)
+  if (match === undefined) return undefined
+  // v19 的旧 worker 同时存在于 ledger 与持久化 catalog；按 id 仍归 project，
+  // 不能把它当子代理重新激活（v20 不提供旧 worker 兼容）。
+  return projects.find(child => child.id === match.id) ?? match
 }
 
 async function collectChildren(ctx, agent, signal) {
@@ -220,9 +224,12 @@ async function collectChildren(ctx, agent, signal) {
       child.live = false
     }
   }
-  // 项目会话是 DSH 根会话，子代理在 DSH catalog；两个集合不会重叠。
+  // v20 的项目会话是 DSH 根会话，不会进 catalog；但 v19 的旧 worker 会同时
+  // 出现在 ledger 和持久化 catalog 里，必须按 id 去重，保留 ledger 的 project
+  // 语义，避免 list 出现重复行、message 按 name 走到子代理恢复路径。
+  const projectIds = new Set(projects.map(child => child.id))
   const subagents = await subagentChildren(ctx, agent, signal)
-  return [...projects, ...subagents]
+  return [...projects, ...subagents.filter(child => !projectIds.has(child.id))]
 }
 
 const AGENT_OUTPUT = {

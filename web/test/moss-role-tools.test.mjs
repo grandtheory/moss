@@ -186,6 +186,23 @@ test('main session hides worker and removed tools, keeps management and schedule
   assert.equal(control.requests.length, 0) // cwd 已分类，不查 Control
 })
 
+test('subagent classification is unchanged at depth 2', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/ws'
+  const control = await roleControl({})
+  const fake = fakeContext()
+  apply(fake.ctx)
+  const { agent, state } = fakeAgent({
+    sessionId: 's_subagent_2', origin: 'subagent', preset: 'moss-subagent', depth: 2,
+    cwd: '/ws/tasks/t_1',
+  })
+
+  fake.handlers.get('agent/created')({ agent })
+  assert.equal(state.restrictCalls.length, 1)
+  assert.equal(state.restrictCalls[0].deny.length, 26)
+  assert.equal(state.contextCalls.length, 0)
+  assert.equal(control.requests.length, 0)
+})
+
 test('a DSH subagent session is a subagent without asking Control', async () => {
   const control = await roleControl({})
   const fake = fakeContext()

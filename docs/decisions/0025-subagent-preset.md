@@ -1,7 +1,7 @@
 # 0025 · 子代理用专用 agent preset 承载，直接子级管理合并 ledger 与 DSH catalog
 
 - 状态：接受（2026-12-12）
-- 关联：[0023](0023-session-role-tool-visibility.md)、[0024](0024-persistent-sessions-as-roots.md)、[v20 技术设计](../versions/v20-session-subagents/technical-design.md)
+- 关联：[0023](0023-session-role-tool-visibility.md)、[0026](0026-persistent-sessions-as-roots.md)、[v20 技术设计](../versions/v20-session-subagents/technical-design.md)
 
 ## 术语
 
@@ -13,7 +13,7 @@
 
 v19 把 `subagent` / `subagent_fork` / `workflow` 从模型工具面隐藏后，主会话和项目会话都没有临时委派入口。v20 要让每个持久会话都能开**子代理**：一次性、不绑项目、不进项目列表、不单独出结果包，并且每个会话只管理自己的直接子级。
 
-[0024](0024-persistent-sessions-as-roots.md) 先把持久项目会话统一成 DSH 根会话。因此：
+[0026](0026-persistent-sessions-as-roots.md) 先把持久项目会话统一成 DSH 根会话。因此：
 
 - 持久会话（主会话 + 项目会话）都在 DSH 根层，彼此不是父子节点；
 - 直接子级里，「项目会话」的事实只在 Moss ledger（`parentSessionId`），「子代理」的事实只在 DSH 子代理 catalog；
@@ -57,8 +57,8 @@ v19 把 `subagent` / `subagent_fork` / `workflow` 从模型工具面隐藏后，
 
 ## 后果
 
-- 主会话工具面：相对 v19 去掉原生 `list_agents` / `send_message`，加 `agent_spawn` / `list_my_agents` / `message_agent`；`wait_agent` 保留。本地真实 Host 实测 39 个（见 [v20 本地证据](../versions/v20-session-subagents/evidence/local-2026-12-12.md)）。
-- 项目会话：相对 v19 加 `wait_agent` 与三个新工具，保留 `result_submit`；本地实测 30 个。
+- 主会话工具面：相对 v19 去掉原生 `list_agents` / `send_message`，加 `agent_spawn` / `list_my_agents` / `message_agent`；`wait_agent` 保留。本地真实 Host 实测总数 39 个（见 [v20 本地证据](../versions/v20-session-subagents/evidence/local-2026-12-12.md)）。
+- 项目会话：相对 v19 加 `wait_agent` 与三个新工具，保留 `result_submit`；本地实测总数 30 个。v20 本地 profile 比 v19 多挂了 `web_search`、`exit_plan_mode` 与三个 `office_*`，不按旧基线推算净增量。
 - 子代理：本地实测 11 个：`bash`、`read`、`read_image`、`write`、`edit`、`glob`、`grep`、`web_fetch`、`web_search`、`skill`、`todo_write`。
 - 主会话的 `list_my_agents` 同时看到人创建与工具创建的项目会话；它们都是 ledger 直接子级，消息走 `sessionController.prompt`。
 - 子代理与父会话同 Principal UID、同进程；文件隔离边界不变；`bash` 仍可直连 Control，本决策不宣称拦住恶意调用。

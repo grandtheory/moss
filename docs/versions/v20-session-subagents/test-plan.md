@@ -1,6 +1,6 @@
 # v20 会话树：持久会话统一为根会话 + 子代理 · 测试方案
 
-> 状态：测试方案草稿（2026-12-12），随技术设计一起待 C3 确认。
+> 状态：测试方案已确认（C3，2026-12-12）。
 >
 > 关联：[v20 需求](prd.md)（A1–A10）、[v20 技术设计](technical-design.md)、[v20 界面说明](interface.md)。
 
@@ -88,7 +88,7 @@
 
 - 主会话返回所有 `parentSessionId=主会话` 的项目会话（含人创建与工具创建），带 `taskTitle`；不含子代理、不含 MAIN 自己。
 - 项目会话调用返回空数组。
-- 跨 Principal/未知 id → 404。
+- 未知 id → 404（服务层按租户/Principal 归属查询，跨 Principal 的 id 与未知 id 同路径；本地用例用未知 id 覆盖）。
 
 ### T6 · `list_my_agents` 合并
 
@@ -196,7 +196,7 @@
 
 ### T16 · 完整回归
 
-1. `mvn -B -f core/pom.xml verify`（本地 DSH `0.2.3-alpha.2`；`sessionController.create` / preset / `maxDepth` / `listDescendants` 的 alpha.3 行为由预发走查复核，对应 T4/T12/T15 的预发版本）
+1. `mvn -B -f core/pom.xml verify`（不启动 DSH）；本地 Host 走查用 DSH `0.2.3-alpha.2`（本地 npx 缓存），`sessionController.create` / preset / `maxDepth` / `listDescendants` 的 alpha.3 行为由预发走查复核，对应 T4/T12/T15 的预发版本
 2. `node --test web/test/*.test.mjs`
 3. `python3 scripts/check_docs.py`
 4. `code-audit`（R1–R13）
@@ -204,9 +204,9 @@
 
 ## 5. 结果
 
-自动化与审计结果见 [evidence/local-2026-12-12.md](evidence/local-2026-12-12.md)。真实 Host 已跑通 T4/T12/T14/T15 的非 UI 核心链路（stock `sessionController` 建根、项目会话继续、子代理工具面/释放、ledger 子级过滤）；模型工具包装、审批卡、浏览器点击级走查与预发 `alpha.3` 未执行，见证据文件「未覆盖」。
+自动化与审计结果见 [evidence/local-2026-12-12.md](evidence/local-2026-12-12.md)。真实 Host 已跑通 T4/T12 的非 UI 核心链路（stock `sessionController` 建根、项目会话继续、子代理工具面/释放）；T14 只验证了 ledger 子级端点（`children`），浏览器搜索/侧栏/待处理的点击级走查未执行；T15 只验证了一次性释放与容量上限，未做 8 并发压测和父会话结束/取消时未完成子代理的释放。模型工具包装、审批卡、预发 `alpha.3` 未执行，详见证据「未覆盖」。
 
 ## 6. 已知问题
 
-- 项目会话的完成信号仍是 ResultPack/完成未读，无父子投递（Q1）。
+- 项目会话的完成信号仍是 ResultPack/完成未读，无父子投递（Q1，C3 已确认）。
 - 子代理的 `bash` 关闭后台运行与超时转后台；需要长任务时同步跑完。

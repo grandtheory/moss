@@ -11,10 +11,11 @@
  * DSH 在 agent/pre-step 之前就解析工具集并组装 system prompt，所以限制必须在
  * agent/created 完成，不能等 pre-step。
  *
- * 第一帧分类只读 session 形状，不查网络：
+ * 第一帧分类只读 session 形状，不查网络（按顺序）：
  * - agentPreset=moss-subagent → SUBAGENT（子代理）；
  * - origin=subagent → SUBAGENT（DSH 子代理会话）；
- * - cwd 在 <workspace>/tasks/ 下 → WORKER（人创建/分支创建的项目会话）；
+ * - isSeeded=true 的普通分支 → WORKER；
+ * - cwd 在 <workspace>/tasks/ 下 → WORKER（人创建/工具创建的项目会话）；
  * - 其它有 cwd 的 root 会话 → MAIN；
  * - 无 cwd / 无 workspace → PENDING，pre-step 再查 Control 的 Session ledger，下一步生效。
  *
@@ -46,7 +47,7 @@ const MAIN_ONLY = Object.freeze([
 /** 只有项目会话可用的收口工具。 */
 const WORKER_ONLY = Object.freeze(['result_submit'])
 
-/** v20 的委派/直接子级管理工具；持久会话可见，PENDING 与 SUBAGENT 不注册。 */
+/** v20 的委派/直接子级管理工具；持久会话可见，PENDING 与 SUBAGENT 由 deny 隐藏。 */
 const MOSS_AGENT_TOOLS = Object.freeze([
   'agent_spawn', 'list_my_agents', 'message_agent',
 ])
@@ -153,7 +154,7 @@ function localRole(agent) {
   if (agent?.session?.header?.agentPreset === 'moss-subagent') return 'SUBAGENT'
   if (isSubagentSession(agent)) return 'SUBAGENT'
   // v17 的普通分支是 seeded fork：主会话不可分支，seeded root 都是项目会话分支。
-  // 项目会话的 header cwd 是父会话 cwd，单靠 cwd 会把它的分支误判成 MAIN。
+  // 保留 isSeeded 先于 cwd：分支 cwd 可能继承父会话而不在 tasks/ 下。
   if (agent?.session?.header?.isSeeded === true) return 'WORKER'
   const cwd = agent?.session?.header?.cwd
   const workspace = process.env[WORKSPACE_ENV]
@@ -167,7 +168,7 @@ function localRole(agent) {
   } catch {
     return undefined
   }
-  // Moss 的项目会话总在任务目录下（任务根、worker 目录或分支继承的 cwd）；
+  // Moss 的项目会话总在项目目录下（tasks/<taskId> 或其分支继承的 cwd）；
   // 其余 root 会话按主会话处理。归属/授权仍由 Control 校验。
   if (resolved.startsWith(resolve(root, 'tasks') + sep)) return 'WORKER'
   return 'MAIN'

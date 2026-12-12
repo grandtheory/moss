@@ -1,10 +1,10 @@
 # v20 会话树：持久会话统一为根会话 + 子代理 · 需求
 
-> 状态：需求已确认（C1，2026-12-12；结构方向 2026-12-12）。确认前不改代码。
+> 状态：需求已确认并实现（C1，2026-12-12；结构方向 2026-12-12）。
 >
 > 前置：v19 已上线（生产 `8481a7ce`）。
 >
-> 关联：[v19 工具清单](../v19-main-tool-surface/tool-inventory.md)（§6 的“每父并发上限 / 提问审批路由 / Moss send_message”等设想已被本版 C1 取代）、[ADR 0025](../../decisions/0025-subagent-preset.md)（子代理与直接子级）、[v19 需求](../v19-main-tool-surface/prd.md)、[ADR 0023](../../decisions/0023-session-role-tool-visibility.md)（会话角色决定工具可见性）、[ADR 0024](../../decisions/0024-persistent-sessions-as-roots.md)（本版结构决策）、[v14 个人工作台](../v14-personal-workbench/prd.md)、[v15 人创建项目会话](../v15-human-worker-session/prd.md)。
+> 关联：[v19 工具清单](../v19-main-tool-surface/tool-inventory.md)（§6 的“每父并发上限 / 提问审批路由 / Moss send_message”等设想已被本版 C1 取代）、[ADR 0025](../../decisions/0025-subagent-preset.md)（子代理与直接子级）、[v19 需求](../v19-main-tool-surface/prd.md)、[ADR 0023](../../decisions/0023-session-role-tool-visibility.md)（会话角色决定工具可见性）、[ADR 0026](../../decisions/0026-persistent-sessions-as-roots.md)（本版结构决策）、[v14 个人工作台](../v14-personal-workbench/prd.md)、[v15 人创建项目会话](../v15-human-worker-session/prd.md)。
 
 ## 术语
 
@@ -40,7 +40,7 @@
    - 目录与打开方式向人创建对齐：cwd = 项目目录 `tasks/<taskId>/`（人创建现状），并登记为该项目的 DSH workspace（按 `workspaceId` 创建），这样从侧栏点开就是普通会话页。
    - `task_spawn` 不再有 `name` 参数；项目会话的目录就是项目目录。
 3. **工具面**
-   - 第一帧分类：cwd 在 `<workspace>/tasks/` 下 → WORKER（对人创建、工具创建都成立）；`origin=subagent` → SUBAGENT。
+   - 第一帧分类按顺序：`agentPreset=moss-subagent` 或 `origin=subagent` → SUBAGENT；`isSeeded=true` 的普通分支 → WORKER；cwd 在 `<workspace>/tasks/` 下 → WORKER（对人创建、工具创建都成立）；其余有 cwd 的根会话 → MAIN；都没有 → PENDING，pre-step 再查 ledger。
    - 项目会话因此拿到 WORKER 工具面（含 `result_submit`，不含主会话管理/全局读工具），并可按第二部分开子代理。
 4. **完成与结果**
    - 完成语义不变：项目会话正常结束的 `turn/end` 由 Control 写 ResultPack、点亮完成未读；主会话用 `task_get` / 待处理收口。不再依赖 DSH 的父子投递。
@@ -101,7 +101,7 @@
 | `web/src/moss-workbench-client/client.js`（无代码改动；既有 ledger 过滤覆盖子代理，走查确认） | 是（工作台） | 所有人 |
 | `core/harness` Control（直接子级只读端点） | 是（契约） | Host、插件、测试 |
 | `core/harness/src/main/resources/tool-catalog.json`（新工具条目/角色标注） | 是（工具目录） | Tool Guard、测试、文档 |
-| `docs/decisions/0024-*.md`、`0025-*.md`、`docs/versions/v20-session-subagents/` | 是（文档权威） | 所有人 |
+| `docs/decisions/0026-*.md`、`0025-*.md`、`docs/versions/v20-session-subagents/` | 是（文档权威） | 所有人 |
 | `web/test/…`、`core/…/test` | 否 | CI |
 
 不改数据库 schema；不改 DSH 上游；`core/application/port` 尽量不动（直接子级端点用现有 Task/Session 服务组合）。

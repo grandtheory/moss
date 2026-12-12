@@ -25,7 +25,7 @@ function fakeControl() {
   const requests = []
   const state = {
     approval: 'allowed-once', forbidApproval: false, approvalCode: 'E_NOT_MAIN_SESSION',
-    approvalStatus: 403,
+    approvalStatus: 403, reserveFails: false,
   }
   const server = createServer((request, response) => {
     let body = ''
@@ -84,6 +84,10 @@ function fakeControl() {
         response.end(JSON.stringify({
           taskId: 't_1', title: '竞品分析', archived: false, relativePath: 'tasks/t_1',
         }))
+      } else if (request.method === 'POST' && request.url === '/moss/web/task/reserve'
+          && state.reserveFails) {
+        response.writeHead(500, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ error: 'E_INTERNAL' }))
       } else if (request.method === 'POST' && request.url === '/moss/web/tasks') {
         response.end(JSON.stringify({
           taskId: 't_1', title: '竞品分析', archived: false, relativePath: 'tasks/t_1',
@@ -408,6 +412,23 @@ test('an unavailable approval fails closed', async () => {
     error => error.code === 'E_APPROVAL_UNAVAILABLE')
   assert.equal(created.length, 0)
   assert.equal(control.requests.some(request => request.path === '/moss/web/task/reserve'), false)
+})
+
+test('a reserve failure creates no session and reports reserve-failed', async () => {
+  approver = { outcome: 'allowed-once' }
+  const fake = await configured()
+  fake.control.state.reserveFails = true
+
+  await assert.rejects(
+    tool(fake.tools, 'task_spawn').execute(
+      { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
+    error => error.code === 'E_INTERNAL')
+  assert.equal(fake.created.length, 0)
+  assert.equal(fake.prompted.length, 0)
+  assert.ok(fake.control.requests.some(request =>
+    request.path === '/moss/web/events'
+    && request.body?.type === 'SPAWN_REJECTED'
+    && request.body?.payload?.outcome === 'reserve-failed'))
 })
 
 test('a create failure cleans the reserved worker', async () => {

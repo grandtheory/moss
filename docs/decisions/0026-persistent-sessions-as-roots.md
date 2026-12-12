@@ -1,4 +1,4 @@
-# 0024 · 持久项目会话统一为 DSH 根会话，由同一个 `sessionController.create` 创建
+# 0026 · 持久项目会话统一为 DSH 根会话，由同一个 `sessionController.create` 创建
 
 - 状态：接受（2026-12-12）
 - 日期：2026-12-12
