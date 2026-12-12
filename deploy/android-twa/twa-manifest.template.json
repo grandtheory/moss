@@ -14,6 +14,7 @@
   "backgroundColor": "#f3f5f1",
   "enableNotifications": false,
   "startUrl": "/",
+  "splashScreenFadeOutDuration": 300,
   "iconUrl": "https://__HOST__/icons/icon-512.png",
   "webManifestUrl": "https://__HOST__/manifest.webmanifest",
   "fallbackType": "customtabs",
