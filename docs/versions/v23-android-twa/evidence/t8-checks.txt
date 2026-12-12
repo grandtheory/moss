@@ -1,0 +1,17 @@
+T8 automated checks (worktree feat/v23-android-twa, local)
+
+python3 scripts/check_docs.py
+  exit 0 (文档链接检查通过)
+
+mvn -B -f core/pom.xml verify
+  BUILD SUCCESS
+  Portal: 94 tests, 0 failures (PortalPagesTest 32, PortalAssetsControllerTest 8,
+  PortalAssetsUnconfiguredTest 1)
+  Harness: 292 tests, 0 failures, 31 skipped
+
+node --test web/test/*.test.mjs
+  not executed: no web/** changes in v23 (v22 already covered)
+
+APK build
+  not executed: needs Bubblewrap init + JDK 17/Android SDK + keystore;
+  scripts/template validated locally (see t7-build-assets.txt).

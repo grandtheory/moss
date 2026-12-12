@@ -198,6 +198,8 @@ jobs:
           TENANT_ID: ${{ vars.STAGING_TENANT_ID }}
           AUDIENCE: ${{ vars.STAGING_AUDIENCE }}
           REQUIRED_ROLE: ${{ vars.STAGING_REQUIRED_ROLE }}
+          ANDROID_PACKAGE_NAME: ${{ vars.STAGING_ANDROID_PACKAGE_NAME }}
+          ANDROID_SHA256_FINGERPRINTS: ${{ vars.STAGING_ANDROID_SHA256_FINGERPRINTS }}
           TLS_CERT: ${{ vars.STAGING_TLS_CERT }}
           TLS_KEY: ${{ vars.STAGING_TLS_KEY }}
           SESSION_IDLE: ${{ vars.STAGING_SESSION_IDLE }}
@@ -312,6 +314,8 @@ jobs:
              [ -z "${REQUIRED_ROLE:-}" ] || line MOSS_PORTAL_REQUIRED_ROLE "$REQUIRED_ROLE"
              [ -z "${SESSION_IDLE:-}" ] || line MOSS_PORTAL_SESSION_IDLE "$SESSION_IDLE"
              [ -z "${SESSION_ABSOLUTE:-}" ] || line MOSS_PORTAL_SESSION_ABSOLUTE "$SESSION_ABSOLUTE"
+             [ -z "${ANDROID_PACKAGE_NAME:-}" ] || line MOSS_PORTAL_ANDROID_PACKAGE_NAME "$ANDROID_PACKAGE_NAME"
+             [ -z "${ANDROID_SHA256_FINGERPRINTS:-}" ] || line MOSS_PORTAL_ANDROID_SHA256_FINGERPRINTS "$ANDROID_SHA256_FINGERPRINTS"
            } > deploy/instance.env)
           chmod 600 deploy/instance.env
 

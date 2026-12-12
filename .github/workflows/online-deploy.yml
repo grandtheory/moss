@@ -176,6 +176,8 @@ jobs:
           REQUIRED_ROLE: ${{ vars.PROD_REQUIRED_ROLE }}
           SESSION_IDLE: ${{ vars.PROD_SESSION_IDLE }}
           SESSION_ABSOLUTE: ${{ vars.PROD_SESSION_ABSOLUTE }}
+          ANDROID_PACKAGE_NAME: ${{ vars.PROD_ANDROID_PACKAGE_NAME }}
+          ANDROID_SHA256_FINGERPRINTS: ${{ vars.PROD_ANDROID_SHA256_FINGERPRINTS }}
           HOST_MAX_ACTIVE: ${{ vars.PROD_HOST_MAX_ACTIVE }}
         run: |
           set -euo pipefail
@@ -270,6 +272,8 @@ jobs:
              [ -z "${REQUIRED_ROLE:-}" ] || line MOSS_PORTAL_REQUIRED_ROLE "$REQUIRED_ROLE"
              [ -z "${SESSION_IDLE:-}" ] || line MOSS_PORTAL_SESSION_IDLE "$SESSION_IDLE"
              [ -z "${SESSION_ABSOLUTE:-}" ] || line MOSS_PORTAL_SESSION_ABSOLUTE "$SESSION_ABSOLUTE"
+             [ -z "${ANDROID_PACKAGE_NAME:-}" ] || line MOSS_PORTAL_ANDROID_PACKAGE_NAME "$ANDROID_PACKAGE_NAME"
+             [ -z "${ANDROID_SHA256_FINGERPRINTS:-}" ] || line MOSS_PORTAL_ANDROID_SHA256_FINGERPRINTS "$ANDROID_SHA256_FINGERPRINTS"
            } > deploy/portal.env)
           chmod 600 deploy/portal.env
 

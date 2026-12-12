@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
@@ -106,7 +107,7 @@ public final class DshRuntime implements AutoCloseable {
                         return JsonRpcConnection.Reply.error(
                                 -32001, "approval is not supported in v2");
                     }
-                });
+                }, "dsh-jsonrpc-reader-" + process.pid());
     }
 
     public static DshRuntime start(DshSettings settings, RuntimeLocation location,
@@ -138,17 +139,23 @@ public final class DshRuntime implements AutoCloseable {
                 location.workspaceRoot(),
                 environment,
                 location.osUid());
-        DshRuntime runtime = new DshRuntime(
-                settings, process, environment, resolved.userValues(), keyName);
-        runtime.drainStderr();
+        DshRuntime runtime = null;
         try {
+            runtime = new DshRuntime(
+                    settings, process, environment, resolved.userValues(), keyName);
+            runtime.drainStderr();
             runtime.initialize(location, config);
             runtime.resumeQuietly(sessionId);
-        } catch (RuntimeException failure) {
-            runtime.close();
+            return runtime;
+        } catch (RuntimeException | Error failure) {
+            // 平台线程需要原生线程资源；创建失败时不能让刚拉起的子进程无人回收。
+            if (runtime != null) {
+                runtime.close();
+            } else {
+                process.destroyForcibly();
+            }
             throw failure;
         }
-        return runtime;
     }
 
     /**
@@ -403,17 +410,27 @@ public final class DshRuntime implements AutoCloseable {
         if (remaining > 0) {
             // 单独线程发 shutdown：即使写锁被子进程不读 stdin 卡住，
             // 主线程到点也能继续强杀，而不是无限等锁。
-            Thread sender = Thread.ofVirtual().name("dsh-shutdown-request").start(() -> {
-                try {
-                    rpc.request("shutdown", null, Duration.ofNanos(remaining));
-                } catch (RuntimeException failure) {
-                    log.debug("shutdown request failed: {}", failure.getMessage());
-                }
-            });
+            // 写子进程 stdin 同样是阻塞 native I/O，用平台线程避免 pin 住 carrier。
+            Thread sender = null;
             try {
-                TimeUnit.NANOSECONDS.timedJoin(sender, remaining);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
+                sender = Thread.ofPlatform().daemon(true)
+                        .name("dsh-shutdown-request-" + process.pid()).start(() -> {
+                    try {
+                        rpc.request("shutdown", null, Duration.ofNanos(remaining));
+                    } catch (RuntimeException failure) {
+                        log.debug("shutdown request failed: {}", failure.getMessage());
+                    }
+                });
+            } catch (RuntimeException | Error failure) {
+                // 线程创建不出来时更不能短路后面的强杀路径。
+                log.debug("shutdown request thread failed: {}", failure.getMessage());
+            }
+            if (sender != null) {
+                try {
+                    TimeUnit.NANOSECONDS.timedJoin(sender, remaining);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
         // 同一个截止时间：RPC 超时后剩下的时间才用于等进程退出，不能再用一遍 grace。
@@ -594,12 +611,21 @@ public final class DshRuntime implements AutoCloseable {
     }
 
     private void drainStderr() {
-        Thread.ofVirtual().name("dsh-stderr").start(() -> {
+        startStderrPump(process, line -> log.debug("dsh: {}", redact(line, secrets)));
+    }
+
+    /**
+     * 读子进程 stderr 是阻塞的 native I/O：虚拟线程会 pin 在 carrier 上；JDK 只会
+     * 临时补 spare carrier，spare 空闲约 30s 退休后不再补偿，常驻 pump 最终会占满
+     * 调度器。daemon 平台线程阻塞只影响它自己。
+     */
+    static Thread startStderrPump(Process process, Consumer<String> sink) {
+        return Thread.ofPlatform().daemon(true).name("dsh-stderr-" + process.pid()).start(() -> {
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(process.getErrorStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    log.debug("dsh: {}", redact(line, secrets));
+                    sink.accept(line);
                 }
             } catch (IOException ignored) {
                 // 进程退出时流会断

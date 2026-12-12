@@ -50,6 +50,9 @@ import io.github.grandtheory.moss.portal.security.MossOidcUser;
         "moss.portal.allowed-sub=prn_test",
         "moss.portal.storage.file-isolation=off",
         "moss.portal.storage.root=${java.io.tmpdir}/moss-portal-test",
+        "moss.portal.android.package-name=cn.grandtheory.moss",
+        "moss.portal.android.sha256-fingerprints=AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:"
+                + "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
         "moss.portal.tool-guard.enabled=false"
 })
 @AutoConfigureMockMvc
@@ -260,6 +263,34 @@ class PortalPagesTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("application/manifest+json"))
                 .andExpect(content().string(Matchers.containsString("\"name\"")));
+    }
+
+    @Test
+    void assetLinksIsServedPublicly() throws Exception {
+        mockMvc.perform(get("/.well-known/assetlinks.json"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(header().string("Cache-Control",
+                        Matchers.containsString("max-age=300")))
+                .andExpect(content().string(Matchers.containsString(
+                        "\"package_name\":\"cn.grandtheory.moss\"")))
+                .andExpect(content().string(Matchers.containsString(
+                        "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99")));
+    }
+
+    @Test
+    void assetLinksKeepsContentWithAQueryString() throws Exception {
+        mockMvc.perform(get("/.well-known/assetlinks.json").param("v", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].target.namespace").value("android_app"))
+                .andExpect(jsonPath("$[0].target.package_name").value("cn.grandtheory.moss"));
+    }
+
+    @Test
+    void assetLinksSubpathsAreNotForwardedOrServed() throws Exception {
+        mockMvc.perform(get("/.well-known/assetlinks.json/extra")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().isNotFound());
     }
 
     @Test

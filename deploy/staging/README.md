@@ -42,6 +42,8 @@
 
 Environment `staging` 的变量/密钥见技术设计 §3.3。用 `gh variable set` / `gh secret set` 填入，**不要把值写进仓库或命令历史**。建议同时设置 `STAGING_KNOWN_HOSTS`（主机公钥），缺省时 SSH 使用 `accept-new`。
 
+TWA（v23）另需可选的 `STAGING_ANDROID_PACKAGE_NAME`、`STAGING_ANDROID_SHA256_FINGERPRINTS`；配置后 `/.well-known/assetlinks.json` 才返回 200。TWA 的 host 不能带端口，只能用于 443 的实例；`:8443` 回退只适合浏览器/curl 验证。
+
 分支：
 
 ```bash

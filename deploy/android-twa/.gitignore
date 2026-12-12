@@ -1,0 +1,5 @@
+# Bubblewrap 生成的 Android 工程与构建产物：重出的，不入库
+build/
+# 私钥绝不入库（build.sh 也会拒绝仓库内的路径）
+*.jks
+*.keystore

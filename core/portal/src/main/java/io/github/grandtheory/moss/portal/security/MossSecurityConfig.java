@@ -35,7 +35,7 @@ public class MossSecurityConfig {
         for (String own : new String[]{
                 "/portal", "/oauth2", "/login", "/logout", "/error", "/403",
                 "/logged-out", "/app", "/portal.css", "/favicon.ico",
-                "/manifest.webmanifest", "/icons"}) {
+                "/manifest.webmanifest", "/icons", "/.well-known/assetlinks.json"}) {
             if (uri.equals(own) || uri.startsWith(own + "/")) {
                 return false;
             }
@@ -111,6 +111,7 @@ public class MossSecurityConfig {
                         .requestMatchers(
                                 "/portal.css", "/favicon.ico",
                                 "/manifest.webmanifest", "/icons/**",
+                                "/.well-known/assetlinks.json",
                                 "/oauth2/**", "/login/**",
                                 "/403", "/error", "/logged-out", "/app", "/app/**")
                         .permitAll()
