@@ -6,6 +6,7 @@ import io.github.grandtheory.moss.application.port.AgentCatalog;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.PromptPreferencesStore;
 import io.github.grandtheory.moss.application.port.ResultPackStore;
 import io.github.grandtheory.moss.application.port.SessionEventStore;
 import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
@@ -18,6 +19,7 @@ import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentDefinitionCatalog;
 import io.github.grandtheory.moss.harness.memory.InMemoryAttentionStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryPrincipalStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryPromptPreferencesStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryResultPackStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionEventStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionModelSelectionStore;
@@ -41,6 +43,7 @@ class MemoryStoreContractTest extends StoreContractTest {
         SessionModelSelectionStore modelSelections =
                 new InMemorySessionModelSelectionStore(sessions);
         TaskStore tasks = new InMemoryTaskStore();
+        PromptPreferencesStore promptPreferences = new InMemoryPromptPreferencesStore();
         AttentionStore attention = new InMemoryAttentionStore();
         ResultPackStore results = new InMemoryResultPackStore();
         SessionEventStore events = new InMemorySessionEventStore();
@@ -89,6 +92,11 @@ class MemoryStoreContractTest extends StoreContractTest {
             @Override
             public TaskStore tasks() {
                 return tasks;
+            }
+
+            @Override
+            public PromptPreferencesStore promptPreferences() {
+                return promptPreferences;
             }
 
             @Override

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { apply, inject, name, PROMPT_TEXTS } from '../src/moss-session-prompt.mjs'
+import {
+  apply, inject, name, PROMPT_TEXTS, taskIdFromSession,
+} from '../src/moss-session-prompt.mjs'
 
 function fakeContext({
   role,
@@ -10,9 +12,12 @@ function fakeContext({
   sectionThrows = false,
   orderThrows = false,
   base = 10200,
+  getRole = true,
 } = {}) {
   const sections = []
   const logs = []
+  const services = new Map()
+  const listeners = []
   const ctx = {
     logger: {
       warn: message => logs.push(message),
@@ -29,26 +34,34 @@ function fakeContext({
         return () => {}
       },
     },
+    provide(service, value) {
+      services.set(service, value)
+    },
     get(service) {
-      if (service !== 'mossRole') return undefined
-      return {
-        roleOfSession() {
-          if (roleThrows) throw new Error('role lookup failed')
-          return role
-        },
+      if (service === 'mossRole' && getRole) {
+        return {
+          roleOfSession() {
+            if (roleThrows) throw new Error('role lookup failed')
+            return role
+          },
+        }
       }
+      return services.get(service)
+    },
+    on(event, handler, options) {
+      listeners.push({ event, handler, options })
     },
     effect(factory) {
       return factory()
     },
   }
-  return { ctx, sections, logs }
+  return { ctx, sections, logs, services, listeners }
 }
 
 function applyWith(options) {
   const fake = fakeContext(options)
   apply(fake.ctx)
-  return fake
+  return { ...fake, data: fake.services.get('mossPromptData') }
 }
 
 function section(fake, sectionName) {
@@ -57,32 +70,62 @@ function section(fake, sectionName) {
   return found
 }
 
+function render(fake, sectionName, session = {}) {
+  const entry = section(fake, sectionName)
+  return typeof entry.text === 'function' ? entry.text({ session }) : entry.text
+}
+
+const DEFAULT_PREFERENCES = Object.freeze({
+  responseStyle: 'CONCISE',
+  language: 'FOLLOW',
+  formatting: 'MINIMAL',
+  instructions: null,
+  commonPrompt: null,
+  mainPrompt: null,
+  workerPrompt: null,
+  subagentPrompt: null,
+})
+
+function preferences(patch = {}) {
+  return { ...DEFAULT_PREFERENCES, ...patch }
+}
+
 test('registers as a Moss plugin with systemPrompt only', () => {
   assert.equal(name, 'moss-session-prompt')
   assert.deepEqual(inject, ['systemPrompt'])
 })
 
-test('registers common and role sections after the stock persona', () => {
+test('registers five layers after the stock persona', () => {
   const fake = applyWith({ role: 'MAIN' })
-  assert.equal(fake.sections.length, 2)
-  assert.deepEqual(fake.sections.map(entry => entry.name).sort(),
-    ['moss:session-common', 'moss:session-role'])
+  assert.deepEqual(fake.sections.map(entry => entry.name).sort(), [
+    'moss:session-common',
+    'moss:session-facts',
+    'moss:session-personal',
+    'moss:session-project',
+    'moss:session-role',
+  ])
   for (const entry of fake.sections) {
     assert.equal(entry.interpolate, false)
   }
   assert.equal(section(fake, 'moss:session-common').order, 10300)
   assert.equal(section(fake, 'moss:session-role').order, 10400)
+  assert.equal(section(fake, 'moss:session-facts').order, 10410)
+  assert.equal(section(fake, 'moss:session-project').order, 10420)
+  assert.equal(section(fake, 'moss:session-personal').order, 10430)
 })
 
 test('falls back to the default persona order when placement is unavailable', () => {
   const fake = applyWith({ role: 'MAIN', orderThrows: true })
   assert.equal(section(fake, 'moss:session-common').order, 10300)
   assert.equal(section(fake, 'moss:session-role').order, 10400)
+  assert.equal(section(fake, 'moss:session-facts').order, 10410)
+  assert.equal(section(fake, 'moss:session-project').order, 10420)
+  assert.equal(section(fake, 'moss:session-personal').order, 10430)
 })
 
 test('common layer carries language, answer contract, exceptions, and delivery rules', () => {
   const fake = applyWith({ role: 'MAIN' })
-  const text = section(fake, 'moss:session-common').text
+  const text = render(fake, 'moss:session-common')
   assert.match(text, /跟随用户最新一条消息的语言/)
   assert.match(text, /第一句就是结论/)
   assert.match(text, /简单问题 1–3 句/)
@@ -97,7 +140,7 @@ test('common layer carries language, answer contract, exceptions, and delivery r
 
 test('MAIN layer covers projects, delegation, and self-containment', () => {
   const fake = applyWith({ role: 'MAIN' })
-  const text = section(fake, 'moss:session-role').text({ session: {} })
+  const text = render(fake, 'moss:session-role')
   assert.match(text, /你的角色：主会话（MAIN）/)
   assert.match(text, /task_get/)
   assert.match(text, /task_spawn/)
@@ -114,7 +157,7 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
 
 test('WORKER layer requires the result pack and hides project management', () => {
   const fake = applyWith({ role: 'WORKER' })
-  const text = section(fake, 'moss:session-role').text({ session: {} })
+  const text = render(fake, 'moss:session-role')
   assert.match(text, /你的角色：项目会话（WORKER）/)
   assert.match(text, /调用 result_submit/)
   assert.match(text, /不超过 100 字/)
@@ -132,31 +175,574 @@ test('WORKER layer requires the result pack and hides project management', () =>
 
 test('SUBAGENT layer has an output contract and no Moss management tools', () => {
   const fake = applyWith({ role: 'SUBAGENT' })
-  const text = section(fake, 'moss:session-role').text({ session: {} })
+  const text = render(fake, 'moss:session-role')
   assert.match(text, /你的角色：子代理（SUBAGENT）/)
   assert.match(text, /做了什么 \/ 关键证据 \/ 未决问题/)
   assert.match(text, /不要向用户提问/)
   assert.doesNotMatch(text, /agent_spawn|task_spawn|result_submit/)
 })
 
-test('an unknown role leaves only the common layer', () => {
+test('fixed facts name the role and the Moss tool surface', () => {
+  const main = applyWith({ role: 'MAIN' })
+  assert.match(render(main, 'moss:session-facts'), /当前角色：MAIN/)
+  assert.match(render(main, 'moss:session-facts'), /task_create/)
+  assert.doesNotMatch(render(main, 'moss:session-facts'), /result_submit/)
+
+  const worker = applyWith({ role: 'WORKER' })
+  assert.match(render(worker, 'moss:session-facts'), /当前角色：WORKER/)
+  assert.match(render(worker, 'moss:session-facts'), /result_submit/)
+  assert.match(render(worker, 'moss:session-facts'),
+    /平台固定事实 > 角色职责与工具面 > 项目提示词 > 个人偏好 > 公共层（覆盖或默认）/)
+  assert.doesNotMatch(render(worker, 'moss:session-facts'), /task_create/)
+
+  const subagent = applyWith({ role: 'SUBAGENT' })
+  assert.match(render(subagent, 'moss:session-facts'), /当前角色：SUBAGENT/)
+  assert.match(render(subagent, 'moss:session-facts'), /Moss 工具面：无/)
+})
+
+test('unknown role leaves role, facts, project, and personal layers empty', () => {
   const fake = applyWith({ role: undefined })
-  assert.equal(section(fake, 'moss:session-role').text({ session: {} }), '')
-  assert.ok(section(fake, 'moss:session-common').text.length > 0)
+  for (const layer of [
+    'moss:session-role', 'moss:session-facts',
+    'moss:session-project', 'moss:session-personal',
+  ]) {
+    assert.equal(render(fake, layer), '')
+  }
+  assert.ok(render(fake, 'moss:session-common').length > 0)
 })
 
 test('a missing role service degrades to the common layer and warns once', () => {
-  const fake = applyWith({ role: 'MAIN' })
-  fake.ctx.get = () => undefined
-  assert.equal(section(fake, 'moss:session-role').text({ session: {} }), '')
+  const fake = applyWith({ role: 'MAIN', getRole: false })
+  assert.equal(render(fake, 'moss:session-role'), '')
   assert.match(fake.logs.join('\n'), /mossRole 不可用/)
-  section(fake, 'moss:session-role').text({ session: {} })
+  render(fake, 'moss:session-role')
   assert.equal(fake.logs.filter(line => /mossRole 不可用/.test(line)).length, 1)
 })
 
 test('prototype keys are not treated as roles', () => {
   const fake = applyWith({ role: 'constructor' })
-  assert.equal(section(fake, 'moss:session-role').text({ session: {} }), '')
+  assert.equal(render(fake, 'moss:session-role'), '')
+  assert.equal(render(fake, 'moss:session-facts'), '')
+})
+
+test('default preferences add no personal layer', () => {
+  const fake = applyWith({ role: 'MAIN' })
+  assert.equal(render(fake, 'moss:session-personal'), '')
+})
+
+test('personal layer is injected for MAIN and WORKER but not SUBAGENT', () => {
+  const fake = applyWith({ role: 'MAIN' })
+  fake.data.setPreferences(preferences({
+    responseStyle: 'STANDARD',
+    language: 'ZH',
+    formatting: 'STANDARD',
+    instructions: '结尾给出来源。',
+  }))
+  const main = render(fake, 'moss:session-personal')
+  assert.match(main, /回答风格：标准/)
+  assert.match(main, /复杂任务不超过 15 行/)
+  assert.match(main, /语言：正文、进度、结论、结果摘要固定用中文/)
+  assert.match(main, /格式：标准/)
+  assert.match(main, /用户补充：结尾给出来源。/)
+  assert.match(main, /不能改变平台固定事实/)
+
+  const concise = applyWith({ role: 'MAIN' })
+  // CONCISE 是默认档；借 language 触发个人层，断言风格文本本身。
+  concise.data.setPreferences(preferences({ responseStyle: 'CONCISE', language: 'ZH' }))
+  assert.match(render(concise, 'moss:session-personal'), /简单问题 1–3 句/)
+  assert.match(render(concise, 'moss:session-personal'), /结论 → 依据 → 下一步/)
+
+  const worker = applyWith({ role: 'WORKER' })
+  worker.data.setPreferences(preferences({ responseStyle: 'DETAILED' }))
+  assert.match(render(worker, 'moss:session-personal'), /回答风格：详细/)
+  assert.match(render(worker, 'moss:session-personal'), /按需展开/)
+
+  const subagent = applyWith({ role: 'SUBAGENT' })
+  subagent.data.setPreferences(preferences({ responseStyle: 'DETAILED' }))
+  assert.equal(render(subagent, 'moss:session-personal'), '')
+})
+
+test('common and role overrides replace only their own layer', () => {
+  const fake = applyWith({ role: 'MAIN' })
+  fake.data.setPreferences(preferences({
+    commonPrompt: '只用一句话回答。',
+    mainPrompt: '你是测试角色。',
+  }))
+  assert.equal(render(fake, 'moss:session-common'), '只用一句话回答。')
+  assert.equal(render(fake, 'moss:session-role'), '你是测试角色。')
+  assert.match(render(fake, 'moss:session-facts'), /当前角色：MAIN/)
+  assert.match(render(fake, 'moss:session-facts'), /task_spawn/)
+  assert.equal(render(fake, 'moss:session-personal'), '')
+
+  fake.data.setPreferences(preferences())
+  assert.match(render(fake, 'moss:session-common'), /Moss 会话通用规则/)
+  assert.match(render(fake, 'moss:session-role'), /你的角色：主会话（MAIN）/)
+})
+
+test('project layer is WORKER-only and always carries title, goal, acceptance', () => {
+  const previous = process.env.MOSS_WORKSPACE_PATH
+  process.env.MOSS_WORKSPACE_PATH = '/workspace'
+  try {
+    const fake = applyWith({ role: 'WORKER' })
+    fake.data.setTask({
+      taskId: 't_1',
+      title: '官网改版',
+      goal: '提升转化',
+      acceptance: '上线并回滚预案',
+      instructions: '先列来源，再给结论。',
+    })
+    const session = { id: 's_1', header: { cwd: '/workspace/tasks/t_1' } }
+    const text = render(fake, 'moss:session-project', session)
+    assert.match(text, /项目：官网改版/)
+    assert.match(text, /目标：提升转化/)
+    assert.match(text, /验收：上线并回滚预案/)
+    assert.match(text, /项目提示词：先列来源，再给结论。/)
+    assert.equal(render(fake, 'moss:session-project', {}), '')
+  } finally {
+    if (previous === undefined) delete process.env.MOSS_WORKSPACE_PATH
+    else process.env.MOSS_WORKSPACE_PATH = previous
+  }
+})
+
+test('project layer is empty for MAIN/SUBAGENT and for unknown tasks', () => {
+  const previous = process.env.MOSS_WORKSPACE_PATH
+  process.env.MOSS_WORKSPACE_PATH = '/workspace'
+  try {
+    const session = { id: 's_1', header: { cwd: '/workspace/tasks/t_1' } }
+    const main = applyWith({ role: 'MAIN' })
+    main.data.setTask({ taskId: 't_1', title: 'x', goal: null, acceptance: null, instructions: 'y' })
+    assert.equal(render(main, 'moss:session-project', session), '')
+
+    const subagent = applyWith({ role: 'SUBAGENT' })
+    subagent.data.setTask({ taskId: 't_1', title: 'x', goal: null, acceptance: null, instructions: 'y' })
+    assert.equal(render(subagent, 'moss:session-project', session), '')
+
+    const worker = applyWith({ role: 'WORKER' })
+    assert.equal(render(worker, 'moss:session-project', session), '')
+  } finally {
+    if (previous === undefined) delete process.env.MOSS_WORKSPACE_PATH
+    else process.env.MOSS_WORKSPACE_PATH = previous
+  }
+})
+
+test('taskIdFromSession accepts tasks paths and rejects escapes', () => {
+  const previous = process.env.MOSS_WORKSPACE_PATH
+  process.env.MOSS_WORKSPACE_PATH = '/workspace'
+  try {
+    assert.equal(taskIdFromSession({ header: { cwd: '/workspace/tasks/t_1' } }), 't_1')
+    assert.equal(taskIdFromSession({ header: { cwd: '/workspace/tasks/t_1/files' } }), 't_1')
+    assert.equal(taskIdFromSession({ header: { cwd: '/workspace/other' } }), undefined)
+    assert.equal(taskIdFromSession({ header: { cwd: '/elsewhere/tasks/t_1' } }), undefined)
+    assert.equal(taskIdFromSession({ header: {} }), undefined)
+  } finally {
+    if (previous === undefined) delete process.env.MOSS_WORKSPACE_PATH
+    else process.env.MOSS_WORKSPACE_PATH = previous
+  }
+})
+
+test('refresh loads preferences and tasks from prompt-context', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousFetch = globalThis.fetch
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  globalThis.fetch = async (url, options) => {
+    assert.match(String(url), /\/moss\/web\/prompt-context$/)
+    assert.equal(options.headers.Authorization, 'Bearer token')
+    return {
+      ok: true,
+      json: async () => ({
+        preferences: { responseStyle: 'DETAILED', instructions: '先给结论' },
+        tasks: [{
+          taskId: 't_1', title: '项目', goal: '目标',
+          acceptance: '验收', instructions: '先列来源',
+        }],
+      }),
+    }
+  }
+  try {
+    const fake = applyWith({ role: 'MAIN' })
+    await fake.data.whenLoaded()
+    assert.equal(fake.data.preferences().responseStyle, 'DETAILED')
+    assert.equal(fake.data.preferences().instructions, '先给结论')
+    assert.equal(fake.data.task('t_1').instructions, '先列来源')
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})
+
+test('refresh failure keeps defaults and warns once', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousFetch = globalThis.fetch
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    return { ok: false, status: 503, json: async () => ({}) }
+  }
+  try {
+    const fake = applyWith({ role: 'MAIN' })
+    await fake.data.whenLoaded()
+    assert.equal(fake.data.preferences().responseStyle, 'CONCISE')
+    assert.equal(fake.data.task('t_1'), undefined)
+    assert.match(fake.logs.join('\n'), /prompt-context failed/)
+    assert.equal(fake.logs.filter(line => /prompt-context failed/.test(line)).length, 1)
+    const preStep = fake.listeners.find(entry => entry.event === 'agent/pre-step')
+    preStep.handler({ agent: { session: { id: 's_1', header: {} } } }, () => undefined)
+    assert.equal(calls, 1, 'a failed refresh is not retried on the very next step')
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})
+
+test('agent/created fills a missing worker task before the first step', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousWorkspace = process.env.MOSS_WORKSPACE_PATH
+  const previousFetch = globalThis.fetch
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  process.env.MOSS_WORKSPACE_PATH = '/workspace'
+  globalThis.fetch = async url => {
+    const target = String(url)
+    if (target.endsWith('/prompt-context')) {
+      return {
+        ok: true,
+        json: async () => ({ preferences: {}, tasks: [] }),
+      }
+    }
+    assert.match(target, /\/moss\/web\/tasks\/t_missing$/)
+    return {
+      ok: true,
+      json: async () => ({
+        taskId: 't_missing', title: '项目', goal: null,
+        acceptance: null, instructions: '先列来源',
+      }),
+    }
+  }
+  try {
+    const fake = applyWith({ role: 'WORKER' })
+    await fake.data.whenLoaded()
+    assert.equal(fake.data.task('t_missing'), undefined)
+
+    const created = fake.listeners.find(entry => entry.event === 'agent/created')
+    assert.ok(created, 'agent/created listener registered')
+    await created.handler({
+      agent: { session: { id: 's_1', header: { cwd: '/workspace/tasks/t_missing' } } },
+    })
+
+    assert.equal(fake.data.task('t_missing').instructions, '先列来源')
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+    if (previousWorkspace === undefined) delete process.env.MOSS_WORKSPACE_PATH
+    else process.env.MOSS_WORKSPACE_PATH = previousWorkspace
+  }
+})
+
+test('agent/created resolves a seeded worker task from the session ledger', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousWorkspace = process.env.MOSS_WORKSPACE_PATH
+  const previousFetch = globalThis.fetch
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  process.env.MOSS_WORKSPACE_PATH = '/workspace'
+  globalThis.fetch = async url => {
+    const target = String(url)
+    if (target.endsWith('/prompt-context')) {
+      return { ok: true, json: async () => ({ preferences: {}, tasks: [] }) }
+    }
+    if (target.endsWith('/moss/web/session/s_seed/project')) {
+      return { ok: true, json: async () => ({ sessionId: 's_seed', taskId: 't_seed' }) }
+    }
+    assert.match(target, /\/moss\/web\/tasks\/t_seed$/)
+    return {
+      ok: true,
+      json: async () => ({
+        taskId: 't_seed', title: '种子项目', goal: '目标',
+        acceptance: '验收', instructions: '先列来源',
+      }),
+    }
+  }
+  try {
+    const fake = applyWith({ role: 'WORKER' })
+    await fake.data.whenLoaded()
+    const session = { id: 's_seed', header: { cwd: '/workspace/seeded-branch' } }
+    const created = fake.listeners.find(entry => entry.event === 'agent/created')
+    await created.handler({ agent: { session } })
+
+    assert.equal(fake.data.task('t_seed').instructions, '先列来源')
+    assert.match(render(fake, 'moss:session-project', session), /项目提示词：先列来源/)
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+    if (previousWorkspace === undefined) delete process.env.MOSS_WORKSPACE_PATH
+    else process.env.MOSS_WORKSPACE_PATH = previousWorkspace
+  }
+})
+
+test('an in-flight refresh cannot overwrite a newer local save', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousFetch = globalThis.fetch
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  globalThis.fetch = () => pending
+  try {
+    const fake = applyWith({ role: 'MAIN' })
+    fake.data.setPreferences(preferences({ responseStyle: 'DETAILED' }))
+    release({
+      ok: true,
+      json: async () => ({ preferences: { responseStyle: 'CONCISE' }, tasks: [] }),
+    })
+    await fake.data.whenLoaded()
+    assert.equal(fake.data.preferences().responseStyle, 'DETAILED')
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})
+
+test('keeps an 8000-character override with newlines intact', () => {
+  const fake = applyWith({ role: 'MAIN' })
+  const text = `${'x'.repeat(7998)}\n\n`
+  fake.data.setPreferences(preferences({ commonPrompt: text }))
+  const rendered = render(fake, 'moss:session-common')
+  assert.equal(rendered.length, 8000)
+  assert.ok(rendered.endsWith('\n\n'))
+})
+
+test('invalid JSON keeps the cache and retries after the failure backoff', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousFetch = globalThis.fetch
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    return {
+      ok: true,
+      json: async () => { throw new SyntaxError('not json') },
+    }
+  }
+  try {
+    const fake = applyWith({ role: 'MAIN' })
+    await fake.data.whenLoaded()
+    assert.equal(fake.data.preferences().responseStyle, 'CONCISE')
+    assert.match(fake.logs.join('\n'), /prompt-context failed/)
+    const preStep = fake.listeners.find(entry => entry.event === 'agent/pre-step')
+    preStep.handler({ agent: { session: { id: 's_1', header: {} } } }, () => undefined)
+    assert.equal(calls, 1, 'a parse failure must not count as a successful refresh')
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})
+
+test('a non-object prompt-context payload is treated as a failed refresh', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousFetch = globalThis.fetch
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  globalThis.fetch = async () => ({ ok: true, json: async () => null })
+  try {
+    const fake = applyWith({ role: 'MAIN' })
+    await fake.data.whenLoaded()
+    assert.match(fake.logs.join('\n'), /payload must be an object/)
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})
+
+test('partial prompt-context responses do not clear the other half of the cache', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousFetch = globalThis.fetch
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  let response = { preferences: { responseStyle: 'DETAILED' } }
+  globalThis.fetch = async () => ({ ok: true, json: async () => response })
+  try {
+    const fake = applyWith({ role: 'MAIN' })
+    await fake.data.whenLoaded()
+    fake.data.setTask({
+      taskId: 't_1', title: '项目', goal: null, acceptance: null, instructions: '先列来源',
+    })
+
+    await fake.data.refresh()
+    assert.equal(fake.data.preferences().responseStyle, 'DETAILED')
+    assert.equal(fake.data.task('t_1').instructions, '先列来源')
+
+    response = { tasks: [] }
+    await fake.data.refresh()
+    assert.equal(fake.data.preferences().responseStyle, 'DETAILED')
+    assert.equal(fake.data.task('t_1'), undefined)
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})
+
+test('an invalid configured endpoint warns instead of silently using defaults', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousFetch = globalThis.fetch
+  process.env.MOSS_WEB_CONTROL_URL = 'http://localhost:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  let calls = 0
+  globalThis.fetch = async () => { calls += 1 }
+  try {
+    const fake = applyWith({ role: 'MAIN' })
+    await fake.data.whenLoaded()
+    assert.equal(calls, 0)
+    assert.match(fake.logs.join('\n'), /control endpoint is invalid/)
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})
+
+test('an in-flight refresh cannot overwrite a newer local task', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousFetch = globalThis.fetch
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  globalThis.fetch = () => pending
+  try {
+    const fake = applyWith({ role: 'MAIN' })
+    fake.data.setTask({
+      taskId: 't_new', title: '新项目', goal: null, acceptance: null, instructions: '新说明',
+    })
+    release({
+      ok: true,
+      json: async () => ({ preferences: {}, tasks: [] }),
+    })
+    await fake.data.whenLoaded()
+    assert.equal(fake.data.task('t_new').instructions, '新说明')
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})
+
+test('a failed refresh retries after the 15-second backoff', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousFetch = globalThis.fetch
+  const previousNow = Date.now
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  let now = 1_000_000
+  Date.now = () => now
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    return { ok: false, status: 503, json: async () => ({}) }
+  }
+  try {
+    const fake = applyWith({ role: 'MAIN' })
+    await fake.data.whenLoaded()
+    const preStep = fake.listeners.find(entry => entry.event === 'agent/pre-step')
+    preStep.handler({ agent: { session: { id: 's_1', header: {} } } }, () => undefined)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls, 1)
+
+    now += 15_001
+    preStep.handler({ agent: { session: { id: 's_1', header: {} } } }, () => undefined)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls, 2)
+  } finally {
+    Date.now = previousNow
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})
+
+test('successful refresh waits for the 60-second window before the next one', async () => {
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const previousFetch = globalThis.fetch
+  const previousNow = Date.now
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:1234'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'token'
+  let now = 1_000_000
+  Date.now = () => now
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    return { ok: true, json: async () => ({ preferences: {}, tasks: [] }) }
+  }
+  try {
+    const fake = applyWith({ role: 'MAIN' })
+    await fake.data.whenLoaded()
+    const preStep = fake.listeners.find(entry => entry.event === 'agent/pre-step')
+    preStep.handler({ agent: { session: { id: 's_1', header: {} } } }, () => undefined)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls, 1)
+
+    now += 60_001
+    preStep.handler({ agent: { session: { id: 's_1', header: {} } } }, () => undefined)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(calls, 2)
+  } finally {
+    Date.now = previousNow
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})
+
+test('exposes built-in layer texts for the advanced editor', () => {
+  const fake = applyWith({ role: 'MAIN' })
+  assert.deepEqual(fake.data.defaults(), PROMPT_TEXTS)
 })
 
 test('prompt texts stay byte-for-byte in sync with prompts.md', () => {
@@ -175,7 +761,7 @@ test('prompt texts stay byte-for-byte in sync with prompts.md', () => {
 
 test('a failing role lookup does not escape the assembly', () => {
   const fake = applyWith({ role: 'MAIN', roleThrows: true })
-  assert.equal(section(fake, 'moss:session-role').text({ session: {} }), '')
+  assert.equal(render(fake, 'moss:session-role'), '')
   assert.match(fake.logs.join('\n'), /role lookup failed/)
 })
 

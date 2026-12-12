@@ -366,9 +366,9 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
   assert.equal(fake.mounted[0].package, '@moss/workbench-client')
   assert.deepEqual(
     fake.mounted[0].descriptors.map(descriptor => descriptor.method).sort(),
-    ['createTask', 'discardTaskSession', 'getResultPack', 'getSessionProject', 'getTask',
-      'getWorkbench', 'linkSessionBranch', 'linkTaskSession', 'resolveAttention',
-      'updateTask'])
+    ['createTask', 'discardTaskSession', 'getPreferences', 'getPromptDefaults',
+      'getResultPack', 'getSessionProject', 'getTask', 'getWorkbench', 'linkSessionBranch',
+      'linkTaskSession', 'resolveAttention', 'savePreferences', 'updateTask'])
 
   const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
   assert.ok(workspace)
@@ -379,6 +379,12 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
     assert.equal(brand.options.priority, -1)
   }
   assert.ok(fake.registrations.some(entry => entry.options.name === 'sidebar.session.action'))
+  const preferences = fake.registrations.find(entry =>
+    entry.options.name === 'settings.section' && entry.options.id === 'moss-preferences')
+  assert.ok(preferences, 'preferences settings section was not registered')
+  assert.equal(preferences.options.order, 20)
+  assert.equal(preferences.options.label(), '偏好')
+  assert.equal(typeof preferences.options.inject().defaults, 'function')
   const mainKeys = fake.registrations
     .filter(entry => entry.options.name === 'main')
     .map(entry => entry.options.key)

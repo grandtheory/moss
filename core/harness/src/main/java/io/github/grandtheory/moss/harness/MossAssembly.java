@@ -26,6 +26,7 @@ import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionEventStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionModelSelectionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcPromptPreferencesStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcTaskStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcToolGuardStore;
@@ -46,6 +47,7 @@ import io.github.grandtheory.moss.application.SessionAgentRuntimeLookup;
 import io.github.grandtheory.moss.application.SessionKernelRegistry;
 import io.github.grandtheory.moss.application.SessionRuntimeLocator;
 import io.github.grandtheory.moss.application.SessionService;
+import io.github.grandtheory.moss.application.PromptPreferencesService;
 import io.github.grandtheory.moss.application.TaskService;
 import io.github.grandtheory.moss.application.WorkbenchEventService;
 import io.github.grandtheory.moss.application.PrincipalContext;
@@ -67,6 +69,7 @@ import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
 import io.github.grandtheory.moss.application.port.SessionEventStore;
 import io.github.grandtheory.moss.application.port.SessionStore;
 import io.github.grandtheory.moss.application.port.TaskFiles;
+import io.github.grandtheory.moss.application.port.PromptPreferencesStore;
 import io.github.grandtheory.moss.application.port.TaskStore;
 import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.TransactionRunner;
@@ -96,6 +99,7 @@ import io.github.grandtheory.moss.harness.memory.InMemorySessionEventStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionModelSelectionStore;
 import io.github.grandtheory.moss.harness.memory.InMemorySessionStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryTaskFiles;
+import io.github.grandtheory.moss.harness.memory.InMemoryPromptPreferencesStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryTaskStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryTenantStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryToolGuardStore;
@@ -122,6 +126,7 @@ public final class MossAssembly implements AutoCloseable {
     private final AgentDefinitionCatalog definitions;
     private final SessionService sessionService;
     private final TaskService taskService;
+    private final PromptPreferencesService promptPreferencesService;
     private final AttentionService attentionService;
     private final AttentionPolicyService attentionPolicyService;
     private final ResultPackService resultPackService;
@@ -141,7 +146,9 @@ public final class MossAssembly implements AutoCloseable {
     private MossAssembly(MossConfig config, MossServer server,
                          SessionKernelRegistry registry, IdleRuntimeReaper reaper,
                          AgentDefinitionCatalog definitions, SessionService sessionService,
-                         TaskService taskService, AttentionService attentionService,
+                         TaskService taskService,
+                         PromptPreferencesService promptPreferencesService,
+                         AttentionService attentionService,
                          AttentionPolicyService attentionPolicyService,
                          ResultPackService resultPackService,
                          WorkbenchEventService workbenchEventService,
@@ -157,6 +164,7 @@ public final class MossAssembly implements AutoCloseable {
         this.definitions = definitions;
         this.sessionService = sessionService;
         this.taskService = taskService;
+        this.promptPreferencesService = promptPreferencesService;
         this.attentionService = attentionService;
         this.attentionPolicyService = attentionPolicyService;
         this.resultPackService = resultPackService;
@@ -182,6 +190,7 @@ public final class MossAssembly implements AutoCloseable {
             SessionStore sessionStore;
             SessionModelSelectionStore modelSelectionStore;
             TaskStore taskStore;
+            PromptPreferencesStore promptPreferencesStore;
             AttentionStore attentionStore;
             AttentionPolicyStore attentionPolicyStore;
             ResultPackStore resultPackStore;
@@ -201,6 +210,7 @@ public final class MossAssembly implements AutoCloseable {
                 sessionStore = new JdbcSessionStore(connections);
                 modelSelectionStore = new JdbcSessionModelSelectionStore(connections);
                 taskStore = new JdbcTaskStore(connections);
+                promptPreferencesStore = new JdbcPromptPreferencesStore(connections);
                 attentionStore = new JdbcAttentionStore(connections);
                 attentionPolicyStore = new JdbcAttentionPolicyStore(connections);
                 resultPackStore = new JdbcResultPackStore(connections);
@@ -218,6 +228,7 @@ public final class MossAssembly implements AutoCloseable {
                 sessionStore = new InMemorySessionStore();
                 modelSelectionStore = new InMemorySessionModelSelectionStore(sessionStore);
                 taskStore = new InMemoryTaskStore();
+                promptPreferencesStore = new InMemoryPromptPreferencesStore();
                 attentionStore = new InMemoryAttentionStore();
                 attentionPolicyStore = new InMemoryAttentionPolicyStore();
                 resultPackStore = new InMemoryResultPackStore();
@@ -245,6 +256,8 @@ public final class MossAssembly implements AutoCloseable {
                     ? new InMemoryTaskFiles()
                     : new PosixTaskFiles(config.storageRoot(), config.enforceIsolation());
             TaskService taskService = new TaskService(taskStore, taskFiles, ids, Clock.system());
+            PromptPreferencesService promptPreferencesService =
+                    new PromptPreferencesService(promptPreferencesStore, Clock.system());
             AttentionPolicyService attentionPolicyService = new AttentionPolicyService(
                     attentionPolicyStore, sessionEventStore, ids, Clock.system());
             AttentionService attentionService = new AttentionService(
@@ -310,7 +323,8 @@ public final class MossAssembly implements AutoCloseable {
                     guardServer);
             return new MossAssembly(
                     config, server, registry, reaper, definitionStore, sessionService,
-                    taskService, attentionService, attentionPolicyService,
+                    taskService, promptPreferencesService,
+                    attentionService, attentionPolicyService,
                     resultPackService, workbenchEventService,
                     openedDatabase, toolGuardService, turnLedger, toolPermissions, webTurns,
                     portalAudit, workspaceFiles, launcher);
@@ -431,6 +445,10 @@ public final class MossAssembly implements AutoCloseable {
 
     public TaskService taskService() {
         return taskService;
+    }
+
+    public PromptPreferencesService promptPreferencesService() {
+        return promptPreferencesService;
     }
 
     public AttentionPolicyService attentionPolicyService() {

@@ -50,7 +50,22 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "tool_authorizations", "tool_approvals", "tool_dispatches",
                     "web_turns", "portal_events", "flyway_schema_history",
                     "tasks", "attention_items", "attention_policies",
-                    "result_packs", "session_events");
+                    "principal_prompt_preferences", "result_packs", "session_events");
+
+            List<String> taskColumns = database.connections().with(connection -> {
+                try (var statement = connection.prepareStatement("""
+                        SELECT column_name FROM information_schema.columns
+                        WHERE table_schema = 'public' AND table_name = 'tasks'
+                        """)) {
+                    var rows = statement.executeQuery();
+                    List<String> names = new ArrayList<>();
+                    while (rows.next()) {
+                        names.add(rows.getString(1));
+                    }
+                    return names;
+                }
+            });
+            assertThat(taskColumns).contains("instructions");
 
             List<String> indexes = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""

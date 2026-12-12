@@ -1074,6 +1074,115 @@ class MossWebControlTest {
         assertThat(untouched.status()).isEqualTo(SessionStatus.ACTIVE);
     }
 
+    @Test
+    void preferencesAndProjectInstructionsRoundTrip() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_prefs_main\"}").statusCode()).isEqualTo(200);
+
+        HttpResponse<String> defaults = get("/moss/web/preferences");
+        assertThat(defaults.statusCode()).isEqualTo(200);
+        assertThat(defaults.body())
+                .contains("\"responseStyle\":\"CONCISE\"")
+                .contains("\"language\":\"FOLLOW\"")
+                .contains("\"formatting\":\"MINIMAL\"")
+                .contains("\"instructions\":null");
+
+        HttpResponse<String> saved = put("/moss/web/preferences", """
+                {"responseStyle":"STANDARD","language":"ZH","formatting":"STANDARD",
+                 "instructions":"先给结论","commonPrompt":"公共覆盖",
+                 "mainPrompt":"主会话覆盖","workerPrompt":null,"subagentPrompt":null}
+                """);
+        assertThat(saved.statusCode()).isEqualTo(200);
+        assertThat(saved.body())
+                .contains("\"responseStyle\":\"STANDARD\"")
+                .contains("\"language\":\"ZH\"")
+                .contains("\"instructions\":\"先给结论\"")
+                .contains("\"commonPrompt\":\"公共覆盖\"")
+                .contains("\"mainPrompt\":\"主会话覆盖\"")
+                .contains("\"updatedAt\":\"");
+        assertThat(get("/moss/web/preferences").body()).contains("\"responseStyle\":\"STANDARD\"");
+
+        HttpResponse<String> created = post("/moss/web/tasks", """
+                {"title":"带提示词的项目","goal":"目标","acceptance":"验收",
+                 "instructions":"先列来源，再给结论。"}
+                """);
+        assertThat(created.statusCode()).isEqualTo(201);
+        String taskId = field(created.body(), "taskId");
+        assertThat(created.body()).contains("\"instructions\":\"先列来源，再给结论。\"");
+
+        HttpResponse<String> detail = get("/moss/web/tasks/" + taskId);
+        assertThat(detail.statusCode()).isEqualTo(200);
+        assertThat(detail.body()).contains("\"instructions\":\"先列来源，再给结论。\"");
+
+        HttpResponse<String> list = get("/moss/web/tasks?archived=all");
+        assertThat(list.body())
+                .contains("\"taskId\":\"" + taskId + "\"")
+                .doesNotContain("\"instructions\"");
+
+        HttpResponse<String> context = get("/moss/web/prompt-context");
+        assertThat(context.statusCode()).isEqualTo(200);
+        assertThat(context.body())
+                .contains("\"preferences\":{")
+                .contains("\"responseStyle\":\"STANDARD\"")
+                .contains("\"taskId\":\"" + taskId + "\"")
+                .contains("\"instructions\":\"先列来源，再给结论。\"");
+
+        HttpResponse<String> cleared = patch("/moss/web/tasks/" + taskId,
+                "{\"instructions\":\"\"}");
+        assertThat(cleared.statusCode()).isEqualTo(200);
+        assertThat(cleared.body()).contains("\"instructions\":null");
+
+        assertThat(post("/moss/web/prompt-context", null).statusCode()).isEqualTo(405);
+
+        assertThat(put("/moss/web/preferences",
+                "{\"responseStyle\":\"NOPE\"}").body())
+                .contains("E_PREFERENCE_FIELD");
+        assertThat(put("/moss/web/preferences",
+                "{\"instructions\":\"" + "x".repeat(8001) + "\"}").body())
+                .contains("E_PREFERENCE_TOO_LONG");
+        assertThat(post("/moss/web/tasks",
+                "{\"title\":\"too long\",\"instructions\":\"" + "x".repeat(8001) + "\"}").body())
+                .contains("E_TASK_INSTRUCTIONS");
+
+        // PUT 是完整替换：省略文本字段表示回到内置默认。
+        assertThat(put("/moss/web/preferences",
+                "{\"responseStyle\":\"CONCISE\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/preferences").body())
+                .contains("\"instructions\":null")
+                .contains("\"commonPrompt\":null");
+
+        // 跨 Principal：另一个身份看不到前一个的偏好与项目。
+        PrincipalContext other = assembly.server().resolve(
+                "t_default", "cli", "other", "Other");
+        assembly.provisionWorkspace(other);
+        control.bind(other);
+        assertThat(get("/moss/web/preferences").body())
+                .contains("\"responseStyle\":\"CONCISE\"")
+                .contains("\"instructions\":null");
+        assertThat(get("/moss/web/prompt-context").body())
+                .contains("\"tasks\":[]");
+    }
+
+    @Test
+    void preferencesReportUnavailableWithoutService() throws Exception {
+        assembly = assembly("record");
+        assembly.server().start();
+        control = new MossWebControl(assembly.server(), "t_default", "cli", "owner", "Owner",
+                TOKEN, null, null, assembly.webTurns(), assembly.taskService(),
+                assembly.attentionService(), assembly.resultPackService(),
+                assembly.workbenchEventService(), assembly.sessionService(),
+                assembly.attentionPolicyService(), null);
+        PrincipalContext identity = assembly.server().resolve(
+                "t_default", "cli", "owner", "Owner");
+        assembly.provisionWorkspace(identity);
+        control.bind(identity);
+        control.start();
+
+        assertThat(get("/moss/web/preferences").statusCode()).isEqualTo(503);
+        assertThat(get("/moss/web/prompt-context").statusCode()).isEqualTo(503);
+    }
+
     private void startWorkbench() throws IOException {
         assembly = assembly("record");
         assembly.server().start();
@@ -1081,7 +1190,7 @@ class MossWebControlTest {
                 TOKEN, null, null, assembly.webTurns(), assembly.taskService(),
                 assembly.attentionService(), assembly.resultPackService(),
                 assembly.workbenchEventService(), assembly.sessionService(),
-                assembly.attentionPolicyService());
+                assembly.attentionPolicyService(), assembly.promptPreferencesService());
         PrincipalContext identity = assembly.server().resolve(
                 "t_default", "cli", "owner", "Owner");
         workbenchWorkspace = assembly.provisionWorkspace(identity).workspaceRoot();

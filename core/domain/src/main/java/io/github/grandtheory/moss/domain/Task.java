@@ -16,6 +16,7 @@ public record Task(
         String title,
         String goal,
         String acceptance,
+        String instructions,
         String relativePath,
         Instant createdAt,
         Instant updatedAt,
@@ -28,6 +29,10 @@ public record Task(
         DomainChecks.requireId(workspaceId, "workspaceId");
         DomainChecks.requireText(title, "title");
         DomainChecks.requireText(relativePath, "relativePath");
+        if (instructions != null && instructions.length() > PromptPreferences.MAX_PROMPT_LENGTH) {
+            throw new IllegalArgumentException(
+                    "instructions 最多 " + PromptPreferences.MAX_PROMPT_LENGTH + " 字符");
+        }
         DomainChecks.requirePresent(createdAt, "createdAt");
         DomainChecks.requirePresent(updatedAt, "updatedAt");
     }

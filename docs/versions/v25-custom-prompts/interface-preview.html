@@ -1,0 +1,388 @@
+<title>v25 提示词自定义 · 界面预览</title>
+<style>
+  :root {
+    --bg: #f2f4f1;
+    --surface: #ffffff;
+    --surface-2: #f7f8f6;
+    --ink: #1b201c;
+    --muted: #5c665e;
+    --faint: #8a938b;
+    --line: #dce1da;
+    --line-strong: #c3cbc2;
+    --accent: #2f6b4f;
+    --accent-ink: #ffffff;
+    --accent-soft: #e4efe8;
+    --danger: #a92d24;
+    --shadow: 0 18px 50px rgba(24, 36, 28, .18);
+    --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #101412; --surface: #191f1b; --surface-2: #202722;
+      --ink: #e7ece8; --muted: #a5afa7; --faint: #7d877f;
+      --line: #2e3731; --line-strong: #3d4841;
+      --accent: #74c196; --accent-ink: #0f1a13; --accent-soft: #22352b;
+      --danger: #ef8b82; --shadow: 0 18px 50px rgba(0, 0, 0, .5);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #101412; --surface: #191f1b; --surface-2: #202722;
+    --ink: #e7ece8; --muted: #a5afa7; --faint: #7d877f;
+    --line: #2e3731; --line-strong: #3d4841;
+    --accent: #74c196; --accent-ink: #0f1a13; --accent-soft: #22352b;
+    --danger: #ef8b82; --shadow: 0 18px 50px rgba(0, 0, 0, .5);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 0 64px;
+    background: var(--bg); color: var(--ink);
+    font-family: var(--font); font-size: 15px; line-height: 1.55;
+  }
+  .wrap {
+    max-width: 1180px; margin: 0 auto;
+    padding-left: max(20px, env(safe-area-inset-left, 0px));
+    padding-right: max(20px, env(safe-area-inset-right, 0px));
+  }
+  header.page { display: flex; flex-direction: column; gap: 8px; margin-bottom: 34px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  h1 { margin: 0; font-size: 30px; line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
+  .lede { margin: 0; max-width: 64ch; color: var(--muted); }
+  .meta { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+  section.mockup { margin: 0 0 44px; }
+  .mockup-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  .num { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+  .mockup h2 { margin: 0; font-size: 18px; letter-spacing: -.01em; }
+  .frame {
+    border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
+    box-shadow: var(--shadow); overflow: hidden;
+  }
+  .workspace { position: relative; display: grid; grid-template-columns: 250px 1fr; min-height: 700px; background: var(--surface); }
+  .sidebar { border-right: 1px solid var(--line); padding: 16px 12px; background: var(--surface-2); display: flex; flex-direction: column; gap: 4px; }
+  .side-head { display: flex; align-items: center; gap: 8px; padding: 0 6px 14px; }
+  .brand { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); }
+  .side-title { font-weight: 600; font-size: 14px; flex: 1; }
+  .side-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: 7px; color: var(--muted); font-size: 14px; }
+  .side-row.main { color: var(--ink); background: var(--surface); border: 1px solid var(--line); }
+  .side-row.active { color: var(--ink); background: var(--accent-soft); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); margin-left: auto; }
+  .side-group { margin: 14px 8px 6px; font-family: var(--mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+  .side-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+  .side-foot .side-row { cursor: pointer; }
+  .avatar { width: 20px; height: 20px; border-radius: 50%; background: var(--line-strong); }
+  .canvas { display: flex; flex-direction: column; background: var(--bg); }
+  .chat-top { height: 54px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 20px; color: var(--muted); font-size: 14px; }
+  .chat-body { flex: 1; padding: 26px 28px; display: flex; flex-direction: column; gap: 14px; }
+  .bubble { max-width: 68%; padding: 10px 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); font-size: 14px; }
+  .bubble.me { align-self: flex-end; background: var(--accent-soft); border-color: transparent; }
+  .overlay { position: absolute; inset: 0; background: rgba(14, 22, 17, .34); }
+  .settings {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: min(824px, calc(100% - 48px)); height: min(800px, calc(100% - 48px));
+    display: grid; grid-template-columns: 212px 1fr; grid-template-rows: auto 1fr;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: var(--shadow); overflow: hidden;
+  }
+  .settings-top { grid-column: 1 / -1; display: flex; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .settings-top h3 { margin: 0; font-size: 16px; flex: 1; }
+  .settings-nav { border-right: 1px solid var(--line); background: var(--surface-2); padding: 12px 10px; display: flex; flex-direction: column; gap: 3px; }
+  .nav-label { margin: 10px 10px 6px; font-family: var(--mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+  .nav-item { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 0 10px; border-radius: 8px; color: var(--muted); font-size: 13px; }
+  .nav-item.active { background: var(--accent-soft); color: var(--ink); font-weight: 500; }
+  .nav-icon { width: 18px; height: 18px; border-radius: 5px; background: var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); }
+  .nav-item.active .nav-icon { background: var(--accent); color: var(--accent-ink); }
+  .settings-main { overflow: auto; padding: 24px 28px 28px; }
+  .settings-main h4 { margin: 0 0 4px; font-size: 18px; letter-spacing: -.01em; }
+  .settings-main .sub { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+  .field { display: flex; flex-direction: column; gap: 7px; margin-bottom: 18px; }
+  .field-label { font-size: 13px; font-weight: 500; color: var(--ink); }
+  .field-hint { font-size: 12px; color: var(--faint); }
+  .segmented { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; width: fit-content; }
+  .segmented button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; cursor: pointer; }
+  .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  textarea, .input { width: 100%; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; padding: 9px 11px; resize: vertical; }
+  textarea { min-height: 96px; line-height: 1.5; }
+  textarea:focus, .input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .textarea-wrap { position: relative; }
+  .counter { position: absolute; right: 10px; bottom: 8px; font-family: var(--mono); font-size: 11px; color: var(--faint); background: var(--surface); padding-left: 6px; }
+  .counter.over { color: var(--danger); }
+  details.advanced { border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); margin-top: 4px; }
+  details.advanced > summary { cursor: pointer; padding: 11px 14px; font-size: 13px; font-weight: 500; list-style: none; display: flex; align-items: center; gap: 8px; }
+  details.advanced > summary::-webkit-details-marker { display: none; }
+  details.advanced > summary::before { content: "›"; font-family: var(--mono); color: var(--faint); transition: transform .15s ease; }
+  details.advanced[open] > summary::before { transform: rotate(90deg); }
+  .advanced-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .layer { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 10px 12px; }
+  .layer-head { display: flex; align-items: center; gap: 10px; }
+  .layer-name { font-size: 13px; font-weight: 500; flex: 1; }
+  .tag { font-family: var(--mono); font-size: 10px; padding: 2px 7px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+  .tag.custom { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+  .link { border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; padding: 2px; }
+  .layer textarea { margin-top: 9px; min-height: 80px; font-size: 12px; }
+  .error-bar { padding: 9px 11px; border: 1px solid var(--danger); border-radius: 8px; color: var(--danger); font-size: 13px; background: var(--surface); }
+  .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .btn { font: inherit; font-size: 13px; padding: 8px 15px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 500; }
+  .project-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - 48px)); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+  .modal-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .modal-head h3 { margin: 0; font-size: 16px; flex: 1; }
+  .close { border: 0; background: transparent; color: var(--faint); font-size: 18px; line-height: 1; padding: 4px; }
+  .modal-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; }
+  .modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--surface-2); }
+  .caption { margin: 12px 2px 0; max-width: 78ch; color: var(--muted); font-size: 13px; }
+  .caption strong { color: var(--ink); font-weight: 600; }
+  .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+  .state-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 16px; display: flex; flex-direction: column; gap: 10px; min-height: 190px; }
+  .state-card h3 { margin: 0; font-size: 13px; font-weight: 600; }
+  .state-card p { margin: 0; color: var(--muted); font-size: 12px; }
+  .ghost-field { height: 34px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line); }
+  .phone { width: min(230px, 100%); margin: 0 auto; border: 7px solid var(--ink); border-radius: 24px; background: var(--surface); overflow: hidden; }
+  .phone-inner { padding: 10px 9px; display: flex; flex-direction: column; gap: 8px; min-height: 190px; }
+  .phone-nav { display: flex; gap: 4px; overflow: hidden; }
+  .phone-nav span { font-size: 9px; padding: 4px 6px; border-radius: 5px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+  .phone-nav span.on { background: var(--accent-soft); color: var(--ink); }
+  .phone-line { height: 7px; border-radius: 4px; background: var(--surface-2); }
+  .phone-line.short { width: 62%; }
+  @media (max-width: 900px) {
+    .workspace { grid-template-columns: 1fr; min-height: 0; }
+    .sidebar { display: none; }
+    .canvas { min-height: 260px; }
+    .settings { position: static; transform: none; width: 100%; height: auto; min-height: 620px; border: 0; border-radius: 0; box-shadow: none; grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; }
+    .settings-nav { border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row; overflow-x: auto; padding: 8px 12px; }
+    .nav-label { display: none; }
+    .nav-item { white-space: nowrap; }
+    .overlay { display: none; }
+    .project-modal { position: static; transform: none; width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  }
+  @media (max-width: 560px) {
+    body { padding-top: 24px; }
+    h1 { font-size: 24px; }
+    .settings-main { padding: 18px 16px 24px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="page">
+    <div class="eyebrow">v25 · interface preview</div>
+    <h1>偏好放在设置里</h1>
+    <p class="lede">左下角“设置”新增“偏好”分区，和宿主的通用设置、模型设置并列；项目提示词在新建项目弹窗和项目详情内联编辑里。这是界面权威的可视化预览，配色与圆角以实际工作台为准。</p>
+    <div class="meta">2026-12-13 · 对应 interface.md</div>
+  </header>
+
+  <section class="mockup">
+    <div class="mockup-head"><span class="num">01</span><h2>设置 → 偏好</h2></div>
+    <div class="frame">
+      <div class="workspace">
+        <aside class="sidebar">
+          <div class="side-head">
+            <div class="brand"></div>
+            <div class="side-title">Moss</div>
+          </div>
+          <div class="side-row main"><span>主会话</span><span class="dot"></span></div>
+          <div class="side-group">项目</div>
+          <div class="side-row active"><span>竞品分析</span><span class="dot"></span></div>
+          <div class="side-row"><span>官网改版</span><span class="dot"></span></div>
+          <div class="side-row"><span>数据周报</span><span class="dot"></span></div>
+          <div class="side-foot">
+            <div class="side-row"><span>⚙</span><span>设置</span></div>
+            <div class="side-row"><span class="avatar"></span><span>lijinzhao</span></div>
+          </div>
+        </aside>
+        <div class="canvas">
+          <div class="chat-top">竞品分析</div>
+          <div class="chat-body">
+            <div class="bubble me">帮我把这周的项目进度汇总一下。</div>
+            <div class="bubble">竞品分析已完成调研，官网改版还在等素材；我先给你结论和需要你决定的事。</div>
+          </div>
+        </div>
+        <div class="overlay"></div>
+        <div class="settings" role="dialog" aria-label="设置">
+          <div class="settings-top"><h3>设置</h3><button class="close" aria-label="关闭">×</button></div>
+          <nav class="settings-nav">
+            <div class="nav-label">设置</div>
+            <div class="nav-item"><span class="nav-icon">◍</span>通用设置</div>
+            <div class="nav-item"><span class="nav-icon">◇</span>模型</div>
+            <div class="nav-item active"><span class="nav-icon">✿</span>偏好</div>
+            <div class="nav-item"><span class="nav-icon">◐</span>账户</div>
+          </nav>
+          <div class="settings-main">
+            <h4>偏好</h4>
+            <p class="sub">只影响你自己的主会话和项目会话；子代理不读取这些偏好。</p>
+            <div class="field">
+              <div class="field-label">回答风格</div>
+              <div class="segmented" data-group="style">
+                <button type="button" aria-pressed="true">简洁</button>
+                <button type="button" aria-pressed="false">标准</button>
+                <button type="button" aria-pressed="false">详细</button>
+              </div>
+              <div class="field-hint">简洁：简单问题 1–3 句，复杂任务不超过 8 行。</div>
+            </div>
+            <div class="field">
+              <div class="field-label">语言</div>
+              <div class="segmented" data-group="lang">
+                <button type="button" aria-pressed="true">跟随用户</button>
+                <button type="button" aria-pressed="false">中文</button>
+                <button type="button" aria-pressed="false">英文</button>
+              </div>
+            </div>
+            <div class="field">
+              <div class="field-label">格式</div>
+              <div class="segmented" data-group="format">
+                <button type="button" aria-pressed="true">极简</button>
+                <button type="button" aria-pressed="false">标准</button>
+              </div>
+              <div class="field-hint">极简：不主动加标题、加粗、表格，正文以短段落为主，默认不用列表；标准：允许小标题和列表，必要时用表格。该开关只控制结构，不改变回答长度；长度由“回答风格”决定。</div>
+            </div>
+            <div class="field">
+              <div class="field-label">我的提示词</div>
+              <div class="textarea-wrap">
+                <textarea data-counter placeholder="例如：先给结论，再给依据；不要使用表情。">先给结论，再给依据。项目汇报里请标出需要我决定的事。</textarea>
+                <span class="counter">32/8000</span>
+              </div>
+              <div class="field-hint">对所有主会话和项目会话生效，不进入子代理。</div>
+            </div>
+            <details class="advanced">
+              <summary>高级：默认提示词</summary>
+              <div class="advanced-body">
+                <div class="field-hint">“当前角色”和“可见工具”由系统注入，不能在这里删除。</div>
+                <div class="layer">
+                  <div class="layer-head"><span class="layer-name">公共层</span><span class="tag">使用内置默认</span><button class="link" type="button">自定义</button></div>
+                </div>
+                <div class="layer">
+                  <div class="layer-head"><span class="layer-name">主会话（MAIN）</span><span class="tag custom">已自定义</span><button class="link" type="button">恢复默认</button></div>
+                  <div class="textarea-wrap">
+                    <textarea data-counter>汇报项目时先给结论，再列涉及的项目/会话，最后写需要我决定的事。不要贴结果包原文。</textarea>
+                    <span class="counter">56/8000</span>
+                  </div>
+                </div>
+                <div class="layer">
+                  <div class="layer-head"><span class="layer-name">项目会话（WORKER）</span><span class="tag">使用内置默认</span><button class="link" type="button">自定义</button></div>
+                </div>
+                <div class="layer">
+                  <div class="layer-head"><span class="layer-name">子代理（SUBAGENT）</span><span class="tag">使用内置默认</span><button class="link" type="button">自定义</button></div>
+                </div>
+              </div>
+            </details>
+            <div class="actions">
+              <button class="btn" type="button">取消</button>
+              <button class="btn primary" type="button">保存</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="caption"><strong>说明：</strong>入口在左下角账户/设置，不再是侧栏齿轮。设置面板沿用宿主的 824×800 布局；窄屏时导航变成横向条，`偏好` 仍可编辑。</p>
+  </section>
+
+  <section class="mockup">
+    <div class="mockup-head"><span class="num">02</span><h2>项目提示词</h2></div>
+    <div class="frame">
+      <div class="workspace">
+        <aside class="sidebar">
+          <div class="side-head"><div class="brand"></div><div class="side-title">Moss</div></div>
+          <div class="side-row main"><span>主会话</span><span class="dot"></span></div>
+          <div class="side-group">项目</div>
+          <div class="side-row"><span>竞品分析</span><span class="dot"></span></div>
+          <div class="side-row"><span>官网改版</span><span class="dot"></span></div>
+          <div class="side-foot">
+            <div class="side-row"><span>⚙</span><span>设置</span></div>
+            <div class="side-row"><span class="avatar"></span><span>lijinzhao</span></div>
+          </div>
+        </aside>
+        <div class="canvas">
+          <div class="chat-top">新建项目</div>
+          <div class="chat-body"><div class="bubble">给新项目起个名字，写清目标和验收标准；需要时再加项目提示词。</div></div>
+        </div>
+        <div class="overlay"></div>
+        <div class="project-modal" role="dialog" aria-label="新建项目">
+          <div class="modal-head"><h3>新建项目</h3><button class="close" aria-label="关闭">×</button></div>
+          <div class="modal-body">
+            <div class="field"><div class="field-label">项目名称</div><input class="input" value="竞品分析"></div>
+            <div class="field"><div class="field-label">目标</div><textarea>比较 5 家竞品的定价、功能和更新节奏。</textarea></div>
+            <div class="field"><div class="field-label">验收标准</div><textarea>给出对比表、三条结论和两个建议。</textarea></div>
+            <div class="field">
+              <div class="field-label">项目提示词</div>
+              <div class="textarea-wrap">
+                <textarea data-counter placeholder="例如：先列来源，再给结论；不要改项目目录外的文件。">先列来源，再给结论。价格必须注明抓取日期。</textarea>
+                <span class="counter">28/8000</span>
+              </div>
+              <div class="field-hint">只对项目会话生效；不要放密钥或生产凭据。</div>
+            </div>
+          </div>
+          <div class="modal-foot"><button class="btn" type="button">取消</button><button class="btn primary" type="button">创建项目</button></div>
+        </div>
+      </div>
+    </div>
+    <p class="caption"><strong>说明：</strong>项目提示词在新建项目弹窗里；项目详情通过“编辑配置”内联编辑。移动端不提供项目编辑入口。</p>
+  </section>
+
+  <section class="mockup">
+    <div class="mockup-head"><span class="num">03</span><h2>状态</h2></div>
+    <div class="states">
+      <div class="state-card">
+        <h3>加载中</h3>
+        <p>偏好页字段禁用，顶部显示“正在读取偏好…”。</p>
+        <div class="ghost-field"></div>
+        <div class="ghost-field" style="width:70%"></div>
+        <div class="ghost-field" style="width:45%"></div>
+      </div>
+      <div class="state-card">
+        <h3>读取失败</h3>
+        <p>错误条 + 重试；字段仍可编辑，保存会覆盖。</p>
+        <div class="error-bar">无法读取偏好，已使用默认值。</div>
+        <button class="btn" type="button">重试</button>
+      </div>
+      <div class="state-card">
+        <h3>超长</h3>
+        <p>计数变红，保存禁用。</p>
+        <div class="textarea-wrap">
+          <textarea style="min-height:70px">超出上限的文本……</textarea>
+          <span class="counter over">8001/8000</span>
+        </div>
+        <div class="error-bar">最多 8000 字符</div>
+      </div>
+      <div class="state-card">
+        <h3>窄屏设置</h3>
+        <p>全屏、横向导航条；偏好仍可编辑。</p>
+        <div class="phone">
+          <div class="phone-inner">
+            <div class="phone-nav"><span>通用</span><span>模型</span><span class="on">偏好</span></div>
+            <div class="phone-line short"></div>
+            <div class="phone-line"></div>
+            <div class="phone-line" style="width:80%"></div>
+            <div class="phone-line short"></div>
+            <div class="phone-line" style="width:90%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="caption"><strong>说明：</strong>关闭分区会丢弃未保存修改（宿主壳没有关闭拦截 API）；刷新/关闭页面时浏览器提示。保存失败保留输入并显示错误条。移动端设置页可编辑，项目提示词仍只桌面编辑。</p>
+  </section>
+</div>
+
+<script>
+  document.querySelectorAll('.segmented').forEach(group => {
+    group.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      group.querySelectorAll('button').forEach(item =>
+        item.setAttribute('aria-pressed', String(item === button)));
+    });
+  });
+
+  document.querySelectorAll('textarea[data-counter]').forEach(area => {
+    const counter = area.parentElement.querySelector('.counter');
+    if (counter === null) return;
+    const update = () => {
+      const max = Number(area.getAttribute('maxlength')) || 8000;
+      counter.textContent = `${area.value.length}/${max}`;
+      counter.classList.toggle('over', area.value.length > max);
+    };
+    area.addEventListener('input', update);
+    update();
+  });
+</script>

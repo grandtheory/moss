@@ -36,6 +36,7 @@ Agent.java  AgentKind.java  AgentStatus.java
 Session.java  SessionScope.java  SessionStatus.java
 AgentDefinition.java  ModelProvider.java  ProviderModel.java  ModelSelection.java
 Task.java  SessionRole.java
+PromptPreferences.java  ResponseStyle.java  PromptLanguage.java  FormattingStyle.java
 AttentionItem.java  AttentionPolicy.java  AttentionKinds.java  AttentionState.java
 ResultPack.java  SessionEvent.java  SessionEventType.java
 TenancyRules.java  TenancyAccessException.java  DomainChecks.java
@@ -71,6 +72,8 @@ SessionModelService.java      Session 级模型选择：校验、持久化、失
 SessionAgentRuntimeLookup.java 启动前解析定义 + 生效选择 + Provider
 IdentityAlreadyBoundException.java 身份已被其他 Principal 占用
 TaskService.java              Task 创建 / 更新 / 归档与目录（无工作流状态）
+PromptPreferencesService.java Principal 提示词偏好读取/保存；无行合成默认
+PromptPreferencesDraft.java   偏好保存请求（枚举 + 五段文本）
 AttentionService.java         待处理 inbox：投递、去重、列表、迁移、到期、审计
 AttentionPolicyService.java   默认策略 + Principal 覆盖；producer 注册
 ResultPackService.java        Worker 结果包（按 session 覆盖）
@@ -83,6 +86,7 @@ port/
   ModelProviderCatalog.java     构建期内置只读 Provider 目录
   SessionModelSelectionStore.java  Session 级模型选择
   TaskStore.java  AttentionStore.java  AttentionPolicyStore.java
+  PromptPreferencesStore.java  偏好按 Principal 读取/保存
   AttentionQuery.java  ArchivedFilter.java
   ResultPackStore.java  SessionEventStore.java
   TaskFiles.java                Task 目录与 files/
@@ -160,6 +164,7 @@ JdbcTenantStore.java / JdbcPrincipalStore.java / JdbcWorkspaceStore.java
 JdbcAgentCatalog.java / JdbcSessionStore.java / JdbcUidAllocator.java
 JdbcAgentDefinitionCatalog.java / JdbcSessionModelSelectionStore.java
 JdbcTaskStore.java / JdbcAttentionStore.java / JdbcAttentionPolicyStore.java
+JdbcPromptPreferencesStore.java  principal_prompt_preferences 读写
 JdbcResultPackStore.java / JdbcSessionEventStore.java
 JdbcToolPermissionStore.java  principal_roles / principal_tool_grants 读取
 JdbcToolGuardStore.java       授权 + 审批同事务写入、单次派发
@@ -171,6 +176,7 @@ db/migration/V5__adopt_dsh_sessions.sql  会话 source + 单开索引
 db/migration/V6__portal_events.sql        门户审计事件
 db/migration/V7__personal_workbench.sql   tasks / attention_items / result_packs / session_events 与 sessions 角色列
 db/migration/V8__attention_inbox_and_task_metadata.sql  Task 去状态、Attention producer/payload、策略表、旧事项迁移
+db/migration/V9__prompt_preferences_and_task_instructions.sql  Principal 偏好表 + tasks.instructions
 ```
 
 ### 当前已实现（v10 门户）
@@ -243,7 +249,7 @@ UuidIdGenerator.java           生产 id
 AtomicUidAllocator.java        进程内 UID 分配（无数据库时用；v4 用于文件隔离）
 StaticModelProviderCatalog.java 构建期内置只读 Provider 目录（K1 只有 Xiaomi）
 logback.xml                    生命周期日志输出到 stderr
-memory/                        内存 stores 与 ImmediateTransactions（开发/回退）
+memory/                        内存 stores（含 InMemoryPromptPreferencesStore）与 ImmediateTransactions（开发/回退）
 
 ArchitectureTest.java          依赖方向守门
 HeadlessWalkingSkeletonTest.java
@@ -298,15 +304,15 @@ harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly`
 ```text
 web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）
 web/src/cordis.patch.yml      MiMo provider（Anthropic Messages 端点）、禁用 DeepSeek、插入 Moss 插件
-web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计
+web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计、偏好/项目 Remote 与提示词缓存写回
 web/src/moss-tool-guard.mjs   tools/execute allow/deny、root session 归并、派发标记
 web/src/moss-role-tools.mjs   角色工具面 + ctx.provide('mossRole') 角色信号
-web/src/moss-session-prompt.mjs 默认提示词分层（公共层 + MAIN/WORKER/SUBAGENT）
+web/src/moss-session-prompt.mjs 提示词五层（公共/角色/固定事实/项目/个人）+ ctx.provide('mossPromptData') 缓存
 web/src/moss-attention.mjs    待处理服务插件：ctx.provide('mossAttention')
 web/src/moss-attention-hooks.mjs  原生提问适配（ask_user_question → ASK_QUESTION）
 web/src/moss-attention-approvals.mjs 原生工具 / 沙箱审批适配（approval/request → TOOL_APPROVAL）
-web/src/moss-task-tools.mjs   task_* / result_* / attention_list
-web/src/moss-workbench-client/  项目树 / 待处理界面（client-capable package）
+web/src/moss-task-tools.mjs   task_* / result_* / attention_list、项目提示词与缓存写回
+web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区（client-capable package）
 web/test/                     插件的 node:test 契约测试（假 Control）
 ```
 

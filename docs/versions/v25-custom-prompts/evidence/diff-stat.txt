@@ -1,0 +1,51 @@
+=== git diff --stat origin/main ===
+ .../postgres/JdbcPromptPreferencesStore.java       |   98 ++
+ .../moss/adapter/postgres/JdbcTaskStore.java       |   28 +-
+ ...9__prompt_preferences_and_task_instructions.sql |   24 +
+ .../moss/application/PromptPreferencesDraft.java   |   17 +
+ .../moss/application/PromptPreferencesService.java |   34 +
+ .../grandtheory/moss/application/TaskService.java  |   14 +-
+ .../application/port/PromptPreferencesStore.java   |   13 +
+ .../grandtheory/moss/domain/FormattingStyle.java   |    7 +
+ .../grandtheory/moss/domain/PromptLanguage.java    |    8 +
+ .../grandtheory/moss/domain/PromptPreferences.java |   56 ++
+ .../grandtheory/moss/domain/ResponseStyle.java     |    8 +
+ .../io/github/grandtheory/moss/domain/Task.java    |    5 +
+ .../moss/domain/PromptPreferencesTest.java         |   60 ++
+ .../grandtheory/moss/harness/MossAssembly.java     |   22 +-
+ .../github/grandtheory/moss/harness/MossWeb.java   |    3 +-
+ .../grandtheory/moss/harness/MossWebControl.java   |  195 +++-
+ .../memory/InMemoryPromptPreferencesStore.java     |   29 +
+ .../moss/harness/MemoryStoreContractTest.java      |    8 +
+ .../moss/harness/MossWebControlTest.java           |  111 ++-
+ .../moss/harness/PostgresMigrationTest.java        |   17 +-
+ .../moss/harness/PostgresStoreContractTest.java    |    8 +
+ .../moss/harness/PromptPreferencesServiceTest.java |   76 ++
+ .../moss/harness/SessionServiceWorkbenchTest.java  |    2 +-
+ .../moss/harness/StoreContractTest.java            |   39 +-
+ .../grandtheory/moss/harness/TaskServiceTest.java  |   19 +-
+ .../moss/portal/host/DshHostLauncher.java          |    3 +-
+ docs/architecture/code-map.md                      |   16 +-
+ .../0028-prompt-preferences-and-host-cache.md      |   71 ++
+ .../v25-custom-prompts/evidence/diff-stat.txt      |    1 +
+ .../v25-custom-prompts/evidence/docs-check.txt     |    1 +
+ .../v25-custom-prompts/evidence/mvn-verify.txt     | 1015 ++++++++++++++++++++
+ .../v25-custom-prompts/evidence/web-tests.txt      |  166 ++++
+ .../v25-custom-prompts/interface-preview.html      |  388 ++++++++
+ docs/versions/v25-custom-prompts/interface.md      |  116 +++
+ docs/versions/v25-custom-prompts/prd.md            |  130 +++
+ .../v25-custom-prompts/technical-design.md         |  468 +++++++++
+ docs/versions/v25-custom-prompts/test-plan.md      |  170 ++++
+ web/src/moss-runtime-plugin.mjs                    |   34 +-
+ web/src/moss-session-prompt.mjs                    |  481 +++++++++-
+ web/src/moss-task-tools.mjs                        |   16 +-
+ web/src/moss-workbench-client/client.js            |  505 +++++++++-
+ web/src/moss-workbench-client/package.json         |    1 +
+ web/test/moss-runtime-plugin.test.mjs              |   73 +-
+ web/test/moss-session-prompt.test.mjs              |  638 +++++++++++-
+ web/test/moss-task-tools.test.mjs                  |   24 +
+ web/test/moss-workbench-client.test.mjs            |   12 +-
+ 46 files changed, 5132 insertions(+), 98 deletions(-)
+
+=== untracked ===
+?? docs/versions/v25-custom-prompts/evidence/local-host-walkthrough-2026-12-13.md

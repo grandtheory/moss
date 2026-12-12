@@ -83,6 +83,7 @@ function fakeControl() {
       } else if (request.method === 'GET' && request.url.startsWith('/moss/web/tasks/')) {
         response.end(JSON.stringify({
           taskId: 't_1', title: '竞品分析', archived: false, relativePath: 'tasks/t_1',
+          instructions: '先列来源',
         }))
       } else if (request.method === 'POST' && request.url === '/moss/web/task/reserve'
           && state.reserveFails) {
@@ -246,6 +247,28 @@ test('creates and updates tasks through Control', async () => {
   assert.deepEqual(patches[1].body, { goal: '', actorSessionId: 's_main' })
 })
 
+test('forwards project instructions and refreshes the prompt cache', async () => {
+  const { control, tools, ctx } = await configured()
+  const cached = []
+  ctx.provide('mossPromptData', {
+    setTask(task) {
+      cached.push(task)
+    },
+  })
+
+  await tool(tools, 'task_create').execute(
+    { title: '带提示词', instructions: '先列来源' }, exec())
+  const created = control.requests.find(request =>
+    request.method === 'POST' && request.path === '/moss/web/tasks')
+  assert.equal(created.body.instructions, '先列来源')
+
+  await tool(tools, 'task_update').execute(
+    { taskId: 't_1', instructions: '' }, exec())
+  const patch = control.requests.filter(request => request.method === 'PATCH').at(-1)
+  assert.equal(patch.body.instructions, '')
+  assert.equal(cached.length, 2)
+})
+
 test('reads projects, attention and results; submits structured results', async () => {
   const { control, tools } = await configured()
 
@@ -254,6 +277,7 @@ test('reads projects, attention and results; submits structured results', async 
 
   const detail = await tool(tools, 'task_get').execute({ taskId: 't_1' }, exec())
   assert.equal(detail.title, '竞品分析')
+  assert.equal(detail.instructions, '先列来源')
 
   const attention = await tool(tools, 'attention_list').execute({}, exec())
   assert.equal(attention.attention[0].kind, 'ASK_QUESTION')
