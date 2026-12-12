@@ -38,21 +38,21 @@
     openAt: first-search
 
 - insert:
-    # v20 临时子代理专用 preset：只挂干活工具，不挂委派/管理/审批/定时/后台任务。
+    # v20 子代理专用 preset：只挂干活工具，不挂委派/管理/审批/定时/后台任务。
     # `agentPreset` 写进 session header，Host 重启后仍能分类；moss-role-tools 的
-    # HELPER 角色再兜底隐藏挂在 Host 组合层的全局 Moss 工具。
-    - id: preset-moss-helper
+    # SUBAGENT 角色再兜底隐藏挂在 Host 组合层的全局 Moss 工具。
+    - id: preset-moss-subagent
       name: '@deepseek-ai/dsh-agent-preset'
       config:
-        id: moss-helper
+        id: moss-subagent
         order: 50
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: >-
-                You are a delegated helper subagent. Finish one brief and return
-                the result to the session that created you; you cannot create
+                You are a delegated subagent. Finish one brief and return the
+                result to the session that created you; you cannot create
                 further subagents, manage other sessions, submit results, or ask
                 the user questions. If the task needs a human decision, stop and
                 state the question in your final answer.
@@ -63,8 +63,8 @@
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             config:
-              # helper 是一次性委派：不给后台任务，也不把超时命令自动转后台，
-              # 否则 helper 没有 job_* 工具，拿不到结果还会留下孤儿进程。
+              # 子代理是一次性委派：不给后台任务，也不把超时命令自动转后台，
+              # 否则子代理没有 job_* 工具，拿不到结果还会留下孤儿进程。
               enableRunInBackground: false
               promoteOnTimeout: false
           - id: tool-fs
@@ -83,7 +83,7 @@
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:
-              # 必填且没有默认值；helper 是单线程执行，不允许并行 in_progress。
+              # 必填且没有默认值；子代理是单线程执行，不允许并行 in_progress。
               allowParallelInProgress: false
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'
