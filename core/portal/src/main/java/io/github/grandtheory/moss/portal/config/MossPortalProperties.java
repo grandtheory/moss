@@ -26,6 +26,7 @@ public record MossPortalProperties(
         @DefaultValue Storage storage,
         @DefaultValue Dsh dsh,
         @DefaultValue Db db,
+        @DefaultValue Android android,
         @DefaultValue ToolGuard toolGuard) {
 
     public MossPortalProperties {
@@ -35,6 +36,7 @@ public record MossPortalProperties(
         storage = storage == null ? new Storage(null, null) : storage;
         dsh = dsh == null ? new Dsh(null, null, null, null, null, null, null, null, null) : dsh;
         db = db == null ? new Db(null, null, null, 10) : db;
+        android = android == null ? new Android(null, List.of()) : android;
         toolGuard = toolGuard == null
                 ? new ToolGuard(false, false, null, null) : toolGuard;
     }
@@ -170,6 +172,17 @@ public record MossPortalProperties(
             String user,
             String password,
             @DefaultValue("10") int poolSize) {
+    }
+
+    /** TWA 的 Digital Asset Links：当前环境要声明的包名与签名指纹。 */
+    public record Android(
+            String packageName,
+            List<String> sha256Fingerprints) {
+
+        public Android {
+            sha256Fingerprints = sha256Fingerprints == null
+                    ? List.of() : List.copyOf(sha256Fingerprints);
+        }
     }
 
     public record ToolGuard(

@@ -1,0 +1,22 @@
+T2 assetlinks evidence (MockMvc, local)
+
+PortalPagesTest (configured properties, full context):
+- assetLinksIsServedPublicly: GET /.well-known/assetlinks.json -> 200,
+  application/json, Cache-Control public max-age=300, body contains
+  cn.grandtheory.moss + fingerprint
+- assetLinksKeepsContentWithAQueryString: ?v=1 -> same namespace/package
+- assetLinksSubpathsAreNotForwardedOrServed: /.../extra -> 404
+
+PortalAssetsControllerTest (standalone):
+- configuredAssetLinksIsJson: 200 + application/json
+- assetLinksAnswersBrowserAcceptHeaders: Accept text/html still 200
+- multipleFingerprintsAreTrimmedAndKept: leading/trailing spaces trimmed
+- noConfigurationMeansNoAssetLinks / validConfigurationProducesAStatement
+- unconfiguredAssetLinksIs404
+- invalidPackageNameFailsLoudly / invalidFingerprintFailsLoudly -> IllegalStateException
+
+PortalAssetsUnconfiguredTest (full context, no android props):
+- assetLinksIs404WhenNotConfigured: application.yml empty placeholder -> 404
+
+Not executed: curl against the real staging/production hosts. v22 is merged,
+but the preview deploy is paused, so that prerequisite is not met yet.

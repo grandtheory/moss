@@ -1,0 +1,18 @@
+T7 build assets evidence (local, no APK)
+
+- build.sh: bash -n OK; validates target/start URL/keystore/package/host/startUrl,
+  rejects a keystore inside the repo, and without an initialized project exits 2
+  with "缺少 Bubblewrap 工程".
+- fingerprint.sh: bash -n OK; with a throwaway keystore in /tmp it printed a
+  colon-separated 32-byte SHA-256, then the keystore was deleted. A wrong
+  password exits 1 with "keytool 读取失败". Both keystore and --apk modes
+  normalize to the same colon-separated format and fail on empty output.
+- build.sh normalizes the keystore path with realpath before the repo check,
+  so relative paths/symlinks cannot bypass it or break after cd.
+- twa-manifest.template.json: valid JSON; appVersion/minSdkVersion fields used.
+- .gitignore ignores build/, *.jks, *.keystore.
+- Repo has no keystore: only scripts/docs; passwords come from environment.
+- README covers keytool generation, per-environment vars, licenses and Play
+  App Signing fingerprint source.
+
+Not executed: Bubblewrap init/build, APK install, full README walkthrough.

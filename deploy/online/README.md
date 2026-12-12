@@ -66,6 +66,7 @@
 | variable | `PROD_DB_URL`、`PROD_DB_USER`；secret `PROD_DB_PASSWORD` |
 | variable | `PROD_DSH_PROFILE`（`moss-web`）、`PROD_PROVIDER`、`PROD_MODEL`；secret `PROD_MODEL_API_KEY` |
 | variable | `PROD_TOOL_GUARD_ALLOW`、`PROD_TENANT_ID`（默认 `t_prod`）、`PROD_HOST_MAX_ACTIVE`（未设置时生产默认 10）、`PROD_SESSION_*`（可选） |
+| variable | `PROD_ANDROID_PACKAGE_NAME`、`PROD_ANDROID_SHA256_FINGERPRINTS`（可选；配置后 `/.well-known/assetlinks.json` 返回 200，供 TWA 使用，见 [`deploy/android-twa/README.md`](../../deploy/android-twa/README.md)） |
 
 用 `gh variable set` / `gh secret set --env production` 填入，不要把值写进仓库或命令历史。建议同时设置 `PROD_KNOWN_HOSTS`；缺省时 SSH 使用 `accept-new`。`PROD_PORT` 渲染进 `portal.env` 的 `MOSS_PORTAL_PORT`；主机 nginx 的 `MOSS_PROD_PORT` 必须与它一致（改端口后要带同一个值重跑 bootstrap），否则部署会被 `require_nginx_matches` 拒绝。
 

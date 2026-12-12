@@ -46,6 +46,9 @@ moss:
     audience: ${MOSS_PORTAL_AUDIENCE:moss}
     base-url: ${MOSS_PORTAL_BASE_URL:http://localhost:8080}
     session-absolute: ${MOSS_PORTAL_SESSION_ABSOLUTE:7d}
+    android:
+      package-name: ${MOSS_PORTAL_ANDROID_PACKAGE_NAME:}
+      sha256-fingerprints: ${MOSS_PORTAL_ANDROID_SHA256_FINGERPRINTS:}
     host:
       profile: ${MOSS_PORTAL_HOST_PROFILE:moss-web}
       command: ${MOSS_PORTAL_HOST_COMMAND:dsh}
