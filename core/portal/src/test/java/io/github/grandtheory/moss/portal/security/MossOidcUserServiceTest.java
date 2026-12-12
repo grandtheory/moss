@@ -272,6 +272,7 @@ class MossOidcUserServiceTest {
                 new MossPortalProperties.Dsh(
                         null, null, null, null, temp, null, null, null, List.of()),
                 new MossPortalProperties.Db(null, null, null, 10),
+                new MossPortalProperties.Android(null, List.of()),
                 new MossPortalProperties.ToolGuard(
                         false, false, Duration.ofMinutes(5), null));
     }
