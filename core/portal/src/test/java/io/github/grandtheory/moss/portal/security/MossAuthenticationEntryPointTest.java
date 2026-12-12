@@ -23,6 +23,25 @@ class MossAuthenticationEntryPointTest {
         assertThat(response.getStatus()).isEqualTo(302);
         assertThat(response.getRedirectedUrl())
                 .isEqualTo("/oauth2/authorization/grandtheory");
+        assertThat(request.getSession(false).getAttribute(MossSessionAttributes.LOGIN_TARGET))
+                .isEqualTo("/portal");
+        assertThat(request.getSession(false).getAttribute(MossSessionAttributes.SILENT_LOGIN))
+                .isEqualTo(Boolean.TRUE);
+        assertThat(request.getSession(false).getAttribute(MossSessionAttributes.SILENT_ATTEMPTED))
+                .isNull();
+    }
+
+    @Test
+    void rootEntryTargetsTheWorkbench() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        entryPoint.commence(request, response, failure);
+
+        assertThat(response.getRedirectedUrl())
+                .isEqualTo("/oauth2/authorization/grandtheory");
+        assertThat(request.getSession(false).getAttribute(MossSessionAttributes.LOGIN_TARGET))
+                .isEqualTo("/");
     }
 
     @Test

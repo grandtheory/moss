@@ -43,8 +43,7 @@ public final class MossSessionAbsoluteTimeoutFilter extends OncePerRequestFilter
                     response.setContentType("application/json;charset=UTF-8");
                     response.getWriter().write("{\"error\":\"session_expired\"}");
                 } else {
-                    response.sendRedirect(
-                            request.getContextPath() + "/oauth2/authorization/grandtheory");
+                    MossLoginRedirects.beginLogin(request, response);
                 }
                 return;
             }

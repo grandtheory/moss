@@ -45,6 +45,10 @@ class MossSessionAbsoluteTimeoutFilterTest {
         assertThat(response.getStatus()).isEqualTo(302);
         assertThat(response.getRedirectedUrl())
                 .isEqualTo("/oauth2/authorization/grandtheory");
+        assertThat(request.getSession(false).getAttribute(MossSessionAttributes.LOGIN_TARGET))
+                .isEqualTo("/");
+        assertThat(request.getSession(false).getAttribute(MossSessionAttributes.SILENT_LOGIN))
+                .isEqualTo(Boolean.TRUE);
     }
 
     @Test

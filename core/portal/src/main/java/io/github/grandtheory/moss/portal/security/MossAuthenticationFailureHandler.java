@@ -6,6 +6,7 @@ import java.util.Locale;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +40,27 @@ public final class MossAuthenticationFailureHandler implements AuthenticationFai
         if (exception instanceof OAuth2AuthenticationException oauth2
                 && oauth2.getError().getErrorCode() != null) {
             code = oauth2.getError().getErrorCode().toLowerCase(Locale.ROOT);
+        }
+        HttpSession session = request.getSession(false);
+        boolean silent = session != null
+                && Boolean.TRUE.equals(session.getAttribute(MossSessionAttributes.SILENT_LOGIN));
+        boolean attempted = session != null
+                && Boolean.TRUE.equals(session.getAttribute(MossSessionAttributes.SILENT_ATTEMPTED));
+        if (silent && !attempted
+                && ("login_required".equals(code)
+                        || "interaction_required".equals(code)
+                        || "consent_required".equals(code))) {
+            // 静默探测失败是正常中间态：只回退一次普通授权，不审计成拒绝。
+            session.removeAttribute(MossSessionAttributes.SILENT_LOGIN);
+            session.setAttribute(MossSessionAttributes.SILENT_ATTEMPTED, Boolean.TRUE);
+            response.sendRedirect(
+                    request.getContextPath() + "/oauth2/authorization/grandtheory");
+            return;
+        }
+        if (session != null) {
+            session.removeAttribute(MossSessionAttributes.LOGIN_TARGET);
+            session.removeAttribute(MossSessionAttributes.SILENT_LOGIN);
+            session.removeAttribute(MossSessionAttributes.SILENT_ATTEMPTED);
         }
         try {
             audit.record(
