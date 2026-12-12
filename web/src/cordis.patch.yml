@@ -30,6 +30,14 @@
     provider: xiaomi
     model: mimo-v2.6-flash
 
+# v24.1：Moss 的默认工作细节显示用 compact。
+# DSH 默认是 detailed，会把 reasoning（思考）的首行预览显示在回答上方；
+# compact 隐藏思考预览，只保留结论和可展开的过程。已保存过 detailed 的用户
+# 需要在「设置 → 通用 → Work details」里手动切一次。
+- id: ui-chat
+  config:
+    transcriptView: compact
+
 # dsh-base 已经挂了 session-query-sqlite，但默认 openAt: never（只做标题匹配）。
 # 左栏要搜索会话内容，这里把同一个插件改成首次搜索时打开内存 FTS 索引。
 - id: session-query-sqlite
