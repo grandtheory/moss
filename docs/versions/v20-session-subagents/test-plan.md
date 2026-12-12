@@ -205,7 +205,7 @@
 
 ## 5. 结果
 
-自动化与审计结果见 [evidence/local-2026-12-12.md](evidence/local-2026-12-12.md)。真实 Host 已覆盖 T4 的 create/续跑子链路与 T12 的启动/工具面/一次性释放子链路（stock `sessionController` 建根、项目会话继续、子代理 11 工具）；T4 的 `task_spawn` 模型工具/审批/ResultPack 步骤、T12 的 `wait_agent`/下一级拒绝/`task_get` 隔离步骤未执行。T14 未执行（仅 T5 的 ledger 子级端点 `children` 在本地验证过）；T15 只验证了一次性释放与容量上限，未做 8 并发压测和父会话结束/取消时未完成子代理的释放。模型工具包装、审批卡、预发 `alpha.3` 未执行，详见证据「未覆盖」。
+自动化与审计结果见 [evidence/local-2026-12-12.md](evidence/local-2026-12-12.md)。真实 Host 已覆盖 T4 的 create/续跑子链路，并在浏览器 UI 走查里覆盖 `task_spawn` 审批卡、项目会话打开与 ResultPack；T12 的启动/工具面/一次性释放与结果回流已覆盖，`wait_agent` 独立断言、下一级拒绝、`task_get` 隔离步骤未执行。T14 已在浏览器点击级验证侧栏、待处理、搜索只出现父会话；T15 只验证了一次性释放与容量上限，未做 8 并发压测和父会话结束/取消时未完成子代理的释放。本地无 DB 时 `task_create` 不建目录，UI 走查需手工补建；预发 `alpha.3` 未执行，详见证据「未覆盖」。
 
 ## 6. 已知问题
 
