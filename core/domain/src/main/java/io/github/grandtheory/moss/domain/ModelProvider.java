@@ -21,6 +21,9 @@ public record ModelProvider(
         List<ProviderModel> models,
         ProviderCompatibility compatibility) {
 
+    /** Anthropic Messages 协议标识；无签名 thinking 开关只对这一协议投影。 */
+    public static final String ANTHROPIC_MESSAGES = "anthropic-messages";
+
     private static final Pattern PROVIDER_ID = Pattern.compile("[a-z][a-z0-9_-]*");
     private static final Pattern ENV_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 

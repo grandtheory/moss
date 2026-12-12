@@ -107,7 +107,7 @@ final class DshSessionPatch {
         // allowEmptySignature 只对 Anthropic Messages 协议有意义；真 Claude 的
         // thinking 签名必需，不能因为 provider 声明了就全局放开。
         if (provider.compatibility().allowUnsignedThinking()
-                && "anthropic-messages".equals(provider.api())) {
+                && ModelProvider.ANTHROPIC_MESSAGES.equals(provider.api())) {
             yaml.append("        compat:\n")
                     .append("          allowEmptySignature: true\n");
         }

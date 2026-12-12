@@ -37,7 +37,7 @@ public final class StaticModelProviderCatalog implements ModelProviderCatalog {
         return new ModelProvider(
                 providerId,
                 "Xiaomi MiMo",
-                "anthropic-messages",
+                ModelProvider.ANTHROPIC_MESSAGES,
                 "https://api.xiaomimimo.com/anthropic",
                 apiKeyEnv,
                 List.of(new ProviderModel(modelId, modelId, 1_048_576, List.of())),

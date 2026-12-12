@@ -153,6 +153,26 @@ class DshSessionPatchTest {
     }
 
     @Test
+    void keepsStrictThinkingForAnthropicProviderWithoutTheFlag() {
+        ModelProvider strictAnthropic = new ModelProvider(
+                "strict-anthropic", "Strict Anthropic", ModelProvider.ANTHROPIC_MESSAGES,
+                "https://api.strict.test/anthropic", "STRICT_API_KEY",
+                List.of(new ProviderModel(
+                        "strict-model", "Strict Model", 131_072, List.of())),
+                ProviderCompatibility.STRICT);
+        ModelSelection selection = new ModelSelection(
+                "strict-anthropic", "strict-model", null);
+        AgentDefinition definition = new AgentDefinition(
+                "t_default", "p_1", "main@p_1", selection, "", "");
+        AgentRuntimeConfig config = new AgentRuntimeConfig(
+                definition, selection, strictAnthropic);
+
+        String yaml = DshSessionPatch.render(location(), config, List.of(strictAnthropic));
+
+        assertThat(yaml).doesNotContain("allowEmptySignature");
+    }
+
+    @Test
     void rendersEmptySignatureOnlyForAnthropicMessagesProviders() {
         ModelProvider openaiCompatible = new ModelProvider(
                 "openai-compatible", "OpenAI Compatible", "openai-completions",

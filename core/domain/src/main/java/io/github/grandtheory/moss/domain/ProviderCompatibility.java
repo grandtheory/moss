@@ -19,8 +19,4 @@ public record ProviderCompatibility(boolean allowUnsignedThinking) {
 
     /** 允许无签名 thinking 的 Anthropic 兼容端点。 */
     public static final ProviderCompatibility UNSIGNED_THINKING = new ProviderCompatibility(true);
-
-    public ProviderCompatibility {
-        // 目前只有布尔开关；保留 compact constructor 作为未来扩展点。
-    }
 }
