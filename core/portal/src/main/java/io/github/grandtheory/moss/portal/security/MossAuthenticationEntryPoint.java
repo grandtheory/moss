@@ -21,7 +21,7 @@ public final class MossAuthenticationEntryPoint implements AuthenticationEntryPo
             response.getWriter().write("{\"error\":\"unauthorized\"}");
             return;
         }
-        response.sendRedirect(request.getContextPath() + "/oauth2/authorization/grandtheory");
+        MossLoginRedirects.beginLogin(request, response);
     }
 
     static boolean wantsJson(HttpServletRequest request) {

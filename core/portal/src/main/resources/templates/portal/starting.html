@@ -20,7 +20,6 @@
     const entryUrl = /*[[@{/portal}]]*/ '/portal';
     const errorUrl = /*[[@{/error}]]*/ '/error';
     const hostErrorUrl = errorUrl + '?from=host';
-    const loginUrl = /*[[@{/oauth2/authorization/grandtheory}]]*/ '/oauth2/authorization/grandtheory';
     const slow = document.getElementById('slow');
     setTimeout(() => { slow.hidden = false; }, 5000);
     const timer = setInterval(async () => {
@@ -30,8 +29,10 @@
           redirect: 'manual'
         });
         if (response.type === 'opaqueredirect' || response.status === 401) {
+          // 会话失效时回到受保护的根入口，让入口统一写入静默标记与目标页；
+          // 直接访问授权端点会绕过这套逻辑，落回 /portal。
           clearInterval(timer);
-          location.replace(loginUrl);
+          location.replace(workbenchUrl);
           return;
         }
         const status = await response.json();
