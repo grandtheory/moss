@@ -22,17 +22,17 @@
 | # | 需求 | 用例 | 期望 | 证据 |
 |---|---|---|---|---|
 | T1 | A1 | 领域/服务/契约：无行返回默认；保存后读取一致；两个 Principal 互不可见；PUT 完整替换 | 默认 `CONCISE/FOLLOW/MINIMAL`；跨 Principal 查不到；缺省字段回到默认 | `evidence/mvn-verify.txt` |
-| T2 | A2 | 提示词断言 + 真实 Host：`CONCISE` / `STANDARD` / `DETAILED` 问同一个复杂问题 | 简洁 1–3 句/≤8 行；标准 2–5 句/≤15 行；详细按需展开；第一句都是结论 | `evidence/web-tests.txt`（装配）；真实 Host 未执行 |
-| T3 | A3 | 提示词断言 + 真实 Host：`FOLLOW/ZH/EN` | `FOLLOW` 跟随用户；`ZH` 即使英文提问也用中文；`EN` 反之 | `evidence/web-tests.txt`（装配）；真实 Host 未执行 |
-| T4 | A4 | 提示词断言 + 真实 Host：`MINIMAL` vs `STANDARD` 同一问题 | 极简不主动使用标题/加粗/表格（明确要求时可用），默认不用列表，并列时用 `1) 2) 3)`；标准允许小标题与列表；长度档不变 | `evidence/web-tests.txt`（装配）；真实 Host 未执行 |
-| T5 | A5 | 装配断言 + Host：个人 `instructions` 在 MAIN/WORKER 首帧出现，SUBAGENT 不出现 | MAIN/WORKER 含原文；SUBAGENT 不含 | `evidence/web-tests.txt`（装配）；真实 Host 未执行 |
+| T2 | A2 | 提示词断言 + 真实 Host：`CONCISE` / `STANDARD` / `DETAILED` 问同一个复杂问题 | 简洁 1–3 句/≤8 行；标准 2–5 句/≤15 行；详细按需展开；第一句都是结论 | `evidence/web-tests.txt`（装配）、`evidence/local-host-walkthrough-2026-12-13.md`（STANDARD 实时；CONCISE/DETAILED 仅装配） |
+| T3 | A3 | 提示词断言 + 真实 Host：`FOLLOW/ZH/EN` | `FOLLOW` 跟随用户；`ZH` 即使英文提问也用中文；`EN` 反之 | `evidence/web-tests.txt`（装配）、`evidence/local-host-walkthrough-2026-12-13.md`（ZH/EN 实时） |
+| T4 | A4 | 提示词断言 + 真实 Host：`MINIMAL` vs `STANDARD` 同一问题 | 极简不主动使用标题/加粗/表格（明确要求时可用），默认不用列表，并列时用 `1) 2) 3)`；标准允许小标题与列表；长度档不变 | `evidence/web-tests.txt`（装配）、`evidence/local-host-walkthrough-2026-12-13.md`（MINIMAL 实时；STANDARD 格式仅装配） |
+| T5 | A5 | 装配断言 + Host：个人 `instructions` 在 MAIN/WORKER 首帧出现，SUBAGENT 不出现 | MAIN/WORKER 含原文；SUBAGENT 不含 | `evidence/web-tests.txt`（装配）、`evidence/local-host-walkthrough-2026-12-13.md`（MAIN/WORKER 首帧；SUBAGENT 仅装配） |
 | T6 | A6 | Control + 装配：覆盖公共层、清空恢复默认；其他层不受影响 | 覆盖文本替换；置空后回到 `COMMON_TEXT`；角色层不变 | `evidence/web-tests.txt`、`evidence/mvn-verify.txt` |
 | T7 | A7 | 装配 + Host 首帧：覆盖 MAIN 角色层为“自定义角色” | 覆盖文本生效；“当前角色：MAIN”与 Moss 工具面仍在固定事实层 | `evidence/web-tests.txt`（装配）；真实 Host 未执行 |
 | T8 | A8 | API + 工具：`task_create`/`task_update`/`task_get` 带 `instructions`；空串清空；8001 字符拒绝 | 四处一致；清空后 `NULL`；超长 400 且不落库 | `evidence/web-tests.txt`、`evidence/mvn-verify.txt` |
-| T9 | A9 | 装配 + Host：Worker 带项目提示词；MAIN 不带；标题/目标/验收始终在；保存后下一步生效 | Worker 项目层含四项；MAIN 无项目层；修改后下一次 Worker 步骤读到新值 | `evidence/web-tests.txt`（装配）；真实 Host 未执行 |
+| T9 | A9 | 装配 + Host：Worker 带项目提示词；MAIN 不带；标题/目标/验收始终在；保存后下一步生效 | Worker 项目层含四项；MAIN 无项目层；修改后下一次 Worker 步骤读到新值 | `evidence/web-tests.txt`（装配）、`evidence/local-host-walkthrough-2026-12-13.md`（Worker 首帧含四项、MAIN 无项目层；编辑后下一步未覆盖） |
 | T10 | A10 | 装配：固定事实 > 角色职责 > 项目 > 个人 > 公共层 | 冲突文本按顺序与“优先于”说明生效；固定事实不被覆盖 | `evidence/web-tests.txt` |
-| T11 | A11 | 失败路径：Control 不可达、`prompt-context` 非法 JSON、偏好行缺失、Task 缓存缺失、PUT 保存失败 | 读取失败回退默认、会话继续、记录 warn/debug；保存失败 Control 报错且缓存不更新（UI 错误条由 T12 覆盖，未执行） | `evidence/web-tests.txt`、`evidence/mvn-verify.txt` |
-| T12 | A12 | 浏览器：设置 → 偏好；保存/取消/恢复默认/超长/读取失败；项目新建/详情编辑；窄屏 | 字段、状态、计数、错误条与 [interface.md](interface.md) 一致 | 未执行（浏览器/真实 Host） |
+| T11 | A11 | 失败路径：Control 不可达、`prompt-context` 非法 JSON、偏好行缺失、Task 缓存缺失、PUT 保存失败 | 读取失败回退默认、会话继续、记录 warn/debug；保存失败 Control 报错且缓存不更新（UI 错误条由 T12 覆盖；保存失败界面仍未覆盖） | `evidence/web-tests.txt`、`evidence/mvn-verify.txt` |
+| T12 | A12 | 浏览器：设置 → 偏好；保存/取消/恢复默认/超长/读取失败；项目新建/详情编辑；窄屏 | 字段、状态、计数、错误条与 [interface.md](interface.md) 一致 | `evidence/local-host-walkthrough-2026-12-13.md`（保存/取消/高级/超长/项目/粗指针；读取失败与保存失败未覆盖） |
 | T13 | A13 | 回归：不设置任何偏好，跑 v24 用例 | 角色工具面、默认简洁契约、项目/会话/结果包不变；个人层为空 | `evidence/web-tests.txt`、`evidence/mvn-verify.txt` |
 
 ## 3. 单元测试
@@ -116,7 +116,7 @@
 
 - 客户端 descriptor 与服务端一致。
 - 设置分区注册：id/order/label/inject（load/save/defaults）。
-- 偏好组件的读取/保存/超长/取消等交互未做组件级单测；由浏览器走查 T12 覆盖（当前未执行）。
+- 偏好组件的读取/保存/超长/取消等交互未做组件级单测；由浏览器走查 T12 覆盖（见 `evidence/local-host-walkthrough-2026-12-13.md`）。
 
 ## 4. 真实 Host 走查
 
@@ -161,10 +161,10 @@
 
 | 项 | 结果 | 证据 |
 |---|---|---|
-| 全量 Web 测试 | 157 pass / 0 fail | `evidence/web-tests.txt` |
-| `mvn -B -f core/pom.xml verify` | BUILD SUCCESS；domain 18、harness 300（32 skipped）、portal 94，0 fail | `evidence/mvn-verify.txt` |
+| 全量 Web 测试 | 158 pass / 0 fail | `evidence/web-tests.txt` |
+| `mvn -B -f core/pom.xml verify` | BUILD SUCCESS；domain 18、application 17（1 skipped）、harness 300（32 skipped）、portal 94，0 fail | `evidence/mvn-verify.txt` |
 | 文档链接 | 通过 | `evidence/docs-check.txt` |
 | 改动范围 | 见 `evidence/diff-stat.txt`（只统计已跟踪文件，新增文件见同文件 status） | 同左 |
-| 真实 Host 走查（T2–T5、T7、T9、T12） | 未执行：本机没有 `XIAOMI_API_KEY` | 预发/生产补 |
-| 浏览器界面走查（T12） | 未执行：需要真实 Host + Chromium | 预发补 |
+| 本地真实 Host 走查 | 已执行：偏好页、项目提示词、粗指针只读、MAIN/WORKER 首帧与回答行为（ZH/EN、MINIMAL、个人层与项目层） | `evidence/local-host-walkthrough-2026-12-13.md` |
+| 仍未覆盖 | SUBAGENT 实时首帧、Control 读取失败/保存失败界面、CONCISE/DETAILED 与 STANDARD 格式实时回答、角色层覆盖实时首帧、编辑项目提示词后同一 Worker 下一步 | 预发补 |
 | PostgreSQL 迁移/契约 | 未执行：本机没有 Docker；CI/预发补 | — |
