@@ -278,7 +278,7 @@ function listMyAgentsTool(ctx) {
 function messageAgentTool(ctx) {
   return {
     name: 'message_agent',
-    description: '给一个直接子级发消息。项目会话会被唤醒并继续执行；子代理按 DSH 子代理消息投递。目标必须是自己直接子级列表里的 id 或 name。',
+    description: '给一个直接子级发消息。项目会话会被唤醒并继续执行；子代理按 DSH 子代理消息投递。目标必须是自己直接子级列表里的 id；只有子代理可以用 name。',
     parameters: {
       type: 'object',
       additionalProperties: false,

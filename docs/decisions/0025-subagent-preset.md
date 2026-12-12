@@ -52,13 +52,13 @@ v19 把 `subagent` / `subagent_fork` / `workflow` 从模型工具面隐藏后，
 - **专用 preset 是组合边界，不只是可见性**：子代理的第一帧就是干活工具面，不依赖 `restrict` 或 Control 兜底；`agentPreset` 写进 header，Host 重启后仍能分类。
 - **A 被否**：原生工具是整树语义、没有项目归属与审批边界；包一层仍要处理 preset 重挂载与整树泄漏，且子代理的工具面要靠 `restrict` 逐项 deny，容易漏。
 - **B 被否**：注册表要自己维护生命周期与 Host 重启后的恢复；分类仍要异步查 Control，第一帧可能落到 PENDING；preset 方案更短、更可复核。
-- **直接子级读两个事实源，而不是自建索引**：项目会话的父子关系在 ledger（0024 后不在 DSH 树里），子代理的父子关系在 DSH catalog；两边都是既有权威，合并读取即可。
+- **直接子级读两个事实源，而不是自建索引**：项目会话的父子关系在 ledger（0026 后不在 DSH 树里），子代理的父子关系在 DSH catalog；两边都是既有权威，合并读取即可。
 - **wait_agent 保留原生**：子代理的完成只进调用者收件箱，没有跨树操作；项目会话不向父会话投递，完成看 ResultPack/完成未读。
 
 ## 后果
 
 - 主会话工具面：相对 v19 去掉原生 `list_agents` / `send_message`，加 `agent_spawn` / `list_my_agents` / `message_agent`；`wait_agent` 保留。本地真实 Host 实测总数 39 个（见 [v20 本地证据](../versions/v20-session-subagents/evidence/local-2026-12-12.md)）。
-- 项目会话：相对 v19 加 `wait_agent` 与三个新工具，保留 `result_submit`；本地实测总数 30 个。v20 本地 profile 比 v19 多挂了 `web_search`、`exit_plan_mode` 与三个 `office_*`，不按旧基线推算净增量。
+- 项目会话：相对 v19 加 `wait_agent` 与三个新工具，保留 `result_submit`；本地实测总数 30 个。v19 本地 `standard` preset 没挂载 `web_search`、`exit_plan_mode`、`document_*`、`office_*`（见 [v19 技术设计](../versions/v19-main-tool-surface/technical-design.md)），v20 本地 profile 挂了其中 5 个，不按旧基线推算净增量。
 - 子代理：本地实测 11 个：`bash`、`read`、`read_image`、`write`、`edit`、`glob`、`grep`、`web_fetch`、`web_search`、`skill`、`todo_write`。
 - 主会话的 `list_my_agents` 同时看到人创建与工具创建的项目会话；它们都是 ledger 直接子级，消息走 `sessionController.prompt`。
 - 子代理与父会话同 Principal UID、同进程；文件隔离边界不变；`bash` 仍可直连 Control，本决策不宣称拦住恶意调用。

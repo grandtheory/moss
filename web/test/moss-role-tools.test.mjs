@@ -198,9 +198,17 @@ test('subagent classification is unchanged at depth 2', async () => {
 
   fake.handlers.get('agent/created')({ agent })
   assert.equal(state.restrictCalls.length, 1)
-  assert.equal(state.restrictCalls[0].deny.length, 26)
+  const deny = state.restrictCalls[0].deny
+  assert.equal(deny.length, 26)
+  assert.equal(deny.includes('result_submit'), true)
+  assert.equal(deny.includes('wait_agent'), true)
+  assert.equal(deny.includes('task_spawn'), true)
+  assert.equal(deny.includes('bash'), false)
   assert.equal(state.contextCalls.length, 0)
   assert.equal(control.requests.length, 0)
+
+  await preStep(fake.handlers, agent)
+  assert.equal(control.requests.length, 0) // SUBAGENT 不查 Control，PENDING 会查
 })
 
 test('a DSH subagent session is a subagent without asking Control', async () => {

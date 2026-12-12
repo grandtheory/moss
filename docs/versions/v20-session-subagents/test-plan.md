@@ -102,6 +102,7 @@
 - 项目会话：ledger 子级为空，只返回自己的子代理。
 - 子代理：工具不存在（T9）。
 - `live` 由 `ctx.agents.get` 决定；未知子级不产生条目。
+- 额外覆盖 ledger 与 catalog 同 id 的旧 worker：`list_my_agents` 只出现一条 `kind=project`（不暴露 name，也不重复）；`message_agent` 按 name 或 id 都走 `prompt`，不调用 `sendMessage`。
 
 ### T7 · `message_agent` 路由与拒绝
 
@@ -204,7 +205,7 @@
 
 ## 5. 结果
 
-自动化与审计结果见 [evidence/local-2026-12-12.md](evidence/local-2026-12-12.md)。真实 Host 已跑通 T4/T12 的非 UI 核心链路（stock `sessionController` 建根、项目会话继续、子代理工具面/释放）；T14 只验证了 ledger 子级端点（`children`），浏览器搜索/侧栏/待处理的点击级走查未执行；T15 只验证了一次性释放与容量上限，未做 8 并发压测和父会话结束/取消时未完成子代理的释放。模型工具包装、审批卡、预发 `alpha.3` 未执行，详见证据「未覆盖」。
+自动化与审计结果见 [evidence/local-2026-12-12.md](evidence/local-2026-12-12.md)。真实 Host 已覆盖 T4 的 create/续跑子链路与 T12 的启动/工具面/一次性释放子链路（stock `sessionController` 建根、项目会话继续、子代理 11 工具）；T4 的 `task_spawn` 模型工具/审批/ResultPack 步骤、T12 的 `wait_agent`/下一级拒绝/`task_get` 隔离步骤未执行。T14 未执行（仅 T5 的 ledger 子级端点 `children` 在本地验证过）；T15 只验证了一次性释放与容量上限，未做 8 并发压测和父会话结束/取消时未完成子代理的释放。模型工具包装、审批卡、预发 `alpha.3` 未执行，详见证据「未覆盖」。
 
 ## 6. 已知问题
 

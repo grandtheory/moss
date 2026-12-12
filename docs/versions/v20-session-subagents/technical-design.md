@@ -112,7 +112,7 @@ DSH 执行树（session header / subagent catalog）
 子代理字段直接取 catalog 行（`id` / `name` / `depth` / `activity` / `hasChildren`），`label` 优先取 catalog 的 `label`，再回退 name/id，不自己发明状态。
 
 - 主会话看到所有人创建/工具创建的项目会话 + 自己的子代理；项目会话的 ledger 子级为空，只看到自己的子代理；子代理不调用。
-- v15–v19 的旧 worker 仍在 ledger 里，会作为 project 行出现（只读）；它们不会因为持久化 catalog 里的同名行而重复出现或走子代理恢复路径。`message_agent` 对它们会失败（不是 Session），不提供兼容入口。
+- v15–v19 的旧 worker 仍在 ledger 里，会作为 project 行出现（仅展示）；它们不会因为持久化 catalog 里同 id 的行而重复出现或走子代理恢复路径。`message_agent` 对它们按 project 路由到 `sessionController.prompt`；旧 worker 不是根会话，v20 不保证可用，也不提供兼容入口。
 
 ### 3.3 `message_agent`（Moss 工具，MAIN/WORKER）
 
@@ -231,7 +231,7 @@ await ctx.subagents.startActivation({
 - `SUBAGENT_DENY = MAIN_ONLY ∪ WORKER_ONLY ∪ REMOVED ∪ MOSS_AGENT_TOOLS ∪ {wait_agent}`；不注册主会话路径 context，不查 Control。Goal/present/wait_agent 等只在持久 preset 里注册的名字对子代理是缺失的，放入 `OPTIONAL_REMOVED` 避免每步重复 restrict。
 - `MOSS_AGENT_TOOLS = {agent_spawn, list_my_agents, message_agent}`：MAIN/WORKER 可见，PENDING 与 SUBAGENT 显式 deny。
 - 原生 `list_agents` / `send_message` 加入 `REMOVED`（两个持久角色都看不到）；`wait_agent` 从 MAIN_ONLY 移出。
-- 相对 v19 的工具面直接改动：MAIN 去 `list_agents` / `send_message`、加三个新工具；WORKER 加 `wait_agent` 与三个新工具；SUBAGENT 为 11（含 `web_search`，取决于 web seam）。子代理 preset 不挂的工具由组合保证不可见；deny 只兜底全局 Moss 工具与持久 preset 名字。本地真实 Host 实测总数为 MAIN 39 / WORKER 30；v19 本地实测为 33 / 21，v20 本地 profile 多挂了 `web_search`、`exit_plan_mode` 与三个 `office_*`，因此不按旧基线推算净增量。
+- 相对 v19 的工具面直接改动：MAIN 去 `list_agents` / `send_message`、加三个新工具；WORKER 加 `wait_agent` 与三个新工具；SUBAGENT 为 11（含 `web_search`，取决于 web seam）。子代理 preset 不挂的工具由组合保证不可见；deny 只兜底全局 Moss 工具与持久 preset 名字。本地真实 Host 实测总数为 MAIN 39 / WORKER 30；v19 本地实测为 33 / 21。v19 本地 `standard` preset 没挂载 `web_search`、`exit_plan_mode`、`document_*`、`office_*`（见 [v19 技术设计](../v19-main-tool-surface/technical-design.md)），v20 本地 profile 挂了其中 5 个（`web_search`、`exit_plan_mode` 与三个 `office_*`），因此不按旧基线推算净增量。
 
 ## 5. 工作台
 
