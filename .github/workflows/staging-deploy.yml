@@ -264,7 +264,7 @@ jobs:
             echo "::error::STAGING_TOOL_GUARD_ALLOW is blank after trimming" >&2
             exit 1
           fi
-          for tool in ask_user_question task_create task_update task_spawn task_list task_get result_submit attention_list; do
+          for tool in ask_user_question task_create task_update task_spawn task_list task_get result_submit attention_list agent_spawn list_my_agents message_agent; do
             case ",$allow," in
               *",$tool,"*) ;;
               *) allow="$allow,$tool" ;;

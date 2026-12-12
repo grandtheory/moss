@@ -2,7 +2,8 @@
  * Moss role tools: hide tools a session role must not see.
  *
  * 主会话（MAIN）管理项目、派项目子会话、读全局待处理、操作 Goal；
- * 项目子会话（WORKER）只做项目里的活，并用 result_submit 收口。
+ * 项目子会话（WORKER）只做项目里的活，并用 result_submit 收口；
+ * 临时子代理（HELPER，agentPreset=moss-helper）只有干活工具。
  * 归属事实在 Moss Session ledger；工具面第一帧先用 session 形状预分类，
  * 只有 cwd 缺失/不在 workspace 内的会话才在 pre-step 问 Control。
  *
@@ -38,37 +39,60 @@ const ROLE_TIMEOUT_MS = 2000
 const MAIN_ONLY = Object.freeze([
   'task_create', 'task_update', 'task_spawn', 'task_list', 'task_get',
   'attention_list', 'create_goal', 'get_goal', 'update_goal',
-  'present', 'list_agents', 'send_message', 'wait_agent',
+  'present',
 ])
 
 /** 只有项目子会话可用的收口工具。 */
 const WORKER_ONLY = Object.freeze(['result_submit'])
 
+/** v20 的委派/直接子级管理工具；持久会话可见，PENDING 与 HELPER 不注册。 */
+const MOSS_AGENT_TOOLS = Object.freeze([
+  'agent_spawn', 'list_my_agents', 'message_agent',
+])
+
 /**
- * 与 Project/Task 模型无关或模型不需要的高风险工具；两边都隐藏，但不卸载。
+ * 与 Project/Task 模型无关或模型不需要的高风险工具；持久会话都隐藏，但不卸载。
  *
- * subagent / subagent_fork：dsh-web-app 的 per-session preset 会重新挂一份，
- * profile 顶层的 `disabled: true` 管不到 preset 里的副本（2026-12-12 本地
- * 真实 Host 走查发现两者仍在模型工具面）。v19 约定临时子代理保持关闭，
- * 所以在模型工具面再隐藏一层。
+ * - list_agents / send_message：原生整树语义；v20 由 list_my_agents / message_agent
+ *   接管，只允许直接子级。
+ * - subagent / subagent_fork：dsh-web-app 的 per-session preset 会重新挂一份，
+ *   profile 顶层的 `disabled: true` 管不到 preset 里的副本（2026-12-12 本地
+ *   真实 Host 走查发现两者仍在模型工具面）。
  */
 const REMOVED = Object.freeze([
   'team_task_create', 'team_task_get', 'team_task_update', 'team_task_list',
   'workflow', 'plugin_manager', 'subagent', 'subagent_fork', 'result_get',
+  'list_agents', 'send_message',
 ])
 
 /**
  * 这些名字是否被注册取决于 profile / preset，缺了不能把 applied 永远判成 false：
  * - result_get 已从本版注册面删除，只在旧 profile 仍注册时顺便隐藏；
  * - subagent / subagent_fork 由 dsh-web-app 的 per-session preset 提供，标准
- *   preset 有、minimal 之类可能没有。
+ *   preset 有、minimal 之类可能没有；
+ * - list_agents / send_message 由 tool-subagent-control 提供，helper preset 不挂。
  */
-const OPTIONAL_REMOVED = new Set(['result_get', 'subagent', 'subagent_fork'])
+const OPTIONAL_REMOVED = new Set([
+  'result_get', 'subagent', 'subagent_fork', 'list_agents', 'send_message',
+  // v20 的 Moss 工具由 moss-agent-tools 注册；旧 profile 没有它们时不能把
+  // PENDING/HELPER 的 applied 永远判成 false。
+  ...MOSS_AGENT_TOOLS,
+  // helper preset 不挂 Goal / present / tool-subagent-control；这些名字在
+  // HELPER_DENY 里，不能让 missing 把 applied 永远判成 false。
+  'create_goal', 'get_goal', 'update_goal', 'present', 'wait_agent',
+  // helper preset 不挂 workflow / plugin-manager；它们在 REMOVED 里。
+  'workflow', 'plugin_manager',
+])
 
 const MAIN_DENY = Object.freeze([...WORKER_ONLY, ...REMOVED])
 const WORKER_DENY = Object.freeze([...MAIN_ONLY, ...REMOVED])
+/** 等待自身收件箱的工具；项目子会话与主会话可用，helper 与 PENDING 不可见。 */
+const WAIT_AGENT = 'wait_agent'
 const PENDING_DENY = Object.freeze([
-  ...new Set([...MAIN_ONLY, ...WORKER_ONLY, ...REMOVED]),
+  ...new Set([...MAIN_ONLY, ...WORKER_ONLY, ...REMOVED, ...MOSS_AGENT_TOOLS, WAIT_AGENT]),
+])
+const HELPER_DENY = Object.freeze([
+  ...new Set([...MAIN_ONLY, ...WORKER_ONLY, ...REMOVED, ...MOSS_AGENT_TOOLS, WAIT_AGENT]),
 ])
 
 function mainPathText() {
@@ -78,9 +102,8 @@ function mainPathText() {
   const prefix = workspace ? `${resolve(workspace)}/` : ''
   return [
     '工作台产出检索：',
-    `- 项目目录：${prefix}tasks/<taskId>/（task_get 的 relativePath）`,
+    `- 项目目录：${prefix}tasks/<taskId>/（task_get 的 relativePath；项目子会话也在这里工作）`,
     `- 项目输入与产物：${prefix}tasks/<taskId>/files/`,
-    `- 项目子会话目录：${prefix}tasks/<taskId>/sessions/<name>/`,
     '读项目结果用 task_get（sessions + results）；结果包的 artifacts 是相对项目 files/ 的路径。',
   ].join('\n')
 }
@@ -123,8 +146,11 @@ function isSubagentSession(agent) {
   return agent?.session?.header?.origin === 'subagent'
 }
 
-/** 只用于可见性预分类：origin/cwd/isSeeded 是 session 形状，不是项目归属。 */
+/** 只用于可见性预分类：agentPreset/origin/cwd/isSeeded 是 session 形状，不是项目归属。 */
 function localRole(agent) {
+  // v20：临时子代理由专用 preset 承载；必须先于 origin=subagent 判断，
+  // 否则 helper 会被当成旧版项目子会话。
+  if (agent?.session?.header?.agentPreset === 'moss-helper') return 'HELPER'
   if (isSubagentSession(agent)) return 'WORKER'
   // v17 的普通分支是 seeded fork：主会话不可分支，seeded root 都是项目会话分支。
   // task_spawn 子会话的 header cwd 是父会话 cwd，单靠 cwd 会把它的分支误判成 MAIN。
@@ -267,10 +293,16 @@ export function apply(ctx) {
     }
   }
 
+  function denyFor(role) {
+    if (role === 'MAIN') return MAIN_DENY
+    if (role === 'WORKER') return WORKER_DENY
+    return HELPER_DENY
+  }
+
   function setRole(agent, role) {
     if (!active(agent)) return
     roleOf.set(agent, role)
-    applyDeny(agent, role === 'MAIN' ? MAIN_DENY : WORKER_DENY)
+    applyDeny(agent, denyFor(role))
     if (role === 'MAIN') ensureMainContext(agent)
   }
 
@@ -278,8 +310,7 @@ export function apply(ctx) {
     if (agent?.ctx?.tools === undefined || agent.session === undefined) return
     const existing = roleOf.get(agent)
     if (existing !== undefined) {
-      if (applied.get(agent) !== true) applyDeny(
-        agent, existing === 'MAIN' ? MAIN_DENY : WORKER_DENY)
+      if (applied.get(agent) !== true) applyDeny(agent, denyFor(existing))
       if (existing === 'MAIN') ensureMainContext(agent)
       return
     }

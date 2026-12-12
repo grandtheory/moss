@@ -12,17 +12,18 @@
 // 由工具自己校验，输出按 DSH 的 JSON-value schema 子集声明。
 
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
-import { isAbsolute, join, resolve, sep } from 'node:path'
+import { resolve, sep } from 'node:path'
 
 export const name = 'moss-task-tools'
-export const inject = ['tools', 'subagents', 'approval', 'sessions', 'mossAttention']
+export const inject = [
+  'tools', 'approval', 'sessions', 'mossAttention',
+  'sessionController', 'workspaceRegistry',
+]
 
 const CONTROL_URL_ENV = 'MOSS_WEB_CONTROL_URL'
 const CONTROL_TOKEN_ENV = 'MOSS_WEB_CONTROL_TOKEN'
 const WORKSPACE_ENV = 'MOSS_WORKSPACE_PATH'
 const DEFAULT_TIMEOUT_MS = 5000
-const CHILD_NAME = /^[a-z][a-z0-9-]{0,31}$/
 
 class MossTaskToolError extends Error {
   constructor(code, message) {
@@ -156,12 +157,11 @@ const SPAWN_OUTPUT = {
   additionalProperties: false,
   properties: {
     kind: { type: 'string', enum: ['activation'] },
-    name: { type: 'string' },
     sessionId: { type: 'string' },
     taskId: { type: 'string' },
     label: { type: 'string' },
   },
-  required: ['kind', 'name', 'sessionId', 'taskId', 'label'],
+  required: ['kind', 'sessionId', 'taskId', 'label'],
 }
 
 function render(_args, value) {
@@ -257,21 +257,18 @@ function taskUpdateTool(_ctx) {
   }
 }
 
-function resolveChildCwd(task, name) {
+/** 项目子会话的 cwd 就是项目目录，与人创建（v15）一致。 */
+function resolveTaskCwd(task) {
   const workspace = process.env[WORKSPACE_ENV]
   if (!workspace) {
     fail('E_NO_WORKSPACE', 'Host 没有 MOSS_WORKSPACE_PATH，不能为项目子会话分配目录')
   }
   const workspaceRoot = resolve(workspace)
   const taskRoot = resolve(workspaceRoot, String(task.relativePath))
-  if (taskRoot !== workspaceRoot && !taskRoot.startsWith(workspaceRoot + sep)) {
+  if (taskRoot === workspaceRoot || !taskRoot.startsWith(workspaceRoot + sep)) {
     fail('E_BAD_TASK_PATH', '项目目录越出 Principal workspace')
   }
-  const cwd = join(taskRoot, 'sessions', name)
-  if (!cwd.startsWith(taskRoot + sep)) {
-    fail('E_BAD_TASK_PATH', '项目子会话目录越出项目目录')
-  }
-  return cwd
+  return taskRoot
 }
 
 async function bestEffort(ctx, label, run) {
@@ -339,7 +336,7 @@ async function resolveAttentionQuietly(ctx, attentionId, state, reason, signal) 
 function taskSpawnTool(ctx) {
   return {
   name: 'task_spawn',
-  description: '在一个项目里启动新的项目子会话（Worker）。仅主会话可用。先弹出 DSH 原生审批，用户批准后才创建；拒绝则什么也不创建。项目子会话完成后通过结果包回到主会话。',
+  description: '在一个项目里启动新的项目子会话（Worker）。仅主会话可用。先弹出 DSH 原生审批，用户批准后才创建；拒绝则什么也不创建。项目子会话与从项目行新建的会话是同一种根会话，完成后通过结果包回到主会话。',
   parameters: {
     type: 'object',
     additionalProperties: false,
@@ -347,10 +344,6 @@ function taskSpawnTool(ctx) {
       taskId: { type: 'string', description: '项目子会话归属的项目 id' },
       label: { type: 'string', description: '项目子会话标题，显示在项目下面' },
       brief: { type: 'string', description: '交给项目子会话的完整项目说明' },
-      name: {
-        type: 'string',
-        description: '可选的小写英文名（字母开头，可含数字和连字符），用于目录与模型引用',
-      },
     },
     required: ['taskId', 'label', 'brief'],
   },
@@ -359,12 +352,6 @@ function taskSpawnTool(ctx) {
     const taskId = requireText(args?.taskId, 'taskId')
     const label = requireText(args?.label, 'label')
     const brief = requireText(args?.brief, 'brief')
-    const name = optionalText(args?.name, 'name')
-    if (name !== undefined) {
-      if (!CHILD_NAME.test(name) || name === 'lead') {
-        fail('E_BAD_NAME', 'name 必须是小写字母开头的 1–32 位小写字母、数字或连字符')
-      }
-    }
     if (exec.agent?.session === undefined) {
       fail('E_NO_SESSION', 'task_spawn 必须由 Agent 会话调用')
     }
@@ -375,12 +362,8 @@ function taskSpawnTool(ctx) {
       fail('E_TASK_ARCHIVED', '项目已归档，不能启动项目子会话')
     }
 
-    const childName = name ?? `worker-${randomUUID().slice(0, 8)}`
     const childId = randomUUID()
-    const cwd = resolveChildCwd(task, childName)
-    if (existsSync(cwd)) {
-      fail('E_DIR_EXISTS', `项目子会话目录已存在: ${cwd}`)
-    }
+    const cwd = resolveTaskCwd(task)
     const parent = exec.agent.session
     // 先开 APPROVAL：非 MainSession 在这里硬失败，不写 SPAWN_PROPOSED，也不弹原生审批。
     // 不转发 exec.signal：即使回合随后取消，也要拿到 attentionId 供清理。
@@ -388,7 +371,7 @@ function taskSpawnTool(ctx) {
       ctx, taskId, parent.id, childId, label, brief, undefined)
     await spawnEvent(ctx, parent.id, taskId, 'SPAWN_PROPOSED', { label, brief }, exec.signal)
 
-    // 用户同意后才落盘、预留 ledger、启动 child。denied / cancelled /
+    // 用户同意后才建 workspace、预留 ledger、创建根会话。denied / cancelled /
     // unavailable 都不创建任何东西。清理不能沿用可能已 abort 的 exec.signal，
     // 否则 APPROVAL 会永久 OPEN 并阻塞后续验收收口。
     let outcome
@@ -416,8 +399,30 @@ function taskSpawnTool(ctx) {
     await resolveAttentionQuietly(ctx, approvalAttentionId, 'RESOLVED', 'approved', undefined)
     await spawnEvent(ctx, parent.id, taskId, 'SPAWN_APPROVED', { label, childId }, exec.signal)
 
+    // 按 workspaceId 创建，worker 打开后才是普通会话页（与 v15 人创建一致）。
+    // 仅 cwd 的会话在客户端会落到“选择工作区”页。
+    let workspace
     try {
-      mkdirSync(cwd, { recursive: true, mode: 0o700 })
+      const registry = ctx.get('workspaceRegistry')
+      if (registry === undefined || typeof registry.create !== 'function') {
+        fail('E_WORKSPACE_UNAVAILABLE', 'Host 没有 workspaceRegistry，不能登记项目工作区')
+      }
+      workspace = await registry.create(cwd, String(task.title ?? ''))
+    } catch (error) {
+      await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
+        { label, outcome: 'workspace-failed' }, undefined)
+      if (error instanceof MossTaskToolError) throw error
+      fail('E_WORKSPACE_UNAVAILABLE',
+        `项目工作区不可用: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    const workspaceId = workspace?.id ?? workspace?.workspaceId
+    if (typeof workspaceId !== 'string' || workspaceId === '') {
+      await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
+        { label, outcome: 'workspace-failed' }, undefined)
+      fail('E_WORKSPACE_UNAVAILABLE', '项目工作区没有返回 id')
+    }
+
+    try {
       await request('POST', '/moss/web/task/reserve', {
         taskId,
         sessionId: childId,
@@ -426,47 +431,77 @@ function taskSpawnTool(ctx) {
         cwd,
       }, exec.signal)
     } catch (error) {
-      rmSync(cwd, { recursive: true, force: true })
       await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
         { label, outcome: 'reserve-failed' }, undefined)
       throw error
     }
 
-    let started
+    const controller = ctx.get('sessionController')
+    if (controller === undefined
+        || typeof controller.create !== 'function'
+        || typeof controller.prompt !== 'function') {
+      await request('POST', '/moss/web/task/spawn-failed', { sessionId: childId }, undefined)
+        .catch(() => {})
+      await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
+        { label, outcome: 'no-session-controller' }, undefined)
+      fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能创建根会话')
+    }
+
+    let created
     try {
-      started = await ctx.subagents.startActivation({
-        provider: 'spawn',
-        childId,
-        label,
-        name: childName,
-        prompt: [{ type: 'text', text: brief }],
-        parent: exec.agent,
-        cwd,
-        maxDepth: 1,
-        signal: exec.signal,
-        delivery: 'parent',
-      })
+      created = await controller.create({ workspaceId, sessionId: childId })
     } catch (error) {
       await request('POST', '/moss/web/task/spawn-failed', { sessionId: childId }, undefined)
         .catch(() => {})
       await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
-        { label, outcome: 'start-failed' }, undefined)
-      rmSync(cwd, { recursive: true, force: true })
+        { label, outcome: 'create-failed' }, undefined)
       fail('E_SPAWN_FAILED',
-        `项目子会话启动失败: ${error instanceof Error ? error.message : String(error)}`)
+        `项目子会话创建失败: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    const rootId = created?.sessionId
+    if (typeof rootId !== 'string' || rootId === '') {
+      await request('POST', '/moss/web/task/spawn-failed', { sessionId: childId }, undefined)
+        .catch(() => {})
+      await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
+        { label, outcome: 'create-failed' }, undefined)
+      fail('E_SPAWN_FAILED', '项目子会话创建后没有返回 sessionId')
+    }
+    if (rootId !== childId) {
+      await request('POST', '/moss/web/task/spawn-failed', { sessionId: childId }, undefined)
+        .catch(() => {})
+      await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
+        { label, outcome: 'id-mismatch' }, undefined)
+      fail('E_SPAWN_ID_MISMATCH',
+        `项目子会话 id 与预留不一致: 预留 ${childId}，实际 ${rootId}`)
+    }
+
+    try {
+      // prompt 的第二个参数是 AbortSignal：stock Remote 包装会直接 throwIfAborted。
+      await controller.prompt({
+        sessionId: childId,
+        requestId: randomUUID(),
+        mode: 'queue',
+        content: [{ type: 'text', text: brief }],
+      }, exec.signal)
+    } catch (error) {
+      await request('POST', '/moss/web/task/spawn-failed', { sessionId: childId }, undefined)
+        .catch(() => {})
+      await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
+        { label, outcome: 'prompt-failed' }, undefined)
+      fail('E_SPAWN_PROMPT_FAILED',
+        `项目子会话已创建但首条说明投递失败: ${error instanceof Error ? error.message : String(error)}`)
     }
 
     // 预留已成功；确认只是补齐审计。确认失败不影响已经运行的 child。
     await request('POST', '/moss/web/task/spawned', {
-      taskId, sessionId: started.childId ?? childId,
+      taskId, sessionId: childId,
     }, undefined).catch(error => {
       ctx.logger.warn(`moss-task-tools: confirm ${childId} failed: ${error?.message ?? error}`)
     })
 
     return {
       kind: 'activation',
-      name: started.name ?? childName,
-      sessionId: started.childId ?? childId,
+      sessionId: childId,
       taskId,
       label,
     }

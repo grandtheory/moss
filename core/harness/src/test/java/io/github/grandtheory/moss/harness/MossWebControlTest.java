@@ -579,6 +579,43 @@ class MossWebControlTest {
                 .doesNotContain("turn:s_worker_workbench:5");
     }
 
+    /** v20：直接子级只读端点只返回 ledger 里 parentSessionId = 调用者的 worker。 */
+    @Test
+    void sessionChildrenListsOnlyDirectLedgerChildren() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_children\"}").statusCode()).isEqualTo(200);
+
+        String taskA = field(post("/moss/web/tasks", "{\"title\":\"项目 A\"}").body(), "taskId");
+        String taskB = field(post("/moss/web/tasks", "{\"title\":\"项目 B\"}").body(), "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskA + "\",\"sessionId\":\"s_child_a\","
+                        + "\"parentSessionId\":\"s_main_children\",\"label\":\"A\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskB + "\",\"sessionId\":\"s_child_b\","
+                        + "\"parentSessionId\":\"s_main_children\",\"label\":\"B\"}")
+                .statusCode()).isEqualTo(200);
+
+        HttpResponse<String> mainChildren = get(
+                "/moss/web/session/s_main_children/children");
+        assertThat(mainChildren.statusCode()).isEqualTo(200);
+        assertThat(mainChildren.body())
+                .contains("s_child_a").contains("s_child_b")
+                .contains("项目 A").contains("项目 B")
+                .contains("\"parentSessionId\":\"s_main_children\"")
+                .doesNotContain("s_main_children\",\"role\":\"MAIN\"");
+
+        HttpResponse<String> workerChildren = get("/moss/web/session/s_child_a/children");
+        assertThat(workerChildren.statusCode()).isEqualTo(200);
+        assertThat(workerChildren.body()).isEqualTo("{\"children\":[]}");
+
+        assertThat(get("/moss/web/session/s_unknown/children").statusCode()).isEqualTo(404);
+        // requireMethod 在本 Control 里统一映射成 400 E_BAD_REQUEST。
+        assertThat(post("/moss/web/session/s_main_children/children", "{}").statusCode())
+                .isEqualTo(400);
+    }
+
     @Test
     void workbenchScopesWritesToMainSessionAndCoversUnassignedResultsAndArchive()
             throws Exception {

@@ -57,7 +57,7 @@ moss:
       idle: ${MOSS_PORTAL_HOST_IDLE:8h}
       reap-interval: ${MOSS_PORTAL_HOST_REAP:1m}
       start-timeout: ${MOSS_PORTAL_HOST_TIMEOUT:240s}
-      tool-guard-allow: ${MOSS_PORTAL_TOOL_GUARD_ALLOW:read,glob,grep,ask_user_question,task_create,task_update,task_spawn,task_list,task_get,result_submit,attention_list}
+      tool-guard-allow: ${MOSS_PORTAL_TOOL_GUARD_ALLOW:read,glob,grep,ask_user_question,task_create,task_update,task_spawn,task_list,task_get,result_submit,attention_list,agent_spawn,list_my_agents,message_agent}
       max-active: ${MOSS_PORTAL_HOST_MAX_ACTIVE:5}
       max-starting: ${MOSS_PORTAL_HOST_MAX_STARTING:2}
     storage:
