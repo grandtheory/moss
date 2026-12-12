@@ -50,12 +50,10 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
+              # 职责说明统一由 moss-session-prompt 的 SUBAGENT 层提供；
+              # 这里只保留身份，避免两份措辞漂移。
               prefix: >-
-                You are a delegated subagent. Finish one brief and return the
-                result to the session that created you; you cannot create
-                further subagents, manage other sessions, submit results, or ask
-                the user questions. If the task needs a human decision, stop and
-                state the question in your final answer.
+                You are a delegated subagent.
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
           # Moss 的 Host 只跑 Linux/macOS；不挂 pwsh，避免 !!js 表达式
@@ -102,6 +100,10 @@
       name: ./plugins/moss-agent-tools/index.mjs
     - id: moss-role-tools
       name: ./plugins/moss-role-tools/index.mjs
+    # v24：默认提示词分层。只消费 moss-role-tools 的 mossRole 服务，
+    # 不复制角色分类，也不覆盖 DSH stock 提示词。
+    - id: moss-session-prompt
+      name: ./plugins/moss-session-prompt/index.mjs
     - id: moss-attention-hooks
       name: ./plugins/moss-attention-hooks/index.mjs
     - id: moss-attention-approvals

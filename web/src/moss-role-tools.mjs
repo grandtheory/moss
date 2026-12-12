@@ -184,6 +184,8 @@ function canonical(path) {
 
 export function apply(ctx) {
   const roleOf = new Map()        // Agent -> 'MAIN' | 'WORKER' | 'SUBAGENT'
+  const roleBySession = new Map() // Session id -> role；给提示词插件读
+  const roleOwnerBySession = new Map() // Session id -> Agent；防旧 agent 释放时删掉新缓存
   const restriction = new Map()   // Agent -> dispose
   const applied = new Map()       // Agent -> boolean（精确列表是否全部应用）
   const context = new Map()       // Agent -> dispose
@@ -191,6 +193,21 @@ export function apply(ctx) {
   const disposed = new Set()      // Agent 已 disposed；迟到的 fetchRole 不再写限制
   const knownCache = new Map()    // Agent -> Set；首次应用时缓存的完整可收紧名字
   let closed = false              // 插件已卸载
+
+  /**
+   * 提示词插件只读角色，不复制分类规则。优先用 agent/created 已采纳的角色；
+   * 没有时按 session 形状预分类（不发网络请求，装配路径不能等 Control）。
+   */
+  function roleOfSession(session) {
+    const id = session?.id
+    if (typeof id === 'string' && id !== '') {
+      const known = roleBySession.get(id)
+      if (known !== undefined) return known
+    }
+    return localRole({ session })
+  }
+
+  ctx.provide?.('mossRole', { roleOfSession })
 
   function active(agent) {
     return !closed && !disposed.has(agent)
@@ -341,6 +358,11 @@ export function apply(ctx) {
   function setRole(agent, role) {
     if (!active(agent)) return
     roleOf.set(agent, role)
+    const sessionId = agent.session?.id
+    if (typeof sessionId === 'string' && sessionId !== '') {
+      roleBySession.set(sessionId, role)
+      roleOwnerBySession.set(sessionId, agent)
+    }
     applyDeny(agent, denyFor(role))
     if (role === 'MAIN') ensureMainContext(agent)
   }
@@ -403,6 +425,12 @@ export function apply(ctx) {
       }
       map.delete(agent)
     }
+    const sessionId = agent.session?.id
+    if (typeof sessionId === 'string' && sessionId !== ''
+        && roleOwnerBySession.get(sessionId) === agent) {
+      roleOwnerBySession.delete(sessionId)
+      roleBySession.delete(sessionId)
+    }
     roleOf.delete(agent)
     applied.delete(agent)
     resolving.delete(agent)
@@ -424,6 +452,8 @@ export function apply(ctx) {
 
   ctx.effect(() => () => {
     closed = true
+    roleBySession.clear()
+    roleOwnerBySession.clear()
     for (const agent of new Set([...restriction.keys(), ...context.keys()])) {
       detach(agent)
     }

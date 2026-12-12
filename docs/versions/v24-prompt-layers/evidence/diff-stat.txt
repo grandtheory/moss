@@ -1,0 +1,18 @@
+$ git status --short
+ M docs/architecture/code-map.md
+ M web/src/cordis.patch.yml
+ M web/src/install-profile.mjs
+ M web/src/moss-role-tools.mjs
+ M web/test/moss-role-tools.test.mjs
+?? docs/decisions/0027-default-prompt-layers.md
+?? docs/versions/v24-prompt-layers/
+?? web/src/moss-session-prompt.mjs
+?? web/test/moss-session-prompt.test.mjs
+
+$ git diff --stat
+ docs/architecture/code-map.md     |  2 ++
+ web/src/cordis.patch.yml          | 12 ++++----
+ web/src/install-profile.mjs       |  5 ++--
+ web/src/moss-role-tools.mjs       | 30 ++++++++++++++++++++
+ web/test/moss-role-tools.test.mjs | 59 +++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 101 insertions(+), 7 deletions(-)

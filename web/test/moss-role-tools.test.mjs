@@ -132,6 +132,10 @@ function fakeContext({ names = ALL, schemasThrow = false } = {}) {
       },
     },
     agents: { list: () => [] },
+    provide(name, service) {
+      state.provided ??= {}
+      state.provided[name] = service
+    },
     on(event, handler) { handlers.set(event, handler) },
     effect(factory) {
       disposer = factory()
@@ -485,4 +489,59 @@ test('plugin unload releases every agent restriction', async () => {
 
   assert.equal(state.restrictDisposals, 1)
   assert.equal(state.contextDisposals, 1)
+})
+
+test('provides mossRole and classifies sessions without network', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/ws'
+  const fake = fakeContext()
+  apply(fake.ctx)
+  const service = fake.state.provided?.mossRole
+  assert.ok(service, 'mossRole provided')
+
+  assert.equal(service.roleOfSession({ id: 's_main', header: { cwd: '/ws' } }), 'MAIN')
+  assert.equal(service.roleOfSession({
+    id: 's_worker', header: { cwd: '/ws/tasks/t_1' },
+  }), 'WORKER')
+  assert.equal(service.roleOfSession({
+    id: 's_seeded', header: { isSeeded: true },
+  }), 'WORKER')
+  assert.equal(service.roleOfSession({
+    id: 's_sub', header: { origin: 'subagent' },
+  }), 'SUBAGENT')
+  assert.equal(service.roleOfSession({
+    id: 's_preset', header: { agentPreset: 'moss-subagent' },
+  }), 'SUBAGENT')
+  assert.equal(service.roleOfSession({ id: 's_pending', header: {} }), undefined)
+})
+
+test('mossRole caches the adopted role and clears it on disposal', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/ws'
+  const fake = fakeContext()
+  apply(fake.ctx)
+  const { agent } = fakeAgent({ sessionId: 's_cached', cwd: '/ws' })
+
+  fake.handlers.get('agent/created')({ agent })
+  const service = fake.state.provided.mossRole
+  assert.equal(service.roleOfSession({ id: 's_cached', header: {} }), 'MAIN')
+
+  fake.handlers.get('agent/disposed')({ agent })
+  assert.equal(service.roleOfSession({ id: 's_cached', header: {} }), undefined)
+})
+
+test('a disposed old agent does not delete a newer agent role cache', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/ws'
+  const fake = fakeContext()
+  apply(fake.ctx)
+  const { agent: oldAgent } = fakeAgent({ sessionId: 's_same', cwd: '/ws' })
+  const { agent: newAgent } = fakeAgent({
+    sessionId: 's_same', cwd: '/ws/tasks/t_1',
+  })
+
+  fake.handlers.get('agent/created')({ agent: oldAgent })
+  fake.handlers.get('agent/created')({ agent: newAgent })
+  const service = fake.state.provided.mossRole
+  assert.equal(service.roleOfSession({ id: 's_same', header: {} }), 'WORKER')
+
+  fake.handlers.get('agent/disposed')({ agent: oldAgent })
+  assert.equal(service.roleOfSession({ id: 's_same', header: {} }), 'WORKER')
 })

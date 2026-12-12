@@ -300,6 +300,8 @@ web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + ds
 web/src/cordis.patch.yml      MiMo provider（Anthropic Messages 端点）、禁用 DeepSeek、插入 Moss 插件
 web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计
 web/src/moss-tool-guard.mjs   tools/execute allow/deny、root session 归并、派发标记
+web/src/moss-role-tools.mjs   角色工具面 + ctx.provide('mossRole') 角色信号
+web/src/moss-session-prompt.mjs 默认提示词分层（公共层 + MAIN/WORKER/SUBAGENT）
 web/src/moss-attention.mjs    待处理服务插件：ctx.provide('mossAttention')
 web/src/moss-attention-hooks.mjs  原生提问适配（ask_user_question → ASK_QUESTION）
 web/src/moss-attention-approvals.mjs 原生工具 / 沙箱审批适配（approval/request → TOOL_APPROVAL）
