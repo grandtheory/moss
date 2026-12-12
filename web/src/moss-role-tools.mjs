@@ -196,23 +196,60 @@ export function apply(ctx) {
     return !closed && !disposed.has(agent)
   }
 
+  function namesFromEntries(entries) {
+    let list = entries
+    if (list instanceof Map) list = [...list.values()]
+    else if (!Array.isArray(list) && list != null
+        && typeof list !== 'string' && typeof list[Symbol.iterator] === 'function') {
+      list = [...list]
+    }
+    if (!Array.isArray(list)) return undefined
+    const set = new Set()
+    for (const entry of list) {
+      const name = typeof entry === 'string'
+        ? entry
+        : entry?.name ?? entry?.definition?.name
+      if (typeof name === 'string' && name !== '') set.add(name)
+    }
+    return set.size > 0 ? set : undefined
+  }
+
   /**
    * restrict() 接受 agent 继承链上的工具名，不只全局层：dsh-web-app 把大部分
    * 模型工具挂在 per-session preset（祖先 scope），所以必须读 agent 视图的
-   * restrictableNames。它是 DSH ToolsService 的运行时字段（类型上 private），
-   * 用 try/catch + schemas(agent) 兜底，避免版本差异把插件打挂。
+   * 工具名。
+   *
+   * DSH 0.2.3-alpha.3 移除了 schemas() 与 view().restrictableNames，改为
+   * ctx.tools.getAll(agent)；alpha.2 仍走旧接口。按新接口优先、旧接口兜底，
+   * 避免生产 alpha.3 静默跳过限制、把完整工具面暴露给模型。
    */
   function knownTools(agent) {
     const cached = knownCache.get(agent)
     if (cached !== undefined) {
       // 后注册的工具会出现在 agent 可见视图里；补进缓存，避免误判 missing。
       try {
+        const fresh = namesFromEntries(agent.ctx.tools.getAll?.(agent))
+        if (fresh !== undefined) for (const name of fresh) cached.add(name)
+      } catch {
+        // getAll 不可用时保留旧缓存
+      }
+      try {
         for (const tool of agent.ctx.tools.schemas(agent)) cached.add(tool.name)
       } catch {
-        // ignore
+        // alpha.3 没有 schemas()
       }
       return cached
     }
+    try {
+      const set = namesFromEntries(agent.ctx.tools.getAll?.(agent))
+      if (set !== undefined) {
+        knownCache.set(agent, set)
+        return set
+      }
+    } catch {
+      // fall through to the alpha.2 interfaces
+    }
+    let lastError
     try {
       const view = agent.ctx.tools.view(agent)
       if (view?.restrictableNames instanceof Set) {
@@ -224,18 +261,19 @@ export function apply(ctx) {
         knownCache.set(agent, set)
         return set
       }
-    } catch {
-      // fall through
+    } catch (error) {
+      lastError = error
     }
     try {
-      // 兜底：agent 视图的可见工具。首次应用时还没有本插件的限制，集合完整；
-      // 缓存它，后续 reapply 不会因为旧限制而少算名字。
+      // alpha.2 兜底：agent 视图的可见工具。首次应用时还没有本插件的限制，
+      // 集合完整；缓存它，后续 reapply 不会因为旧限制而少算名字。
       const set = new Set(agent.ctx.tools.schemas(agent).map(tool => tool.name))
       knownCache.set(agent, set)
       return set
     } catch (error) {
+      lastError = error
       ctx.logger.debug(
-        `moss-role-tools: tool names unavailable: ${error?.message ?? error}`)
+        `moss-role-tools: tool names unavailable: ${lastError?.message ?? lastError}`)
       return undefined
     }
   }

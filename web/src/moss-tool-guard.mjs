@@ -258,7 +258,7 @@ export function apply(ctx) {
 
   ctx.on('tools/execute', async (exec, next) => {
     if (typeof exec?.name === 'string' && RAW_DELEGATION_TOOLS.has(exec.name)) {
-      fail('E_USE_TASK_SPAWN', '创建子会话必须使用 task_spawn')
+      fail('E_USE_AGENT_SPAWN', '一次性委派请用 agent_spawn；项目会话请用 task_spawn')
     }
     if (!enabled) {
       return next()
