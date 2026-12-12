@@ -127,8 +127,8 @@
 | T2 | 通过 | 同一脚本内 `cmp` 比较两次渲染产物，无差异 |
 | T3 | 通过 | 同一脚本的反转用例：301 目标随主/旧角色对调 |
 | T4 | 通过 | 同一脚本的 6 个非法输入（含端口越界）：均 exit 2、stderr 非空、stdout 为空 |
-| T5 | 未执行 | 生产 bootstrap 重跑与 `nginx -t`/301/302 验证待所有者窗口 |
-| T6 | 部分执行 | 2026-12-12 用新旧两个 `redirect_uri` 请求 `authorize` 均为 302；浏览器真实登录待所有者确认 |
+| T5 | 通过 | 2026-12-12 生产 bootstrap 重跑（merge `5da7c61`）：`nginx -t` 通过，`nginx -T` 含主/旧域名与旧域名 `return 301`；`moss-online-host-check.sh` 全 ok（含两张证书覆盖）；新域名公网 302；旧域名在主机上 `--resolve` 返回 301 到主域名 |
+| T6 | 通过 | 2026-12-12 新旧两个 `redirect_uri` 请求 `authorize` 均为 302；所有者浏览器在 `https://moss.skillmasterai.com` 完成飞书登录并进入工作台 |
 | T7 | 通过（PG 未执行） | `check_docs.py` 退出 0；`test-render-nginx.sh` 通过；`mvn -B -ntp -f core/pom.xml verify` BUILD SUCCESS，78 tests；本机无 Docker，Postgres 用例 3 skipped |
 | T8 | 通过 | 运行手册的切换/回切步骤已补齐命令与期望；反转渲染由 T3 覆盖 |
 | T9 | 通过 | `test-render-nginx.sh` 内的守卫用例：未覆盖 exit 3 并输出名字、全覆盖 exit 0、缺文件 exit 0 |
