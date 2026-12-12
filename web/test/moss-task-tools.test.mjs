@@ -49,7 +49,8 @@ function fakeControl() {
           tasks: [{ taskId: 't_1', title: '竞品分析', archived: false,
             relativePath: 'tasks/t_1' }],
         }))
-      } else if (request.method === 'GET' && request.url === '/moss/web/attention') {
+      } else if (request.method === 'GET'
+          && request.url.startsWith('/moss/web/attention')) {
         response.end(JSON.stringify({
           attention: [{
             attentionId: 'att_1', producer: 'moss.tools', kind: 'ASK_QUESTION',
@@ -187,7 +188,7 @@ test('registers the workbench tools', async () => {
   assert.equal(name, 'moss-task-tools')
   assert.deepEqual(inject, ['tools', 'subagents', 'approval', 'sessions', 'mossAttention'])
   assert.deepEqual(tools.map(candidate => candidate.name).sort(),
-    ['attention_list', 'result_get', 'result_submit', 'task_create',
+    ['attention_list', 'result_submit', 'task_create',
       'task_get', 'task_list', 'task_spawn', 'task_update'])
   assert.deepEqual(tool(tools, 'task_spawn').parameters.required, ['taskId', 'label', 'brief'])
 })
@@ -232,16 +233,12 @@ test('reads projects, attention and results; submits structured results', async 
   const detail = await tool(tools, 'task_get').execute({ taskId: 't_1' }, exec())
   assert.equal(detail.title, '竞品分析')
 
-  const result = await tool(tools, 'result_get').execute({ sessionId: 's_1' }, exec())
-  assert.equal(result.found, true)
-  assert.deepEqual(result.result.artifacts, ['report.md'])
-
-  const missing = await tool(tools, 'result_get').execute({ sessionId: 'missing' }, exec())
-  assert.deepEqual(missing, { found: false })
-
   const attention = await tool(tools, 'attention_list').execute({}, exec())
   assert.equal(attention.attention[0].kind, 'ASK_QUESTION')
   assert.equal(attention.attention[0].refs.sessionId, 's_1')
+
+  assert.deepEqual(tool(tools, 'result_submit').parameters.required,
+    ['taskId', 'summary'])
 
   await tool(tools, 'result_submit').execute({
     taskId: 't_1',
@@ -251,11 +248,12 @@ test('reads projects, attention and results; submits structured results', async 
     evidence: ['url'],
     openQuestions: ['下一步？'],
     nextSteps: ['继续'],
-  }, exec())
+  }, { ...exec(), agent: { session: { id: 's_1', header: {} } } })
   const submit = control.requests.find(request => request.path === '/moss/web/results')
   assert.deepEqual(submit.body, {
     taskId: 't_1',
     sessionId: 's_1',
+    actorSessionId: 's_1',
     summary: '完成',
     artifacts: ['report.md'],
     evidence: ['url'],
@@ -263,6 +261,52 @@ test('reads projects, attention and results; submits structured results', async 
     nextSteps: ['继续'],
   })
 
+  // 省略 sessionId 时用调用者自己的 id：模型不必先找出 DSH_SESSION_ID。
+  await tool(tools, 'result_submit').execute({
+    taskId: 't_1', summary: '省略 sessionId',
+  }, { ...exec(), agent: { session: { id: 's_1', header: {} } } })
+  const implicit = control.requests.filter(request => request.path === '/moss/web/results').at(-1)
+  assert.equal(implicit.body.sessionId, 's_1')
+  assert.equal(implicit.body.actorSessionId, 's_1')
+
+  // 自带空白的自身 id 也接受；纯空白等同省略，不误报“代交”。
+  await tool(tools, 'result_submit').execute({
+    taskId: 't_1', sessionId: ' s_1 ', summary: '带空白',
+  }, { ...exec(), agent: { session: { id: 's_1', header: {} } } })
+  const padded = control.requests.filter(request => request.path === '/moss/web/results').at(-1)
+  assert.equal(padded.body.sessionId, 's_1')
+
+  await tool(tools, 'result_submit').execute({
+    taskId: 't_1', sessionId: '   ', summary: '纯空白',
+  }, { ...exec(), agent: { session: { id: 's_1', header: {} } } })
+  const blank = control.requests.filter(request => request.path === '/moss/web/results').at(-1)
+  assert.equal(blank.body.sessionId, 's_1')
+
+  // 只读工具自动带发起会话；UI/Remote 不带 actor 时 Control 保持原行为。
+  assert.equal(control.requests.some(request =>
+    request.path === '/moss/web/tasks?archived=hide&actorSessionId=s_main'), true)
+  assert.equal(control.requests.some(request =>
+    request.path === '/moss/web/tasks/t_1?actorSessionId=s_main'), true)
+  assert.equal(control.requests.some(request =>
+    request.path === '/moss/web/attention?actorSessionId=s_main'), true)
+})
+
+test('result_submit only accepts the caller session', async () => {
+  const { control, tools } = await configured()
+
+  await assert.rejects(
+    tool(tools, 'result_submit').execute({
+      taskId: 't_1', sessionId: 's_other', summary: '代交',
+    }, exec()),
+    error => error.code === 'E_RESULT_SESSION_MISMATCH')
+
+  await assert.rejects(
+    tool(tools, 'result_submit').execute({
+      taskId: 't_1', sessionId: 's_main', summary: '无会话',
+    }, { ...exec(), agent: undefined }),
+    error => error.code === 'E_NO_SESSION')
+
+  assert.equal(control.requests.some(request => request.path === '/moss/web/results'), false)
 })
 
 test('spawns a worker only after native approval', async () => {

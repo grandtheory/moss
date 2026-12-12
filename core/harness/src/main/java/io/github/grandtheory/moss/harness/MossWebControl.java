@@ -332,6 +332,13 @@ public final class MossWebControl implements AutoCloseable {
                         path.length() - "/project".length()), StandardCharsets.UTF_8));
                 return;
             }
+            if (path.startsWith("/moss/web/session/") && path.endsWith("/role")) {
+                // getPath() 已解码；不要二次 URLDecoder，避免 `+` 被当成空格。
+                sessionRole(exchange, path.substring(
+                        "/moss/web/session/".length(),
+                        path.length() - "/role".length()));
+                return;
+            }
             switch (path) {
                 case "/moss/web/runtime/ready" -> runtimeReady(exchange);
                 case "/moss/web/runtime/stopped" -> runtimeStopped(exchange);
@@ -423,6 +430,9 @@ public final class MossWebControl implements AutoCloseable {
     private void taskCollection(HttpExchange exchange) throws IOException {
         requireWorkbench();
         if ("GET".equals(exchange.getRequestMethod())) {
+            if (!requireMainSession(queryParam(exchange, "actorSessionId"), exchange)) {
+                return;
+            }
             ArchivedFilter archived;
             try {
                 archived = ArchivedFilter.parse(queryParam(exchange, "archived"));
@@ -474,6 +484,9 @@ public final class MossWebControl implements AutoCloseable {
             return;
         }
         if ("GET".equals(exchange.getRequestMethod())) {
+            if (!requireMainSession(queryParam(exchange, "actorSessionId"), exchange)) {
+                return;
+            }
             ObjectNode response = taskView(task);
             ArrayNode sessionsNode = mapper.createArrayNode();
             sessions.listByTask(who.tenant().tenantId(), who.principal().principalId(), taskId)
@@ -555,6 +568,9 @@ public final class MossWebControl implements AutoCloseable {
         requireWorkbench();
         PrincipalContext who = identity();
         if ("GET".equals(exchange.getRequestMethod())) {
+            if (!requireMainSession(queryParam(exchange, "actorSessionId"), exchange)) {
+                return;
+            }
             AttentionQuery query;
             try {
                 query = attentionQuery(exchange);
@@ -930,14 +946,30 @@ public final class MossWebControl implements AutoCloseable {
         String taskId = text(request, "taskId");
         String sessionId = text(request, "sessionId");
         String summary = text(request, "summary");
+        String actorSessionId = text(request, "actorSessionId");
         if (taskId == null || sessionId == null || summary == null || summary.isBlank()) {
             error(exchange, 400, "E_RESULT_INCOMPLETE");
             return;
         }
+        // 结果包是项目子会话自己的收口动作：主会话、兄弟会话不能代交。
+        // 错误码统一，不区分「不是 worker」与「不是你自己」。
+        if (actorSessionId == null || !actorSessionId.equals(sessionId)) {
+            error(exchange, 403, "E_NOT_WORKER_SESSION");
+            return;
+        }
         PrincipalContext who = identity();
-        Task task = tasks.find(taskId).orElse(null);
         Session session = sessions.find(sessionId).orElse(null);
-        if (task == null || session == null
+        if (session == null || !session.scope().equals(currentScope())) {
+            error(exchange, 404, "E_RESULT_TARGET");
+            return;
+        }
+        // 先判角色：主会话即使拿自己的 id 也不能走结果包提交。
+        if (session.role() != SessionRole.WORKER) {
+            error(exchange, 403, "E_NOT_WORKER_SESSION");
+            return;
+        }
+        Task task = tasks.find(taskId).orElse(null);
+        if (task == null
                 || !task.tenantId().equals(who.tenant().tenantId())
                 || !task.principalId().equals(who.principal().principalId())
                 || !taskId.equals(task.taskId())
@@ -1430,11 +1462,12 @@ public final class MossWebControl implements AutoCloseable {
     }
 
     /**
-     * 工具调用若带上发起会话，写工具只允许 MainSession 使用。
+     * 工具调用若带上发起会话，管理与全局只读工具只允许 MainSession 使用。
      * UI / Remote 不传 actorSessionId，仍由 Principal 归属约束。
      */
     private boolean requireMainSession(String sessionId, HttpExchange exchange) throws IOException {
-        if (sessionId == null) {
+        // 空串与缺省同义：UI/Remote 不传 actor；模型工具传非空 id。
+        if (sessionId == null || sessionId.isBlank()) {
             return true;
         }
         PrincipalContext who = identity();
@@ -1676,6 +1709,37 @@ public final class MossWebControl implements AutoCloseable {
         response.put("taskId", project.taskId());
         response.put("taskTitle", project.taskTitle());
         response.put("archived", project.archived());
+        json(exchange, 200, response);
+    }
+
+    /**
+     * Host 侧工具可见性读取会话角色：MAIN / WORKER 是 Session ledger 的事实。
+     * Host 插件的第一帧用 origin/cwd 做可见性预分类（ADR 0023），这个端点只给
+     * 未分类会话兜底。会话尚未采纳/链接时返回 404，由调用方重试。
+     */
+    private void sessionRole(HttpExchange exchange, String sessionId) throws IOException {
+        requireWorkbench();
+        if (!"GET".equals(exchange.getRequestMethod())) {
+            error(exchange, 405, "E_METHOD");
+            return;
+        }
+        if (sessionId.isBlank() || sessionId.contains("/")) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return;
+        }
+        Session session = sessions.find(sessionId).orElse(null);
+        if (session == null || !session.scope().equals(currentScope())) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return;
+        }
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("sessionId", session.sessionId());
+        response.put("role", session.role().name());
+        if (session.taskId() == null) {
+            response.putNull("taskId");
+        } else {
+            response.put("taskId", session.taskId());
+        }
         json(exchange, 200, response);
     }
 
