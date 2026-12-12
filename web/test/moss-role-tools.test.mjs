@@ -60,6 +60,7 @@ async function roleControl(roles) {
 function fakeAgent({
   sessionId = 's_1', origin, cwd, seeded = false, preset, depth, names = ALL,
   restrictThrows = false, viewThrows = false, schemasThrows = false,
+  getAllThrows = false,
 }) {
   const state = {
     names,
@@ -79,6 +80,10 @@ function fakeAgent({
     session: { id: sessionId, header },
     ctx: {
       tools: {
+        getAll() {
+          if (getAllThrows) throw new Error('getAll unavailable')
+          return state.names.map(tool => ({ name: tool }))
+        },
         view() {
           if (viewThrows) throw new Error('view unavailable')
           return { restrictableNames: new Set(state.names) }
@@ -255,6 +260,26 @@ test('root worker under tasks/ is a worker without asking Control', async () => 
   assert.equal(workerDeny.includes('wait_agent'), false)
   for (const tool of MOSS_AGENT) assert.equal(workerDeny.includes(tool), false)
   assert.equal(state.contextCalls.length, 0)
+  assert.equal(control.requests.length, 0)
+})
+
+test('alpha.3 getAll restores the role face when schemas and view are gone', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/ws'
+  const control = await roleControl({})
+  const fake = fakeContext()
+  apply(fake.ctx)
+  const { agent, state } = fakeAgent({
+    sessionId: 's_worker_alpha3', cwd: '/ws/tasks/t_1',
+    viewThrows: true, schemasThrows: true,
+  })
+
+  fake.handlers.get('agent/created')({ agent })
+  assert.equal(state.restrictCalls.length, 1)
+  const deny = state.restrictCalls[0].deny
+  assert.equal(deny.length, 21)
+  assert.equal(deny.includes('subagent'), true)
+  assert.equal(deny.includes('task_spawn'), true)
+  assert.equal(deny.includes('result_submit'), false)
   assert.equal(control.requests.length, 0)
 })
 
