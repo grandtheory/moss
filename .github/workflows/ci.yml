@@ -22,6 +22,8 @@ jobs:
         run: python3 scripts/check_docs.py
       - name: Check ADR numbering
         run: python3 scripts/next_number.py
+      - name: Test nginx rendering
+        run: bash deploy/online/test-render-nginx.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

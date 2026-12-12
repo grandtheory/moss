@@ -21,11 +21,14 @@ OPT=/opt/moss/prod
 DSH_HOME="$OPT/dsh-home"
 DSH_ROOT="$OPT/dsh-root"
 ENV_DIR=/etc/moss/prod
-DOMAIN="${MOSS_PROD_DOMAIN:-moss.grandtheory.cn}"
+DOMAIN="${MOSS_PROD_DOMAIN:-moss.skillmasterai.com}"
+LEGACY_DOMAINS="${MOSS_PROD_LEGACY_DOMAINS:-}"
 PORT="${MOSS_PROD_PORT:-18700}"
 PROFILE="${MOSS_DSH_PROFILE:-moss-web}"
-CERT="${MOSS_TLS_CERT:-/etc/moss/tls/fullchain.pem}"
-KEY="${MOSS_TLS_KEY:-/etc/moss/tls/privkey.pem}"
+CERT="${MOSS_TLS_CERT:-/etc/moss/tls-skillmaster/fullchain.pem}"
+KEY="${MOSS_TLS_KEY:-/etc/moss/tls-skillmaster/privkey.pem}"
+LEGACY_CERT="${MOSS_TLS_LEGACY_CERT:-}"
+LEGACY_KEY="${MOSS_TLS_LEGACY_KEY:-}"
 PREWARM_TIMEOUT="${MOSS_PREWARM_TIMEOUT:-300}"
 SERVICE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -45,15 +48,73 @@ restore_profile_ownership() {
 }
 trap restore_profile_ownership EXIT
 
-if ! [[ "$DOMAIN" =~ ^[a-z0-9][a-z0-9.-]*[a-z0-9]$ ]] \
-    || printf '%s' "$DOMAIN" | grep -q '\.\.'; then
+if ! [[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ ]]; then
   die "invalid domain '$DOMAIN'"
 fi
-[[ "$PORT" =~ ^[0-9]{1,5}$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] \
+[[ "$PORT" =~ ^[0-9]{1,5}$ ]] \
+  || die "invalid port '$PORT'"
+PORT=$((10#$PORT))
+[ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] \
   || die "invalid port '$PORT'"
 [[ "$PROFILE" =~ ^[A-Za-z0-9._-]+$ ]] \
   && [ "$PROFILE" != "." ] && [ "$PROFILE" != ".." ] \
   || die "invalid profile name '$PROFILE'"
+
+# Validate certificates before the expensive profile install: a wrong pair
+# should fail in seconds, not after a dependency build.
+[ -r "$CERT" ] && [ -r "$KEY" ] \
+  || die "TLS certificate pair missing ($CERT, $KEY); install it before bootstrap"
+if [ -n "$LEGACY_DOMAINS" ]; then
+  [ -r "$LEGACY_CERT" ] && [ -r "$LEGACY_KEY" ] \
+    || die "legacy TLS certificate pair missing ($LEGACY_CERT, $LEGACY_KEY); install it before bootstrap"
+fi
+if openssl x509 -help 2>&1 | grep -q -- '-checkhost'; then
+  openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null 2>&1 \
+    || die "TLS certificate $CERT does not cover primary domain '$DOMAIN'"
+  if [ -n "$LEGACY_DOMAINS" ]; then
+    legacy_host="${LEGACY_DOMAINS%%,*}"; legacy_host="${legacy_host//[[:space:]]/}"
+    openssl x509 -in "$LEGACY_CERT" -noout -checkhost "$legacy_host" >/dev/null 2>&1 \
+      || die "legacy TLS certificate $LEGACY_CERT does not cover '$legacy_host'"
+  fi
+else
+  ok "openssl lacks -checkhost; certificate hostname check skipped"
+fi
+
+# Rendering is pure and cheap: run every validation before the long profile
+# install so a bad legacy list or certificate path fails in seconds.
+bash "$HERE/render-nginx.sh" > /dev/null \
+  || die "render-nginx.sh rejected the configuration; nginx site unchanged"
+
+# A naked rerun must not silently drop a site (the rollback runbook used to do
+# exactly that). Require the caller to pass the current roles, or to opt in.
+if [ -f /etc/nginx/conf.d/moss-prod.conf ]; then
+  if ! dropped="$(bash "$HERE/check-nginx-domains.sh" \
+      /etc/nginx/conf.d/moss-prod.conf "$DOMAIN" "$LEGACY_DOMAINS")"; then
+    if [ "${MOSS_ALLOW_DROP_LEGACY:-0}" != "1" ]; then
+      die "existing nginx site serves $(printf '%s' "$dropped" | tr '\n' ' ')but this run would drop it; pass the current roles (MOSS_PROD_DOMAIN + MOSS_PROD_LEGACY_DOMAINS with their MOSS_TLS_* certificates), or set MOSS_ALLOW_DROP_LEGACY=1 to remove them on purpose"
+    fi
+  fi
+fi
+
+# A leftover hand-written site for the same name makes nginx pick one of the
+# two silently; refuse instead of loading a site that may 301 the primary.
+for f in /etc/nginx/conf.d/*.conf /etc/nginx/sites-enabled/*; do
+  [ -f "$f" ] || continue
+  if [ -e /etc/nginx/conf.d/moss-prod.conf ] && [ "$f" -ef /etc/nginx/conf.d/moss-prod.conf ]; then
+    continue
+  fi
+  for d in "$DOMAIN" ${LEGACY_DOMAINS//,/ }; do
+    [ -n "$d" ] || continue
+    if awk -v want="$d" '
+        /^[[:space:]]*server_name[[:space:]]/ {
+          n = split($0, a, " ")
+          for (i = 2; i <= n; i++) { gsub(/;/, "", a[i]); if (a[i] == want) found = 1 }
+        }
+        END { exit found ? 0 : 1 }' "$f"; then
+      die "$f also declares server_name $d; remove it before bootstrap (see README: 域名切换与回切)"
+    fi
+  done
+done
 
 # A symlink on a path that a later root step writes through is an attack; the
 # deploy scripts refuse them too.
@@ -196,23 +257,48 @@ chmod 755 "$DSH_HOME" "$DSH_HOME/profiles"
 chmod -R a+rX "$profile_dir"
 PROFILE_WRITABLE=0
 
-[ -r "$CERT" ] && [ -r "$KEY" ] \
-  || die "TLS certificate pair missing ($CERT, $KEY); install it before bootstrap"
+# One source for the renderer: normalize the values the checks above used.
+export MOSS_PROD_DOMAIN="$DOMAIN" \
+       MOSS_PROD_LEGACY_DOMAINS="$LEGACY_DOMAINS" \
+       MOSS_PROD_PORT="$PORT" \
+       MOSS_TLS_CERT="$CERT" MOSS_TLS_KEY="$KEY" \
+       MOSS_TLS_LEGACY_CERT="$LEGACY_CERT" MOSS_TLS_LEGACY_KEY="$LEGACY_KEY"
 
-sed -e "s|@DOMAIN@|$DOMAIN|g" \
-    -e "s|@PORT@|$PORT|g" \
-    -e "s|@CERT@|$CERT|g" \
-    -e "s|@KEY@|$KEY|g" \
-    "$HERE/nginx.conf.in" > /etc/nginx/conf.d/moss-prod.conf.tmp
-mv -f /etc/nginx/conf.d/moss-prod.conf.tmp /etc/nginx/conf.d/moss-prod.conf
-chmod 644 /etc/nginx/conf.d/moss-prod.conf
-install -d -o root -g root -m 755 /var/www/letsencrypt
-nginx -t
-if systemctl is-active --quiet nginx; then
-  systemctl reload nginx
-else
-  systemctl start nginx
+conf=/etc/nginx/conf.d/moss-prod.conf
+tmp="$(mktemp "$conf.tmp.XXXXXX")"
+if ! bash "$HERE/render-nginx.sh" > "$tmp"; then
+  rm -f "$tmp"
+  die "render-nginx.sh rejected the configuration; nginx site unchanged"
 fi
-ok "nginx site $DOMAIN on 443 -> 127.0.0.1:$PORT"
+backup="$conf.bak.$$"
+[ -f "$conf" ] && cp -p "$conf" "$backup"
+mv -f "$tmp" "$conf"
+chmod 644 "$conf"
+install -d -o root -g root -m 755 /var/www/letsencrypt
+restore_site() {
+  if [ -f "$backup" ]; then mv -f "$backup" "$conf"; else rm -f "$conf"; fi
+}
+if ! nginx -t; then
+  restore_site
+  die "nginx rejected the generated configuration; previous site restored"
+fi
+if systemctl is-active --quiet nginx; then
+  if ! systemctl reload nginx; then
+    restore_site
+    systemctl reload nginx >/dev/null 2>&1 || true
+    die "nginx reload failed; previous site restored"
+  fi
+else
+  if ! systemctl start nginx; then
+    restore_site
+    die "nginx start failed; previous site restored"
+  fi
+fi
+rm -f "$backup"
+if [ -n "$LEGACY_DOMAINS" ]; then
+  ok "nginx site $DOMAIN on 443 -> 127.0.0.1:$PORT (legacy $LEGACY_DOMAINS -> 301)"
+else
+  ok "nginx site $DOMAIN on 443 -> 127.0.0.1:$PORT"
+fi
 
 echo "production host layout ready; run moss-online-host-check.sh next."

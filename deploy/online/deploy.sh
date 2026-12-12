@@ -138,8 +138,28 @@ require_nginx_matches() {
   if [ -n "$base" ]; then
     host="${base#https://}"
     host="${host%%/*}"
-    grep -Eq "^[[:space:]]*server_name[[:space:]]+$host;" /etc/nginx/conf.d/moss-prod.conf \
-      || die "nginx server_name does not match $host; re-run bootstrap.sh with MOSS_PROD_DOMAIN=$host"
+    # The host must be on the block that proxies to the portal, not merely
+    # anywhere in the file: a legacy block also carries a server_name and is a
+    # 301, not a portal entry point.
+    awk -v host="$host" -v port="$port" '
+      /^[[:space:]]*server[[:space:]]*\{/ { inblk = 1; depth = 1; sn = 0; pp = 0; next }
+      inblk {
+        line = $0
+        if (line ~ /^[[:space:]]*server_name[[:space:]]/) {
+          n = split(line, a, " ")
+          for (i = 2; i <= n; i++) { gsub(/;/, "", a[i]); if (a[i] == host) sn = 1 }
+        }
+        if (line ~ /^[[:space:]]*proxy_pass[[:space:]]/) {
+          n = split(line, a, " ")
+          for (i = 2; i <= n; i++) { gsub(/;/, "", a[i]); if (a[i] == "http://127.0.0.1:" port) pp = 1 }
+        }
+        opened = gsub(/\{/, "{", line)
+        closed = gsub(/\}/, "}", line)
+        depth += opened - closed
+        if (depth <= 0) { if (sn && pp) found = 1; inblk = 0 }
+      }
+      END { exit found ? 0 : 1 }' /etc/nginx/conf.d/moss-prod.conf \
+      || die "nginx does not proxy $host to 127.0.0.1:$port; re-run bootstrap.sh with MOSS_PROD_DOMAIN=$host MOSS_PROD_PORT=$port"
   fi
 }
 
