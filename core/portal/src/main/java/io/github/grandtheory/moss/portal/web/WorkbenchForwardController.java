@@ -33,7 +33,8 @@ public class WorkbenchForwardController {
     private static boolean isMossPath(String path) {
         for (String own : new String[]{
                 "/portal", "/oauth2", "/login", "/logout", "/error", "/403",
-                "/logged-out", "/app", "/portal.css", "/favicon.ico"}) {
+                "/logged-out", "/app", "/portal.css", "/favicon.ico",
+                "/manifest.webmanifest", "/icons"}) {
             if (path.equals(own) || path.startsWith(own + "/")) {
                 return true;
             }

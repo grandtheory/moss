@@ -81,7 +81,7 @@ writeFileSync(join(profileDir, 'cordis.yml'), '# Composed from bundle patches an
 for (const plugin of [
   'moss-attention', 'moss-runtime-plugin', 'moss-tool-guard',
   'moss-task-tools', 'moss-agent-tools', 'moss-role-tools', 'moss-attention-hooks',
-  'moss-attention-approvals', 'moss-workbench-client',
+  'moss-attention-approvals', 'moss-workbench-client', 'moss-mobile-ui',
 ]) {
   const pluginDir = join(pluginsDir, plugin)
   // Swap the directory in one rename so a running Host never loads a
