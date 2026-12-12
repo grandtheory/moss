@@ -166,7 +166,7 @@ test('main session hides worker and removed tools, keeps management and schedule
   assert.equal(state.contextCalls[0].name, 'moss:main-workspace-paths')
   assert.equal(state.contextCalls[0].interpolate, false)
   assert.match(state.contextCalls[0].text, /\/ws\/tasks\/<taskId>\/files\//)
-  assert.match(state.contextCalls[0].text, /项目子会话也在这里工作/)
+  assert.match(state.contextCalls[0].text, /项目会话也在这里工作/)
   assert.equal(state.contextCalls[0].text.includes('sessions/<name>'), false)
   for (const tool of COMMON.filter(entry => !entry.startsWith('schedule_'))) {
     assert.equal(mainDeny.includes(tool), false)
@@ -186,26 +186,29 @@ test('main session hides worker and removed tools, keeps management and schedule
   assert.equal(control.requests.length, 0) // cwd 已分类，不查 Control
 })
 
-test('legacy subagent worker is a worker without asking Control', async () => {
+test('a DSH subagent session is a subagent without asking Control', async () => {
   const control = await roleControl({})
   const fake = fakeContext()
   apply(fake.ctx)
   const { agent, state } = fakeAgent({ sessionId: 's_child', origin: 'subagent' })
 
   fake.handlers.get('agent/created')({ agent })
-  const workerDeny = state.restrictCalls.at(-1).deny
+  const deny = state.restrictCalls.at(-1).deny
   assert.equal(state.restrictCalls.length, 1) // origin 直接分类，不经过 PENDING
-  assert.equal(workerDeny.length, 21)
-  for (const tool of MAIN_ONLY) assert.equal(workerDeny.includes(tool), true)
-  for (const tool of REMOVED) assert.equal(workerDeny.includes(tool), true)
+  assert.equal(deny.length, 26)
+  for (const tool of MAIN_ONLY) assert.equal(deny.includes(tool), true)
+  for (const tool of REMOVED) assert.equal(deny.includes(tool), true)
   // preset 会重新挂载原始委派工具，profile 顶层的 disabled 管不到它们。
   for (const tool of ['subagent', 'subagent_fork']) {
-    assert.equal(workerDeny.includes(tool), true)
+    assert.equal(deny.includes(tool), true)
   }
-  for (const tool of ['result_submit', 'schedule_create', 'bash', 'read', 'wait_agent']) {
-    assert.equal(workerDeny.includes(tool), false)
+  for (const tool of ['result_submit', 'wait_agent']) {
+    assert.equal(deny.includes(tool), true)
   }
-  for (const tool of MOSS_AGENT) assert.equal(workerDeny.includes(tool), false)
+  for (const tool of ['bash', 'read', 'write', 'schedule_create']) {
+    assert.equal(deny.includes(tool), false)
+  }
+  for (const tool of MOSS_AGENT) assert.equal(deny.includes(tool), true)
   assert.equal(state.contextCalls.length, 0)
 
   await preStep(fake.handlers, agent)
@@ -230,13 +233,13 @@ test('root worker under tasks/ is a worker without asking Control', async () => 
   assert.equal(control.requests.length, 0)
 })
 
-test('helper sessions get only the working tool face', async () => {
+test('subagent sessions get only the working tool face', async () => {
   process.env.MOSS_WORKSPACE_PATH = '/ws'
   const control = await roleControl({})
   const fake = fakeContext()
   apply(fake.ctx)
   const { agent, state } = fakeAgent({
-    sessionId: 's_helper', origin: 'subagent', preset: 'moss-helper', depth: 1,
+    sessionId: 's_subagent', origin: 'subagent', preset: 'moss-subagent', depth: 1,
     cwd: '/ws/tasks/t_1',
   })
 
@@ -245,11 +248,11 @@ test('helper sessions get only the working tool face', async () => {
   assert.equal(deny.length, 26)
   for (const tool of [...MAIN_ONLY, ...REMOVED, ...MOSS_AGENT,
     'result_submit', 'wait_agent']) {
-    assert.equal(deny.includes(tool), true, `${tool} should be denied for a helper`)
+    assert.equal(deny.includes(tool), true, `${tool} should be denied for a subagent`)
   }
   for (const tool of ['bash', 'read', 'read_image', 'write', 'edit', 'glob',
     'grep', 'web_fetch', 'web_search', 'skill', 'todo_write']) {
-    assert.equal(deny.includes(tool), false, `${tool} should stay visible for a helper`)
+    assert.equal(deny.includes(tool), false, `${tool} should stay visible for a subagent`)
   }
   assert.equal(state.contextCalls.length, 0)
   assert.equal(control.requests.length, 0)

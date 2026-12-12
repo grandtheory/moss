@@ -957,7 +957,7 @@ public final class MossWebControl implements AutoCloseable {
             error(exchange, 400, "E_RESULT_INCOMPLETE");
             return;
         }
-        // 结果包是项目子会话自己的收口动作：主会话、兄弟会话不能代交。
+        // 结果包是项目会话自己的收口动作：主会话、兄弟会话不能代交。
         // 错误码统一，不区分「不是 worker」与「不是你自己」。
         if (actorSessionId == null || !actorSessionId.equals(sessionId)) {
             error(exchange, 403, "E_NOT_WORKER_SESSION");
@@ -1752,7 +1752,7 @@ public final class MossWebControl implements AutoCloseable {
     /**
      * 列出某个会话在 Moss ledger 里的直接子级（parent_session_id = 该会话）。
      *
-     * <p>只读、只覆盖直接下一级；v20 的临时子代理不写 ledger，由 Host 侧合并
+     * <p>只读、只覆盖直接下一级；v20 的子代理不写 ledger，由 Host 侧合并
      * DSH catalog。遍历该 Principal 的全部项目再按父会话过滤，不新增端口。
      */
     private void sessionChildren(HttpExchange exchange, String sessionId) throws IOException {

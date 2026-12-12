@@ -137,7 +137,7 @@ const LEDGER_CHILD = {
   taskTitle: '竞品分析', archived: false,
 }
 
-const HELPER_ROW = {
+const SUBAGENT_ROW = {
   kind: 'child', id: 's_helper', name: 'reader', parentId: 's_main', depth: 1,
   activity: 'running', hasChildren: false,
 }
@@ -152,7 +152,7 @@ test('registers the agent tools', async () => {
     ['agent_spawn', 'list_my_agents', 'message_agent'])
 })
 
-test('agent_spawn starts a moss-helper child in the caller current directory', async () => {
+test('agent_spawn starts a moss-subagent child in the caller current directory', async () => {
   const fake = await configured()
   const result = await tool(fake.tools, 'agent_spawn').execute({
     brief: '读三个文件并对比',
@@ -163,7 +163,7 @@ test('agent_spawn starts a moss-helper child in the caller current directory', a
   assert.equal(fake.spawned.length, 1)
   const spec = fake.spawned[0]
   assert.equal(spec.provider, 'spawn')
-  assert.equal(spec.agentPreset, 'moss-helper')
+  assert.equal(spec.agentPreset, 'moss-subagent')
   assert.equal(spec.maxDepth, 2)
   assert.equal(spec.delivery, 'parent')
   assert.equal(spec.cwd, '/ws/tasks/t_1')
@@ -177,18 +177,18 @@ test('agent_spawn starts a moss-helper child in the caller current directory', a
   assert.equal(result.label, '对比')
 })
 
-test('agent_spawn rejects helpers, deep sessions and empty briefs', async () => {
+test('agent_spawn rejects subagents, deep sessions and empty briefs', async () => {
   const fake = await configured()
 
   await assert.rejects(
     tool(fake.tools, 'agent_spawn').execute(
-      { brief: 'x' }, exec({ header: { agentPreset: 'moss-helper' } })),
-    error => error.code === 'E_HELPER_LEAF')
+      { brief: 'x' }, exec({ header: { agentPreset: 'moss-subagent' } })),
+    error => error.code === 'E_SUBAGENT_LEAF')
 
   await assert.rejects(
     tool(fake.tools, 'agent_spawn').execute(
       { brief: 'x' }, exec({ header: { delegationDepth: 2 } })),
-    error => error.code === 'E_HELPER_LEAF')
+    error => error.code === 'E_SUBAGENT_LEAF')
 
   await assert.rejects(
     tool(fake.tools, 'agent_spawn').execute({ brief: '   ' }, exec()),
@@ -201,7 +201,7 @@ test('agent_spawn rejects helpers, deep sessions and empty briefs', async () => 
   assert.equal(fake.spawned.length, 0)
 })
 
-test('list_my_agents merges ledger children and direct helpers only', async () => {
+test('list_my_agents merges ledger children and direct subagents only', async () => {
   const fake = await configured({
     children: [
       LEDGER_CHILD,
@@ -209,9 +209,9 @@ test('list_my_agents merges ledger children and direct helpers only', async () =
       { ...LEDGER_CHILD, sessionId: 's_grandchild', parentSessionId: 's_worker' },
     ],
     descendants: [
-      HELPER_ROW,
-      { ...HELPER_ROW, id: 's_grandhelper', parentId: 's_helper', depth: 2 },
-      { ...HELPER_ROW, id: 's_sibling', parentId: 's_other', depth: 1 },
+      SUBAGENT_ROW,
+      { ...SUBAGENT_ROW, id: 's_grandhelper', parentId: 's_helper', depth: 2 },
+      { ...SUBAGENT_ROW, id: 's_sibling', parentId: 's_other', depth: 1 },
       { kind: 'diagnostic', id: 's_broken', parentId: 's_main', depth: 1, reason: 'corrupt' },
     ],
     root: { id: 's_main' },
@@ -227,22 +227,26 @@ test('list_my_agents merges ledger children and direct helpers only', async () =
   assert.equal(project.label, '定价收集')
   assert.equal(project.taskId, 't_1')
   assert.equal(project.live, true)
-  const helper = result.agents.find(agent => agent.kind === 'helper')
-  assert.equal(helper.id, 's_helper')
-  assert.equal(helper.name, 'reader')
-  assert.equal(helper.depth, 1)
-  assert.equal(helper.activity, 'running')
+  const subagent = result.agents.find(agent => agent.kind === 'subagent')
+  assert.equal(subagent.id, 's_helper')
+  assert.equal(subagent.name, 'reader')
+  assert.equal(subagent.depth, 1)
+  assert.equal(subagent.activity, 'running')
 
   assert.equal(fake.control.requests.length, 1)
   assert.equal(fake.control.requests[0].path, '/moss/web/session/s_main/children')
 })
 
-test('list_my_agents from a helper is refused', async () => {
+test('list_my_agents from a subagent is refused', async () => {
   const fake = await configured()
   await assert.rejects(
     tool(fake.tools, 'list_my_agents').execute(
-      {}, exec({ header: { agentPreset: 'moss-helper' } })),
-    error => error.code === 'E_HELPER_LEAF')
+      {}, exec({ header: { agentPreset: 'moss-subagent' } })),
+    error => error.code === 'E_SUBAGENT_LEAF')
+  await assert.rejects(
+    tool(fake.tools, 'list_my_agents').execute(
+      {}, exec({ header: { origin: 'subagent' } })),
+    error => error.code === 'E_SUBAGENT_LEAF')
 })
 
 test('message_agent routes project children through sessionController.prompt', async () => {
@@ -261,19 +265,8 @@ test('message_agent routes project children through sessionController.prompt', a
   assert.equal(fake.sent.length, 0)
 })
 
-test('message_agent maps legacy subagent ownership to E_LEGACY_SUBAGENT', async () => {
-  const fake = await configured({ children: [LEDGER_CHILD] })
-  fake.services.get('sessionController').prompt = async () => {
-    throw new Error('session "s_worker" is owned by subagent routing')
-  }
-  await assert.rejects(
-    tool(fake.tools, 'message_agent').execute(
-      { agent: 's_worker', message: 'x' }, exec()),
-    error => error.code === 'E_LEGACY_SUBAGENT')
-})
-
-test('message_agent routes helpers through the subagent channel', async () => {
-  const fake = await configured({ descendants: [HELPER_ROW] })
+test('message_agent routes subagents through the subagent channel', async () => {
+  const fake = await configured({ descendants: [SUBAGENT_ROW] })
   const result = await tool(fake.tools, 'message_agent').execute({
     agent: 'reader', message: '只看 README',
   }, exec())
@@ -290,7 +283,7 @@ test('message_agent rejects non-direct targets', async () => {
   const fake = await configured({
     children: [LEDGER_CHILD],
     descendants: [
-      { ...HELPER_ROW, id: 's_grandhelper', parentId: 's_helper', depth: 2 },
+      { ...SUBAGENT_ROW, id: 's_grandhelper', parentId: 's_helper', depth: 2 },
     ],
   })
   await assert.rejects(
@@ -299,28 +292,6 @@ test('message_agent rejects non-direct targets', async () => {
     error => error.code === 'E_NOT_DIRECT_CHILD')
   assert.equal(fake.sent.length, 0)
   assert.equal(fake.prompted.length, 0)
-})
-
-test('a duplicate catalog row is merged into its ledger child', async () => {
-  const fake = await configured({
-    children: [LEDGER_CHILD],
-    descendants: [{ ...HELPER_ROW, id: 's_worker', name: 'pricing', parentId: 's_main' }],
-  })
-  const context = exec()
-  const result = await tool(fake.tools, 'list_my_agents').execute({}, context)
-  assert.equal(result.agents.length, 1)
-  assert.equal(result.agents[0].kind, 'project')
-  assert.equal(result.agents[0].name, 'pricing')
-
-  // 旧 worker：按 id 或 name 都走 project 语义，映射成 E_LEGACY_SUBAGENT。
-  fake.services.get('sessionController').prompt = async () => {
-    throw new Error('session "s_worker" is owned by subagent routing')
-  }
-  await assert.rejects(
-    tool(fake.tools, 'message_agent').execute(
-      { agent: 'pricing', message: 'x' }, exec()),
-    error => error.code === 'E_LEGACY_SUBAGENT')
-  assert.equal(fake.sent.length, 0)
 })
 
 test('a catalog failure is reported, not treated as an empty child list', async () => {
@@ -341,7 +312,7 @@ test('agent_spawn maps upstream errors to stable Moss codes', async () => {
     [{ code: 'DUPLICATE_AGENT_NAME', message: 'agent name "reader" is already used' }, 'E_NAME_TAKEN'],
     [{ code: 'ACTIVATION_LIMIT_REACHED', message: 'subagent limit reached (active child limit: 8)' }, 'E_CAPACITY'],
     [{ code: 'DEPTH_EXCEEDED', message: 'subagent depth 3 exceeds maxDepth 2' }, 'E_DEPTH'],
-    [{ code: 'agent-preset/not-found', message: 'preset moss-helper not found' }, 'E_HELPER_PRESET'],
+    [{ code: 'agent-preset/not-found', message: 'preset moss-subagent not found' }, 'E_SUBAGENT_PRESET'],
   ]
   for (const [fields, expected] of cases) {
     const error = Object.assign(new Error(fields.message), { code: fields.code })

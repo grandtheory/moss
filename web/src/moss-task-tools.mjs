@@ -3,7 +3,7 @@
 //
 // task_create / task_update / task_spawn 是工作台写入口：
 // - 任务归类只通过 task_create / task_update；
-// - 创建项目子会话只通过 task_spawn（原始 subagent / subagent_fork 由
+// - 创建项目会话只通过 task_spawn（原始 subagent / subagent_fork 由
 //   moss-role-tools 在模型工具面隐藏；profile 顶层 disabled 管不到 preset 副本）。
 // 角色可见性由 moss-role-tools 控制；本文件只负责工具契约与 Control 调用。
 //
@@ -183,7 +183,7 @@ function withQuery(path, params) {
 function taskCreateTool(_ctx) {
   return {
   name: 'task_create',
-  description: '创建一个项目（工作项的归类文件夹）。仅主会话可用。项目是项目子会话的归属，不是执行单元；创建后可用 task_spawn 在其中启动项目子会话。',
+  description: '创建一个项目（工作项的归类文件夹）。仅主会话可用。项目是项目会话的归属，不是执行单元；创建后可用 task_spawn 在其中启动项目会话。',
   parameters: {
     type: 'object',
     additionalProperties: false,
@@ -257,11 +257,11 @@ function taskUpdateTool(_ctx) {
   }
 }
 
-/** 项目子会话的 cwd 就是项目目录，与人创建（v15）一致。 */
+/** 项目会话的 cwd 就是项目目录，与人创建（v15）一致。 */
 function resolveTaskCwd(task) {
   const workspace = process.env[WORKSPACE_ENV]
   if (!workspace) {
-    fail('E_NO_WORKSPACE', 'Host 没有 MOSS_WORKSPACE_PATH，不能为项目子会话分配目录')
+    fail('E_NO_WORKSPACE', 'Host 没有 MOSS_WORKSPACE_PATH，不能为项目会话分配目录')
   }
   const workspaceRoot = resolve(workspace)
   const taskRoot = resolve(workspaceRoot, String(task.relativePath))
@@ -336,14 +336,14 @@ async function resolveAttentionQuietly(ctx, attentionId, state, reason, signal) 
 function taskSpawnTool(ctx) {
   return {
   name: 'task_spawn',
-  description: '在一个项目里启动新的项目子会话（Worker）。仅主会话可用。先弹出 DSH 原生审批，用户批准后才创建；拒绝则什么也不创建。项目子会话与从项目行新建的会话是同一种根会话，完成后通过结果包回到主会话。',
+  description: '在一个项目里启动新的项目会话（Worker）。仅主会话可用。先弹出 DSH 原生审批，用户批准后才创建；拒绝则什么也不创建。项目会话与从项目行新建的会话是同一种根会话，完成后通过结果包回到主会话。',
   parameters: {
     type: 'object',
     additionalProperties: false,
     properties: {
-      taskId: { type: 'string', description: '项目子会话归属的项目 id' },
-      label: { type: 'string', description: '项目子会话标题，显示在项目下面' },
-      brief: { type: 'string', description: '交给项目子会话的完整项目说明' },
+      taskId: { type: 'string', description: '项目会话归属的项目 id' },
+      label: { type: 'string', description: '项目会话标题，显示在项目下面' },
+      brief: { type: 'string', description: '交给项目会话的完整项目说明' },
     },
     required: ['taskId', 'label', 'brief'],
   },
@@ -359,7 +359,7 @@ function taskSpawnTool(ctx) {
     const task = await request('GET', `/moss/web/tasks/${encodeURIComponent(taskId)}`,
       undefined, exec.signal)
     if (task.archived) {
-      fail('E_TASK_ARCHIVED', '项目已归档，不能启动项目子会话')
+      fail('E_TASK_ARCHIVED', '项目已归档，不能启动项目会话')
     }
 
     const childId = randomUUID()
@@ -394,7 +394,7 @@ function taskSpawnTool(ctx) {
       await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
         { label, outcome }, undefined)
       fail(outcome === 'rejected' ? 'E_SPAWN_DENIED' : 'E_APPROVAL_UNAVAILABLE',
-        outcome === 'rejected' ? '用户拒绝创建项目子会话' : '创建项目子会话的审批不可用')
+        outcome === 'rejected' ? '用户拒绝创建项目会话' : '创建项目会话的审批不可用')
     }
     await resolveAttentionQuietly(ctx, approvalAttentionId, 'RESOLVED', 'approved', undefined)
     await spawnEvent(ctx, parent.id, taskId, 'SPAWN_APPROVED', { label, childId }, exec.signal)
@@ -456,7 +456,7 @@ function taskSpawnTool(ctx) {
       await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
         { label, outcome: 'create-failed' }, undefined)
       fail('E_SPAWN_FAILED',
-        `项目子会话创建失败: ${error instanceof Error ? error.message : String(error)}`)
+        `项目会话创建失败: ${error instanceof Error ? error.message : String(error)}`)
     }
     const rootId = created?.sessionId
     if (typeof rootId !== 'string' || rootId === '') {
@@ -464,7 +464,7 @@ function taskSpawnTool(ctx) {
         .catch(() => {})
       await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
         { label, outcome: 'create-failed' }, undefined)
-      fail('E_SPAWN_FAILED', '项目子会话创建后没有返回 sessionId')
+      fail('E_SPAWN_FAILED', '项目会话创建后没有返回 sessionId')
     }
     if (rootId !== childId) {
       await request('POST', '/moss/web/task/spawn-failed', { sessionId: childId }, undefined)
@@ -472,7 +472,7 @@ function taskSpawnTool(ctx) {
       await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
         { label, outcome: 'id-mismatch' }, undefined)
       fail('E_SPAWN_ID_MISMATCH',
-        `项目子会话 id 与预留不一致: 预留 ${childId}，实际 ${rootId}`)
+        `项目会话 id 与预留不一致: 预留 ${childId}，实际 ${rootId}`)
     }
 
     try {
@@ -489,7 +489,7 @@ function taskSpawnTool(ctx) {
       await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
         { label, outcome: 'prompt-failed' }, undefined)
       fail('E_SPAWN_PROMPT_FAILED',
-        `项目子会话已创建但首条说明投递失败: ${error instanceof Error ? error.message : String(error)}`)
+        `项目会话已创建但首条说明投递失败: ${error instanceof Error ? error.message : String(error)}`)
     }
 
     // 预留已成功；确认只是补齐审计。确认失败不影响已经运行的 child。
@@ -512,7 +512,7 @@ function taskSpawnTool(ctx) {
 function taskListTool(_ctx) {
   return {
     name: 'task_list',
-    description: '列出当前用户的项目（默认不含已归档）。仅主会话可用；工具自动带上发起会话，项目子会话调用会被 Control 拒绝。',
+    description: '列出当前用户的项目（默认不含已归档）。仅主会话可用；工具自动带上发起会话，项目会话调用会被 Control 拒绝。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -546,7 +546,7 @@ function taskListTool(_ctx) {
 function taskGetTool(_ctx) {
   return {
     name: 'task_get',
-    description: '读取一个项目的详情：目标、验收、项目子会话和结果包摘要。仅主会话可用；工具自动带上发起会话。结果是读取 ResultPack 的入口。',
+    description: '读取一个项目的详情：目标、验收、项目会话和结果包摘要。仅主会话可用；工具自动带上发起会话。结果是读取 ResultPack 的入口。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -587,7 +587,7 @@ function attentionListTool(_ctx) {
 function resultSubmitTool(_ctx) {
   return {
     name: 'result_submit',
-    description: '为当前项目子会话提交结构化结果包：结论、产物、证据、待决问题、建议下一步。只能提交自己的 session；主会话与兄弟项目子会话不能代交。结束时由主会话通过 task_get 读取。',
+    description: '为当前项目会话提交结构化结果包：结论、产物、证据、待决问题、建议下一步。只能提交自己的 session；主会话与兄弟项目会话不能代交。结束时由主会话通过 task_get 读取。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -595,7 +595,7 @@ function resultSubmitTool(_ctx) {
         taskId: { type: 'string', description: '项目 id' },
         sessionId: {
           type: 'string',
-          description: '当前项目子会话 id；可省略，省略时用当前会话 id。填了别的会话会被拒绝',
+          description: '当前项目会话 id；可省略，省略时用当前会话 id。填了别的会话会被拒绝',
         },
         summary: { type: 'string', description: '一句话结论' },
         artifacts: {
@@ -615,7 +615,7 @@ function resultSubmitTool(_ctx) {
       const summary = requireText(args?.summary, 'summary')
       const actorSessionId = exec.agent?.session?.id
       if (actorSessionId === undefined) {
-        fail('E_NO_SESSION', 'result_submit 必须由项目子会话调用')
+        fail('E_NO_SESSION', 'result_submit 必须由项目会话调用')
       }
       // sessionId 可省略：从环境变量/提示里找自己的 id 对模型是额外负担，
       // 绑定事实是 exec.agent.session.id。显式写了别的会话仍然拒绝；
