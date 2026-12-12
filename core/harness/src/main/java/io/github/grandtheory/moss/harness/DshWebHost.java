@@ -79,8 +79,16 @@ public final class DshWebHost implements AutoCloseable {
                 moss, settings, identity, location, control, serviceToken, guardEnabled, launcher);
         AtomicReference<String> url = new AtomicReference<>();
         CountDownLatch ready = new CountDownLatch(1);
-        Thread output = Thread.ofVirtual().start(() -> pump(process, url, ready));
-        Thread errors = Thread.ofVirtual().start(() -> pumpErrors(process));
+        Thread[] pumps;
+        try {
+            pumps = startPumps(process, url, ready, location.principalId());
+        } catch (Error failure) {
+            // 平台线程需要原生线程资源；创建失败时不能让刚拉起的子进程无人回收。
+            killTree(process);
+            throw failure;
+        }
+        Thread output = pumps[0];
+        Thread errors = pumps[1];
         long deadline = System.nanoTime() + settings.startTimeout().toNanos();
         try {
             long urlWait = Math.max(
@@ -324,6 +332,24 @@ public final class DshWebHost implements AutoCloseable {
             Thread.sleep(500);
         }
         return false;
+    }
+
+    /**
+     * 读子进程的 stdout/stderr 是阻塞的 native I/O：虚拟线程会 pin 在 carrier 上；
+     * JDK 只会临时补 spare carrier，spare 空闲约 30s 退休后不再补偿，常驻 pump
+     * 最终会占满调度器，让所有请求虚拟线程排队。pump 是常驻的阻塞 worker，用
+     * daemon 平台线程，阻塞只影响它自己。
+     */
+    static Thread[] startPumps(
+            Process process, AtomicReference<String> url, CountDownLatch ready, String principalId) {
+        return new Thread[] {
+            pumpThread("moss-dsh-stdout-" + principalId, () -> pump(process, url, ready)),
+            pumpThread("moss-dsh-stderr-" + principalId, () -> pumpErrors(process))
+        };
+    }
+
+    private static Thread pumpThread(String name, Runnable task) {
+        return Thread.ofPlatform().daemon(true).name(name).start(task);
     }
 
     private static void pump(Process process, AtomicReference<String> url, CountDownLatch ready) {

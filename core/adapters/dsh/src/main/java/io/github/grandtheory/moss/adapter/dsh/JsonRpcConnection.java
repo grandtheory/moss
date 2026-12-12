@@ -71,12 +71,26 @@ public final class JsonRpcConnection implements AutoCloseable {
     private final AtomicBoolean closedNotified = new AtomicBoolean();
 
     public JsonRpcConnection(InputStream in, OutputStream out, ObjectMapper mapper, Handler handler) {
+        this(in, out, mapper, handler, "dsh-jsonrpc-reader");
+    }
+
+    public JsonRpcConnection(InputStream in, OutputStream out, ObjectMapper mapper, Handler handler,
+            String threadName) {
         this.mapper = mapper;
         this.handler = handler;
         this.out = out;
         this.writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
         this.reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-        this.readerThread = Thread.ofVirtual().name("dsh-jsonrpc-reader").start(this::readLoop);
+        // 读子进程 stdout 是阻塞的 native I/O：虚拟线程会 pin 在 carrier 上；JDK 只
+        // 会临时补 spare carrier，spare 空闲约 30s 退休后不再补偿，常驻 reader 最终会
+        // 占满调度器。daemon 平台线程阻塞只影响它自己。
+        this.readerThread = Thread.ofPlatform().daemon(true)
+                .name(threadName).start(this::readLoop);
+    }
+
+    /** 读循环线程；读管道是阻塞 native I/O，必须是平台线程。 */
+    Thread readerThread() {
+        return readerThread;
     }
 
     /** EOF 或本地关闭后为 true；比 Process.isAlive() 更早反映子进程已不可用。 */
