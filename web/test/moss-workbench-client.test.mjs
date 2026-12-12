@@ -137,6 +137,56 @@ function bannerText(window) {
     .find(child => child.className === 'mw-reconnect-banner-text')?.textContent ?? null
 }
 
+function fakeHead() {
+  const nodes = []
+  const head = {
+    nodes,
+    querySelector(selector) {
+      const match = selector.match(/^(link|meta)\[([\w-]+)="([^"]+)"\]$/)
+      if (match === null) return null
+      return nodes.find(node => node.tagName === match[1]
+        && node[match[2]] === match[3]) ?? null
+    },
+    appendChild(node) {
+      nodes.push(node)
+      node.parentNode = head
+      return node
+    },
+    removeChild(node) {
+      const index = nodes.indexOf(node)
+      if (index >= 0) nodes.splice(index, 1)
+    },
+  }
+  return head
+}
+
+async function withFakeDocument(run) {
+  const head = fakeHead()
+  const previous = globalThis.document
+  globalThis.document = {
+    head,
+    createElement(tagName) {
+      return {
+        tagName,
+        rel: '',
+        href: '',
+        name: '',
+        content: '',
+        parentNode: null,
+        remove() {
+          head.removeChild(this)
+        },
+      }
+    },
+  }
+  try {
+    await run(head)
+  } finally {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  }
+}
+
 function fakeContext(options = {}) {
   const registrations = []
   const effects = []
@@ -1043,6 +1093,79 @@ test('shows and clears the offline banner even when DSH still reports connected'
   } finally {
     mock.timers.reset()
   }
+})
+
+test('mobile css is scoped to coarse narrow screens', () => {
+  const { meta } = loadClient()
+  const css = meta().stylesheets['moss-workbench.css'].text()
+  assert.match(css, /@media \(max-width: 1023px\) and \(pointer: coarse\)/)
+  assert.match(css, /\.mw-page-actions-mobile\{display:flex/)
+  assert.match(css, /\.mw-task-dialog\{width:100vw/)
+  // 触屏没有 hover：操作按钮必须常显，行高至少 44px。
+  assert.match(css, /\.mw-actions\{opacity:1;visibility:visible\}/)
+  assert.match(css, /\.mw-task-row\{min-height:44px\}/)
+  assert.match(css, /\.mw-task-main\{height:44px\}/)
+  // 长审批内容不撑破底部抽屉。
+  assert.match(css, /\.mw-attention-body\{max-height:40dvh;overflow:auto\}/)
+  // 搜索框/组头跟随 44px 触控目标，输入不再溢出。
+  assert.match(css, /\.mw-search-box\{height:44px\}/)
+  assert.match(css, /\.mw-group-head\{min-height:44px\}/)
+  // 只给移动端补的新建入口在桌面默认隐藏（A9 桌面不变）。
+  assert.match(css, /\.mw-mobile-only\{display:none\}/)
+  assert.match(css, /\.mw-mobile-only\{display:flex\}/)
+})
+
+test('installs the PWA head on coarse narrow screens and cleans it up', async () => {
+  await withFakeDocument(async head => {
+    const { module } = loadClient({ matchMedia: () => ({ matches: true }) })
+    const fake = fakeContext()
+    await module.apply(fake.ctx)
+
+    assert.equal(head.querySelector('link[rel="manifest"]').href, '/manifest.webmanifest')
+    assert.equal(head.querySelector('link[rel="apple-touch-icon"]').href,
+      '/icons/apple-touch-icon.png')
+    assert.equal(head.querySelector('meta[name="apple-mobile-web-app-capable"]').content, 'yes')
+    assert.equal(head.querySelector('meta[name="apple-mobile-web-app-title"]').content, 'Moss')
+    // 主题色由 dsh-web-mobile 运行时管理，Moss 不重复声明。
+    assert.equal(head.querySelector('meta[name="theme-color"]'), null)
+
+    await disposeEffects(fake)
+    assert.equal(head.nodes.length, 0)
+  })
+})
+
+test('keeps an existing manifest link and only removes its own nodes', async () => {
+  await withFakeDocument(async head => {
+    const existing = {
+      tagName: 'link',
+      rel: 'manifest',
+      href: '/custom.webmanifest',
+      remove() {
+        head.removeChild(this)
+      },
+    }
+    head.appendChild(existing)
+    const { module } = loadClient({ matchMedia: () => ({ matches: true }) })
+    const fake = fakeContext()
+    await module.apply(fake.ctx)
+
+    assert.equal(head.nodes.filter(node => node.rel === 'manifest').length, 1)
+    assert.equal(head.querySelector('link[rel="manifest"]').href, '/custom.webmanifest')
+
+    await disposeEffects(fake)
+    assert.equal(head.nodes.includes(existing), true)
+    assert.equal(head.nodes.length, 1)
+  })
+})
+
+test('leaves the desktop head untouched', async () => {
+  await withFakeDocument(async head => {
+    const { module } = loadClient({ matchMedia: () => ({ matches: false }) })
+    const fake = fakeContext()
+    await module.apply(fake.ctx)
+    assert.equal(head.nodes.length, 0)
+    await disposeEffects(fake)
+  })
 })
 
 test('reloads the current address so the local token survives', async () => {

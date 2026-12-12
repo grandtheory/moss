@@ -1,0 +1,10 @@
+T16 portal asset evidence (MockMvc, PortalPagesTest)
+
+- manifestIsServedPubliclyAtTheRoot: 200 + application/manifest+json
+- pwaIconsAreServedPublicly: 192/512/apple-touch 200 + image/png;
+  /icons/moss-icon.svg 200 + image/svg+xml
+- unknownPwaIconIsNotFound: 404
+- encodedTraversalUnderIconsIsNotServed: /icons/%2e%2e/portal.css -> 4xx
+- PortalPagesTest total: 29 tests, 0 failures
+
+Not executed: real device PWA install / iOS login.

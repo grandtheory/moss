@@ -3,3 +3,10 @@ Copyright 2026 Grand Theory contributors
 
 This product includes software developed by third parties.
 Dependencies retain their own licenses; see their package metadata and license files.
+
+dsh-web-mobile 3.3.6
+Copyright the dsh-web-mobile contributors
+Licensed under the MIT License.
+Upstream: https://github.com/mexiaosqwq/dsh-web-mobile
+Vendored at web/src/moss-mobile-ui (see web/src/moss-mobile-ui/FORK.md);
+Moss adds the profile entry index.mjs.

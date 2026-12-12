@@ -108,6 +108,10 @@
       name: ./plugins/moss-attention-approvals/index.mjs
     - id: moss-workbench-client
       name: ./plugins/moss-workbench-client/index.mjs
+    # v22：vendored dsh-web-mobile 3.3.6。客户端半部由 package.json 的
+    # `dsh.client` 发现；Moss 自己的移动适配在 moss-workbench-client。
+    - id: dsh-web-mobile
+      name: ./plugins/moss-mobile-ui/index.mjs
 
 # v14：Worker 只能由 task_spawn 创建。禁用原始委派工具，避免模型绕过
 # task_id / 私有 cwd / 用户审批；subagents 服务本身仍然保留给 task_spawn。

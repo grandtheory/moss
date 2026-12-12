@@ -1,0 +1,16 @@
+T13 automated checks (worktree feat/v22-mobile-web, final tree 2026-12-12 17:33;
+client.js last modified 17:30, all checks below rerun after it)
+
+python3 scripts/check_docs.py
+  exit 0 (文档链接检查通过)
+
+mvn -B -f core/pom.xml verify
+  BUILD SUCCESS
+  Portal: 82 tests, 0 failures (PortalPagesTest 29)
+  Harness: 292 tests, 0 failures, 31 skipped
+
+node --test web/test/*.test.mjs
+  113 tests, 113 pass, 0 fail
+  (includes PWA head injection/cleanup, mobile CSS scope, install-profile)
+
+Docker: down -> PostgreSQL tests skipped (recorded as unexecuted, not passed).

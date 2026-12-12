@@ -1,0 +1,8 @@
+T12 license evidence
+
+- web/src/moss-mobile-ui/LICENSE: MIT
+- web/src/moss-mobile-ui/NOTICE: dsh-web-mobile 3.3.6, upstream URL, tag/commit, vendored path
+- web/src/moss-mobile-ui/FORK.md: upstream repo, 3.3.6, commit 1fcd21a,
+  kept/pruned files, local additions (index.mjs/NOTICE/FORK.md), no upstream changes
+- NOTICE (repo root): dsh-web-mobile 3.3.6, MIT, vendored path, profile entry
+- web/src/moss-mobile-ui/index.mjs: export * from './lib/index.js'
