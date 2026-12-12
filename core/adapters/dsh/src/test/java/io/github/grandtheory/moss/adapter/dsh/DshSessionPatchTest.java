@@ -14,6 +14,7 @@ import io.github.grandtheory.moss.application.port.RuntimeLocationLookup.Runtime
 import io.github.grandtheory.moss.domain.AgentDefinition;
 import io.github.grandtheory.moss.domain.ModelProvider;
 import io.github.grandtheory.moss.domain.ModelSelection;
+import io.github.grandtheory.moss.domain.ProviderCompatibility;
 import io.github.grandtheory.moss.domain.ProviderModel;
 
 /** T1：Provider 目录、Agent 默认模型与 persona 都由配置渲染，不写死 Xiaomi。 */
@@ -23,7 +24,8 @@ class DshSessionPatchTest {
             "xiaomi", "Xiaomi MiMo", "anthropic-messages",
             "https://api.xiaomimimo.com/anthropic", "XIAOMI_API_KEY",
             List.of(new ProviderModel(
-                    "mimo-v2.6-flash", "MiMo Flash", 1_048_576, List.of())));
+                    "mimo-v2.6-flash", "MiMo Flash", 1_048_576, List.of())),
+            ProviderCompatibility.UNSIGNED_THINKING);
 
     private static final ModelProvider TEST_PROVIDER = new ModelProvider(
             "test-provider", "测试 Provider", "openai-completions",
@@ -46,6 +48,8 @@ class DshSessionPatchTest {
                 .contains("\"test-provider\":")
                 .contains("apiKeyEnv: \"XIAOMI_API_KEY\"")
                 .contains("apiKeyEnv: \"TEST_API_KEY\"")
+                .contains("compat:")
+                .contains("allowEmptySignature: true")
                 .contains("reasoningEfforts:")
                 .contains("\"low\": \"low\"")
                 .contains("\"high\": \"high\"");
@@ -100,8 +104,11 @@ class DshSessionPatchTest {
         assertThat(xiaomiProvider)
                 .containsEntry("api", "anthropic-messages")
                 .containsEntry("baseURL", "https://api.xiaomimimo.com/anthropic");
+        assertThat((Map<String, Object>) xiaomiProvider.get("compat"))
+                .containsEntry("allowEmptySignature", true);
         Map<String, Object> testProvider = (Map<String, Object>) providers.get("test-provider");
         assertThat(testProvider.get("apiKeyEnv")).isEqualTo("TEST_API_KEY");
+        assertThat(testProvider).doesNotContainKey("compat");
 
         Map<String, Object> defaults = find(rows, "agent-default-model");
         Map<String, Object> defaultConfig = (Map<String, Object>) defaults.get("config");
@@ -123,6 +130,46 @@ class DshSessionPatchTest {
                 .filter(row -> id.equals(row.get("id")))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("missing patch row: " + id));
+    }
+
+    @Test
+    void rendersEmptySignatureForAnyAnthropicMessagesProviderThatDeclaresIt() {
+        ModelProvider otherAnthropic = new ModelProvider(
+                "other-anthropic", "Other Anthropic", "anthropic-messages",
+                "https://api.other.test/anthropic", "OTHER_API_KEY",
+                List.of(new ProviderModel(
+                        "other-model", "Other Model", 131_072, List.of())),
+                ProviderCompatibility.UNSIGNED_THINKING);
+        ModelSelection selection = new ModelSelection(
+                "other-anthropic", "other-model", null);
+        AgentDefinition definition = new AgentDefinition(
+                "t_default", "p_1", "main@p_1", selection, "", "");
+        AgentRuntimeConfig config = new AgentRuntimeConfig(
+                definition, selection, otherAnthropic);
+
+        String yaml = DshSessionPatch.render(location(), config, List.of(otherAnthropic));
+
+        assertThat(yaml).contains("allowEmptySignature: true");
+    }
+
+    @Test
+    void rendersEmptySignatureOnlyForAnthropicMessagesProviders() {
+        ModelProvider openaiCompatible = new ModelProvider(
+                "openai-compatible", "OpenAI Compatible", "openai-completions",
+                "https://example.test/v1", "TEST_API_KEY",
+                List.of(new ProviderModel(
+                        "test-model", "Test Model", 8_192, List.of())),
+                ProviderCompatibility.UNSIGNED_THINKING);
+        ModelSelection selection = new ModelSelection(
+                "openai-compatible", "test-model", null);
+        AgentDefinition definition = new AgentDefinition(
+                "t_default", "p_1", "main@p_1", selection, "", "");
+        AgentRuntimeConfig config = new AgentRuntimeConfig(
+                definition, selection, openaiCompatible);
+
+        String yaml = DshSessionPatch.render(location(), config, List.of(openaiCompatible));
+
+        assertThat(yaml).doesNotContain("allowEmptySignature");
     }
 
     @Test

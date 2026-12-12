@@ -24,6 +24,7 @@ class StaticModelProviderCatalogTest {
         assertThat(xiaomi.api()).isEqualTo("anthropic-messages");
         assertThat(xiaomi.baseUrl()).isEqualTo("https://api.xiaomimimo.com/anthropic");
         assertThat(xiaomi.apiKeyEnv()).isEqualTo("XIAOMI_API_KEY");
+        assertThat(xiaomi.compatibility().allowUnsignedThinking()).isTrue();
         assertThat(xiaomi.models())
                 .singleElement()
                 .satisfies(model -> assertThat(model.modelId()).isEqualTo("mimo-v2.6-flash"));
@@ -50,6 +51,8 @@ class StaticModelProviderCatalogTest {
                 .containsEntry("api", catalog.api())
                 .containsEntry("baseURL", catalog.baseUrl())
                 .containsEntry("apiKeyEnv", catalog.apiKeyEnv());
+        assertThat((Map<String, Object>) xiaomi.get("compat"))
+                .containsEntry("allowEmptySignature", true);
         List<Map<String, Object>> models = (List<Map<String, Object>>) xiaomi.get("models");
         assertThat(models)
                 .singleElement()

@@ -14,6 +14,12 @@ test('the Moss profile defaults Work details to compact so reasoning previews st
   assert.match(patch, /- id: ui-chat\n\s+config:\n\s+transcriptView: compact/m)
 })
 
+test('the Moss profile declares that MiMo accepts unsigned thinking', () => {
+  const patch = readFileSync(join(source, 'cordis.patch.yml'), 'utf8')
+  const xiaomi = patch.slice(patch.indexOf('xiaomi:'), patch.indexOf('models:', patch.indexOf('xiaomi:')))
+  assert.match(xiaomi, /compat:\n\s+allowEmptySignature: true/)
+})
+
 test('install-profile copies the vendored mobile UI and its patch row', () => {
   const home = mkdtempSync(join(tmpdir(), 'moss-mobile-profile-'))
   try {

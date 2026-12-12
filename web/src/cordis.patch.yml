@@ -13,6 +13,10 @@
         apiKeyEnv: XIAOMI_API_KEY
         api: anthropic-messages
         baseURL: https://api.xiaomimimo.com/anthropic
+        # MiMo 的 Anthropic 端点允许无签名 thinking。打开后历史 thinking 按
+        # thinking 块原样回传，不会被 pi-ai 降级成正文；真 Claude 不能开。
+        compat:
+          allowEmptySignature: true
         models:
           - id: mimo-v2.6-flash
             name: MiMo V2.6 Flash
