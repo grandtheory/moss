@@ -170,33 +170,18 @@ public final class JdbcSessionStore implements SessionStore {
     }
 
     @Override
-    public List<Session> listEntry(String tenantId, String principalId) {
-        return connections.with(connection -> {
-            try (var statement = connection.prepareStatement("""
-                    SELECT
-                    """ + COLUMNS + """
-                    FROM sessions
-                    WHERE tenant_id = ? AND principal_id = ?
-                      AND role = 'WORKER' AND task_id IS NULL
-                      AND parent_session_id IS NULL AND status <> 'ENDED'
-                    ORDER BY last_active_at DESC, session_id
-                    """)) {
-                statement.setString(1, tenantId);
-                statement.setString(2, principalId);
-                try (ResultSet rows = statement.executeQuery()) {
-                    List<Session> result = new ArrayList<>();
-                    while (rows.next()) {
-                        result.add(map(rows));
-                    }
-                    return result;
-                }
-            }
-        });
-    }
-
-    @Override
     public void adoptRoot(Session session) {
-        adoptWithRole(session, true);
+        try {
+            adoptWithRole(session, true);
+        } catch (PersistenceException failure) {
+            // 并发首启抢 sessions_one_open_main：转成与内存实现一致的业务冲突，
+            // 上层据此返回 409 pending；其他数据库错误仍然上抛。
+            if (failure.getCause() instanceof java.sql.SQLException sql
+                    && "23505".equals(sql.getSQLState())) {
+                throw new IllegalStateException("同一 Principal 只能有一条未结束 MAIN", failure);
+            }
+            throw failure;
+        }
     }
 
     @Override

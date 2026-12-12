@@ -1,0 +1,20 @@
+T11 partial evidence (stock DSH web profile + Moss-style plugin row)
+
+cordis.patch.yml:
+  - insert:
+      - id: dsh-web-mobile
+        name: ./plugins/moss-mobile-ui/index.mjs
+
+DSH 0.2.3-alpha.2 served page contains:
+  "plugins/??dsh-web-mobile/client.js&rev=..."
+
+Client bundle:
+  web/src/moss-mobile-ui/lib/client.js: 743024 bytes
+  served response observed: 743095 bytes (DSH module wrapper)
+  31 matches for "pointer: coarse"
+
+Vendored metadata:
+  package.json dsh.client.platform = web
+  index.mjs: export * from './lib/index.js'
+
+Not executed: full `moss web` / portal startup.

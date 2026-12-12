@@ -73,6 +73,8 @@ window.__ModuleLoader__.load({
       method('updateTask', 'UpdateTaskRequest'),
       method('linkTaskSession', 'LinkTaskSessionRequest'),
       method('discardTaskSession', 'DiscardTaskSessionRequest'),
+      method('getSessionProject', 'GetSessionProjectRequest'),
+      method('linkSessionBranch', 'LinkSessionBranchRequest'),
       method('resolveAttention', 'ResolveAttentionRequest'),
       method('getResultPack', 'GetResultPackRequest'),
     ]
@@ -83,7 +85,6 @@ window.__ModuleLoader__.load({
       errors: {},
       mainSessionId: null,
       tasks: [],
-      inbox: [],
       attention: [],
       selectedTaskId: null,
       expanded: [],
@@ -91,6 +92,7 @@ window.__ModuleLoader__.load({
       order: {},
       creatingTaskId: null,
       createError: null,
+      internalActivity: 0,
     })
 
     function createStore() {
@@ -136,28 +138,39 @@ window.__ModuleLoader__.load({
 
     function visibleTasks(tasks, archivedFilter) {
       if (archivedFilter === 'only') {
-        return tasks.filter(task => task.status === 'ARCHIVED')
+        return tasks.filter(task => task.archived === true)
       }
       if (archivedFilter === 'all') return tasks
-      return tasks.filter(task => task.status !== 'ARCHIVED')
+      return tasks.filter(task => task.archived !== true)
     }
 
-    function orderedSessions(sessions, needs, order) {
+    function attentionSessionId(item) {
+      return item?.refs?.sessionId ?? item?.sessionId
+    }
+
+    function attentionTaskId(item) {
+      return item?.refs?.taskId ?? item?.taskId
+    }
+
+    function orderedSessions(sessions, needs, order, pinnedIds, archivedIds) {
       const rank = sessionId => {
         const value = order[sessionId]
         return value === undefined ? Number.MAX_SAFE_INTEGER : value
       }
+      const isPinned = session => pinnedIds !== undefined && pinnedIds.has(session.sessionId)
+      const isArchived = session => archivedIds !== undefined
+        && archivedIds.has(session.sessionId)
       return [...sessions].sort((a, b) => {
-        const pinned = Number(needs.has(b.sessionId)) - Number(needs.has(a.sessionId))
+        const archived = Number(isArchived(a)) - Number(isArchived(b))
+        if (archived !== 0) return archived
+        const pinned = Number(isPinned(b)) - Number(isPinned(a))
         if (pinned !== 0) return pinned
+        const needsFirst = Number(needs.has(b.sessionId)) - Number(needs.has(a.sessionId))
+        if (needsFirst !== 0) return needsFirst
         const stable = rank(a.sessionId) - rank(b.sessionId)
         if (stable !== 0) return stable
         return String(b.lastActiveAt ?? '').localeCompare(String(a.lastActiveAt ?? ''))
       })
-    }
-
-    function attentionFor(attention, sessionId) {
-      return attention.filter(item => item.sessionId === sessionId)
     }
 
     function IconButton({ title, onClick, children, disabled }) {
@@ -182,19 +195,6 @@ window.__ModuleLoader__.load({
       const display = sessions.byId?.[session.sessionId]?.displayTitle
       if (!display || display === task.taskId) return '新会话'
       return display
-    }
-
-    function isCreatableStatus(status) {
-      return status === 'INBOX' || status === 'ACTIVE'
-    }
-
-    function statusErrorCode(status) {
-      switch (status) {
-        case 'ARCHIVED': return 'E_TASK_ARCHIVED'
-        case 'DONE': return 'E_TASK_DONE'
-        case 'WAITING': return 'E_TASK_WAITING'
-        default: return 'E_TASK_NOT_ACTIVE'
-      }
     }
 
     function statusDot({ needs, running, done, focused }) {
@@ -225,6 +225,7 @@ window.__ModuleLoader__.load({
       const [sortBy, setSortBy] = useState('created')
       const [groupBy, setGroupBy] = useState('task')
       const [archivedFilter, setArchivedFilter] = useState('default')
+      const [sessionArchived, setSessionArchived] = useState('hide')
       const [optionsOpen, setOptionsOpen] = useState(false)
       const [rowMenuTaskId, setRowMenuTaskId] = useState(null)
       const searchRef = useRef(null)
@@ -284,6 +285,86 @@ window.__ModuleLoader__.load({
         return focused === undefined ? null : focused.id
       }, [sessions, panelInfo])
 
+      // 置顶 / 归档是 DSH 原生会话状态；自绘侧栏必须消费它们，否则右键点了没变化。
+      // 单测环境没有全局 hook 时退化为空快照，保持 hook 调用顺序稳定。
+      const useWorkspaces = props.useWorkspaces ?? (selector => selector({}))
+      const workspaces = useWorkspaces(state => state)
+      const pinnedSessionIds = useMemo(
+        () => new Set(workspaces?.pinnedSessionIds ?? []), [workspaces])
+      const archivedSessionIds = useMemo(
+        () => new Set(workspaces?.archivedSessionIds ?? []), [workspaces])
+      const sessionVisible = session => sessionArchived === 'show'
+        || !archivedSessionIds.has(session.sessionId)
+
+      // DSH 内容索引不知道 Moss 的归属与归档状态；只展示主会话 / 项目会话。
+      const visibleContentHits = useMemo(() => contentHits.filter(item => {
+        if (sessionArchived !== 'show' && archivedSessionIds.has(item.sessionId)) return false
+        if (item.sessionId === snapshot.mainSessionId) return true
+        return snapshot.tasks.some(task =>
+          (task.sessions ?? []).some(session => session.sessionId === item.sessionId))
+      }), [contentHits, archivedSessionIds, sessionArchived,
+        snapshot.mainSessionId, snapshot.tasks])
+
+      // 打开根地址 / 新标签页时，DSH 会恢复上次选中的会话；Moss 的默认页永远是主会话。
+      // 首次加载只导航一次：空白 root 先归档，项目会话直接回主会话；之后用户怎么点都保留。
+      const initialNavDone = useRef(false)
+      useEffect(() => {
+        if (initialNavDone.current || snapshot.loading) return
+        const mainId = snapshot.mainSessionId
+        if (mainId === null || sessions.byId?.[mainId] === undefined) return
+        if (sessions.phase !== 'ready') return
+        if (snapshot.internalActivity > 0) return
+        if (panelInfo !== null && panelInfo.activePanelId !== null) return
+        // 等 DSH restoreSelection 落定后再判定，避免先回主会话又被恢复的项目会话覆盖。
+        const timer = setTimeout(() => {
+          if (initialNavDone.current) return
+          const current = workbench.getSnapshot()
+          if (current.loading || current.internalActivity > 0) return
+          const focused = typeof props.focusedSessionId === 'function'
+            ? props.focusedSessionId() : focusedSession
+          const row = sessions.byId?.[focused]
+          const inProject = current.tasks.some(task =>
+            (task.sessions ?? []).some(session => session.sessionId === focused))
+          const uncertain = current.errors?.tasks === true
+            || current.tasks.some(task => task.detailError === true)
+          initialNavDone.current = true
+          if (focused !== null && focused !== current.mainSessionId
+              && row?.blank === true && !inProject && !uncertain) {
+            void actions.archiveSession(focused)
+              .catch(() => { /* 归档失败也回主会话，不能让空白 root 留在前台 */ })
+              .finally(() => actions.openMain())
+            return
+          }
+          if (focused !== current.mainSessionId) actions.openMain()
+        }, 60)
+        return () => clearTimeout(timer)
+      }, [snapshot.loading, snapshot.mainSessionId, snapshot.internalActivity,
+        snapshot.tasks, snapshot.errors, sessions, panelInfo, focusedSession])
+
+      // 归档当前会话后 DSH 会停在“选择工作区”；Moss 的默认页永远是主会话。
+      // 仅在没有打开任何面板、也不在新建 / 分支期间时补一次导航。
+      useEffect(() => {
+        if (snapshot.loading || snapshot.mainSessionId === null) return
+        // DSH catalog 还没加载完时 retain 会抛 unknown session，进而打崩整个 slot。
+        if (sessions.byId?.[snapshot.mainSessionId] === undefined) return
+        if (snapshot.internalActivity > 0) return
+        if (panelInfo !== null && panelInfo.activePanelId !== null) return
+        if (focusedSession !== null) return
+        actions.openMain()
+      }, [snapshot.loading, snapshot.mainSessionId, snapshot.internalActivity,
+        focusedSession, panelInfo, sessions])
+
+      // 主会话没有分支入口：隐藏原生“在新对话中分支”，面板打开时也不显示。
+      useEffect(() => {
+        if (typeof document === 'undefined') return undefined
+        const root = document.documentElement
+        const onMain = focusedSession !== null
+          && focusedSession === snapshot.mainSessionId
+        if (onMain) root.setAttribute('data-moss-no-branch', '')
+        else root.removeAttribute('data-moss-no-branch')
+        return () => root.removeAttribute('data-moss-no-branch')
+      }, [focusedSession, snapshot.mainSessionId])
+
       // 新的一轮开始运行后，上一轮的“已读”就不再适用；完成后应重新亮绿点。
       useEffect(() => {
         const running = []
@@ -297,7 +378,8 @@ window.__ModuleLoader__.load({
       const needsSessions = useMemo(() => {
         const set = new Set()
         for (const item of snapshot.attention) {
-          if (item.sessionId) set.add(item.sessionId)
+          const sessionId = attentionSessionId(item)
+          if (sessionId) set.add(sessionId)
         }
         for (const [sessionId, status] of statuses) {
           if (status?.pendingInteraction !== undefined) set.add(sessionId)
@@ -308,7 +390,8 @@ window.__ModuleLoader__.load({
       const needsTasks = useMemo(() => {
         const set = new Set()
         for (const item of snapshot.attention) {
-          if (item.taskId) set.add(item.taskId)
+          const taskId = attentionTaskId(item)
+          if (taskId) set.add(taskId)
         }
         for (const task of snapshot.tasks) {
           if ((task.sessions ?? []).some(session => needsSessions.has(session.sessionId))) {
@@ -374,9 +457,8 @@ window.__ModuleLoader__.load({
         for (const task of snapshot.tasks) {
           for (const session of task.sessions ?? []) ids.push(session.sessionId)
         }
-        for (const session of snapshot.inbox) ids.push(session.sessionId)
         actions.rememberSessions(ids)
-      }, [snapshot.tasks, snapshot.inbox])
+      }, [snapshot.tasks])
 
       async function handleCreateTask(input) {
         const created = await actions.createTask(input)
@@ -399,6 +481,54 @@ window.__ModuleLoader__.load({
           done: status?.completionUnread === true && !seenDone.has(sessionId),
           focused: focusedSession === sessionId,
         })
+      }
+
+      // 项目会话行使用 DSH 原生会话右键菜单（置顶 / 重命名 / 已读 / 分支 / 归档）。
+      // 主会话是自绘入口按钮，不挂菜单。
+      function openSessionMenuAt(session, task, point) {
+        const menus = props.contextMenus
+        if (menus === undefined || typeof menus.open !== 'function') return
+        // DSH 自动命名前 displayTitle 可能就是 Task id；与左栏一致地回退到「新会话」。
+        const rawTitle = sessions.byId?.[session.sessionId]?.displayTitle
+        const displayTitle = typeof rawTitle === 'string' && rawTitle !== ''
+            && rawTitle !== task?.taskId
+          ? rawTitle
+          : (task === null ? '新会话' : sessionLabel(session, task, sessions))
+        menus.open(
+          { kind: 'session', value: { sessionId: session.sessionId, displayTitle } },
+          point)
+      }
+
+      function openSessionMenu(event, session, task) {
+        if (props.contextMenus === undefined) return
+        event.preventDefault()
+        event.stopPropagation()
+        openSessionMenuAt(session, task, { x: event.clientX, y: event.clientY })
+      }
+
+      function menuHandler(session, task) {
+        return event => openSessionMenu(event, session, task)
+      }
+
+      function menuKeyHandler(session, task) {
+        return event => {
+          if (event.key !== 'ContextMenu'
+              && !(event.key === 'F10' && event.shiftKey)) return
+          if (props.contextMenus === undefined) return
+          event.preventDefault()
+          event.stopPropagation()
+          const rect = event.currentTarget.getBoundingClientRect()
+          openSessionMenuAt(session, task, { x: rect.left, y: rect.bottom })
+        }
+      }
+
+      // DSH 原生也不允许直接打开归档会话；这里保留右键取消归档，点击给提示。
+      function openSessionRow(session) {
+        if (archivedSessionIds.has(session.sessionId)) {
+          props.contextMenus?.notify?.('已归档会话，请先从右键菜单取消归档')
+          return
+        }
+        actions.openSession(session.sessionId)
       }
 
       const rows = []
@@ -514,7 +644,7 @@ window.__ModuleLoader__.load({
               },
               {
                 id: 'all',
-                label: '全部项目（显示已归档）',
+                label: '全部项目',
                 icon: h(IconArchiveOutlineRegular, { size: 16 }),
               },
               {
@@ -522,12 +652,24 @@ window.__ModuleLoader__.load({
                 label: '仅显示已归档',
                 icon: h(IconArchiveCheckOutlineRegular, { size: 16 }),
               },
+              { type: 'separator', id: 'sep-session' },
+              { type: 'label', id: 'session-filter-label', text: '会话' },
+              {
+                id: 'session-archived',
+                label: '显示已归档会话',
+                icon: h(IconArchiveOutlineRegular, { size: 16 }),
+              },
             ],
-            selectedIds: [groupBy, sortBy, archivedFilter],
+            selectedIds: [
+              groupBy, sortBy, archivedFilter,
+              sessionArchived === 'show' ? 'session-archived' : '',
+            ],
             onSelect: id => {
               if (id === 'task' || id === 'flat') setGroupBy(id)
               else if (id === 'created' || id === 'updated' || id === 'title') setSortBy(id)
-              else setArchivedFilter(id)
+              else if (id === 'session-archived') {
+                setSessionArchived(value => value === 'show' ? 'hide' : 'show')
+              } else setArchivedFilter(id)
               setOptionsOpen(false)
             },
             onClose: () => setOptionsOpen(false),
@@ -570,17 +712,6 @@ window.__ModuleLoader__.load({
             }, '重试'),
           ]))
         }
-        if (snapshot.errors?.entry) {
-          rows.push(h('div', { key: 'search-inbox-error', className: 'mw-hint mw-error' }, [
-            h('span', { key: 'text' }, '无法加载收件箱。'),
-            h('button', {
-              key: 'retry',
-              type: 'button',
-              className: 'mw-button',
-              onClick: () => actions.refresh(),
-            }, '重试'),
-          ]))
-        }
         const searchText = query.trim().toLowerCase()
         const taskHits = shownTasks.filter(task =>
           task.title.toLowerCase().includes(searchText)
@@ -597,22 +728,18 @@ window.__ModuleLoader__.load({
           }
           for (const task of shownTasks) {
             for (const session of task.sessions ?? []) {
+              if (!sessionVisible(session)) continue
               const label = sessionLabel(session, task, sessions)
               if (label.toLowerCase().includes(searchText)) {
                 sessionHits.push({ task, session, label })
               }
             }
           }
-          for (const session of snapshot.inbox) {
-            const label = sessions.byId?.[session.sessionId]?.displayTitle ?? '新会话'
-            if (label.toLowerCase().includes(searchText)) {
-              sessionHits.push({ task: null, session, label })
-            }
-          }
         }
         function contentLabel(sessionId) {
           if (sessionId === snapshot.mainSessionId) return '主会话'
-          for (const task of shownTasks) {
+          // 内容命中按未过滤的项目找会话，避免归档项目 / 筛选状态丢失项目名。
+          for (const task of snapshot.tasks) {
             for (const session of task.sessions ?? []) {
               if (session.sessionId === sessionId) {
                 return `${task.title} · ${sessionLabel(session, task, sessions)}`
@@ -658,7 +785,7 @@ window.__ModuleLoader__.load({
               rows.push(hit(
                 `hit-session-${match.session.sessionId}`,
                 match.label,
-                match.task?.title ?? '收件箱',
+                match.task.title,
                 () => {
                   closeSearch()
                   actions.openSession(match.session.sessionId)
@@ -666,10 +793,10 @@ window.__ModuleLoader__.load({
             }
           }
         }
-        if (contentHits.length > 0) {
+        if (visibleContentHits.length > 0) {
           rows.push(h('div', { key: 'h-content', className: 'mw-group-head' },
             h('span', null, '会话内容')))
-          for (const item of contentHits) {
+          for (const item of visibleContentHits) {
             rows.push(hit(
               `hit-content-${item.sessionId}`,
               item.snippet,
@@ -685,7 +812,7 @@ window.__ModuleLoader__.load({
           rows.push(h('div', { key: 'search-loading', className: 'mw-hint' }, '正在搜索会话内容…'))
         }
         if (taskHits.length === 0 && sessionHits.length === 0
-            && contentHits.length === 0 && !contentLoading
+            && visibleContentHits.length === 0 && !contentLoading
             && !snapshot.error && !snapshot.errors?.tasks && !snapshot.errors?.main) {
           rows.push(h('div', { key: 'search-empty', className: 'mw-hint' }, '没有匹配。'))
         }
@@ -722,7 +849,7 @@ window.__ModuleLoader__.load({
         ]))
       } else if (shownTasks.length === 0) {
         rows.push(h('div', { key: 'empty', className: 'mw-hint' },
-          archivedFilter === 'only' ? '没有已归档的项目。' : '还没有项目。去主会话说一件事。'))
+          archivedFilter === 'only' ? '没有已归档的项目。' : '还没有项目，新建一个。'))
       }
       if (!snapshot.loading && snapshot.mainSessionId === null
           && !snapshot.errors?.main) {
@@ -730,20 +857,9 @@ window.__ModuleLoader__.load({
           '主会话还没有准备好，暂时不能新建项目会话。'))
       }
 
-      // 单列表：不显示任务行，把所有任务的会话铺成一列；收件箱也在这列里。
+      // 单列表：不显示任务行，把所有项目会话铺成一列。
       if (groupBy === 'flat' && !snapshot.loading && !snapshot.error
           && !snapshot.errors?.tasks) {
-        if (snapshot.errors?.entry) {
-          rows.push(h('div', { key: 'inbox-error', className: 'mw-hint mw-error' }, [
-            h('span', { key: 'text' }, '无法加载收件箱。'),
-            h('button', {
-              key: 'retry',
-              type: 'button',
-              className: 'mw-button',
-              onClick: () => actions.refresh(),
-            }, '重试'),
-          ]))
-        }
         if (tasks.some(task => task.detailError)) {
           rows.push(h('div', { key: 'flat-detail-error', className: 'mw-hint mw-error' }, [
             h('span', { key: 'text' }, '部分项目详情无法加载。'),
@@ -763,14 +879,20 @@ window.__ModuleLoader__.load({
         }
         const flat = []
         for (const task of tasks) {
-          for (const session of task.sessions ?? []) flat.push({ task, session })
+          for (const session of task.sessions ?? []) {
+            if (!sessionVisible(session)) continue
+            flat.push({ task, session })
+          }
         }
-        for (const session of snapshot.inbox) flat.push({ task: null, session })
-        const labelOf = entry => entry.task === null
-          ? (sessions.byId?.[entry.session.sessionId]?.displayTitle ?? '新会话')
-          : sessionLabel(entry.session, entry.task, sessions)
+        const labelOf = entry => sessionLabel(entry.session, entry.task, sessions)
         const rank = sessionId => snapshot.order[sessionId] ?? Number.MAX_SAFE_INTEGER
         flat.sort((a, b) => {
+          const archived = Number(archivedSessionIds.has(a.session.sessionId))
+            - Number(archivedSessionIds.has(b.session.sessionId))
+          if (archived !== 0) return archived
+          const pinned = Number(pinnedSessionIds.has(b.session.sessionId))
+            - Number(pinnedSessionIds.has(a.session.sessionId))
+          if (pinned !== 0) return pinned
           const needs = Number(needsSessions.has(b.session.sessionId))
             - Number(needsSessions.has(a.session.sessionId))
           if (needs !== 0) return needs
@@ -793,12 +915,16 @@ window.__ModuleLoader__.load({
           rows.push(h('button', {
             key: `flat-${session.sessionId}`,
             type: 'button',
-            className: `mw-row mw-session-row mw-flat-session${focused ? ' selected' : ''}`,
+            className: `mw-row mw-session-row mw-flat-session${
+              focused ? ' selected' : ''}${
+              archivedSessionIds.has(session.sessionId) ? ' is-archived' : ''}`,
             'data-session-id': session.sessionId,
-            onClick: () => actions.openSession(session.sessionId),
+            onClick: () => openSessionRow(session),
+            onContextMenu: menuHandler(session, task),
+            onKeyDown: menuKeyHandler(session, task),
           }, [
             h('span', { key: 'title', className: 'mw-title' }, labelOf(entry)),
-            h('span', { key: 'task', className: 'mw-flat-task' }, task?.title ?? '收件箱'),
+            h('span', { key: 'task', className: 'mw-flat-task' }, task.title),
             h('span', { key: 'dot', className: 'mw-dot' }, renderDot(session.sessionId)),
           ]))
         }
@@ -823,10 +949,10 @@ window.__ModuleLoader__.load({
         // 项目行只把前导图标点亮，表示它包含当前会话。
         const isSelected = taskPanelOpen && snapshot.selectedTaskId === task.taskId
         const containsFocused = focusedTaskId === task.taskId
-        const archived = task.status === 'ARCHIVED'
+        const archived = task.archived === true
         const busy = snapshot.creatingTaskId !== null
         const creating = snapshot.creatingTaskId === task.taskId
-        const creatable = isCreatableStatus(task.status) && snapshot.mainSessionId !== null
+        const creatable = !archived && snapshot.mainSessionId !== null
         rows.push(h('div', {
           key: `task-${task.taskId}`,
           className: `mw-task-row${isSelected ? ' selected' : ''}${
@@ -881,9 +1007,9 @@ window.__ModuleLoader__.load({
                 }],
               onSelect: id => {
                 setRowMenuTaskId(null)
-                void actions.updateTask(task.taskId, {
-                  status: id === 'archive' ? 'ARCHIVED' : 'INBOX',
-                })
+                void actions.updateTask(task.taskId, { archived: id === 'archive' })
+                  .catch(() => actions.notify?.(id === 'archive'
+                    ? '归档失败，请重试。' : '取消归档失败，请重试。'))
               },
               onClose: () => setRowMenuTaskId(null),
               align: 'end',
@@ -900,59 +1026,35 @@ window.__ModuleLoader__.load({
           }, snapshot.createError.message))
         }
         if (!expanded.has(task.taskId)) continue
-        const taskSessions = orderedSessions(task.sessions ?? [], needsSessions, snapshot.order)
+        const taskSessions = orderedSessions(
+          (task.sessions ?? []).filter(sessionVisible),
+          needsSessions, snapshot.order, pinnedSessionIds, archivedSessionIds)
         if (task.detailError) {
           rows.push(h('div', {
             key: `task-${task.taskId}-error`,
             className: 'mw-session-empty',
           }, '无法加载会话。'))
         } else if (taskSessions.length === 0) {
+          const hiddenArchived = (task.sessions ?? []).some(session =>
+            archivedSessionIds.has(session.sessionId))
           rows.push(h('div', {
             key: `task-${task.taskId}-empty`,
             className: 'mw-session-empty',
-          }, '还没有会话'))
+          }, hiddenArchived ? '没有未归档会话；可在视图选项里显示已归档会话。' : '还没有会话'))
         }
         for (const session of taskSessions) {
           const focused = focusedSession === session.sessionId
           rows.push(h('button', {
             key: `session-${session.sessionId}`,
             type: 'button',
-            className: `mw-row mw-session-row${focused ? ' selected' : ''}`,
+            className: `mw-row mw-session-row${focused ? ' selected' : ''}${
+              archivedSessionIds.has(session.sessionId) ? ' is-archived' : ''}`,
             'data-session-id': session.sessionId,
-            onClick: () => actions.openSession(session.sessionId),
+            onClick: () => openSessionRow(session),
+            onContextMenu: menuHandler(session, task),
+            onKeyDown: menuKeyHandler(session, task),
           }, [
             h('span', { key: 'title', className: 'mw-title' }, sessionLabel(session, task, sessions)),
-            h('span', { key: 'dot', className: 'mw-dot' }, renderDot(session.sessionId)),
-          ]))
-        }
-      }
-
-      if (snapshot.errors?.entry) {
-        rows.push(h('div', { key: 'inbox-error', className: 'mw-hint mw-error' }, [
-          h('span', { key: 'text' }, '无法加载收件箱。'),
-          h('button', {
-            key: 'retry',
-            type: 'button',
-            className: 'mw-button',
-            onClick: () => actions.refresh(),
-          }, '重试'),
-        ]))
-      } else if (snapshot.inbox.length > 0) {
-        rows.push(h('div', {
-          key: 'inbox-head',
-          className: 'mw-group-head',
-        }, [h('span', { key: 'label', className: 'mw-section-label' }, '收件箱')]))
-        for (const session of snapshot.inbox) {
-          const focused = focusedSession === session.sessionId
-          const label = sessions.byId?.[session.sessionId]?.displayTitle ?? '新会话'
-          rows.push(h('button', {
-            key: `inbox-${session.sessionId}`,
-            type: 'button',
-            className: `mw-row mw-session-row${focused ? ' selected' : ''}`,
-            'data-session-id': session.sessionId,
-            onClick: () => actions.openSession(session.sessionId),
-          }, [
-            h('span', { key: 'title', className: 'mw-title' }, label),
             h('span', { key: 'dot', className: 'mw-dot' }, renderDot(session.sessionId)),
           ]))
         }
@@ -985,6 +1087,15 @@ window.__ModuleLoader__.load({
         setError(null)
       }, [open])
 
+      function createProjectErrorMessage(failure) {
+        const code = failure instanceof Error ? failure.message : String(failure)
+        if (code === 'E_ACCESS_DENIED') return '没有权限创建项目。'
+        if (code === 'E_WORKSPACE_UNAVAILABLE' || code === 'E_TASK_CWD') {
+          return '项目目录还没有准备好，请刷新后重试。'
+        }
+        return '创建失败，请重试。'
+      }
+
       async function submit() {
         if (saving) return
         if (title.trim() === '') {
@@ -1001,7 +1112,7 @@ window.__ModuleLoader__.load({
           })
           onClose()
         } catch (failure) {
-          setError(failure instanceof Error ? failure.message : String(failure))
+          setError(createProjectErrorMessage(failure))
         } finally {
           setSaving(false)
         }
@@ -1101,23 +1212,57 @@ window.__ModuleLoader__.load({
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const sessions = props.useSessions(state => state)
       const statuses = props.useSessionStatus(state => state)
+      const useWorkspaces = props.useWorkspaces ?? (selector => selector({}))
+      const workspaces = useWorkspaces(state => state)
+      const pinnedSessionIds = useMemo(
+        () => new Set(workspaces?.pinnedSessionIds ?? []), [workspaces])
+      const archivedSessionIds = useMemo(
+        () => new Set(workspaces?.archivedSessionIds ?? []), [workspaces])
       const [editing, setEditing] = useState(false)
       const [goal, setGoal] = useState('')
       const [acceptance, setAcceptance] = useState('')
       const [saving, setSaving] = useState(false)
       const [saveError, setSaveError] = useState(null)
+      const [archiveOpen, setArchiveOpen] = useState(false)
+      const [archiveError, setArchiveError] = useState(null)
+      const [archiving, setArchiving] = useState(false)
+      const [menuOpen, setMenuOpen] = useState(false)
+      const saveRequest = useRef(0)
+      const archiveRequest = useRef(0)
+      const savingRef = useRef(false)
 
       const task = snapshot.tasks.find(item => item.taskId === snapshot.selectedTaskId)
       const taskId = task?.taskId
 
       // 切换任务时退出编辑，避免把上一个任务的草稿带到下一个任务。
       useEffect(() => {
+        saveRequest.current += 1
+        archiveRequest.current += 1
+        savingRef.current = false
+        setSaving(false)
         setEditing(false)
         setSaveError(null)
+        setArchiveOpen(false)
+        setArchiveError(null)
+        setArchiving(false)
+        setMenuOpen(false)
       }, [taskId])
 
+      useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+        const query = window.matchMedia('(max-width: 1023px) and (pointer: coarse)')
+        function onChange() {
+          if (query.matches) return
+          setMenuOpen(false)
+          setArchiveOpen(false)
+          setArchiveError(null)
+        }
+        query.addEventListener?.('change', onChange)
+        return () => query.removeEventListener?.('change', onChange)
+      }, [])
+
       function beginEdit() {
-        if (task.status === 'ARCHIVED') return
+        if (task.archived === true) return
         setGoal(task.goal ?? '')
         setAcceptance(task.acceptance ?? '')
         setSaveError(null)
@@ -1125,18 +1270,49 @@ window.__ModuleLoader__.load({
       }
 
       async function saveEdit() {
+        if (savingRef.current) return
+        savingRef.current = true
+        const request = ++saveRequest.current
+        const requestTaskId = task.taskId
         setSaving(true)
         setSaveError(null)
         try {
-          await actions.updateTask(task.taskId, {
+          await actions.updateTask(requestTaskId, {
             goal: goal.trim(),
             acceptance: acceptance.trim(),
           })
-          setEditing(false)
+          if (saveRequest.current === request) setEditing(false)
         } catch (error) {
-          setSaveError(error instanceof Error ? error.message : String(error))
+          if (saveRequest.current === request) {
+            const code = error instanceof Error ? error.message : String(error)
+            setSaveError(code === 'E_ACCESS_DENIED'
+              ? '没有权限修改这个项目。'
+              : code === 'E_TASK_NOT_FOUND'
+                ? '项目不存在或你没有权限，请刷新后重试。'
+                : '保存失败，请重试。')
+          }
         } finally {
-          setSaving(false)
+          if (saveRequest.current === request) {
+            setSaving(false)
+            savingRef.current = false
+          }
+        }
+      }
+
+      async function changeArchive(archived) {
+        const request = ++archiveRequest.current
+        const requestTaskId = task.taskId
+        setArchiveError(null)
+        setArchiving(true)
+        try {
+          await actions.updateTask(requestTaskId, { archived })
+          if (archiveRequest.current === request) setArchiveOpen(false)
+        } catch {
+          if (archiveRequest.current === request) {
+            setArchiveError(archived ? '归档失败，请重试。' : '取消归档失败，请重试。')
+          }
+        } finally {
+          if (archiveRequest.current === request) setArchiving(false)
         }
       }
 
@@ -1153,15 +1329,26 @@ window.__ModuleLoader__.load({
                 onClick: () => actions.refresh(),
               }, '重试'),
             ])
-            : h('div', { key: 'empty', className: 'mw-hint' }, '在左侧选择一个项目。'),
+            : h('div', { key: 'empty', className: 'mw-hint' }, '请选择一个项目。'),
         ])
       }
-      const archived = task.status === 'ARCHIVED'
-      const creatable = isCreatableStatus(task.status) && snapshot.mainSessionId !== null
+      const archived = task.archived === true
+      const creatable = !archived && snapshot.mainSessionId !== null
       const busy = snapshot.creatingTaskId !== null
       const creating = snapshot.creatingTaskId === task.taskId
+      const newSessionButton = creatable
+        ? h('button', {
+          key: 'new-session',
+          type: 'button',
+          className: 'mw-button',
+          disabled: busy,
+          onClick: () => { void actions.createTaskSession(task.taskId) },
+        }, creating ? '正在新建…' : '新建会话')
+        : null
       const needsSessions = new Set(
-        snapshot.attention.filter(item => item.sessionId).map(item => item.sessionId))
+        snapshot.attention
+          .map(attentionSessionId)
+          .filter(sessionId => sessionId))
       for (const [sessionId, status] of statuses) {
         if (status?.pendingInteraction !== undefined) needsSessions.add(sessionId)
       }
@@ -1211,7 +1398,7 @@ window.__ModuleLoader__.load({
             key: 'archive',
             type: 'button',
             className: 'mw-button mw-button-ghost',
-            onClick: () => { void actions.updateTask(task.taskId, { status: 'ARCHIVED' }) },
+            onClick: () => { void changeArchive(true) },
           }, '归档项目'),
           h('button', {
             key: 'back',
@@ -1227,17 +1414,73 @@ window.__ModuleLoader__.load({
           }, '刷新'),
         ]
 
+      const mobileItems = archived
+        ? [
+          { id: 'main', label: '回到主会话' },
+          { id: 'unarchive', label: archiving ? '取消归档中…' : '取消归档', disabled: archiving },
+          { id: 'refresh', label: '刷新' },
+        ]
+        : editing
+        ? [
+          { id: 'cancel', label: '取消' },
+          { id: 'save', label: '保存配置', disabled: saving },
+        ]
+        : [
+          { id: 'edit', label: '编辑配置' },
+          { id: 'new-session', label: '新建会话', disabled: !creatable || busy },
+          { id: 'archive', label: '归档项目' },
+          { id: 'main', label: '回到主会话' },
+          { id: 'refresh', label: '刷新' },
+        ]
+
+      function selectMobileAction(id) {
+        setMenuOpen(false)
+        if (id === 'edit') beginEdit()
+        else if (id === 'new-session' && creatable && !busy) {
+          void actions.createTaskSession(task.taskId)
+        } else if (id === 'archive') {
+          setArchiveError(null)
+          setArchiveOpen(true)
+        } else if (id === 'unarchive' && !archiving) { void changeArchive(false) }
+        else if (id === 'cancel') setEditing(false)
+        else if (id === 'save' && !saving) { void saveEdit() }
+        else if (id === 'main') actions.openMain()
+        else if (id === 'refresh') actions.refresh()
+      }
+
+      const mobileMenu = h(Menu, {
+        key: 'mobile-menu',
+        open: menuOpen,
+        anchor: h('button', {
+          type: 'button',
+          className: 'mw-icon-button',
+          'aria-label': '更多操作',
+          onClick: () => setMenuOpen(value => !value),
+        }, h(IconEllipsisOutlineRegular, { size: 16 })),
+        items: mobileItems,
+        onSelect: selectMobileAction,
+        onClose: () => setMenuOpen(false),
+        align: 'end',
+        side: 'bottom',
+        portal: true,
+      })
+
       return h('div', { className: 'mw-page' }, [
         h(PageHeader, {
           key: 'header',
           title: task.title,
           subtitle: archived ? '已归档' : undefined,
-          actions: headerActions,
+          actions: [
+            h('div', { key: 'desktop', className: 'mw-page-actions-desktop' }, headerActions),
+            h('div', { key: 'mobile', className: 'mw-page-actions-mobile' }, mobileMenu),
+          ],
         }),
         saveError === null
           ? null
-          : h('div', { key: 'save-error', className: 'mw-hint' },
-            `保存失败：${saveError}`),
+          : h('div', { key: 'save-error', className: 'mw-hint' }, saveError),
+        archiveError === null
+          ? null
+          : h('div', { key: 'archive-error', className: 'mw-hint mw-error' }, archiveError),
         snapshot.createError !== null && snapshot.createError.taskId === task.taskId
           ? h('div', { key: 'create-error', className: 'mw-hint mw-create-error' },
             snapshot.createError.message)
@@ -1287,23 +1530,18 @@ window.__ModuleLoader__.load({
           h('h2', { key: 'h' }, '会话'),
           task.detailError
             ? h('div', { key: 'unavailable', className: 'mw-hint' }, '无法加载会话。')
-            : (task.sessions ?? []).length === 0
+            : (task.sessions ?? []).filter(session =>
+              !archivedSessionIds.has(session.sessionId)).length === 0
             ? h('div', { key: 'empty', className: 'mw-hint' }, [
-              h('span', { key: 'text' }, '这个项目还没有会话。'),
+              h('span', { key: 'text' }, (task.sessions ?? []).length === 0
+                ? '这个项目还没有会话。'
+                : '没有未归档会话；已归档会话可在左侧视图选项里找回。'),
               snapshot.mainSessionId === null
                 ? h('span', { key: 'no-main' },
                   '主会话还没有准备好，暂时不能新建会话。')
                 : null,
               h('div', { key: 'actions', className: 'mw-create-actions' }, [
-                creatable
-                  ? h('button', {
-                    key: 'new',
-                    type: 'button',
-                    className: 'mw-button',
-                    disabled: busy,
-                    onClick: () => { void actions.createTaskSession(task.taskId) },
-                  }, creating ? '正在新建…' : '新建会话')
-                  : null,
+                newSessionButton,
                 h('button', {
                   key: 'back',
                   type: 'button',
@@ -1312,27 +1550,39 @@ window.__ModuleLoader__.load({
                 }, '回主会话'),
               ]),
             ])
-            : h('div', { key: 'list' }, orderedSessions(task.sessions ?? [], needsSessions, snapshot.order)
-              .map(session => {
-                const status = statuses.get(session.sessionId)
-                return h('button', {
-                  key: session.sessionId,
-                  type: 'button',
-                  className: 'mw-card mw-card-row',
-                  onClick: () => actions.openSession(session.sessionId),
-                }, [
-                  h('span', { key: 'title', className: 'mw-card-title' },
-                    sessionLabel(session, task, sessions)),
-                  h('span', { key: 'dot' }, statusDot({
-                    needs: needsSessions.has(session.sessionId),
-                    running: status?.running === true,
-                    done: status?.completionUnread === true
-                      && !seenDone.has(session.sessionId),
-                    focused: false,
-                  })),
-                  h('span', { key: 'open', className: 'mw-card-action' }, '打开'),
-                ])
-              })),
+            : h('div', { key: 'ready' }, [
+              h('div', { key: 'list' }, orderedSessions(
+                (task.sessions ?? []).filter(session =>
+                  !archivedSessionIds.has(session.sessionId)),
+                needsSessions, snapshot.order, pinnedSessionIds, archivedSessionIds)
+                .map(session => {
+                  const status = statuses.get(session.sessionId)
+                  return h('button', {
+                    key: session.sessionId,
+                    type: 'button',
+                    className: 'mw-card mw-card-row',
+                    onClick: () => actions.openSession(session.sessionId),
+                  }, [
+                    h('span', { key: 'title', className: 'mw-card-title' },
+                      sessionLabel(session, task, sessions)),
+                    h('span', { key: 'dot' }, statusDot({
+                      needs: needsSessions.has(session.sessionId),
+                      running: status?.running === true,
+                      done: status?.completionUnread === true
+                        && !seenDone.has(session.sessionId),
+                      focused: false,
+                    })),
+                    h('span', { key: 'open', className: 'mw-card-action' }, '打开'),
+                  ])
+                })),
+              newSessionButton === null
+                ? null
+                // 桌面端这一位置历史上没有新建入口；只在移动端补，保持 A9 桌面不变。
+                : h('div', {
+                  key: 'actions',
+                  className: 'mw-create-actions mw-mobile-only',
+                }, [newSessionButton]),
+            ]),
         ]),
         h('section', { key: 'results', className: 'mw-section' }, [
           h('h2', { key: 'h' }, '结果'),
@@ -1351,6 +1601,44 @@ window.__ModuleLoader__.load({
               ])
             })),
         ]),
+        archiveOpen
+          ? h(Modal, {
+            key: 'archive-confirm',
+            open: true,
+            onClose: () => {
+              if (archiving) return
+              setArchiveOpen(false)
+              setArchiveError(null)
+            },
+            title: '归档项目？',
+            closeLabel: '关闭',
+            className: 'mw-task-dialog mw-confirm-dialog',
+            footer: [
+              h(Button, {
+                key: 'cancel',
+                variant: 'outline',
+                onClick: () => {
+                  setArchiveOpen(false)
+                  setArchiveError(null)
+                },
+                disabled: archiving,
+              }, '取消'),
+              h(Button, {
+                key: 'archive',
+                variant: 'primary',
+                onClick: () => { void changeArchive(true) },
+                disabled: archiving,
+              }, archiving ? '归档中…' : '归档'),
+            ],
+          }, h('div', { className: 'mw-dialog-body' }, [
+            h('p', { key: 'title', className: 'mw-confirm-title' }, task.title),
+            h('p', { key: 'text', className: 'mw-confirm-text' },
+              '归档后项目会从列表隐藏，可以取消归档。'),
+            archiveError === null
+              ? null
+              : h('div', { key: 'error', className: 'mw-dialog-error' }, archiveError),
+          ]))
+          : null,
       ])
     }
 
@@ -1358,6 +1646,7 @@ window.__ModuleLoader__.load({
       const { workbench, actions } = props
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const sessions = props.useSessions(state => state)
+      const [resolveError, setResolveError] = useState(null)
       const taskTitle = taskId => snapshot.tasks.find(task => task.taskId === taskId)?.title
       const sessionTitle = sessionId => {
         if (!sessionId) return ''
@@ -1370,24 +1659,45 @@ window.__ModuleLoader__.load({
         return sessions.byId?.[sessionId]?.displayTitle ?? '会话'
       }
 
-      function primaryAction(item) {
-        switch (item.kind) {
-          case 'APPROVAL':
-            return { label: '去审批', run: () => actions.openMain() }
-          case 'REVIEW':
-            return { label: '去验收', run: () => open(item) }
-          case 'CLARIFICATION':
-            return { label: '去回答', run: () => open(item) }
-          case 'BLOCKED':
-            return { label: '查看原因', run: () => open(item) }
-          default:
-            return { label: '打开', run: () => open(item) }
+      function openTarget(item, target) {
+        if (target === 'main') {
+          actions.openMain()
+        } else if (target === 'task') {
+          if (attentionTaskId(item)) actions.selectTask(attentionTaskId(item))
+        } else if (target === 'session') {
+          if (attentionSessionId(item)) actions.openSession(attentionSessionId(item))
         }
       }
 
-      function open(item) {
-        if (item.sessionId) actions.openSession(item.sessionId)
-        else if (item.taskId) actions.selectTask(item.taskId)
+      function primaryAction(item) {
+        const first = Array.isArray(item.actions) ? item.actions[0] : undefined
+        if (first !== undefined && typeof first.label === 'string'
+            && first.label.trim() !== '') {
+          return { label: first.label, run: () => openTarget(item, first.target) }
+        }
+        if (attentionSessionId(item)) {
+          return {
+            label: '打开会话',
+            run: () => actions.openSession(attentionSessionId(item)),
+          }
+        }
+        if (attentionTaskId(item)) {
+          return {
+            label: '打开项目',
+            run: () => actions.selectTask(attentionTaskId(item)),
+          }
+        }
+        return null
+      }
+
+      async function markResolved(item) {
+        setResolveError(null)
+        try {
+          await actions.resolveAttention(item.attentionId, 'RESOLVED')
+        } catch (error) {
+          setResolveError({ attentionId: item.attentionId })
+          console.debug?.('moss-attention resolve failed', error)
+        }
       }
 
       const header = h(PageHeader, {
@@ -1426,32 +1736,36 @@ window.__ModuleLoader__.load({
           ? h('div', { key: 'empty', className: 'mw-empty' }, '没有待处理事项。')
           : h('div', { key: 'list' }, snapshot.attention.map(item => {
             const action = primaryAction(item)
+            const body = typeof item.body === 'string' ? item.body.trim() : ''
             return h('div', { key: item.attentionId, className: 'mw-attention' }, [
               h('div', { key: 'title', className: 'mw-attention-title' }, item.title),
               h('div', { key: 'context', className: 'mw-attention-context' },
-                [taskTitle(item.taskId), sessionTitle(item.sessionId)]
+                [taskTitle(attentionTaskId(item)), sessionTitle(attentionSessionId(item))]
                   .filter(Boolean).join(' · ')),
-              item.kind === 'BLOCKED'
-                ? h('div', { key: 'body', className: 'mw-attention-body' },
-                  typeof item.body === 'string' && item.body.trim()
-                    ? item.body
-                    : '子会话未能完成，请打开会话查看。')
+              body === ''
+                ? null
+                : h('div', { key: 'body', className: 'mw-attention-body' }, body),
+              resolveError?.attentionId === item.attentionId
+                ? h('div', { key: 'resolve-error', className: 'mw-hint mw-error' },
+                  '处理失败，请重试。')
                 : null,
               h('div', { key: 'actions', className: 'mw-attention-actions' }, [
-                h('button', {
-                  key: 'primary',
-                  type: 'button',
-                  className: 'mw-button',
-                  onClick: action.run,
-                }, action.label),
-                item.kind === 'APPROVAL'
+                action === null
                   ? null
                   : h('button', {
+                    key: 'primary',
+                    type: 'button',
+                    className: 'mw-button',
+                    onClick: action.run,
+                  }, action.label),
+                item.dismissible === true
+                  ? h('button', {
                     key: 'resolve',
                     type: 'button',
                     className: 'mw-button mw-button-ghost',
-                    onClick: () => actions.resolveAttention(item.attentionId),
-                  }, '标记已处理'),
+                    onClick: () => { void markResolved(item) },
+                  }, '标记已处理')
+                  : null,
               ]),
             ])
           })),
@@ -1621,6 +1935,263 @@ window.__ModuleLoader__.load({
       ])
     }
 
+    // 断线自愈：Host 被空闲回收后，DSH 自带重连没有入口重新拉起 Host，
+    // 只会一直停在“没有连接”。这里在确认断开后刷新当前地址，让 portal 的
+    // 根入口重新 ensureStarted；5 秒确认、60 秒冷却，避免网络抖动和刷新风暴。
+    const RECONNECT_WAIT_MS = 5000
+    const RECONNECT_SHOW_MS = 2000
+    const RECONNECT_COOLDOWN_MS = 60000
+    const RECONNECT_RELOAD_DELAY_MS = 800
+    const RECONNECT_STORAGE_KEY = 'moss.workbench.lastAutoReloadAt'
+    const RECONNECT_WAITING = '连接已断开，正在尝试恢复…'
+    const RECONNECT_RELOADING = '正在重新进入工作台…'
+    const RECONNECT_OFFLINE = '网络已断开，恢复后将自动重连'
+
+    function installConnectionRecovery(ctx) {
+      const connection = ctx.connection
+      const state = connection?.state
+      if (state === undefined || typeof state.getSnapshot !== 'function'
+          || typeof state.subscribe !== 'function') {
+        return
+      }
+      ctx.effect(() => {
+        if (typeof window === 'undefined') return undefined
+        const browser = window
+        const doc = browser.document
+        if (doc === undefined || doc === null) return undefined
+        let banner = null
+        let bannerText = null
+        let showTimer = null
+        let textTimer = null
+        let reloadTimer = null
+        let disconnectedAt = null
+        let reloading = false
+        let lastReload = 0
+        let connectedOnce = false
+
+        function clear(timer) {
+          if (timer !== null) clearTimeout(timer)
+          return null
+        }
+
+        function lastReloadAt() {
+          try {
+            const value = Number(browser.sessionStorage?.getItem(RECONNECT_STORAGE_KEY))
+            if (Number.isFinite(value) && value > 0) {
+              return Math.max(lastReload, value)
+            }
+          } catch {
+            // 存储不可用时只依赖当前页面的内存值。
+          }
+          return lastReload
+        }
+
+        function rememberReload(at) {
+          lastReload = at
+          try {
+            browser.sessionStorage?.setItem(RECONNECT_STORAGE_KEY, String(at))
+          } catch {
+            // 存储不可用时冷却只在当前页面生效。
+          }
+        }
+
+        function removeBanner() {
+          if (banner !== null) {
+            if (typeof banner.remove === 'function') banner.remove()
+            else if (banner.parentNode !== null) banner.parentNode.removeChild(banner)
+          }
+          banner = null
+          bannerText = null
+        }
+
+        function showBanner(text) {
+          if (banner === null) {
+            if (doc.body === undefined || doc.body === null) return
+            banner = doc.createElement('div')
+            banner.className = 'mw-reconnect-banner'
+            banner.setAttribute('role', 'status')
+            banner.setAttribute('aria-live', 'polite')
+            const dot = doc.createElement('span')
+            dot.className = 'mw-reconnect-banner-dot'
+            bannerText = doc.createElement('span')
+            bannerText.className = 'mw-reconnect-banner-text'
+            banner.appendChild(dot)
+            banner.appendChild(bannerText)
+            doc.body.appendChild(banner)
+          }
+          if (bannerText !== null) bannerText.textContent = text
+        }
+
+        function clearTimers() {
+          showTimer = clear(showTimer)
+          textTimer = clear(textTimer)
+          reloadTimer = clear(reloadTimer)
+        }
+
+        function reset() {
+          clearTimers()
+          disconnectedAt = null
+          removeBanner()
+        }
+
+        function schedule() {
+          if (reloading) return
+          const now = Date.now()
+          const lastReload = lastReloadAt()
+          const reloadAt = Math.max(
+            (disconnectedAt ?? now) + RECONNECT_WAIT_MS,
+            lastReload > 0 ? lastReload + RECONNECT_COOLDOWN_MS : 0)
+          const delay = Math.max(RECONNECT_RELOAD_DELAY_MS, reloadAt - now)
+          const textDelay = Math.max(0, delay - RECONNECT_RELOAD_DELAY_MS)
+          const showDelay = Math.min(RECONNECT_SHOW_MS, textDelay)
+          clearTimers()
+          showTimer = setTimeout(() => {
+            showTimer = null
+            showBanner(textDelay <= showDelay ? RECONNECT_RELOADING : RECONNECT_WAITING)
+          }, showDelay)
+          if (textDelay > showDelay) {
+            textTimer = setTimeout(() => {
+              textTimer = null
+              showBanner(RECONNECT_RELOADING)
+            }, textDelay)
+          }
+          reloadTimer = setTimeout(() => {
+            reloadTimer = null
+            reloading = true
+            rememberReload(Date.now())
+            try {
+              browser.location?.reload?.()
+            } catch {
+              // 刷新被拦截时不要卡死在“已断开但不再安排”的状态；
+              // 冷却已写入，下一次安排会自然退到 60 秒后。
+              reloading = false
+              disconnectedAt = null
+              schedule()
+            }
+          }, delay)
+        }
+
+        function isOnline() {
+          return browser.navigator?.onLine !== false
+        }
+
+        // 只有“曾经连上过”才自动恢复：首次连接中的 connecting 不算断线。
+        // DSH 在已连接后重试时发布 connecting；disconnected 只出现在浏览器离线。
+        function isLost() {
+          if (!connectedOnce) return false
+          const value = state.getSnapshot()
+          return value === 'disconnected' || value === 'connecting'
+        }
+
+        function onDisconnected() {
+          if (reloading || disconnectedAt !== null) return
+          disconnectedAt = Date.now()
+          if (!isOnline()) {
+            clearTimers()
+            showBanner(RECONNECT_OFFLINE)
+            return
+          }
+          schedule()
+        }
+
+        function onOffline() {
+          if (reloading) return
+          clearTimers()
+          disconnectedAt = null
+          showBanner(RECONNECT_OFFLINE)
+        }
+
+        function onOnline() {
+          if (reloading) return
+          if (!isLost()) {
+            removeBanner()
+            return
+          }
+          disconnectedAt = Date.now()
+          schedule()
+          // 网络已经回来，不要继续显示“网络已断开”。
+          showBanner(RECONNECT_WAITING)
+        }
+
+        function onState() {
+          const value = state.getSnapshot()
+          if (value === 'connected') {
+            connectedOnce = true
+            reset()
+            reloading = false
+            // 初始快照可能是本地缓存出来的 connected；浏览器已离线时仍要
+            // 如实提示，而不是等下一次 online/offline 事件。
+            if (!isOnline()) showBanner(RECONNECT_OFFLINE)
+            return
+          }
+          if (!connectedOnce) {
+            if (!isOnline()) showBanner(RECONNECT_OFFLINE)
+            else removeBanner()
+            return
+          }
+          if (isLost()) onDisconnected()
+        }
+
+        const unsubscribe = state.subscribe(onState)
+        browser.addEventListener?.('online', onOnline)
+        browser.addEventListener?.('offline', onOffline)
+        onState()
+        return () => {
+          if (typeof unsubscribe === 'function') unsubscribe()
+          browser.removeEventListener?.('online', onOnline)
+          browser.removeEventListener?.('offline', onOffline)
+          reset()
+        }
+      }, 'moss-workbench: reconnect after disconnect')
+    }
+
+    /** 把 PWA 的 head 声明补进移动端页面；桌面完全 no-op。 */
+    function installPwaHead(ctx) {
+      ctx.effect(() => {
+        if (typeof document === 'undefined' || !document.head) return undefined
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+        if (!window.matchMedia('(max-width: 1023px) and (pointer: coarse)').matches) return undefined
+        try {
+          const installed = []
+          function ensure(selector, create) {
+            if (document.head.querySelector(selector) !== null) return
+            const node = create()
+            document.head.appendChild(node)
+            installed.push(node)
+          }
+          ensure('link[rel="manifest"]', () => {
+            const link = document.createElement('link')
+            link.rel = 'manifest'
+            link.href = '/manifest.webmanifest'
+            return link
+          })
+          ensure('link[rel="apple-touch-icon"]', () => {
+            const link = document.createElement('link')
+            link.rel = 'apple-touch-icon'
+            link.href = '/icons/apple-touch-icon.png'
+            return link
+          })
+          ensure('meta[name="apple-mobile-web-app-capable"]', () => {
+            const meta = document.createElement('meta')
+            meta.name = 'apple-mobile-web-app-capable'
+            meta.content = 'yes'
+            return meta
+          })
+          ensure('meta[name="apple-mobile-web-app-title"]', () => {
+            const meta = document.createElement('meta')
+            meta.name = 'apple-mobile-web-app-title'
+            meta.content = 'Moss'
+            return meta
+          })
+          return () => {
+            for (const node of installed) node.remove()
+          }
+        } catch {
+          return undefined
+        }
+      }, 'moss-workbench: PWA head')
+    }
+
     async function apply(ctx) {
       // $mount 自己把卸载挂在调用方 fiber 上；这里无需重复登记。
       await ctx.remote.$mount({
@@ -1634,6 +2205,8 @@ window.__ModuleLoader__.load({
       if (remote === undefined) {
         throw new Error('moss-workbench: remote.mossWorkbench is unavailable after mount')
       }
+      installConnectionRecovery(ctx)
+      installPwaHead(ctx)
       const store = createStore()
       let refreshing = false
       let expandedInitialized = false
@@ -1644,7 +2217,6 @@ window.__ModuleLoader__.load({
         try {
           const value = resultValue(await remote.getWorkbench())
           const tasks = Array.isArray(value.tasks) ? value.tasks : []
-          const inbox = Array.isArray(value.inbox) ? value.inbox : []
           const attention = Array.isArray(value.attention) ? value.attention : []
           const current = store.getSnapshot()
           const kept = current.expanded.filter(id => tasks.some(task => task.taskId === id))
@@ -1666,7 +2238,6 @@ window.__ModuleLoader__.load({
             errors: value.errors ?? {},
             mainSessionId: value.mainSessionId ?? null,
             tasks,
-            inbox,
             attention,
             expanded,
           })
@@ -1688,12 +2259,6 @@ window.__ModuleLoader__.load({
         switch (code) {
           case 'E_TASK_ARCHIVED':
             return '这个项目已经归档，不能再新建会话。'
-          case 'E_TASK_DONE':
-            return '这个项目已经完成，不能再新建会话。'
-          case 'E_TASK_WAITING':
-            return '这个项目在等待中，暂时不能新建会话。'
-          case 'E_TASK_NOT_ACTIVE':
-            return '这个项目当前不能新建会话。'
           case 'E_NO_MAIN_SESSION':
             return '主会话还没有准备好，请先打开主会话。'
           case 'E_SESSION_BECAME_MAIN':
@@ -1737,17 +2302,95 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 新建 / 分支期间禁止“空白 root 归档”兜底误伤尚未 link 的会话。
+      function bumpInternal(delta) {
+        const current = store.getSnapshot().internalActivity
+        store.update({ internalActivity: Math.max(0, current + delta) })
+      }
+
+      function focusedSessionId() {
+        const rows = Object.values(ctx.sessions.list.getSnapshot().byId ?? {})
+        const focused = rows.find(row => (row.retainedBy?.mainView ?? 0) > 0)
+        return focused === undefined ? null : focused.id
+      }
+
+      // 分支门禁：源会话在 Session 表里的 taskId 是唯一事实。先查项目，再 fork，
+      // fork 成功后把 child 挂回同一项目；link 失败就归档 child 并向上抛错。
+      const originalFork = typeof ctx.sessions?.fork === 'function'
+        ? ctx.sessions.fork.bind(ctx.sessions) : null
+      if (originalFork !== null) {
+        try {
+          ctx.sessions.fork = async opts => {
+            // side chat 也走 sessions.fork，但不是项目分支；只放行已知的 side，
+            // 其他带 origin 的调用仍走门禁，避免将来新增入口静默绕过 link。
+            if (opts?.origin === 'side') {
+              return originalFork(opts)
+            }
+            bumpInternal(1)
+            try {
+              const project = resultValue(await remote.getSessionProject({
+                sessionId: opts?.sessionId,
+              }))
+              if (project?.taskId === null || project?.taskId === undefined) {
+                throw new Error('E_SESSION_IS_MAIN')
+              }
+              if (project.archived === true) throw new Error('E_TASK_ARCHIVED')
+              if (ctx.workspaces?.list?.getSnapshot?.()
+                ?.archivedSessionIds?.includes(opts.sessionId) === true) {
+                throw new Error('E_SESSION_ARCHIVED')
+              }
+              const child = await originalFork(opts)
+              const childId = typeof child === 'string' ? child : child?.sessionId
+              if (typeof childId !== 'string' || childId === '') {
+                throw new Error('E_CREATE_FAILED')
+              }
+              try {
+                resultValue(await remote.linkSessionBranch({
+                  sourceSessionId: opts.sessionId,
+                  childSessionId: childId,
+                }))
+              } catch (error) {
+                try {
+                  await ctx.uiWorkspace.archiveSession(childId)
+                } catch { /* 归档失败不掩盖 link 失败 */ }
+                throw error instanceof Error ? error : new Error(String(error))
+              }
+              return childId
+            } finally {
+              bumpInternal(-1)
+            }
+          }
+        } catch (error) {
+          ctx.logger.warn(
+            `moss-workbench: cannot wrap sessions.fork: ${
+              error instanceof Error ? error.message : error}`)
+        }
+      }
+
       const actions = {
         refresh,
+        notify(message) {
+          ctx.contextMenus?.notify?.(message)
+        },
         openMain() {
           const state = store.getSnapshot()
-          if (state.mainSessionId === null) return
+          if (state.mainSessionId === null) {
+            ctx.contextMenus?.notify?.('主会话还没有准备好，请稍后重试')
+            return
+          }
+          // ledger 里的主会话可能还没进入 DSH catalog；直接 retain 会让整个 slot 崩掉。
+          if (ctx.sessions.list.getSnapshot().byId?.[state.mainSessionId] === undefined) {
+            ctx.contextMenus?.notify?.('主会话还在加载，请稍后重试')
+            return
+          }
           seenDone.add(state.mainSessionId)
           store.update({ seenDone: [...seenDone] })
           ctx.layout.selectPanel(null)
           ctx.uiWorkspace.openSession(state.mainSessionId)
         },
         openSession(sessionId) {
+          // 与 openMain 同理：DSH catalog 不认识这条会话时 retain 会打崩 slot。
+          if (ctx.sessions.list.getSnapshot().byId?.[sessionId] === undefined) return
           const state = store.getSnapshot()
           const parent = state.tasks.find(task =>
             (task.sessions ?? []).some(session => session.sessionId === sessionId))
@@ -1764,6 +2407,10 @@ window.__ModuleLoader__.load({
                 ?.scrollIntoView({ block: 'nearest' })
             }, 80)
           }
+        },
+        archiveSession(sessionId) {
+          // 同步抛错也要变成 rejected Promise，否则 effect 里的 .catch 挂不上。
+          return Promise.resolve().then(() => ctx.uiWorkspace.archiveSession(sessionId))
         },
         clearSeen(ids) {
           let changed = false
@@ -1827,20 +2474,21 @@ window.__ModuleLoader__.load({
             showCreateError(taskId, new Error('E_NO_MAIN_SESSION'))
             return null
           }
-          if (!isCreatableStatus(taskRow.status)) {
-            showCreateError(taskId, new Error(statusErrorCode(taskRow.status)))
+          if (taskRow.archived === true) {
+            showCreateError(taskId, new Error('E_TASK_ARCHIVED'))
             return null
           }
           const expanded = state.expanded.includes(taskId)
             ? state.expanded
             : [...state.expanded, taskId]
           store.update({ creatingTaskId: taskId, createError: null, expanded })
+          bumpInternal(1)
           let sessionId = null
           let failure = null
           try {
             const task = resultValue(await remote.getTask({ taskId }))
-            if (!isCreatableStatus(task.status)) {
-              throw new Error(statusErrorCode(task.status))
+            if (task.archived === true) {
+              throw new Error('E_TASK_ARCHIVED')
             }
             if (typeof task.cwd !== 'string' || task.cwd === '') {
               throw new Error('E_WORKSPACE_UNAVAILABLE')
@@ -1897,6 +2545,7 @@ window.__ModuleLoader__.load({
             }
           }
           if (failure !== null) {
+            bumpInternal(-1)
             showCreateError(taskId, failure)
             return null
           }
@@ -1911,12 +2560,20 @@ window.__ModuleLoader__.load({
             expanded: expandedNow,
             seenDone: [...seenDone],
           })
-          await refresh()
-          actions.openSession(sessionId)
+          // 空白 root 兜底必须等侧栏数据里已出现这条新会话、并且已经打开它之后再解除，
+          // 否则 refresh 失败/慢时会把刚 link 好的项目会话当空白 root 归档。
+          try {
+            await refresh()
+            actions.openSession(sessionId)
+          } finally {
+            bumpInternal(-1)
+          }
           return sessionId
         },
-        async resolveAttention(attentionId) {
-          resultValue(await remote.resolveAttention({ attentionId, state: 'RESOLVED' }))
+        async resolveAttention(attentionId, to = 'RESOLVED') {
+          resultValue(await remote.resolveAttention({
+            attentionId, to, by: 'user', reason: 'marked by user',
+          }))
           await refresh()
         },
       }
@@ -1924,6 +2581,8 @@ window.__ModuleLoader__.load({
       const injected = {
         workbench: store,
         actions,
+        contextMenus: ctx.contextMenus,
+        focusedSessionId,
         searchSessions: (query, signal) => ctx.sessions.search(query, signal),
       }
       ctx.effect(() => {
@@ -1960,6 +2619,34 @@ window.__ModuleLoader__.load({
         window.addEventListener('keydown', onKeyDown, true)
         return () => window.removeEventListener('keydown', onKeyDown, true)
       }, 'moss-workbench: brand owns new-session shortcut')
+
+      // 主会话没有分支：原生 session.fork 快捷键同样拦在源头。
+      ctx.effect(() => {
+        if (typeof window === 'undefined'
+            || typeof window.addEventListener !== 'function') return undefined
+        function onKeyDown(event) {
+          if (event.defaultPrevented || event.repeat) return
+          const shortcuts = ctx.shortcuts
+          if (shortcuts === undefined) return
+          const state = store.getSnapshot()
+          if (state.mainSessionId === null) return
+          if (focusedSessionId() !== state.mainSessionId) return
+          const row = shortcuts.catalog.getSnapshot()
+            .find(item => item.id === 'session.fork')
+          const binding = row?.binding
+          if (binding === null || binding === undefined) return
+          if (binding.code !== event.code) return
+          const modifiers = new Set(binding.modifiers)
+          if (event.ctrlKey !== modifiers.has('control')
+              || event.altKey !== modifiers.has('alt')
+              || event.shiftKey !== modifiers.has('shift')
+              || event.metaKey !== modifiers.has('meta')) return
+          event.preventDefault()
+          event.stopPropagation()
+        }
+        window.addEventListener('keydown', onKeyDown, true)
+        return () => window.removeEventListener('keydown', onKeyDown, true)
+      }, 'moss-workbench: main has no fork shortcut')
 
       ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
         name: 'sidebar.workspaces',
@@ -2029,17 +2716,34 @@ window.__ModuleLoader__.load({
     }
 
     exports.apply = apply
-    exports.inject = ['slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts']
+    exports.inject = [
+      'slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts',
+      'contextMenus', 'workspaces', 'connection',
+    ]
     return module.exports
   },
   meta: () => ({
     stylesheets: {
       'moss-workbench.css': {
         text: () => `
+/* 主会话没有分支入口：按 DSH chat 全部 locale 的 aria-label 精确隐藏原生分支按钮。 */
+html[data-moss-no-branch] button[aria-label="在新对话中分支"],
+html[data-moss-no-branch] button[aria-label="Branch into a new conversation"],
+html[data-moss-no-branch] button[aria-label="新しい会話に分岐"],
+html[data-moss-no-branch] button[aria-label="Pasar a una nueva conversación"],
+html[data-moss-no-branch] button[aria-label="Lancez-vous dans une nouvelle conversation"],
+html[data-moss-no-branch] button[aria-label="Verzweigen Sie in ein neues Gespräch"],
+html[data-moss-no-branch] button[aria-label="Перейти к новому разговору"],
+html[data-moss-no-branch] button[aria-label="Ramifique para uma nova conversa"]{display:none!important}
+/* 断线自愈提示：顶部浮层，不改变 DSH 布局，不挡点击。 */
+.mw-reconnect-banner{box-sizing:border-box;position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:80;display:flex;align-items:center;gap:8px;max-width:min(420px,calc(100vw - 32px));padding:8px 14px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,var(--dsw-alias-button-elevated-fill));color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;box-shadow:0 4px 16px rgba(0,0,0,.12);pointer-events:none}
+.mw-reconnect-banner-dot{width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-state-warn-primary);flex:none}
+.mw-reconnect-banner-text{min-width:0;overflow-wrap:anywhere}
 .mw-sidebar{display:flex;flex-direction:column;gap:1px;padding:4px 8px 12px;min-width:0}
 .mw-row{display:flex;align-items:center;gap:6px;width:100%;min-width:0;height:32px;padding:0 8px;border:0;border-radius:var(--dsw-radius-md);background:transparent;background-clip:padding-box;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;font:inherit;font-size:14px;line-height:20px}
 .mw-row:hover{background-color:var(--dsw-alias-interactive-bg-hover)}
 .mw-row.selected{background-color:var(--dsw-alias-interactive-bg-hover)}
+.mw-session-row.is-archived{opacity:.55}
 .mw-row:disabled{cursor:default;color:var(--dsw-alias-label-tertiary)}
 .mw-row:disabled:hover{background-color:transparent}
 .mw-row:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
@@ -2062,7 +2766,7 @@ window.__ModuleLoader__.load({
 .mw-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-dot{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
 .mw-status-dot{width:6px;height:6px;border-radius:50%;flex:none}
-.mw-status-dot.is-warning{background:var(--dsw-alias-state-warning-primary)}
+.mw-status-dot.is-warning{background:var(--dsw-alias-state-warn-primary)}
 .mw-status-dot.is-done{background:var(--dsw-alias-state-success-primary)}
 .mw-status-dot.is-ongoing{background:var(--dsw-alias-state-business-primary);animation:mw-main-light-breathe 2s ease-in-out infinite}
 .mw-error{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
@@ -2148,11 +2852,50 @@ window.__ModuleLoader__.load({
 .mw-attention-title{font-size:14px;line-height:22px;font-weight:500}
 .mw-attention-context{margin-top:4px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap}
 .mw-attention-body{margin-top:6px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word}
-.mw-attention-actions{display:flex;gap:8px;margin-top:12px}
+.mw-attention-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .mw-trailing-count{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
 /* 会话归属由创建入口决定：把原生工作区触发按钮收成静态标签。 */
 button[aria-label="选择工作区"]{pointer-events:none;cursor:default}
 button[aria-label="选择工作区"]>svg:last-child{display:none}
+/* v22 移动办公：只在窄屏触屏生效；桌面布局完全不变。 */
+.mw-page-actions-desktop{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.mw-page-actions-mobile{display:none}
+.mw-mobile-only{display:none}
+.mw-confirm-text{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap}
+.mw-confirm-title{margin:0;font-size:15px;line-height:22px;font-weight:500;color:var(--dsw-alias-label-primary);white-space:pre-wrap}
+@media (max-width: 1023px) and (pointer: coarse) {
+  .mw-page{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+  .mw-page-header{flex-direction:column;align-items:stretch;gap:12px;margin-bottom:16px}
+  .mw-page-header h1{font-size:20px;line-height:28px}
+  .mw-page-actions{justify-content:flex-end}
+  .mw-page-actions-desktop{display:none}
+  .mw-page-actions-mobile{display:flex;justify-content:flex-end;width:100%}
+  .mw-mobile-only{display:flex}
+  .mw-button,.mw-row,.mw-create-submit{min-height:44px}
+  .mw-button{padding:0 14px;font-size:14px}
+  .mw-icon-button,.mw-search-button,.mw-search-clear{min-width:44px;min-height:44px}
+  .mw-actions{opacity:1;visibility:visible}
+  .mw-task-row{min-height:44px}
+  .mw-task-main{height:44px}
+  .mw-sidebar{padding:4px 4px 12px}
+  .mw-row{height:44px;font-size:15px}
+  .mw-search-input{height:44px;font-size:15px}
+  .mw-search-box{height:44px}
+  .mw-group-head{min-height:44px}
+  .mw-create-input{height:44px;font-size:15px}
+  .mw-task-dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;margin:0}
+  .mw-confirm-dialog{width:calc(100vw - 32px);max-width:420px;height:auto;max-height:calc(100dvh - 48px);border-radius:var(--dsw-radius-lg);margin:auto}
+  .mw-dialog-body{gap:16px}
+  .mw-field-textarea{min-height:96px}
+  .mw-section{margin:20px 0}
+  .mw-section p,.mw-card-text,.mw-attention-body{font-size:15px;line-height:24px}
+  .mw-attention-body{max-height:40dvh;overflow:auto}
+  .mw-card{padding:14px 16px}
+  .mw-attention{padding:16px}
+  .mw-attention-actions .mw-button{flex:1 1 auto}
+  .mw-reconnect-banner{top:calc(12px + env(safe-area-inset-top))}
+  .mw-empty{padding:24px 0}
+}
 `,
       },
     },

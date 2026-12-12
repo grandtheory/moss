@@ -175,7 +175,7 @@ public record MossConfig(
                 enforceIsolation,
                 dsh,
                 database,
-                duration(options, "--idle-timeout", "30m", true),
+                duration(options, "--idle-timeout", "8h", true),
                 duration(options, "--reap-interval", "1m", false),
                 duration(options, "--shutdown-grace", "10s", true),
                 duration(options, "--health-interval", "30s", false),

@@ -7,11 +7,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
+import io.github.grandtheory.moss.application.port.AttentionQuery;
 import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.domain.AttentionItem;
 import io.github.grandtheory.moss.domain.AttentionState;
 
-/** 契约测试与无数据库模式用的决策收件箱。 */
+/** 契约测试与无数据库模式用的 Attention inbox。 */
 public final class InMemoryAttentionStore implements AttentionStore {
 
     private final Map<String, AttentionItem> items = new ConcurrentHashMap<>();
@@ -20,8 +21,11 @@ public final class InMemoryAttentionStore implements AttentionStore {
     public synchronized AttentionItem create(AttentionItem item) {
         if (item.dedupeKey() != null) {
             Optional<AttentionItem> existing = items.values().stream()
+                    .filter(candidate -> candidate.state() == AttentionState.OPEN)
                     .filter(candidate -> candidate.tenantId().equals(item.tenantId()))
                     .filter(candidate -> candidate.principalId().equals(item.principalId()))
+                    .filter(candidate -> candidate.producer().equals(item.producer()))
+                    .filter(candidate -> candidate.kind().equals(item.kind()))
                     .filter(candidate -> item.dedupeKey().equals(candidate.dedupeKey()))
                     .findFirst();
             if (existing.isPresent()) {
@@ -41,22 +45,33 @@ public final class InMemoryAttentionStore implements AttentionStore {
     }
 
     @Override
-    public List<AttentionItem> listOpen(String tenantId, String principalId) {
+    public List<AttentionItem> list(String tenantId, String principalId, AttentionQuery query) {
         return items.values().stream()
                 .filter(item -> item.tenantId().equals(tenantId))
                 .filter(item -> item.principalId().equals(principalId))
-                .filter(item -> item.state() == AttentionState.OPEN)
-                .sorted(Comparator.comparing(AttentionItem::createdAt).reversed())
+                .filter(item -> query.state() == null || item.state() == query.state())
+                .filter(item -> query.producer() == null
+                        || query.producer().equals(item.producer()))
+                .filter(item -> query.kind() == null || query.kind().equals(item.kind()))
+                .filter(item -> query.taskId() == null || query.taskId().equals(item.taskId()))
+                .filter(item -> query.sessionId() == null
+                        || query.sessionId().equals(item.sessionId()))
+                .filter(item -> query.expiresBefore() == null
+                        || (item.expiresAt() != null
+                        && !item.expiresAt().isAfter(query.expiresBefore())))
+                .sorted(Comparator.comparing(AttentionItem::createdAt).reversed()
+                        .thenComparing(AttentionItem::attentionId))
+                .limit(query.limit())
                 .toList();
     }
 
     @Override
-    public void resolve(String attentionId, AttentionState state, String resolvedBy, Instant at) {
+    public void transition(String attentionId, AttentionState to, String by, Instant at) {
         items.compute(attentionId, (id, existing) -> {
             if (existing == null) {
                 throw new IllegalStateException("Attention 不存在: " + attentionId);
             }
-            return existing.resolve(state, resolvedBy, at);
+            return existing.resolve(to, by, at);
         });
     }
 }

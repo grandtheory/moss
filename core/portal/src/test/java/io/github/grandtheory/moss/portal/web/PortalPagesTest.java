@@ -255,6 +255,42 @@ class PortalPagesTest {
     }
 
     @Test
+    void manifestIsServedPubliclyAtTheRoot() throws Exception {
+        mockMvc.perform(get("/manifest.webmanifest"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("application/manifest+json"))
+                .andExpect(content().string(Matchers.containsString("\"name\"")));
+    }
+
+    @Test
+    void pwaIconsAreServedPublicly() throws Exception {
+        mockMvc.perform(get("/icons/icon-192.png"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("image/png"));
+        mockMvc.perform(get("/icons/icon-512.png"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("image/png"));
+        mockMvc.perform(get("/icons/apple-touch-icon.png"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("image/png"));
+        mockMvc.perform(get("/icons/moss-icon.svg"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("image/svg+xml"));
+    }
+
+    @Test
+    void unknownPwaIconIsNotFound() throws Exception {
+        mockMvc.perform(get("/icons/does-not-exist.png"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void encodedTraversalUnderIconsIsNotServed() throws Exception {
+        mockMvc.perform(get("/icons/%2e%2e/portal.css"))
+                .andExpect(status().is4xxClientError());
+    }
+
+    @Test
     void legacyWorkbenchAliasRedirectsToTheRoot() throws Exception {
         mockMvc.perform(get("/workbench").with(authentication(auth(user()))))
                 .andExpect(status().is3xxRedirection())

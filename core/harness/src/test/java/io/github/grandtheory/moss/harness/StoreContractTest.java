@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 
 import io.github.grandtheory.moss.application.port.AgentCatalog;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
+import io.github.grandtheory.moss.application.port.ArchivedFilter;
+import io.github.grandtheory.moss.application.port.AttentionQuery;
 import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
 import io.github.grandtheory.moss.application.port.ResultPackStore;
@@ -24,7 +26,6 @@ import io.github.grandtheory.moss.domain.AgentDefinition;
 import io.github.grandtheory.moss.domain.AgentKind;
 import io.github.grandtheory.moss.domain.AgentStatus;
 import io.github.grandtheory.moss.domain.AttentionItem;
-import io.github.grandtheory.moss.domain.AttentionKind;
 import io.github.grandtheory.moss.domain.AttentionState;
 import io.github.grandtheory.moss.domain.ModelSelection;
 import io.github.grandtheory.moss.domain.Principal;
@@ -39,7 +40,6 @@ import io.github.grandtheory.moss.domain.SessionRole;
 import io.github.grandtheory.moss.domain.SessionScope;
 import io.github.grandtheory.moss.domain.SessionStatus;
 import io.github.grandtheory.moss.domain.Task;
-import io.github.grandtheory.moss.domain.TaskStatus;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
 import io.github.grandtheory.moss.domain.Workspace;
@@ -336,7 +336,7 @@ abstract class StoreContractTest {
     }
 
     @Test
-    void taskRoundTripAndStatusListing() {
+    void taskRoundTripAndArchiveListing() {
         try (var stores = fixture()) {
             stores.tenants().ensure(tenant(stores));
             Principal principal = stores.principals().saveHumanWithIdentity(
@@ -348,24 +348,32 @@ abstract class StoreContractTest {
             stores.tasks().create(task);
             assertThat(stores.tasks().find("t_contract")).contains(task);
             assertThat(stores.tasks().list(
-                    stores.tenantId(), principal.principalId(), null)).containsExactly(task);
-            assertThat(stores.tasks().list(
-                    stores.tenantId(), principal.principalId(), java.util.Set.of(TaskStatus.INBOX)))
+                    stores.tenantId(), principal.principalId(), ArchivedFilter.ALL))
                     .containsExactly(task);
             assertThat(stores.tasks().list(
-                    stores.tenantId(), principal.principalId(), java.util.Set.of(TaskStatus.DONE)))
+                    stores.tenantId(), principal.principalId(), ArchivedFilter.HIDE))
+                    .containsExactly(task);
+            assertThat(stores.tasks().list(
+                    stores.tenantId(), principal.principalId(), ArchivedFilter.ONLY))
                     .isEmpty();
 
-            Task active = task.transitionTo(TaskStatus.ACTIVE, NOW.plusSeconds(10));
-            stores.tasks().update(active);
-            assertThat(stores.tasks().find("t_contract")).contains(active);
-            assertThatThrownBy(() -> active.transitionTo(TaskStatus.INBOX, NOW))
-                    .isInstanceOf(IllegalStateException.class);
+            Task archived = new Task(task.taskId(), task.tenantId(), task.principalId(),
+                    task.workspaceId(), task.title(), task.goal(), task.acceptance(),
+                    task.relativePath(), task.createdAt(), NOW.plusSeconds(10),
+                    NOW.plusSeconds(10));
+            stores.tasks().update(archived);
+            assertThat(stores.tasks().find("t_contract")).contains(archived);
+            assertThat(stores.tasks().list(
+                    stores.tenantId(), principal.principalId(), ArchivedFilter.HIDE))
+                    .isEmpty();
+            assertThat(stores.tasks().list(
+                    stores.tenantId(), principal.principalId(), ArchivedFilter.ONLY))
+                    .containsExactly(archived);
         }
     }
 
     @Test
-    void attentionDedupeAndResolve() {
+    void attentionDedupeScopedToOpen() {
         try (var stores = fixture()) {
             stores.tenants().ensure(tenant(stores));
             Principal principal = stores.principals().saveHumanWithIdentity(
@@ -376,17 +384,22 @@ abstract class StoreContractTest {
 
             assertThat(stores.attention().create(first)).isEqualTo(first);
             assertThat(stores.attention().create(duplicate).attentionId()).isEqualTo("att_contract");
-            assertThat(stores.attention().listOpen(
-                    stores.tenantId(), principal.principalId())).containsExactly(first);
+            assertThat(stores.attention().list(stores.tenantId(), principal.principalId(),
+                    AttentionQuery.open(10))).containsExactly(first);
 
-            stores.attention().resolve("att_contract", AttentionState.RESOLVED, "user", NOW.plusSeconds(5));
+            stores.attention().transition(
+                    "att_contract", AttentionState.RESOLVED, "user", NOW.plusSeconds(5));
             assertThat(stores.attention().find("att_contract").get().state())
                     .isEqualTo(AttentionState.RESOLVED);
-            assertThat(stores.attention().listOpen(
-                    stores.tenantId(), principal.principalId())).isEmpty();
-            assertThatThrownBy(() -> stores.attention().resolve(
+            assertThat(stores.attention().list(stores.tenantId(), principal.principalId(),
+                    AttentionQuery.open(10))).isEmpty();
+            assertThatThrownBy(() -> stores.attention().transition(
                     "att_contract", AttentionState.CANCELLED, "user", NOW.plusSeconds(6)))
                     .isInstanceOf(RuntimeException.class);
+
+            AttentionItem reopened = attention(stores, principal, "att_reopened", "dedupe_contract");
+            assertThat(stores.attention().create(reopened).attentionId())
+                    .isEqualTo("att_reopened");
         }
     }
 
@@ -420,7 +433,7 @@ abstract class StoreContractTest {
         }
     }
 
-    /** session/created 的迟到采纳不能把已挂到 Task 的 Worker 退回 entry。 */
+    /** session/created 的迟到采纳不能把已挂到 Task 的 Worker 覆盖回未归属。 */
     @Test
     void adoptRootKeepsLinkedWorker() {
         try (var stores = fixture()) {
@@ -514,15 +527,15 @@ abstract class StoreContractTest {
     private static Task task(StoreFixture stores, Principal principal,
                              Workspace workspace, String id) {
         return new Task(id, stores.tenantId(), principal.principalId(), workspace.workspaceId(),
-                "Contract task", "goal", "acceptance", TaskStatus.INBOX,
+                "Contract task", "goal", "acceptance",
                 "tasks/" + id, NOW, NOW, null);
     }
 
     private static AttentionItem attention(StoreFixture stores, Principal principal,
                                            String id, String dedupeKey) {
         return new AttentionItem(id, stores.tenantId(), principal.principalId(),
-                null, null, AttentionKind.REVIEW, AttentionState.OPEN,
-                "Contract attention", "body", "null", "[]", dedupeKey,
+                null, null, "moss.approval", "APPROVAL", AttentionState.OPEN,
+                "Contract attention", "body", "null", "[]", true, dedupeKey, null,
                 NOW, NOW, null, null);
     }
 

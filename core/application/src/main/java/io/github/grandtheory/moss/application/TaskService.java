@@ -3,18 +3,17 @@ package io.github.grandtheory.moss.application;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
+import io.github.grandtheory.moss.application.port.ArchivedFilter;
 import io.github.grandtheory.moss.application.port.Clock;
 import io.github.grandtheory.moss.application.port.IdGenerator;
 import io.github.grandtheory.moss.application.port.TaskFiles;
 import io.github.grandtheory.moss.application.port.TaskStore;
 import io.github.grandtheory.moss.domain.Principal;
 import io.github.grandtheory.moss.domain.Task;
-import io.github.grandtheory.moss.domain.TaskStatus;
 import io.github.grandtheory.moss.domain.Workspace;
 
-/** Task 的创建、内容修改与状态迁移；Task 不执行，只归类。 */
+/** Task 的创建、内容修改与归档；Task 不执行，只归类，没有工作流状态。 */
 public final class TaskService {
 
     private final TaskStore tasks;
@@ -44,50 +43,48 @@ public final class TaskService {
         return tasks.create(new Task(
                 taskId, principal.tenantId(), principal.principalId(),
                 workspace.workspaceId(), title, goal, acceptance,
-                TaskStatus.INBOX, relativePath, now, now, null));
+                relativePath, now, now, null));
     }
 
     public Optional<Task> find(String taskId) {
         return tasks.find(taskId);
     }
 
-    public List<Task> list(String tenantId, String principalId, Set<TaskStatus> statuses) {
-        return tasks.list(tenantId, principalId, statuses);
+    public List<Task> list(String tenantId, String principalId, ArchivedFilter archived) {
+        return tasks.list(tenantId, principalId, archived);
     }
 
     public Task update(String taskId, String title, String goal, String acceptance) {
         Task task = require(taskId);
-        if (task.status() == TaskStatus.ARCHIVED) {
+        if (task.archived()) {
             throw new IllegalStateException("已归档 Task 不能修改");
         }
         Task updated = new Task(task.taskId(), task.tenantId(), task.principalId(),
-                task.workspaceId(), title, goal, acceptance, task.status(),
-                task.relativePath(), task.createdAt(), clock.now(), task.archivedAt());
+                task.workspaceId(), title, goal, acceptance, task.relativePath(),
+                task.createdAt(), clock.now(), task.archivedAt());
         tasks.update(updated);
         return updated;
     }
 
-    public Task transition(String taskId, TaskStatus next) {
+    public Task setArchived(String taskId, boolean archived) {
         Task task = require(taskId);
-        Task updated = task.transitionTo(next, clock.now());
+        if (task.archived() == archived) {
+            return task;
+        }
+        Instant now = clock.now();
+        Task updated = new Task(task.taskId(), task.tenantId(), task.principalId(),
+                task.workspaceId(), task.title(), task.goal(), task.acceptance(),
+                task.relativePath(), task.createdAt(), now, archived ? now : null);
         tasks.update(updated);
         return updated;
-    }
-
-    public Task markActive(String taskId) {
-        return transition(taskId, TaskStatus.ACTIVE);
-    }
-
-    public Task markWaiting(String taskId) {
-        return transition(taskId, TaskStatus.WAITING);
-    }
-
-    public Task markDone(String taskId) {
-        return transition(taskId, TaskStatus.DONE);
     }
 
     public Task archive(String taskId) {
-        return transition(taskId, TaskStatus.ARCHIVED);
+        return setArchived(taskId, true);
+    }
+
+    public Task unarchive(String taskId) {
+        return setArchived(taskId, false);
     }
 
     private Task require(String taskId) {

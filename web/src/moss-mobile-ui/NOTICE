@@ -1,0 +1,9 @@
+dsh-web-mobile 3.3.6
+Upstream: https://github.com/mexiaosqwq/dsh-web-mobile
+Tag: v3.3.6
+Commit: 1fcd21aea2ee10d07fd4a8aeee634c3a1cb5118e
+License: MIT (see LICENSE)
+
+Vendored at web/src/moss-mobile-ui. Moss adds index.mjs as the profile entry;
+the upstream lib/, src/, locale/, package.json and cordis.patch.yml are
+otherwise unmodified.

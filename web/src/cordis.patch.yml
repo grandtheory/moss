@@ -38,17 +38,88 @@
     openAt: first-search
 
 - insert:
+    # v20 子代理专用 preset：只挂干活工具，不挂委派/管理/审批/定时/后台任务。
+    # `agentPreset` 写进 session header，Host 重启后仍能分类；moss-role-tools 的
+    # SUBAGENT 角色再兜底隐藏挂在 Host 组合层的全局 Moss 工具。
+    - id: preset-moss-subagent
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: moss-subagent
+        order: 50
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                You are a delegated subagent. Finish one brief and return the
+                result to the session that created you; you cannot create
+                further subagents, manage other sessions, submit results, or ask
+                the user questions. If the task needs a human decision, stop and
+                state the question in your final answer.
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          # Moss 的 Host 只跑 Linux/macOS；不挂 pwsh，避免 !!js 表达式
+          # 让只读 YAML 校验（StaticModelProviderCatalogTest）解析失败。
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            config:
+              # 子代理是一次性委派：不给后台任务，也不把超时命令自动转后台，
+              # 否则子代理没有 job_* 工具，拿不到结果还会留下孤儿进程。
+              enableRunInBackground: false
+              promoteOnTimeout: false
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              # 必填且没有默认值；与 web preset 的 standard 口径一致。
+              sampleOverCapGlobResults: false
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              # 必填且没有默认值；子代理是单线程执行，不允许并行 in_progress。
+              allowParallelInProgress: false
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+    # 服务插件排在消费者之前；消费者用 inject: ['mossAttention'] 拿到 client。
+    - id: moss-attention
+      name: ./plugins/moss-attention/index.mjs
     - id: moss-runtime-plugin
       name: ./plugins/moss-runtime-plugin/index.mjs
     - id: moss-tool-guard
       name: ./plugins/moss-tool-guard/index.mjs
     - id: moss-task-tools
       name: ./plugins/moss-task-tools/index.mjs
+    - id: moss-agent-tools
+      name: ./plugins/moss-agent-tools/index.mjs
+    - id: moss-role-tools
+      name: ./plugins/moss-role-tools/index.mjs
+    - id: moss-attention-hooks
+      name: ./plugins/moss-attention-hooks/index.mjs
+    - id: moss-attention-approvals
+      name: ./plugins/moss-attention-approvals/index.mjs
     - id: moss-workbench-client
       name: ./plugins/moss-workbench-client/index.mjs
+    # v22：vendored dsh-web-mobile 3.3.6。客户端半部由 package.json 的
+    # `dsh.client` 发现；Moss 自己的移动适配在 moss-workbench-client。
+    - id: dsh-web-mobile
+      name: ./plugins/moss-mobile-ui/index.mjs
 
 # v14：Worker 只能由 task_spawn 创建。禁用原始委派工具，避免模型绕过
 # task_id / 私有 cwd / 用户审批；subagents 服务本身仍然保留给 task_spawn。
+#
+# 注意：这里的顶层 disabled 只关掉 Host 组合里的那份；dsh-web-app 的
+# per-session preset 会重新挂一份同名工具（2026-12-12 本地真实 Host 走查
+# 确认模型仍能看到 subagent / subagent_fork）。模型工具面由
+# moss-role-tools 的 REMOVED 再隐藏；这两条保留用于 Host 组合层。
 - id: tool-subagent
   disabled: true
 - id: tool-subagent-fork

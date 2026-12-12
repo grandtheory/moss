@@ -17,6 +17,7 @@ import io.github.grandtheory.moss.adapter.dsh.SetprivLauncher;
 import io.github.grandtheory.moss.adapter.filesystem.PosixTaskFiles;
 import io.github.grandtheory.moss.adapter.filesystem.PosixWorkspaceFiles;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcAttentionPolicyStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAttentionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentDefinitionCatalog;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPortalEventStore;
@@ -34,6 +35,7 @@ import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
 import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
 import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
 import io.github.grandtheory.moss.application.AgentCatalogService;
+import io.github.grandtheory.moss.application.AttentionPolicyService;
 import io.github.grandtheory.moss.application.AttentionService;
 import io.github.grandtheory.moss.application.audit.PortalAuditService;
 import io.github.grandtheory.moss.application.AgentDefaults;
@@ -52,6 +54,7 @@ import io.github.grandtheory.moss.application.TurnGateway;
 import io.github.grandtheory.moss.application.TurnService;
 import io.github.grandtheory.moss.application.WorkspaceService;
 import io.github.grandtheory.moss.application.port.AgentCatalog;
+import io.github.grandtheory.moss.application.port.AttentionPolicyStore;
 import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.Clock;
@@ -83,6 +86,7 @@ import io.github.grandtheory.moss.domain.Workspace;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
+import io.github.grandtheory.moss.harness.memory.InMemoryAttentionPolicyStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryAttentionStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentDefinitionCatalog;
 import io.github.grandtheory.moss.harness.memory.InMemoryPortalEventStore;
@@ -119,6 +123,7 @@ public final class MossAssembly implements AutoCloseable {
     private final SessionService sessionService;
     private final TaskService taskService;
     private final AttentionService attentionService;
+    private final AttentionPolicyService attentionPolicyService;
     private final ResultPackService resultPackService;
     private final WorkbenchEventService workbenchEventService;
     private final PostgresDatabase database;
@@ -137,6 +142,7 @@ public final class MossAssembly implements AutoCloseable {
                          SessionKernelRegistry registry, IdleRuntimeReaper reaper,
                          AgentDefinitionCatalog definitions, SessionService sessionService,
                          TaskService taskService, AttentionService attentionService,
+                         AttentionPolicyService attentionPolicyService,
                          ResultPackService resultPackService,
                          WorkbenchEventService workbenchEventService,
                          PostgresDatabase database,
@@ -152,6 +158,7 @@ public final class MossAssembly implements AutoCloseable {
         this.sessionService = sessionService;
         this.taskService = taskService;
         this.attentionService = attentionService;
+        this.attentionPolicyService = attentionPolicyService;
         this.resultPackService = resultPackService;
         this.workbenchEventService = workbenchEventService;
         this.database = database;
@@ -176,6 +183,7 @@ public final class MossAssembly implements AutoCloseable {
             SessionModelSelectionStore modelSelectionStore;
             TaskStore taskStore;
             AttentionStore attentionStore;
+            AttentionPolicyStore attentionPolicyStore;
             ResultPackStore resultPackStore;
             SessionEventStore sessionEventStore;
             UidAllocator uidAllocator;
@@ -194,6 +202,7 @@ public final class MossAssembly implements AutoCloseable {
                 modelSelectionStore = new JdbcSessionModelSelectionStore(connections);
                 taskStore = new JdbcTaskStore(connections);
                 attentionStore = new JdbcAttentionStore(connections);
+                attentionPolicyStore = new JdbcAttentionPolicyStore(connections);
                 resultPackStore = new JdbcResultPackStore(connections);
                 sessionEventStore = new JdbcSessionEventStore(connections);
                 uidAllocator = new JdbcUidAllocator(connections);
@@ -210,6 +219,7 @@ public final class MossAssembly implements AutoCloseable {
                 modelSelectionStore = new InMemorySessionModelSelectionStore(sessionStore);
                 taskStore = new InMemoryTaskStore();
                 attentionStore = new InMemoryAttentionStore();
+                attentionPolicyStore = new InMemoryAttentionPolicyStore();
                 resultPackStore = new InMemoryResultPackStore();
                 sessionEventStore = new InMemorySessionEventStore();
                 uidAllocator = new AtomicUidAllocator(30000);
@@ -235,9 +245,11 @@ public final class MossAssembly implements AutoCloseable {
                     ? new InMemoryTaskFiles()
                     : new PosixTaskFiles(config.storageRoot(), config.enforceIsolation());
             TaskService taskService = new TaskService(taskStore, taskFiles, ids, Clock.system());
+            AttentionPolicyService attentionPolicyService = new AttentionPolicyService(
+                    attentionPolicyStore, sessionEventStore, ids, Clock.system());
             AttentionService attentionService = new AttentionService(
-                    attentionStore, sessionEventStore, taskStore, sessionStore,
-                    ids, Clock.system());
+                    attentionStore, attentionPolicyService, sessionEventStore,
+                    taskStore, sessionStore, ids, Clock.system(), transactions);
             ResultPackService resultPackService = new ResultPackService(
                     resultPackStore, ids, Clock.system());
             WorkbenchEventService workbenchEventService = new WorkbenchEventService(sessionEventStore);
@@ -298,7 +310,8 @@ public final class MossAssembly implements AutoCloseable {
                     guardServer);
             return new MossAssembly(
                     config, server, registry, reaper, definitionStore, sessionService,
-                    taskService, attentionService, resultPackService, workbenchEventService,
+                    taskService, attentionService, attentionPolicyService,
+                    resultPackService, workbenchEventService,
                     openedDatabase, toolGuardService, turnLedger, toolPermissions, webTurns,
                     portalAudit, workspaceFiles, launcher);
         } catch (RuntimeException | Error failure) {
@@ -418,6 +431,10 @@ public final class MossAssembly implements AutoCloseable {
 
     public TaskService taskService() {
         return taskService;
+    }
+
+    public AttentionPolicyService attentionPolicyService() {
+        return attentionPolicyService;
     }
 
     public AttentionService attentionService() {

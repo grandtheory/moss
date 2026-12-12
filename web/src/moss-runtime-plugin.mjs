@@ -91,6 +91,8 @@ export const workbenchDescriptors = Object.freeze([
   method('updateTask', 'UpdateTaskRequest'),
   method('linkTaskSession', 'LinkTaskSessionRequest'),
   method('discardTaskSession', 'DiscardTaskSessionRequest'),
+  method('getSessionProject', 'GetSessionProjectRequest'),
+  method('linkSessionBranch', 'LinkSessionBranchRequest'),
   method('resolveAttention', 'ResolveAttentionRequest'),
   method('getResultPack', 'GetResultPackRequest'),
 ])
@@ -128,7 +130,7 @@ function createWorkbenchService(ctx) {
     async getWorkbench() {
       // 每类数据单独标记失败：调用方据此显示对应区域的重试，而不是互相连坐。
       const errors = {}
-      const [list, attention, main, entry] = await Promise.all([
+      const [list, attention, main] = await Promise.all([
         controlRequest('GET', '/moss/web/tasks').catch(() => {
           errors.tasks = true
           return { tasks: [] }
@@ -140,10 +142,6 @@ function createWorkbenchService(ctx) {
         controlRequest('GET', '/moss/web/session/main').catch(() => {
           errors.main = true
           return {}
-        }),
-        controlRequest('GET', '/moss/web/session/entry').catch(() => {
-          errors.entry = true
-          return { sessions: [] }
         }),
       ])
       const tasks = await Promise.all((list.tasks ?? []).map(async task => {
@@ -159,7 +157,6 @@ function createWorkbenchService(ctx) {
       return {
         mainSessionId: main.sessionId ?? null,
         tasks,
-        inbox: entry.sessions ?? [],
         attention: attention.attention ?? [],
         errors,
       }
@@ -195,7 +192,7 @@ function createWorkbenchService(ctx) {
     },
     async updateTask(request) {
       const body = {}
-      for (const key of ['title', 'goal', 'acceptance', 'status']) {
+      for (const key of ['title', 'goal', 'acceptance', 'archived']) {
         if (request[key] !== undefined) body[key] = request[key]
       }
       return controlRequest(
@@ -213,11 +210,26 @@ function createWorkbenchService(ctx) {
         sessionId: request.sessionId,
       })
     },
+    async getSessionProject(request) {
+      return controlRequest(
+        'GET',
+        `/moss/web/session/${encodeURIComponent(String(request.sessionId))}/project`)
+    },
+    async linkSessionBranch(request) {
+      return controlRequest('POST', '/moss/web/session/branch', {
+        sourceSessionId: request.sourceSessionId,
+        childSessionId: request.childSessionId,
+      })
+    },
     async resolveAttention(request) {
       return controlRequest(
         'POST',
-        `/moss/web/attention/${encodeURIComponent(String(request.attentionId))}/resolve`,
-        { state: request.state ?? 'RESOLVED', resolvedBy: request.resolvedBy })
+        `/moss/web/attention/${encodeURIComponent(String(request.attentionId))}/transition`,
+        {
+          to: request.to ?? request.state ?? 'RESOLVED',
+          by: request.by ?? request.resolvedBy,
+          reason: request.reason,
+        })
     },
     async getResultPack(request) {
       try {
@@ -375,8 +387,13 @@ export function apply(ctx) {
     if (adoption !== undefined) await adoption
     if (!adoptedRoots.has(session.id)) {
       // session/created 上报失败（例如 Control 短暂不可用）时补一次采纳；仍失败则拒绝。
+      // 补报必须与首次上报同形，否则分支归属元数据会丢。
       try {
-        await post('/moss/web/session/adopted', { sessionId: session.id })
+        await post('/moss/web/session/adopted', {
+          sessionId: session.id,
+          parentSessionId: session.header.parentSession ?? null,
+          origin: session.header.origin ?? null,
+        })
         adoptedRoots.add(session.id)
       } catch (error) {
         ctx.logger.warn(

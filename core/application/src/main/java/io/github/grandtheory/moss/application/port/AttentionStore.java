@@ -7,14 +7,14 @@ import java.util.Optional;
 import io.github.grandtheory.moss.domain.AttentionItem;
 import io.github.grandtheory.moss.domain.AttentionState;
 
-/** 决策收件箱；dedupeKey 由存储层做幂等。 */
+/** Inbox 存储；dedupeKey 由存储层按 OPEN 作用域做幂等。 */
 public interface AttentionStore {
 
     AttentionItem create(AttentionItem item);
 
     Optional<AttentionItem> find(String attentionId);
 
-    List<AttentionItem> listOpen(String tenantId, String principalId);
+    List<AttentionItem> list(String tenantId, String principalId, AttentionQuery query);
 
-    void resolve(String attentionId, AttentionState state, String resolvedBy, Instant at);
+    void transition(String attentionId, AttentionState to, String by, Instant at);
 }

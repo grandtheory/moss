@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const source = readFileSync(join(here, '../src/moss-workbench-client/client.js'), 'utf8')
 
-function loadClient() {
+function loadClient(overrides = {}) {
   let definition
   const window = {
     __ModuleLoader__: {
@@ -15,6 +15,7 @@ function loadClient() {
         definition = candidate
       },
     },
+    ...overrides,
   }
   new Function('window', source)(window)
   assert.ok(definition, 'client bundle did not register a module')
@@ -45,10 +46,148 @@ function loadClient() {
     if (!(name in modules)) throw new Error(`unexpected require: ${name}`)
     return modules[name]
   })
-  return { module, meta: definition.meta }
+  return { module, meta: definition.meta, window }
 }
 
-function fakeContext() {
+function stateStore(initial) {
+  let value = initial
+  const listeners = new Set()
+  return {
+    getSnapshot: () => value,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    set(next) {
+      value = next
+      for (const listener of listeners) listener()
+    },
+  }
+}
+
+function fakeWindow({ online = true, href = 'http://127.0.0.1:18080/?token=abc' } = {}) {
+  const listeners = new Map()
+  const appended = []
+  const document = {
+    body: {
+      appendChild(node) {
+        appended.push(node)
+        node.parentNode = document.body
+      },
+      removeChild(node) {
+        const index = appended.indexOf(node)
+        if (index >= 0) appended.splice(index, 1)
+      },
+    },
+    createElement(tag) {
+      return {
+        tagName: tag,
+        className: '',
+        textContent: '',
+        children: [],
+        parentNode: null,
+        appendChild(child) {
+          this.children.push(child)
+          child.parentNode = this
+        },
+        setAttribute() {},
+        remove() {
+          document.body.removeChild(this)
+        },
+      }
+    },
+  }
+  const window = {
+    document,
+    navigator: { onLine: online },
+    location: {
+      href,
+      reload() {
+        window.reloads += 1
+      },
+    },
+    sessionStorage: {
+      values: new Map(),
+      getItem(key) {
+        return this.values.has(key) ? this.values.get(key) : null
+      },
+      setItem(key, value) {
+        this.values.set(key, value)
+      },
+    },
+    addEventListener(type, listener) {
+      if (!listeners.has(type)) listeners.set(type, new Set())
+      listeners.get(type).add(listener)
+    },
+    removeEventListener(type, listener) {
+      listeners.get(type)?.delete(listener)
+    },
+    dispatch(type) {
+      for (const listener of listeners.get(type) ?? []) listener()
+    },
+    reloads: 0,
+    appended,
+  }
+  return window
+}
+
+function bannerText(window) {
+  const banner = window.appended.find(node => node.className === 'mw-reconnect-banner')
+  return banner?.children
+    .find(child => child.className === 'mw-reconnect-banner-text')?.textContent ?? null
+}
+
+function fakeHead() {
+  const nodes = []
+  const head = {
+    nodes,
+    querySelector(selector) {
+      const match = selector.match(/^(link|meta)\[([\w-]+)="([^"]+)"\]$/)
+      if (match === null) return null
+      return nodes.find(node => node.tagName === match[1]
+        && node[match[2]] === match[3]) ?? null
+    },
+    appendChild(node) {
+      nodes.push(node)
+      node.parentNode = head
+      return node
+    },
+    removeChild(node) {
+      const index = nodes.indexOf(node)
+      if (index >= 0) nodes.splice(index, 1)
+    },
+  }
+  return head
+}
+
+async function withFakeDocument(run) {
+  const head = fakeHead()
+  const previous = globalThis.document
+  globalThis.document = {
+    head,
+    createElement(tagName) {
+      return {
+        tagName,
+        rel: '',
+        href: '',
+        name: '',
+        content: '',
+        parentNode: null,
+        remove() {
+          head.removeChild(this)
+        },
+      }
+    },
+  }
+  try {
+    await run(head)
+  } finally {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  }
+}
+
+function fakeContext(options = {}) {
   const registrations = []
   const effects = []
   const opened = []
@@ -56,7 +195,11 @@ function fakeContext() {
   const panels = []
   const mounted = []
   const calls = []
+  const menus = []
+  const listed = new Set(['s_main', 's_worker', 's_created', 's_child'])
+  const connection = options.connection ?? { state: stateStore('connected') }
   const ctx = {
+    connection,
     reflect: {
       get(name) {
         return name === 'remote.mossWorkbench' ? ctx.remote.mossWorkbench : undefined
@@ -126,13 +269,43 @@ function fakeContext() {
           calls.push(['resolveAttention', input])
           return { ok: true, value: {} }
         },
+        async getSessionProject(input) {
+          calls.push(['getSessionProject', input])
+          return {
+            ok: true,
+            value: {
+              sessionId: input.sessionId,
+              taskId: 't_1',
+              taskTitle: '竞品分析',
+              archived: false,
+            },
+          }
+        },
+        async linkSessionBranch(input) {
+          calls.push(['linkSessionBranch', input])
+          return { ok: true, value: { sessionId: input.childSessionId, taskId: 't_1' } }
+        },
       },
     },
     sessions: {
+      list: {
+        getSnapshot: () => ({
+          byId: Object.fromEntries([...listed].map(id => [id, { id }])),
+        }),
+      },
       async create(options) {
         calls.push(['sessionCreate', options])
+        listed.add('s_created')
         return 's_created'
       },
+      async fork(options) {
+        calls.push(['sessionFork', options])
+        listed.add('s_child')
+        return 's_child'
+      },
+    },
+    workspaces: {
+      list: { getSnapshot: () => ({ archivedSessionIds: [] }) },
     },
     uiWorkspace: {
       openSession(sessionId) {
@@ -157,13 +330,23 @@ function fakeContext() {
         return () => {}
       },
     },
+    contextMenus: {
+      open(target, point) {
+        menus.push(['open', target, point])
+      },
+      notify(text) {
+        menus.push(['notify', text])
+      },
+    },
     effect(factory) {
       const dispose = factory()
       effects.push(dispose)
       return typeof dispose === 'function' ? dispose : () => {}
     },
   }
-  return { ctx, registrations, effects, opened, archived, panels, mounted, calls }
+  return {
+    ctx, registrations, effects, opened, archived, panels, mounted, calls, menus, connection,
+  }
 }
 
 async function settle() {
@@ -177,13 +360,15 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
   await settle()
 
   assert.deepEqual(module.inject,
-    ['slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts'])
+    ['slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts',
+      'contextMenus', 'workspaces', 'connection'])
   assert.equal(fake.mounted.length, 1)
   assert.equal(fake.mounted[0].package, '@moss/workbench-client')
   assert.deepEqual(
     fake.mounted[0].descriptors.map(descriptor => descriptor.method).sort(),
-    ['createTask', 'discardTaskSession', 'getResultPack', 'getTask', 'getWorkbench',
-      'linkTaskSession', 'resolveAttention', 'updateTask'])
+    ['createTask', 'discardTaskSession', 'getResultPack', 'getSessionProject', 'getTask',
+      'getWorkbench', 'linkSessionBranch', 'linkTaskSession', 'resolveAttention',
+      'updateTask'])
 
   const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
   assert.ok(workspace)
@@ -229,7 +414,24 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
   assert.deepEqual(fake.calls.filter(call => Array.isArray(call))[1],
     ['updateTask', { taskId: 't_1', goal: '把价格摸清', acceptance: '有一句话结论' }])
 
-  assert.ok(meta().stylesheets['moss-workbench.css'].text().includes('.mw-sidebar'))
+  const css = meta().stylesheets['moss-workbench.css'].text()
+  assert.ok(css.includes('.mw-sidebar'))
+  assert.ok(css.includes('data-moss-no-branch'))
+  assert.ok(css.includes('.mw-reconnect-banner'))
+  assert.ok(css.includes('--dsw-alias-state-warn-primary'))
+  assert.ok(!css.includes('--dsw-alias-state-warning-primary'))
+  for (const label of [
+    '在新对话中分支',
+    'Branch into a new conversation',
+    '新しい会話に分岐',
+    'Pasar a una nueva conversación',
+    'Lancez-vous dans une nouvelle conversation',
+    'Verzweigen Sie in ein neues Gespräch',
+    'Перейти к новому разговору',
+    'Ramifique para uma nova conversa',
+  ]) {
+    assert.ok(css.includes(label), `branch label not hidden: ${label}`)
+  }
   for (const dispose of fake.effects) {
     if (typeof dispose === 'function') await dispose()
   }
@@ -334,6 +536,115 @@ test('does not create a session without a main session', async () => {
     taskId: 't_1',
     message: '主会话还没有准备好，请先打开主会话。',
   })
+
+  // 主会话不可用时「回主会话」不能静默无动作。
+  injected.actions.openMain()
+  assert.deepEqual(fake.menus.at(-1), ['notify', '主会话还没有准备好，请稍后重试'])
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('gates fork by source project and links the child', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  const child = await fake.ctx.sessions.fork({ sessionId: 's_worker' })
+  assert.equal(child, 's_child')
+  assert.deepEqual(
+    fake.calls.filter(call => Array.isArray(call)
+      && ['getSessionProject', 'sessionFork', 'linkSessionBranch'].includes(call[0])),
+    [
+      ['getSessionProject', { sessionId: 's_worker' }],
+      ['sessionFork', { sessionId: 's_worker' }],
+      ['linkSessionBranch', { sourceSessionId: 's_worker', childSessionId: 's_child' }],
+    ])
+
+  // 主会话没有项目：在 DSH fork 之前就拒绝。
+  fake.ctx.remote.mossWorkbench.getSessionProject = async input => ({
+    ok: true,
+    value: { sessionId: input.sessionId, taskId: null, taskTitle: null, archived: false },
+  })
+  await assert.rejects(
+    () => fake.ctx.sessions.fork({ sessionId: 's_main' }),
+    /E_SESSION_IS_MAIN/)
+  assert.equal(
+    fake.calls.filter(call => Array.isArray(call) && call[0] === 'sessionFork').length, 1)
+
+  // 归档项目：也在 fork 之前拒绝。
+  fake.ctx.remote.mossWorkbench.getSessionProject = async input => ({
+    ok: true,
+    value: { sessionId: input.sessionId, taskId: 't_1', taskTitle: '竞品分析', archived: true },
+  })
+  await assert.rejects(
+    () => fake.ctx.sessions.fork({ sessionId: 's_worker' }),
+    /E_TASK_ARCHIVED/)
+  assert.equal(
+    fake.calls.filter(call => Array.isArray(call) && call[0] === 'sessionFork').length, 1)
+
+  // DSH 原生已归档会话：同样拒绝。
+  fake.ctx.workspaces.list.getSnapshot = () => ({ archivedSessionIds: ['s_worker'] })
+  fake.ctx.remote.mossWorkbench.getSessionProject = async input => ({
+    ok: true,
+    value: { sessionId: input.sessionId, taskId: 't_1', taskTitle: '竞品分析', archived: false },
+  })
+  await assert.rejects(
+    () => fake.ctx.sessions.fork({ sessionId: 's_worker' }),
+    /E_SESSION_ARCHIVED/)
+  assert.equal(
+    fake.calls.filter(call => Array.isArray(call) && call[0] === 'sessionFork').length, 1)
+
+  // link 失败：归档 child 并把错误抛给原生 fork 调用方。
+  fake.ctx.workspaces.list.getSnapshot = () => ({ archivedSessionIds: [] })
+  fake.ctx.remote.mossWorkbench.getSessionProject = async input => ({
+    ok: true,
+    value: { sessionId: input.sessionId, taskId: 't_1', taskTitle: '竞品分析', archived: false },
+  })
+  fake.ctx.remote.mossWorkbench.linkSessionBranch = async () => { throw new Error('E_LINK') }
+  await assert.rejects(
+    () => fake.ctx.sessions.fork({ sessionId: 's_worker' }),
+    /E_LINK/)
+  assert.deepEqual(fake.archived, ['s_child'])
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('leaves non-branch forks such as side chat untouched', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  const child = await fake.ctx.sessions.fork({ sessionId: 's_worker', origin: 'side' })
+
+  assert.equal(child, 's_child')
+  assert.deepEqual(
+    fake.calls.filter(call => Array.isArray(call)
+      && ['getSessionProject', 'sessionFork', 'linkSessionBranch'].includes(call[0])),
+    [['sessionFork', { sessionId: 's_worker', origin: 'side' }]])
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
+test('normalizes a fork result object before linking', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  fake.ctx.sessions.fork = async options => {
+    fake.calls.push(['sessionFork', options])
+    return { sessionId: 's_child_object' }
+  }
+  await module.apply(fake.ctx)
+  await settle()
+
+  const child = await fake.ctx.sessions.fork({ sessionId: 's_worker' })
+  assert.equal(child, 's_child_object')
+  assert.ok(fake.calls.some(call => Array.isArray(call)
+    && call[0] === 'linkSessionBranch'
+    && call[1].childSessionId === 's_child_object'))
   for (const dispose of fake.effects) {
     if (typeof dispose === 'function') await dispose()
   }
@@ -485,5 +796,391 @@ test('treats a linked session as success when the link response was lost', async
   assert.equal(injected.workbench.getSnapshot().createError, null)
   for (const dispose of fake.effects) {
     if (typeof dispose === 'function') await dispose()
+  }
+})
+
+async function recoveryContext(initial = 'connected', options = {}) {
+  const state = stateStore(initial)
+  const window = fakeWindow(options)
+  const { module } = loadClient(window)
+  const fake = fakeContext({ connection: { state } })
+  await module.apply(fake.ctx)
+  return { fake, state, window }
+}
+
+async function disposeEffects(fake) {
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+}
+
+test('reloads once after five seconds without a connection', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    // DSH 在已连接之后重试时发布 connecting，而不是 disconnected。
+    state.set('connecting')
+
+    mock.timers.tick(2000)
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+
+    mock.timers.tick(2200)
+    assert.equal(bannerText(window), '正在重新进入工作台…')
+    assert.equal(window.reloads, 0)
+
+    mock.timers.tick(800)
+    assert.equal(window.reloads, 1)
+    assert.ok(window.sessionStorage.getItem('moss.workbench.lastAutoReloadAt'))
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('cancels the reload when the connection recovers within five seconds', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    state.set('disconnected')
+    mock.timers.tick(2000)
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+
+    state.set('connected')
+    mock.timers.tick(10000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), null)
+
+    // 恢复后再次断开：计时器必须从头开始，仍然 2 秒显示、5 秒刷新。
+    state.set('disconnected')
+    mock.timers.tick(1000)
+    assert.equal(bannerText(window), null)
+    mock.timers.tick(1000)
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+    mock.timers.tick(3000)
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('waits for the browser to come back online before reloading', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext('connected', { online: false })
+    state.set('disconnected')
+    mock.timers.tick(10000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), '网络已断开，恢复后将自动重连')
+
+    window.navigator.onLine = true
+    window.dispatch('online')
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+    mock.timers.tick(5800)
+
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('honours the sixty second cooldown between automatic reloads', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    window.sessionStorage.setItem(
+      'moss.workbench.lastAutoReloadAt', String(Date.now()))
+    state.set('disconnected')
+
+    mock.timers.tick(5000)
+    assert.equal(window.reloads, 0)
+
+    mock.timers.tick(55000)
+    assert.equal(window.reloads, 1)
+
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('still waits five seconds when the cooldown ends inside the confirmation window', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    // 冷却只剩 1.5 秒：刷新时刻取 max(断开+5s, 冷却结束)，仍应等满 5 秒，
+    // 提示条照常 2 秒出现、4.2 秒切文案，不提前刷新。
+    window.sessionStorage.setItem(
+      'moss.workbench.lastAutoReloadAt', String(Date.now() - 58500))
+    state.set('disconnected')
+
+    mock.timers.tick(2000)
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+    mock.timers.tick(2200)
+    assert.equal(bannerText(window), '正在重新进入工作台…')
+    mock.timers.tick(700)
+    assert.equal(window.reloads, 0)
+    mock.timers.tick(100)
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('cancels an already scheduled reload when the browser goes offline', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    state.set('connecting')
+    mock.timers.tick(1000)
+    window.navigator.onLine = false
+    window.dispatch('offline')
+    mock.timers.tick(6000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), '网络已断开，恢复后将自动重连')
+
+    window.navigator.onLine = true
+    window.dispatch('online')
+    mock.timers.tick(5000)
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('keeps the five second window when the state flaps from connecting to disconnected', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    state.set('connecting')
+    mock.timers.tick(2000)
+    state.set('disconnected')
+    mock.timers.tick(3000)
+
+    assert.equal(window.reloads, 1)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('retries after the cooldown when the browser blocks the reload', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext()
+    window.location.reload = () => {
+      window.reloads += 1
+      throw new Error('reload blocked')
+    }
+    state.set('disconnected')
+    mock.timers.tick(5000)
+    assert.equal(window.reloads, 1)
+
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 1)
+    assert.equal(bannerText(window), '连接已断开，正在尝试恢复…')
+
+    mock.timers.tick(50000)
+    assert.equal(window.reloads, 2)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('does not reload while the connection is healthy', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('connected')
+    mock.timers.tick(10000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), null)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('does not reload while the first connection is still being established', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('connecting')
+    mock.timers.tick(10000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), null)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('does not reload when the first snapshot is disconnected', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('disconnected')
+    mock.timers.tick(10000)
+
+    assert.equal(window.reloads, 0)
+    assert.equal(bannerText(window), null)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('shows the offline banner for a first disconnected snapshot without reloading', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('disconnected', { online: false })
+    assert.equal(bannerText(window), '网络已断开，恢复后将自动重连')
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 0)
+
+    window.navigator.onLine = true
+    window.dispatch('online')
+    assert.equal(bannerText(window), null)
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 0)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('shows the offline banner when the first snapshot is connected but the browser is offline', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('connected', { online: false })
+    assert.equal(bannerText(window), '网络已断开，恢复后将自动重连')
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 0)
+
+    window.navigator.onLine = true
+    window.dispatch('online')
+    assert.equal(bannerText(window), null)
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 0)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('shows and clears the offline banner even when DSH still reports connected', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, window } = await recoveryContext('connected')
+    window.navigator.onLine = false
+    window.dispatch('offline')
+    assert.equal(bannerText(window), '网络已断开，恢复后将自动重连')
+
+    window.navigator.onLine = true
+    window.dispatch('online')
+    assert.equal(bannerText(window), null)
+    mock.timers.tick(10000)
+    assert.equal(window.reloads, 0)
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('mobile css is scoped to coarse narrow screens', () => {
+  const { meta } = loadClient()
+  const css = meta().stylesheets['moss-workbench.css'].text()
+  assert.match(css, /@media \(max-width: 1023px\) and \(pointer: coarse\)/)
+  assert.match(css, /\.mw-page-actions-mobile\{display:flex/)
+  assert.match(css, /\.mw-task-dialog\{width:100vw/)
+  // 触屏没有 hover：操作按钮必须常显，行高至少 44px。
+  assert.match(css, /\.mw-actions\{opacity:1;visibility:visible\}/)
+  assert.match(css, /\.mw-task-row\{min-height:44px\}/)
+  assert.match(css, /\.mw-task-main\{height:44px\}/)
+  // 长审批内容不撑破底部抽屉。
+  assert.match(css, /\.mw-attention-body\{max-height:40dvh;overflow:auto\}/)
+  // 搜索框/组头跟随 44px 触控目标，输入不再溢出。
+  assert.match(css, /\.mw-search-box\{height:44px\}/)
+  assert.match(css, /\.mw-group-head\{min-height:44px\}/)
+  // 只给移动端补的新建入口在桌面默认隐藏（A9 桌面不变）。
+  assert.match(css, /\.mw-mobile-only\{display:none\}/)
+  assert.match(css, /\.mw-mobile-only\{display:flex\}/)
+})
+
+test('installs the PWA head on coarse narrow screens and cleans it up', async () => {
+  await withFakeDocument(async head => {
+    const { module } = loadClient({ matchMedia: () => ({ matches: true }) })
+    const fake = fakeContext()
+    await module.apply(fake.ctx)
+
+    assert.equal(head.querySelector('link[rel="manifest"]').href, '/manifest.webmanifest')
+    assert.equal(head.querySelector('link[rel="apple-touch-icon"]').href,
+      '/icons/apple-touch-icon.png')
+    assert.equal(head.querySelector('meta[name="apple-mobile-web-app-capable"]').content, 'yes')
+    assert.equal(head.querySelector('meta[name="apple-mobile-web-app-title"]').content, 'Moss')
+    // 主题色由 dsh-web-mobile 运行时管理，Moss 不重复声明。
+    assert.equal(head.querySelector('meta[name="theme-color"]'), null)
+
+    await disposeEffects(fake)
+    assert.equal(head.nodes.length, 0)
+  })
+})
+
+test('keeps an existing manifest link and only removes its own nodes', async () => {
+  await withFakeDocument(async head => {
+    const existing = {
+      tagName: 'link',
+      rel: 'manifest',
+      href: '/custom.webmanifest',
+      remove() {
+        head.removeChild(this)
+      },
+    }
+    head.appendChild(existing)
+    const { module } = loadClient({ matchMedia: () => ({ matches: true }) })
+    const fake = fakeContext()
+    await module.apply(fake.ctx)
+
+    assert.equal(head.nodes.filter(node => node.rel === 'manifest').length, 1)
+    assert.equal(head.querySelector('link[rel="manifest"]').href, '/custom.webmanifest')
+
+    await disposeEffects(fake)
+    assert.equal(head.nodes.includes(existing), true)
+    assert.equal(head.nodes.length, 1)
+  })
+})
+
+test('leaves the desktop head untouched', async () => {
+  await withFakeDocument(async head => {
+    const { module } = loadClient({ matchMedia: () => ({ matches: false }) })
+    const fake = fakeContext()
+    await module.apply(fake.ctx)
+    assert.equal(head.nodes.length, 0)
+    await disposeEffects(fake)
+  })
+})
+
+test('reloads the current address so the local token survives', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const { fake, state, window } = await recoveryContext('connected', {
+      href: 'http://127.0.0.1:18080/?token=abc',
+    })
+    state.set('disconnected')
+    mock.timers.tick(5800)
+
+    assert.equal(window.reloads, 1)
+    assert.equal(window.location.href, 'http://127.0.0.1:18080/?token=abc')
+    await disposeEffects(fake)
+  } finally {
+    mock.timers.reset()
   }
 })

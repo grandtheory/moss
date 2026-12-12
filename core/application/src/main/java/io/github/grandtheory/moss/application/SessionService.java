@@ -56,7 +56,7 @@ public final class SessionService {
      * 采纳一个已由外部 Runtime 创建的 root Session；幂等，不生成新的 Moss id。
      *
      * <p>同一 id 已存在时必须属于同一 scope，否则按越权拒绝。没有 MAIN 时落 MAIN；
-     * 已有 MAIN 时落 entry WORKER。正文仍由外部 Runtime 保存。
+     * 已有 MAIN 的无归属 root 停在 pending，不落库。正文仍由外部 Runtime 保存。
      */
     public Session adopt(SessionScope scope, String sessionId, Instant at) {
         return adoptRoot(scope, sessionId, at);
@@ -67,22 +67,32 @@ public final class SessionService {
             if (!existing.scope().equals(scope)) {
                 throw new TenancyAccessException("Session 归属不匹配: " + sessionId);
             }
-            // Host 优雅停机时 DSH 会 dispose 全部会话；下次启动 resume 后同一 id 会被
-            // 再次采纳。这里把 DSH 会话从 ENDED 拉回 ACTIVE，避免历史会话永久判死。
-            if (!existing.resumable()) {
+            Session current = existing;
+            if ((existing.role() == SessionRole.MAIN || existing.taskId() != null)
+                    && !existing.resumable()) {
+                // Host 优雅停机时 DSH 会 dispose 全部会话；下次启动 resume 后同一 id 会被
+                // 再次采纳。这里把已归属会话从 ENDED 拉回 ACTIVE，避免历史会话永久判死。
                 sessions.revive(sessionId, at);
+                current = sessions.find(sessionId).orElse(existing);
             }
-            Session current = sessions.find(sessionId).orElse(existing);
             if (current.role() == SessionRole.MAIN) {
+                return current;
+            }
+            if (current.taskId() != null) {
                 return current;
             }
             if (current.parentSessionId() == null
                     && sessions.findMain(scope.tenantId(), scope.principalId()).isEmpty()) {
+                if (!current.resumable()) {
+                    sessions.revive(sessionId, at);
+                    current = sessions.find(sessionId).orElse(current);
+                }
                 Session promoted = current.asMain();
                 sessions.adoptRoot(promoted);
                 return sessions.find(sessionId).orElse(promoted);
             }
-            return current;
+            // v17：已有 MAIN 时不再创建 entry；空白 root 停在 pending，也不复活旧行。
+            throw new SessionPendingException(sessionId);
         }).orElseGet(() -> adoptNewRoot(scope, sessionId, at));
     }
 
@@ -134,8 +144,94 @@ public final class SessionService {
         return sessions.listByTask(tenantId, principalId, taskId);
     }
 
-    public List<Session> listEntry(String tenantId, String principalId) {
-        return sessions.listEntry(tenantId, principalId);
+    /**
+     * 一条会话的归属事实：分支门禁只认这张表里的 {@code taskId}，不从 cwd 或 parent 推断。
+     *
+     * <p>没有项目的会话返回 {@code taskId == null}（MAIN 或未归属）；查不到会话按 404 拒绝。
+     */
+    public SessionProject sourceProject(SessionScope scope, String sessionId) {
+        Optional<Session> found = sessions.find(sessionId);
+        if (found.isEmpty()) {
+            throw new SessionBranchException(
+                    "E_SESSION_NOT_FOUND", "Session 不存在: " + sessionId);
+        }
+        Session session = found.get();
+        if (!session.scope().equals(scope)) {
+            // 不向外区分“不存在”和“别人的会话”，避免泄露 id 归属。
+            throw new SessionBranchException(
+                    "E_SESSION_NOT_FOUND", "Session 不存在: " + sessionId);
+        }
+        if (session.taskId() == null) {
+            return new SessionProject(sessionId, null, null, false);
+        }
+        if (tasks == null) {
+            return new SessionProject(sessionId, session.taskId(), null, false);
+        }
+        Task task = tasks.find(session.taskId()).orElseThrow(() ->
+                new SessionBranchException(
+                        "E_SESSION_NOT_FOUND", "项目不存在: " + session.taskId()));
+        return new SessionProject(sessionId, task.taskId(), task.title(), task.archived());
+    }
+
+    /**
+     * 把 DSH 新建的分支会话挂到源会话所在项目。
+     *
+     * <p>幂等：已挂在同一项目时直接返回；挂到别的项目或已是 MAIN 时拒绝，绝不改归属。
+     */
+    public Session linkBranch(SessionScope scope, String sourceSessionId,
+                              String childSessionId, Instant at) {
+        Session source = sessions.find(sourceSessionId)
+                .orElseThrow(() -> new SessionBranchException(
+                        "E_SESSION_NOT_FOUND", "Session 不存在: " + sourceSessionId));
+        if (!source.scope().equals(scope)) {
+            // 与 project 查询一致：不向外区分“不存在”和“别人的会话”。
+            throw new SessionBranchException(
+                    "E_SESSION_NOT_FOUND", "Session 不存在: " + sourceSessionId);
+        }
+        if (source.role() == SessionRole.MAIN) {
+            throw new SessionBranchException(
+                    "E_SESSION_IS_MAIN", "主会话不能创建分支: " + sourceSessionId);
+        }
+        if (source.taskId() == null) {
+            throw new SessionBranchException(
+                    "E_SOURCE_NOT_PROJECT", "源会话没有项目: " + sourceSessionId);
+        }
+        if (tasks != null) {
+            Task task = tasks.find(source.taskId())
+                    .orElseThrow(() -> new SessionBranchException(
+                            "E_SOURCE_NOT_PROJECT", "源会话的项目不存在: " + source.taskId()));
+            if (task.archived()) {
+                throw new SessionBranchException(
+                        "E_TASK_ARCHIVED", "源会话的项目已归档: " + source.taskId());
+            }
+        }
+        Session main = sessions.findMain(scope.tenantId(), scope.principalId())
+                .orElseThrow(() -> new SessionBranchException(
+                        "E_NO_MAIN_SESSION", "没有可挂靠的主会话"));
+
+        Optional<Session> existingChild = sessions.find(childSessionId);
+        if (existingChild.isPresent()) {
+            Session child = existingChild.get();
+            if (!child.scope().equals(scope)) {
+                throw new SessionBranchException(
+                        "E_SESSION_NOT_FOUND", "Session 不存在: " + childSessionId);
+            }
+            if (child.role() == SessionRole.MAIN) {
+                throw new SessionBranchException(
+                        "E_SESSION_LINKED_OTHER", "分支会话不能是主会话: " + childSessionId);
+            }
+            if (child.taskId() != null && !child.taskId().equals(source.taskId())) {
+                throw new SessionBranchException(
+                        "E_SESSION_LINKED_OTHER", "分支会话已属于其他项目: " + childSessionId);
+            }
+            if (child.parentSessionId() != null
+                    && !child.parentSessionId().equals(main.sessionId())) {
+                throw new SessionBranchException(
+                        "E_SESSION_LINKED_OTHER", "分支会话已挂靠其他会话: " + childSessionId);
+            }
+        }
+        // 不记录源会话 id：归属只看 taskId，源会话只是创建时的一次门禁。
+        return adoptWorker(scope, childSessionId, source.taskId(), main.sessionId(), null, at);
     }
 
     private void validateWorker(SessionScope scope, String taskId, String parentSessionId) {
@@ -160,22 +256,19 @@ public final class SessionService {
     }
 
     private Session adoptNewRoot(SessionScope scope, String sessionId, Instant at) {
-        Session adopted = sessions.findMain(scope.tenantId(), scope.principalId()).isEmpty()
-                ? new Session(sessionId, scope, SessionStatus.ACTIVE, at,
-                        SessionRole.MAIN, null, null, null)
-                : new Session(sessionId, scope, SessionStatus.ACTIVE, at,
-                        SessionRole.WORKER, null, null, null);
+        if (sessions.findMain(scope.tenantId(), scope.principalId()).isPresent()) {
+            // 已有 MAIN：任何新 root 都必须先归到项目或主会话；不允许出现无归属会话。
+            throw new SessionPendingException(sessionId);
+        }
+        Session adopted = new Session(sessionId, scope, SessionStatus.ACTIVE, at,
+                SessionRole.MAIN, null, null, null);
         try {
             sessions.adoptRoot(adopted);
-        } catch (RuntimeException conflict) {
-            // 并发首次采纳：另一个 root 已抢先成为 MAIN；本会话退回 entry。
-            if (sessions.findMain(scope.tenantId(), scope.principalId()).isPresent()) {
-                Session entry = new Session(sessionId, scope, SessionStatus.ACTIVE, at,
-                        SessionRole.WORKER, null, null, null);
-                sessions.adoptRoot(entry);
-                return sessions.find(sessionId).orElse(entry);
-            }
-            throw conflict;
+        } catch (IllegalStateException conflict) {
+            // 并发首次采纳：另一个 root 已抢先成为 MAIN；本会话停在 pending。
+            // 不再回到同一事务里查 findMain：PG 唯一索引冲突后事务已 aborted，
+            // 任何查询都会把 409 变成 500。
+            throw new SessionPendingException(sessionId);
         }
         return sessions.find(sessionId).orElse(adopted);
     }

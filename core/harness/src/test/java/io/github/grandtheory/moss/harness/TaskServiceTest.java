@@ -10,12 +10,12 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import io.github.grandtheory.moss.application.TaskService;
+import io.github.grandtheory.moss.application.port.ArchivedFilter;
 import io.github.grandtheory.moss.application.port.TaskFiles;
 import io.github.grandtheory.moss.domain.Principal;
 import io.github.grandtheory.moss.domain.PrincipalKind;
 import io.github.grandtheory.moss.domain.PrincipalStatus;
 import io.github.grandtheory.moss.domain.Task;
-import io.github.grandtheory.moss.domain.TaskStatus;
 import io.github.grandtheory.moss.domain.Workspace;
 import io.github.grandtheory.moss.domain.WorkspaceStatus;
 import io.github.grandtheory.moss.harness.memory.InMemoryTaskStore;
@@ -25,7 +25,7 @@ import io.github.grandtheory.moss.harness.support.SequentialIdGenerator;
 class TaskServiceTest {
 
     @Test
-    void createsDirectoriesAndEnforcesStatusTransitions() {
+    void createsUpdatesAndArchivesTask() {
         var store = new InMemoryTaskStore();
         List<TaskFiles.TaskLocation> locations = new ArrayList<>();
         TaskFiles files = locations::add;
@@ -39,25 +39,37 @@ class TaskServiceTest {
 
         Task created = service.create(principal, workspace, "竞品分析", "做对比", "两张表");
         assertThat(created.taskId()).isEqualTo("t_1");
-        assertThat(created.status()).isEqualTo(TaskStatus.INBOX);
+        assertThat(created.archived()).isFalse();
         assertThat(created.relativePath()).isEqualTo("tasks/t_1");
         assertThat(locations).singleElement().satisfies(location -> {
             assertThat(location.principalRelativePath()).isEqualTo(workspace.relativePath());
             assertThat(location.taskRelativePath()).isEqualTo("tasks/t_1");
             assertThat(location.osUid()).isEqualTo(31000);
         });
-        assertThat(service.list("t_task_service", "p_task_service", null)).containsExactly(created);
+        assertThat(service.list("t_task_service", "p_task_service", ArchivedFilter.ALL))
+                .containsExactly(created);
 
-        Task active = service.markActive("t_1");
-        assertThat(active.status()).isEqualTo(TaskStatus.ACTIVE);
-        assertThat(service.markWaiting("t_1").status()).isEqualTo(TaskStatus.WAITING);
-        assertThat(service.markDone("t_1").status()).isEqualTo(TaskStatus.DONE);
-        assertThat(service.archive("t_1").status()).isEqualTo(TaskStatus.ARCHIVED);
-        assertThatThrownBy(() -> service.markActive("t_1"))
+        Task updated = service.update("t_1", "竞品分析（终）", "做对比", "三张表");
+        assertThat(updated.title()).isEqualTo("竞品分析（终）");
+        assertThat(updated.archived()).isFalse();
+
+        Task archived = service.archive("t_1");
+        assertThat(archived.archived()).isTrue();
+        assertThat(archived.archivedAt()).isNotNull();
+        assertThat(service.list("t_task_service", "p_task_service", ArchivedFilter.HIDE))
+                .isEmpty();
+        assertThat(service.list("t_task_service", "p_task_service", ArchivedFilter.ONLY))
+                .containsExactly(archived);
+        assertThatThrownBy(() -> service.update("t_1", "改不动", null, null))
                 .isInstanceOf(IllegalStateException.class);
-        assertThat(service.transition("t_1", TaskStatus.INBOX).status())
-                .isEqualTo(TaskStatus.INBOX);
-        assertThat(service.markActive("t_1").status()).isEqualTo(TaskStatus.ACTIVE);
+
+        Task restored = service.unarchive("t_1");
+        assertThat(restored.archived()).isFalse();
+        assertThat(restored.archivedAt()).isNull();
+        assertThat(service.list("t_task_service", "p_task_service", ArchivedFilter.HIDE))
+                .containsExactly(restored);
+        assertThat(service.update("t_1", "可以再改", null, null).title())
+                .isEqualTo("可以再改");
     }
 
     @Test

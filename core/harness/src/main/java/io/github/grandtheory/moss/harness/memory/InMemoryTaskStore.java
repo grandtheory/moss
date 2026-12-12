@@ -4,12 +4,11 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import io.github.grandtheory.moss.application.port.ArchivedFilter;
 import io.github.grandtheory.moss.application.port.TaskStore;
 import io.github.grandtheory.moss.domain.Task;
-import io.github.grandtheory.moss.domain.TaskStatus;
 
 /** 契约测试与无数据库模式用的 Task 表。 */
 public final class InMemoryTaskStore implements TaskStore {
@@ -31,12 +30,16 @@ public final class InMemoryTaskStore implements TaskStore {
     }
 
     @Override
-    public List<Task> list(String tenantId, String principalId, Set<TaskStatus> statuses) {
+    public List<Task> list(String tenantId, String principalId, ArchivedFilter archived) {
+        ArchivedFilter filter = archived == null ? ArchivedFilter.ALL : archived;
         return tasks.values().stream()
                 .filter(task -> task.tenantId().equals(tenantId))
                 .filter(task -> task.principalId().equals(principalId))
-                .filter(task -> statuses == null || statuses.isEmpty()
-                        || statuses.contains(task.status()))
+                .filter(task -> switch (filter) {
+                    case HIDE -> !task.archived();
+                    case ONLY -> task.archived();
+                    case ALL -> true;
+                })
                 .sorted(Comparator.comparing(Task::updatedAt).reversed())
                 .toList();
     }

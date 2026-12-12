@@ -17,7 +17,9 @@ afterEach(async () => {
 
 function fakeControl() {
   const requests = []
-  const state = { fail: false, allow: true, tasks: [], failPaths: new Set() }
+  const state = {
+    fail: false, allow: true, adoptStatus: 200, tasks: [], failPaths: new Set(),
+  }
   const server = createServer((request, response) => {
     let body = ''
     request.setEncoding('utf8')
@@ -32,6 +34,13 @@ function fakeControl() {
       if (state.fail || state.failPaths.has(request.url)) {
         response.writeHead(500, { 'Content-Type': 'application/json' })
         response.end('{"error":"E_INTERNAL"}')
+        return
+      }
+      if (request.url === '/moss/web/session/adopted') {
+        const status = state.adoptStatus
+        response.writeHead(status, { 'Content-Type': 'application/json' })
+        response.end(status === 200
+          ? '{"accepted":true}' : '{"error":"E_SESSION_UNASSIGNED"}')
         return
       }
       response.writeHead(200, { 'Content-Type': 'application/json' })
@@ -198,6 +207,40 @@ test('authorizes side conversations and ordinary forks as roots', async () => {
   ])
 })
 
+test('does not report subagent sessions to Control', async () => {
+  const { control, handlers } = await configured()
+  handlers.get('session/created')({
+    id: 'session-sub', header: { parentSession: 'session-root', origin: 'subagent' },
+  })
+  await new Promise(resolve => setTimeout(resolve, 80))
+  assert.equal(control.requests.some(request =>
+    request.path === '/moss/web/session/adopted'
+    && request.body?.sessionId === 'session-sub'), false)
+})
+
+test('rejects a step when Control leaves the root unassigned', async () => {
+  const { control, handlers } = await configured()
+  control.state.adoptStatus = 409
+  const session = {
+    id: 'session-pending',
+    header: { parentSession: 'session-root', origin: 'side' },
+  }
+
+  const result = await handlers.get('agent/pre-step')(
+    { agent: { session }, turn: 1 }, async () => ({ kind: 'enter', messages: [] }))
+
+  assert.deepEqual(result, { kind: 'reject' })
+  const adopted = control.requests.filter(request =>
+    request.path === '/moss/web/session/adopted'
+    && request.body?.sessionId === 'session-pending')
+  assert.equal(adopted.length, 1)
+  assert.deepEqual(adopted[0].body, {
+    sessionId: 'session-pending',
+    parentSessionId: 'session-root',
+    origin: 'side',
+  })
+})
+
 test('lets child sessions inherit the root authorization', async () => {
   const { control, handlers } = await configured()
   const child = { id: 'session-child', header: { parentSession: 'session-root', origin: 'subagent' } }
@@ -293,8 +336,9 @@ test('registers the mossWorkbench Remote namespace', async () => {
     { services: [], events: [], objects: [] })
   assert.deepEqual(
     contributions[0].invocations.map(invocation => invocation.method).sort(),
-    ['createTask', 'discardTaskSession', 'getResultPack', 'getTask', 'getWorkbench',
-      'linkTaskSession', 'resolveAttention', 'updateTask'])
+    ['createTask', 'discardTaskSession', 'getResultPack', 'getSessionProject', 'getTask',
+      'getWorkbench', 'linkSessionBranch', 'linkTaskSession', 'resolveAttention',
+      'updateTask'])
   assert.ok(contributions[0].invocations.every(invocation =>
     invocation.service === 'mossWorkbench'
     && invocation.namespace === 'mossWorkbench'
@@ -307,23 +351,21 @@ test('registers the mossWorkbench Remote namespace', async () => {
 
   const workbench = await service.getWorkbench()
   assert.deepEqual(workbench,
-    { mainSessionId: null, tasks: [], inbox: [], attention: [], errors: {} })
+    { mainSessionId: null, tasks: [], attention: [], errors: {} })
   assert.deepEqual(
-    control.requests.slice(-4).map(request => request.path).sort(),
-    ['/moss/web/attention', '/moss/web/session/entry', '/moss/web/session/main',
-      '/moss/web/tasks'])
+    control.requests.slice(-3).map(request => request.path).sort(),
+    ['/moss/web/attention', '/moss/web/session/main', '/moss/web/tasks'])
 })
 
 test('reports per-section errors and marks detail failures', async () => {
   const { control, services } = await configured()
   control.state.tasks = [{ taskId: 't_1', title: '竞品分析' }]
   control.state.failPaths = new Set([
-    '/moss/web/attention', '/moss/web/session/entry', '/moss/web/tasks/t_1',
+    '/moss/web/attention', '/moss/web/tasks/t_1',
   ])
 
   const workbench = await services.mossWorkbench.getWorkbench()
   assert.equal(workbench.errors.attention, true)
-  assert.equal(workbench.errors.entry, true)
   assert.equal(workbench.tasks.length, 1)
   assert.equal(workbench.tasks[0].detailError, true)
   assert.deepEqual(workbench.tasks[0].sessions, [])
@@ -358,6 +400,29 @@ test('links and discards project sessions through Control', async () => {
     method: 'POST',
     authorization: 'Bearer service-token',
     body: { sessionId: 's_1' },
+  })
+})
+
+test('reads a session project and links a branch through Control', async () => {
+  const { control, services } = await configured()
+
+  await services.mossWorkbench.getSessionProject({ sessionId: 's_source' })
+  await services.mossWorkbench.linkSessionBranch({
+    sourceSessionId: 's_source', childSessionId: 's_child',
+  })
+
+  const [project, branch] = control.requests.slice(-2)
+  assert.deepEqual(project, {
+    path: '/moss/web/session/s_source/project',
+    method: 'GET',
+    authorization: 'Bearer service-token',
+    body: undefined,
+  })
+  assert.deepEqual(branch, {
+    path: '/moss/web/session/branch',
+    method: 'POST',
+    authorization: 'Bearer service-token',
+    body: { sourceSessionId: 's_source', childSessionId: 's_child' },
   })
 })
 

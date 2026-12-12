@@ -5,6 +5,7 @@
 ```text
 docs/versions/vN-主题/
   prd.md               做什么、不做什么、验收标准
+  interface.md         用户界面行为与文案（有界面时）
   technical-design.md  怎么实现、动哪些端口与模块、分期
   test-plan.md         每条验收对应哪些用例、证据在哪
 ```

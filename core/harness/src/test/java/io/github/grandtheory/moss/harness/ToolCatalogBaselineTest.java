@@ -28,7 +28,8 @@ class ToolCatalogBaselineTest {
     /** v14 的 Moss 工作台工具；不属于 DSH 工具面，但必须出现在目录里。 */
     private static final List<String> MOSS_TOOLS = List.of(
             "task_create", "task_update", "task_spawn", "task_list", "task_get",
-            "result_get", "result_submit", "attention_list", "attention_ask");
+            "result_submit", "attention_list",
+            "agent_spawn", "list_my_agents", "message_agent");
 
     private static final List<String> MODEL_VISIBLE = List.of(
             "ask_user_question", "bash", "create_goal", "edit", "get_goal", "glob",
@@ -36,13 +37,14 @@ class ToolCatalogBaselineTest {
             "plugin_manager", "present", "read", "read_image", "schedule_create",
             "schedule_edit", "schedule_list", "schedule_view", "send_message", "skill",
             "subagent", "subagent_fork", "todo_write", "update_goal", "wait_agent",
-            "web_fetch", "web_search", "workflow", "write");
+            "web_fetch", "web_search", "workflow", "write",
+            "agent_spawn", "list_my_agents", "message_agent");
 
     @Test
     void baselineCoversRegisteredAndModelVisibleTools() {
         StaticToolCatalog catalog = StaticToolCatalog.baseline();
 
-        assertThat(catalog.definitions()).hasSize(50);
+        assertThat(catalog.definitions()).hasSize(51);
         assertThat(catalog.definitions())
                 .extracting(ToolDefinition::tool)
                 .containsExactlyInAnyOrderElementsOf(
