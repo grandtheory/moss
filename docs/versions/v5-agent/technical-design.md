@@ -91,7 +91,12 @@ public record ModelProvider(
         String api,            // 如 openai-completions
         String baseUrl,        // http/https 绝对 URL
         String apiKeyEnv,      // 可空；环境变量名，不是密钥
-        List<ProviderModel> models
+        List<ProviderModel> models,
+        ProviderCompatibility compatibility // v24.2；默认 STRICT
+) {}
+
+public record ProviderCompatibility(
+        boolean allowUnsignedThinking // 仅 Anthropic Messages 路由可投影
 ) {}
 
 public record AgentDefinition(
@@ -121,7 +126,7 @@ public record AgentDefaults(ModelSelection model) {}
 
 校验规则：
 
-- `ModelProvider`：id 只允许小写字母/数字/`_`/`-`；`baseUrl` 是 http/https 绝对 URL；`models` 非空、id 唯一；`reasoningEfforts` 不重复、非空白。
+- `ModelProvider`：id 只允许小写字母/数字/`_`/`-`；`baseUrl` 是 http/https 绝对 URL；`models` 非空、id 唯一；`reasoningEfforts` 不重复、非空白。`compatibility` 为空时按 `STRICT`；`allowUnsignedThinking` 只在 `api=anthropic-messages` 时投影为 pi-ai 的 `compat.allowEmptySignature`，真 Claude 不能打开。
 - `AgentDefinition`：三个 id 非空；`defaultModel` 非空；persona 拒绝 NUL 与除 `\n`/`\t` 外的控制字符；UTF-8 字节不超过 32 KiB（每个字段）。
 - `ModelSelection`：provider/model 非空；effort 空白归一为 null。
 - Agent 不能设置 `baseUrl`、`apiKeyEnv`、`api`；这些只在全局 `ModelProvider`。

@@ -104,6 +104,13 @@ final class DshSessionPatch {
         if (provider.apiKeyEnv() != null) {
             yaml.append("        apiKeyEnv: ").append(quote(provider.apiKeyEnv())).append('\n');
         }
+        // allowEmptySignature 只对 Anthropic Messages 协议有意义；真 Claude 的
+        // thinking 签名必需，不能因为 provider 声明了就全局放开。
+        if (provider.compatibility().allowUnsignedThinking()
+                && ModelProvider.ANTHROPIC_MESSAGES.equals(provider.api())) {
+            yaml.append("        compat:\n")
+                    .append("          allowEmptySignature: true\n");
+        }
         yaml.append("        models:\n");
         for (ProviderModel model : provider.models()) {
             yaml.append("          - id: ").append(quote(model.modelId())).append('\n')

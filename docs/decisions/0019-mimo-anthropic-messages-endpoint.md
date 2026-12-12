@@ -72,11 +72,23 @@ xiaomi:
 ## 后果
 
 - MiMo 的所有请求从 OpenAI 兼容协议切到 Anthropic Messages 协议；OpenAI 专有的 `reasoning_content` 回传要求由 thinking block 取代。
-- MiMo 返回的 thinking 签名为空。pi-ai 默认 `allowEmptySignature=false` 时会把空签名 thinking 降级为普通 text 回放；实测这样多轮流式与恢复都能工作，所以本次不开启该 compat 开关。若将来需要无损回放 thinking，再把它接进 provider 配置。
+- MiMo 返回的 thinking 签名为空。pi-ai 默认 `allowEmptySignature=false` 时会把空签名 thinking 降级为普通 text 回放；实测这样多轮流式与恢复都能工作，所以本次不开启该 compat 开关。若将来需要无损回放 thinking，再把它接进 provider 配置。（2026-12-13 已反转，见文末「更新」。）
 - usage 由 DSH 归一化为 Moss 的 input/output；Anthropic 的 cache read 等字段不进入 Moss Usage，计费与容量统计口径不变。
 - `StaticModelProviderCatalog` 与 `cordis.patch.yml` 是同一事实的两处投影，改一处必须改另一处；测试分别钉住 Java 侧、渲染出的会话 patch，以及两份投影的一致性。
 - Xiaomi 同时是 pi-ai 自带 catalog provider，模型条目会继承其 OpenAI compat 字段；当前 Anthropic 适配器只读取 Anthropic 命名字段，所以无害。DSH / pi-ai 升级时需复核这一继承关系，避免新增同名字段后行为漂移。
 - Anthropic 端点尚未支持的新模型或新参数，需要等厂商跟进；届时可临时回退 OpenAI 端点。
+
+## 更新（2026-12-13）：开启无签名 thinking 回放
+
+v24.2 起，Xiaomi/MiMo 的 provider 投影显式开启 pi-ai 的 `compat.allowEmptySignature: true`，反转上面「本次不开启」的结论。
+
+触发原因：thinking 被降级成普通 text 回放后，模型在历史里看到的是「上一轮正文复述了思考」，多轮工具会话会把这个格式继续复制到新的正文里。生产会话已确认该现象，另一个 Principal 的会话也复现。开启后，历史 thinking 按 `thinking` block 原样回传，符合 MiMo「signature 不是必需」的 Anthropic 契约。
+
+范围与约束：
+
+- 只对 `api=anthropic-messages` 且 provider 声明 `ProviderCompatibility.UNSIGNED_THINKING` 生效；真正需要签名校验的 Claude 路由保持 `STRICT`。
+- 两份投影同步：`web/src/cordis.patch.yml` 与 `StaticModelProviderCatalog`/`DshSessionPatch`。
+- 本更新不改变 provider id、模型 id、端点或回退方式。
 
 ## 没做什么
 
