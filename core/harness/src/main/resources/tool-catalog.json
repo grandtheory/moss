@@ -48,7 +48,6 @@
     {"name": "task_spawn", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "task_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "task_get", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
-    {"name": "result_get", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "result_submit", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "attention_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true}
   ]

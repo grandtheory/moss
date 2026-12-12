@@ -47,6 +47,8 @@
       name: ./plugins/moss-tool-guard/index.mjs
     - id: moss-task-tools
       name: ./plugins/moss-task-tools/index.mjs
+    - id: moss-role-tools
+      name: ./plugins/moss-role-tools/index.mjs
     - id: moss-attention-hooks
       name: ./plugins/moss-attention-hooks/index.mjs
     - id: moss-attention-approvals
@@ -56,6 +58,11 @@
 
 # v14：Worker 只能由 task_spawn 创建。禁用原始委派工具，避免模型绕过
 # task_id / 私有 cwd / 用户审批；subagents 服务本身仍然保留给 task_spawn。
+#
+# 注意：这里的顶层 disabled 只关掉 Host 组合里的那份；dsh-web-app 的
+# per-session preset 会重新挂一份同名工具（2026-12-12 本地真实 Host 走查
+# 确认模型仍能看到 subagent / subagent_fork）。模型工具面由
+# moss-role-tools 的 REMOVED 再隐藏；这两条保留用于 Host 组合层。
 - id: tool-subagent
   disabled: true
 - id: tool-subagent-fork

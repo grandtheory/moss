@@ -5,7 +5,7 @@
  * The profile is stock DSH (`dsh-base` + `dsh-web-app`) plus the Moss Host
  * plugins. No DSH controller or client half is replaced; the Host-side
  * additions are `plugins/moss-attention`, `plugins/moss-runtime-plugin`,
- * `plugins/moss-tool-guard`, `plugins/moss-task-tools`,
+ * `plugins/moss-tool-guard`, `plugins/moss-task-tools`, `plugins/moss-role-tools`,
  * `plugins/moss-attention-hooks`, `plugins/moss-attention-approvals` and the
  * workbench client.
  *
@@ -79,8 +79,8 @@ writeFileSync(join(profileDir, 'cordis.yml'), '# Composed from bundle patches an
 
 for (const plugin of [
   'moss-attention', 'moss-runtime-plugin', 'moss-tool-guard',
-  'moss-task-tools', 'moss-attention-hooks', 'moss-attention-approvals',
-  'moss-workbench-client',
+  'moss-task-tools', 'moss-role-tools', 'moss-attention-hooks',
+  'moss-attention-approvals', 'moss-workbench-client',
 ]) {
   const pluginDir = join(pluginsDir, plugin)
   // Swap the directory in one rename so a running Host never loads a

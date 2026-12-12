@@ -624,6 +624,7 @@ class MossWebControlTest {
         // Worker 主动提交的结构化产物在没有可扫描文件时不被自动派生清空。
         assertThat(post("/moss/web/results",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_scope\","
+                        + "\"actorSessionId\":\"s_worker_scope\","
                         + "\"summary\":\"手工提交\",\"artifacts\":[\"submitted.md\"]}")
                 .statusCode()).isEqualTo(200);
         assertThat(post("/moss/web/events",
@@ -678,6 +679,97 @@ class MossWebControlTest {
         assertThat(patch("/moss/web/tasks/" + taskId, "{\"archived\":false}").statusCode())
                 .isEqualTo(200);
         assertThat(get("/moss/web/tasks?archived=hide").body()).contains(taskId);
+    }
+
+    @Test
+    void sessionRoleReadToolsAndResultSubmitRequireMainOrCaller() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_roles\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"角色校验\",\"actorSessionId\":\"s_main_roles\"}").body(), "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_roles\","
+                        + "\"parentSessionId\":\"s_main_roles\",\"label\":\"worker\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_other\","
+                        + "\"parentSessionId\":\"s_main_roles\",\"label\":\"other\"}")
+                .statusCode()).isEqualTo(200);
+
+        // 角色端点：MAIN / WORKER / 不存在 / 方法。
+        HttpResponse<String> mainRole = get("/moss/web/session/s_main_roles/role");
+        assertThat(mainRole.statusCode()).isEqualTo(200);
+        assertThat(mainRole.body()).contains("\"role\":\"MAIN\"").contains("\"taskId\":null");
+        HttpResponse<String> workerRole = get("/moss/web/session/s_worker_roles/role");
+        assertThat(workerRole.statusCode()).isEqualTo(200);
+        assertThat(workerRole.body())
+                .contains("\"role\":\"WORKER\"")
+                .contains("\"taskId\":\"" + taskId + "\"");
+        assertThat(get("/moss/web/session/s_missing_role/role").statusCode()).isEqualTo(404);
+        assertThat(post("/moss/web/session/s_main_roles/role", null).statusCode()).isEqualTo(405);
+
+        // 另一个 Principal 的 MAIN：角色端点 404；带它做 actor 的读/写都被拒绝。
+        PrincipalContext other = assembly.server().resolve(
+                "t_default", "cli", "other", "Other");
+        assembly.server().adoptSession(other, "s_other_main");
+        assertThat(get("/moss/web/session/s_other_main/role").statusCode()).isEqualTo(404);
+        assertThat(get("/moss/web/tasks?actorSessionId=s_other_main").statusCode())
+                .isEqualTo(403);
+        assertThat(get("/moss/web/attention?actorSessionId=s_other_main").statusCode())
+                .isEqualTo(403);
+        HttpResponse<String> crossScopeResult = post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_other_main\","
+                        + "\"actorSessionId\":\"s_other_main\",\"summary\":\"越界\"}");
+        assertThat(crossScopeResult.statusCode()).isEqualTo(404);
+        assertThat(field(crossScopeResult.body(), "error")).isEqualTo("E_RESULT_TARGET");
+        // 空 actor 与不传同义（UI/Remote 路径）。
+        assertThat(get("/moss/web/tasks?actorSessionId=").statusCode()).isEqualTo(200);
+
+        // 读工具：带 worker actor 403，带 main actor 200，不带 actor 保持 v18 行为。
+        assertThat(get("/moss/web/tasks?actorSessionId=s_main_roles").statusCode()).isEqualTo(200);
+        HttpResponse<String> workerRead = get("/moss/web/tasks?actorSessionId=s_worker_roles");
+        assertThat(workerRead.statusCode()).isEqualTo(403);
+        assertThat(field(workerRead.body(), "error")).isEqualTo("E_NOT_MAIN_SESSION");
+        assertThat(get("/moss/web/tasks").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/tasks/" + taskId
+                + "?actorSessionId=s_main_roles").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/tasks/" + taskId
+                + "?actorSessionId=s_worker_roles").statusCode()).isEqualTo(403);
+        assertThat(get("/moss/web/tasks/" + taskId).statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/attention?actorSessionId=s_main_roles").statusCode())
+                .isEqualTo(200);
+        assertThat(get("/moss/web/attention?actorSessionId=s_worker_roles").statusCode())
+                .isEqualTo(403);
+        assertThat(get("/moss/web/attention").statusCode()).isEqualTo(200);
+
+        // 结果包只能由同一个 Worker 提交。
+        String base = "{\"taskId\":\"" + taskId + "\",\"summary\":\"结果\"";
+        HttpResponse<String> missingActor = post("/moss/web/results",
+                base + ",\"sessionId\":\"s_worker_roles\"}");
+        assertThat(missingActor.statusCode()).isEqualTo(403);
+        assertThat(field(missingActor.body(), "error")).isEqualTo("E_NOT_WORKER_SESSION");
+        HttpResponse<String> mainActor = post("/moss/web/results",
+                base + ",\"sessionId\":\"s_worker_roles\","
+                        + "\"actorSessionId\":\"s_main_roles\"}");
+        assertThat(mainActor.statusCode()).isEqualTo(403);
+        assertThat(field(mainActor.body(), "error")).isEqualTo("E_NOT_WORKER_SESSION");
+        // 主会话拿自己的 id 也不能提交结果包。
+        HttpResponse<String> mainSelf = post("/moss/web/results",
+                base + ",\"sessionId\":\"s_main_roles\","
+                        + "\"actorSessionId\":\"s_main_roles\"}");
+        assertThat(mainSelf.statusCode()).isEqualTo(403);
+        assertThat(field(mainSelf.body(), "error")).isEqualTo("E_NOT_WORKER_SESSION");
+        HttpResponse<String> siblingActor = post("/moss/web/results",
+                base + ",\"sessionId\":\"s_worker_roles\","
+                        + "\"actorSessionId\":\"s_worker_other\"}");
+        assertThat(siblingActor.statusCode()).isEqualTo(403);
+        assertThat(field(siblingActor.body(), "error")).isEqualTo("E_NOT_WORKER_SESSION");
+        assertThat(post("/moss/web/results",
+                base + ",\"sessionId\":\"s_worker_roles\","
+                        + "\"actorSessionId\":\"s_worker_roles\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/tasks/" + taskId).body())
+                .contains("\"results\":[").contains("结果");
     }
 
     @Test
