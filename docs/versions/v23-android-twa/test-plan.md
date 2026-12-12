@@ -97,14 +97,14 @@
 | 用例 | 结果 | 证据 |
 |---|---|---|
 | T1 | 未执行（需 v22 生产部署 + 构建机 + 真机） | |
-| T1b | 未执行（预发 443 可达时才跑；否则记 blocked） | |
+| T1b | 部分通过：预发 443 可达；构建并签名 APK 成功，包名/应用名/minSdk/指纹与 staging assetlinks 一致，所有者确认无问题；T3–T10 走查未执行 | `evidence/t1b-staging-apk.txt` |
 | T2 | 部分通过：MockMvc 200/JSON/查询参数/未配置 404；真实域名 curl 未执行 | `evidence/t2-assetlinks.txt` |
 | T3 | 未执行（需真机 + GT 测试账号） | |
 | T4 | 未执行（需真机 + 模型 Key） | |
 | T5 | 未执行（需真机） | |
 | T6 | 未执行（需一个已部署的 host） | |
-| T7 | 部分通过：脚本语法/模板 JSON/指纹脚本自测；完整侧载文档重走与 APK 未执行 | `evidence/t7-build-assets.txt` |
-| T8 | 部分通过：docs 0；Maven BUILD SUCCESS（Portal 94、Harness 292）；APK 构建未执行；Node 未改未执行 | `evidence/t8-checks.txt` |
+| T7 | 部分通过：脚本语法/模板 JSON/指纹脚本自测；已按 README 用仓库外 keystore 生成预发工程、构建并侧载；首次构建暴露并修复模板缺 `splashScreenFadeOutDuration`；生产侧载文档未走查 | `evidence/t7-build-assets.txt`、`evidence/t1b-staging-apk.txt` |
+| T8 | 部分通过：docs 0；Maven BUILD SUCCESS（Portal 94、Harness 292）；预发 APK 构建已执行；Node 未改未执行 | `evidence/t8-checks.txt`、`evidence/t1b-staging-apk.txt` |
 | T9 | 未执行（需错指纹包） | |
 | T10 | 未执行（需两套 APK；预发 443 不可达时共存部分记 blocked） | |
 
