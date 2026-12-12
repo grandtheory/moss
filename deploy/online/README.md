@@ -1,18 +1,25 @@
 # 生产运行手册
 
-生产是 `moss-prod` 上的**单实例**门户：一个 `moss-portal.service`、一个 release 目录、一个稳定域名。决策见 [ADR 0011](../../docs/decisions/0011-production-principal-uid-launch.md)，契约见 [v12 技术设计](../../docs/versions/v12-online-deploy/technical-design.md)。
+生产是 `moss-prod` 上的**单实例**门户：一个 `moss-portal.service`、一个 release 目录、一个稳定主域名（旧域名仅 301）。决策见 [ADR 0011](../../docs/decisions/0011-production-principal-uid-launch.md)；单域名部署契约见 [v12 技术设计](../../docs/versions/v12-online-deploy/technical-design.md)，主/旧域名的现行规则见 [v21 技术设计](../../docs/versions/v21-domain-fallback/technical-design.md)。
 
-主机：`moss-prod` `106.15.67.224`（内网 `172.16.1.220`），2c4G。Hermes 0.23 继续在 8643 运行；**不要动**它的容器、compose、`.env.023` 与 `/opt/moss` 下 0.23 的目录。本目录的脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`；bootstrap 还会创建 `moss` 系统用户（含 `/home/moss`）并 enable unit。不写 0.23 的目录。
+主机：`moss-prod` `106.15.67.224`（内网 `172.16.1.220`），2c4G。Hermes 0.23 继续在 8643 运行；**不要动**它的容器、compose、`.env.023` 与 `/opt/moss` 下 0.23 的目录。本目录的脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`（以及瞬态的 `moss-prod.conf.tmp.*` 与 `moss-prod.conf.bak.*`）、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`；bootstrap 还会创建 `moss` 系统用户（含 `/home/moss`）并 enable unit。不写 0.23 的目录。
 
 ## 一次性主机准备（所有者）
 
-1. 安装运行时：Java 25、Node 24.22.3+（或 26.13.1+，DSH 0.2.3 的 `engines`）、`dsh` 与 `pnpm`（确保 `dsh`/`pnpm` 在系统 PATH）、nginx、`curl`、`rsync` ≥ 3.1、`flock`、`iproute2`（`ss`）、`runuser`、`setpriv`、`setsid`、`cmp`、`mktemp`、`tar`、`openssl`（证书域名检查；缺 `-checkhost` 时该项跳过）。
-2. DNS：`moss.grandtheory.cn` A 记录指向 `106.15.67.224`。
-3. 证书：用 acme.sh 的阿里云 DNS 方式签发，装到 `/etc/moss/tls/{fullchain.pem,privkey.pem}`（`/etc/moss/tls` 0700 root）：
+1. 安装运行时：Java 25、Node 24.22.3+（或 26.13.1+，DSH 0.2.3 的 `engines`）、`dsh` 与 `pnpm`（确保 `dsh`/`pnpm` 在系统 PATH）、nginx、`curl`、`rsync` ≥ 3.1、`flock`、`iproute2`（`ss`）、`runuser`、`setpriv`、`setsid`、`cmp`、`mktemp`、`tar`、`openssl`（证书域名检查；缺 `-checkhost` 时该项跳过）；切换/回切验证还需要 `dig`（bind-utils，可在操作者机器上）。
+2. DNS：主域名与（可选）旧域名的 A 记录都指向 `106.15.67.224`。当前主域名是 `moss.skillmasterai.com`（已备案），旧域名 `moss.grandtheory.cn` 只做 301。
+3. 证书：用 acme.sh 的阿里云 DNS 方式按域名分别签发，主域名装到独立目录，旧域名保留自己的目录（示例：`/etc/moss/tls-skillmaster/` 与 `/etc/moss/tls/`；目录 0700 root）：
 
    ```bash
-   # 在主机上，使用已有的 sskm / skillmaster 阿里云凭据
-   sudo mkdir -p /etc/moss/tls
+   # 在主机上，使用 acme.sh 已配置的阿里云 DNS 凭据（dns_ali）
+   sudo install -d -m 700 -o root -g root /etc/moss/tls /etc/moss/tls-skillmaster
+   sudo acme.sh --issue --dns dns_ali -d moss.skillmasterai.com
+   sudo acme.sh --install-cert -d moss.skillmasterai.com \
+     --key-file /etc/moss/tls-skillmaster/privkey.pem \
+     --fullchain-file /etc/moss/tls-skillmaster/fullchain.pem \
+     --reloadcmd "systemctl reload nginx"
+
+   # 旧域名继续用自己的证书（回切时它会变回主域名）
    sudo acme.sh --issue --dns dns_ali -d moss.grandtheory.cn
    sudo acme.sh --install-cert -d moss.grandtheory.cn \
      --key-file /etc/moss/tls/privkey.pem \
@@ -23,8 +30,16 @@
 4. 运行布局脚本（在仓库 checkout 里，脚本没有可执行位时用 `bash`）：
 
    ```bash
-   sudo bash deploy/online/bootstrap.sh
+   sudo MOSS_PROD_DOMAIN=moss.skillmasterai.com \
+        MOSS_PROD_LEGACY_DOMAINS=moss.grandtheory.cn \
+        MOSS_TLS_CERT=/etc/moss/tls-skillmaster/fullchain.pem \
+        MOSS_TLS_KEY=/etc/moss/tls-skillmaster/privkey.pem \
+        MOSS_TLS_LEGACY_CERT=/etc/moss/tls/fullchain.pem \
+        MOSS_TLS_LEGACY_KEY=/etc/moss/tls/privkey.pem \
+        bash deploy/online/bootstrap.sh
    ```
+
+   `MOSS_PROD_DOMAIN` 是唯一反代到 portal 的主域名；`MOSS_PROD_LEGACY_DOMAINS` 只允许一个旧域名（80 上除 ACME challenge 外 301、443 上 301 到主域名）。每个域名用自己的证书，路径由 `MOSS_TLS_*` / `MOSS_TLS_LEGACY_*` 给出；渲染逻辑在 `deploy/online/render-nginx.sh`，可离线跑 `deploy/online/test-render-nginx.sh` 验证。**裸跑 bootstrap（不带 `MOSS_*`）会拒绝移除当前配置里已有的任何 `server_name`（主或旧）**；必须显式传当前主/旧域名与证书，确实要移除时才设 `MOSS_ALLOW_DROP_LEGACY=1`。
 
    bootstrap 幂等：建 `moss` 用户、`/srv/moss/prod`（含 `storage/`）、`/opt/moss/prod`、unit、nginx site；用 `dsh plugin install`（pnpm，stdin 关闭）安装共享 DSH profile 的依赖（安装后约 111 MB，首次下载缓存峰值可能到 GB 级），再启动一次 dsh 验证，最后写 `.moss-prewarmed` 与 `.moss-deps` 标记。bootstrap 会在 `install-profile.mjs` 之后补 `strictDepBuilds: false`，所以回滚到旧 SHA 也能安装；安装期间临时给 `moss` 写权限，任何退出路径都会恢复 root 属主与只读位。**依赖集变化**（`install-profile.mjs` 改了依赖）时必须重跑 bootstrap，部署会拒绝而不是静默使用旧 `node_modules`；只改插件文件时部署会自动刷新。安装中断后重跑会因 `.moss-deps` 缺失/不匹配而重新安装。
 
@@ -44,7 +59,7 @@
 |---|---|
 | variable | `PROD_DEPLOY_HOST`（`106.15.67.224`）、`PROD_DEPLOY_USER`（root） |
 | secret | `PROD_DEPLOY_KEY`、`PROD_KNOWN_HOSTS` |
-| variable | `PROD_BASE_URL`（`https://moss.grandtheory.cn`）、`PROD_PORT`（`18700`） |
+| variable | `PROD_BASE_URL`（`https://moss.skillmasterai.com`）、`PROD_PORT`（`18700`） |
 | variable | `PROD_OIDC_ISSUER`（`https://id.admin.skillmasterai.com`）、`PROD_OIDC_CLIENT_ID`（`moss-web`） |
 | secret | `PROD_OIDC_CLIENT_SECRET` |
 | variable | `PROD_ALLOWED_SUB`（可选；留空=按 GT 授权开放，填一个 sub 仅作应急收窄）、`PROD_AUDIENCE`、`PROD_REQUIRED_ROLE` |
@@ -52,7 +67,7 @@
 | variable | `PROD_DSH_PROFILE`（`moss-web`）、`PROD_PROVIDER`、`PROD_MODEL`；secret `PROD_MODEL_API_KEY` |
 | variable | `PROD_TOOL_GUARD_ALLOW`、`PROD_TENANT_ID`（默认 `t_prod`）、`PROD_HOST_MAX_ACTIVE`（未设置时生产默认 10）、`PROD_SESSION_*`（可选） |
 
-用 `gh variable set` / `gh secret set --env production` 填入，不要把值写进仓库或命令历史。建议同时设置 `PROD_KNOWN_HOSTS`；缺省时 SSH 使用 `accept-new`。
+用 `gh variable set` / `gh secret set --env production` 填入，不要把值写进仓库或命令历史。建议同时设置 `PROD_KNOWN_HOSTS`；缺省时 SSH 使用 `accept-new`。`PROD_PORT` 渲染进 `portal.env` 的 `MOSS_PORTAL_PORT`；主机 nginx 的 `MOSS_PROD_PORT` 必须与它一致（改端口后要带同一个值重跑 bootstrap），否则部署会被 `require_nginx_matches` 拒绝。
 
 ## 构建与部署
 
@@ -79,11 +94,127 @@ gh workflow run online-deploy.yml --ref main -f sha=<40hex>
 # 在主机上的 main checkout 里
 git fetch origin && git checkout main && git pull --ff-only
 git checkout <old-sha> -- web/src
-sudo bash deploy/online/bootstrap.sh
+# 示例是 2026-12-12 的角色布局；按「域名切换与回切」里当前角色的变量照抄。
+# 裸跑会因“现有配置里的 server_name 会被移除”而被 bootstrap 拒绝。
+# 旧域名已主动退役时，不要带 MOSS_PROD_LEGACY_DOMAINS。
+sudo MOSS_PROD_DOMAIN=moss.skillmasterai.com \
+     MOSS_PROD_LEGACY_DOMAINS=moss.grandtheory.cn \
+     MOSS_TLS_CERT=/etc/moss/tls-skillmaster/fullchain.pem \
+     MOSS_TLS_KEY=/etc/moss/tls-skillmaster/privkey.pem \
+     MOSS_TLS_LEGACY_CERT=/etc/moss/tls/fullchain.pem \
+     MOSS_TLS_LEGACY_KEY=/etc/moss/tls/privkey.pem \
+     bash deploy/online/bootstrap.sh
 git checkout HEAD -- web/src
 ```
 
 bootstrap 用 main 的脚本与 unit、目标 SHA 的 `web/src` 重装共享 profile（pnpm 的 `strictDepBuilds: false` 由 bootstrap 自己补，不依赖旧 SHA 的脚本）；完成后再 dispatch 那个旧 SHA。
+
+## 域名切换与回切
+
+生产对外基址只由 `PROD_BASE_URL` 决定；旧域名只做 301。2026-12-12 因 `grandtheory.cn` 备案阻断切换到 `moss.skillmasterai.com`，决策见 [ADR 0024](../../docs/decisions/0024-domain-fallback-under-icp-block.md)。
+
+**顺序很重要**：先让主机 nginx 认识新主域名，再改 `portal.env` 并部署。反过来，`deploy.sh` 的 `require_nginx_matches` 会拒绝（nginx 与 incoming `portal.env` 不一致）；若本次还改了 `bootstrap.sh`，主机上的旧副本也会被 sha256 门禁拦下。bootstrap 与部署之间有一个短窗口：nginx 已指向新主域名、portal 仍按旧基址生成登录跳转与 WebSocket Origin 允许列表，打开中的工作台可能短暂断线；两步紧挨着做，不要在中间停留。
+
+切换步骤（以 2026-12-12 切到 `moss.skillmasterai.com` 为例）：
+
+1. **DNS**（控制台操作，无命令）：新主域名 A 记录指向 `106.15.67.224`。验证：
+   ```bash
+   dig +short moss.skillmasterai.com      # 期望 106.15.67.224
+   ```
+2. **证书**：按「一次性主机准备」第 3 步为新主域名签发并安装到独立目录。验证：
+   ```bash
+   sudo openssl x509 -in /etc/moss/tls-skillmaster/fullchain.pem -noout -checkhost moss.skillmasterai.com
+   # 期望：moss.skillmasterai.com does match certificate
+   ```
+3. **主机**：在主机上从与即将部署的 commit 一致的 checkout 里，先移走手写的站点文件，再带主/旧域名重跑 bootstrap（残留同名站点会被 bootstrap 拒绝）。bootstrap 失败时把备份移回，避免新域名失去唯一 vhost：
+   ```bash
+   # 主机上的 main checkout
+   git fetch origin && git checkout main && git pull --ff-only
+   hand="/etc/nginx/conf.d/moss-skillmaster.conf"
+   bak="/root/moss-skillmaster.conf.bak.$(date +%F)"
+   [ -e "$hand" ] && sudo mv "$hand" "$bak" || true   # 可重复执行
+   if ! sudo MOSS_PROD_DOMAIN=moss.skillmasterai.com \
+             MOSS_PROD_LEGACY_DOMAINS=moss.grandtheory.cn \
+             MOSS_TLS_CERT=/etc/moss/tls-skillmaster/fullchain.pem \
+             MOSS_TLS_KEY=/etc/moss/tls-skillmaster/privkey.pem \
+             MOSS_TLS_LEGACY_CERT=/etc/moss/tls/fullchain.pem \
+             MOSS_TLS_LEGACY_KEY=/etc/moss/tls/privkey.pem \
+             bash deploy/online/bootstrap.sh; then
+     [ -e "$bak" ] && sudo mv "$bak" "$hand" || true
+     sudo nginx -t && sudo systemctl reload nginx
+     echo "bootstrap failed; hand-written site restored (if it existed)" >&2
+   fi
+   sudo nginx -t        # 期望：syntax is ok / test is successful
+   ```
+4. **GT**：`GT_MOSS_REDIRECT_URIS` 同时保留旧、新回调，然后重新 dispatch GT 的 `online-deploy.yml`（main）：
+   ```bash
+   gh variable set GT_MOSS_REDIRECT_URIS -R grandtheory/grandtheory \
+     --body "https://<旧域名>/login/oauth2/code/grandtheory,https://<新域名>/login/oauth2/code/grandtheory"
+   gh workflow run online-deploy.yml -R grandtheory/grandtheory --ref main -f release=new
+   ```
+   期望：run 成功；对两个 `redirect_uri` 调 `authorize` 都是 302（不是 400）。该 workflow 名与 `-f release=new` 已在 2026-12-12 实际执行成功。
+5. **Moss**：改 `production` Environment 的 `PROD_BASE_URL`（不是仓库级；Environment 值优先），再 dispatch 本仓 `online-deploy.yml`（main）。部署会用新值重渲染 `portal.env` 并重启 portal：
+   ```bash
+   gh variable set PROD_BASE_URL -R grandtheory/moss --env production \
+     --body "https://<新域名>"
+   gh workflow run online-deploy.yml -R grandtheory/moss --ref main
+   ```
+   期望：host-check 通过；`portal.env` 的 `MOSS_PORTAL_BASE_URL` 与 `MOSS_OIDC_REDIRECT_URI` 变成新域名。
+6. **验证**（旧域名的 301 要在主机上验，境内公网可能先被备案阻断；`127.0.0.1` 必须指向 `moss-prod`）：
+   ```bash
+   curl -sSI https://moss.skillmasterai.com/ | head -2
+   # 期望：HTTP/2 302，location 指向 /oauth2/authorization/grandtheory
+   ssh root@106.15.67.224 \
+     "curl -sSI --resolve moss.grandtheory.cn:443:127.0.0.1 'https://moss.grandtheory.cn/x?y=1'" \
+     | grep -i '^location'
+   # 期望：location: https://moss.skillmasterai.com/x?y=1
+   ```
+   最后用浏览器在主域名完成一次飞书登录并进入工作台（人工验证）。
+
+**回切**（备案完成后）：把主/旧角色对调，顺序同样是「主机 → GT → Moss」。
+
+1. **证书（无操作）**：两个目录沿用。验证：
+   ```bash
+   ssh root@106.15.67.224 \
+     "openssl x509 -in /etc/moss/tls/fullchain.pem -noout -checkhost moss.grandtheory.cn"
+   # 期望：moss.grandtheory.cn does match certificate
+   ```
+2. **主机**：在已更新到 main 的 checkout 里，用反向参数重跑 bootstrap：
+   ```bash
+   git fetch origin && git checkout main && git pull --ff-only
+   sudo MOSS_PROD_DOMAIN=moss.grandtheory.cn \
+        MOSS_PROD_LEGACY_DOMAINS=moss.skillmasterai.com \
+        MOSS_TLS_CERT=/etc/moss/tls/fullchain.pem \
+        MOSS_TLS_KEY=/etc/moss/tls/privkey.pem \
+        MOSS_TLS_LEGACY_CERT=/etc/moss/tls-skillmaster/fullchain.pem \
+        MOSS_TLS_LEGACY_KEY=/etc/moss/tls-skillmaster/privkey.pem \
+        bash deploy/online/bootstrap.sh
+   sudo nginx -t        # 期望：syntax is ok / test is successful
+   ```
+3. **GT（无操作）**：`GT_MOSS_REDIRECT_URIS` 保持两个回调，无需重新部署身份服务。确认：
+   ```bash
+   gh variable list -R grandtheory/grandtheory | grep GT_MOSS_REDIRECT_URIS
+   # 期望：同时含 moss.grandtheory.cn 与 moss.skillmasterai.com 两个回调
+   ```
+   若旧回调被删过：补 `gh variable set ...` 并 dispatch GT 的 `online-deploy.yml`（同切换步骤 4）。
+4. **Moss**：改 `production` Environment 的 `PROD_BASE_URL` 并 dispatch：
+   ```bash
+   gh variable set PROD_BASE_URL -R grandtheory/moss --env production \
+     --body "https://moss.grandtheory.cn"
+   gh workflow run online-deploy.yml -R grandtheory/moss --ref main
+   ```
+   期望：run 成功；`portal.env` 的基址与回调变回 `moss.grandtheory.cn`。
+5. **验证**（主域名用主机 `--resolve` 验；旧域名 `skillmasterai.com` 已备案，可直接公网测）：
+   ```bash
+   ssh root@106.15.67.224 \
+     "curl -sSI --resolve moss.grandtheory.cn:443:127.0.0.1 https://moss.grandtheory.cn/" | head -2
+   # 期望：HTTP/2 302
+   curl -sSI 'https://moss.skillmasterai.com/x?y=1' | grep -i '^location'
+   # 期望：location: https://moss.grandtheory.cn/x?y=1
+   ```
+6. 浏览器在主域名完成一次飞书登录并进入工作台（人工验证）。
+
+**注意**：改动 `deploy/online/bootstrap.sh` 本身要先合入 `main` 并在主机重跑，部署的 sha256 门禁会拒绝旧脚本（见上一节）。**`PROD_BASE_URL` 缺失时流水线会静默回落到被阻断的旧域名**，切换/回切前后都先核对 Environment 变量。
 
 ## 登录准入
 
