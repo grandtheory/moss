@@ -180,7 +180,7 @@ function withQuery(path, params) {
   return query === '' ? path : `${path}?${query}`
 }
 
-function taskCreateTool(_ctx) {
+function taskCreateTool(ctx) {
   return {
   name: 'task_create',
   description: '创建一个项目（工作项的归类文件夹）。仅主会话可用。项目是项目会话的归属，不是执行单元；创建后可用 task_spawn 在其中启动项目会话。',
@@ -191,6 +191,10 @@ function taskCreateTool(_ctx) {
       title: { type: 'string', description: '项目标题，用户一眼能看懂要做什么' },
       goal: { type: 'string', description: '项目目标，可选' },
       acceptance: { type: 'string', description: '验收标准，可选' },
+      instructions: {
+        type: 'string',
+        description: '项目提示词，只对项目会话生效，最多 8000 字符，可选',
+      },
     },
     required: ['title'],
   },
@@ -202,17 +206,19 @@ function taskCreateTool(_ctx) {
       title,
       goal: optionalText(args?.goal, 'goal'),
       acceptance: optionalText(args?.acceptance, 'acceptance'),
+      instructions: optionalText(args?.instructions, 'instructions'),
       ...actorSessionId === undefined ? {} : { actorSessionId },
     }, exec.signal)
+    ctx.get?.('mossPromptData')?.setTask?.(task)
     return taskSummary(task)
   },
   }
 }
 
-function taskUpdateTool(_ctx) {
+function taskUpdateTool(ctx) {
   return {
   name: 'task_update',
-  description: '更新项目的标题、目标或验收标准；archived 用来归档或取消归档。仅主会话可用，项目没有工作流状态。',
+  description: '更新项目的标题、目标、验收标准或项目提示词；archived 用来归档或取消归档。仅主会话可用，项目没有工作流状态。',
   parameters: {
     type: 'object',
     additionalProperties: false,
@@ -221,6 +227,7 @@ function taskUpdateTool(_ctx) {
       title: { type: 'string' },
       goal: { type: 'string' },
       acceptance: { type: 'string' },
+      instructions: { type: 'string', description: '项目提示词；传空串清空' },
       archived: { type: 'boolean', description: 'true 归档，false 取消归档' },
     },
     required: ['taskId'],
@@ -230,7 +237,7 @@ function taskUpdateTool(_ctx) {
     const taskId = requireText(args?.taskId, 'taskId')
     const body = {}
     // 显式传空串表示清空；未传字段保持不动，与 Control PATCH 语义一致。
-    for (const field of ['title', 'goal', 'acceptance']) {
+    for (const field of ['title', 'goal', 'acceptance', 'instructions']) {
       if (args?.[field] === undefined) continue
       if (typeof args[field] !== 'string') {
         fail('E_BAD_ARGS', `${field} 必须是字符串`)
@@ -252,6 +259,7 @@ function taskUpdateTool(_ctx) {
     if (actorSessionId !== undefined) body.actorSessionId = actorSessionId
     const task = await request(
       'PATCH', `/moss/web/tasks/${encodeURIComponent(taskId)}`, body, exec.signal)
+    ctx.get?.('mossPromptData')?.setTask?.(task)
     return taskSummary(task)
   },
   }

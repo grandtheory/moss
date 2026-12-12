@@ -53,6 +53,13 @@ function fakeControl() {
       } else if (request.url === '/moss/web/tasks/t_1') {
         response.end(JSON.stringify({
           taskId: 't_1', title: '竞品分析', relativePath: 'tasks/t_1',
+          instructions: '先列来源',
+        }))
+      } else if (request.url === '/moss/web/preferences') {
+        response.end(JSON.stringify({
+          responseStyle: 'STANDARD', language: 'ZH', formatting: 'MINIMAL',
+          instructions: null, commonPrompt: null, mainPrompt: null,
+          workerPrompt: null, subagentPrompt: null, updatedAt: null,
         }))
       } else {
         response.end('{"accepted":true}')
@@ -84,6 +91,9 @@ function fakeContext() {
     provide(serviceName, value) {
       services[serviceName] = value
       return () => {}
+    },
+    get(serviceName) {
+      return services[serviceName]
     },
     logger: {
       info: message => logs.push(['info', message]),
@@ -336,9 +346,9 @@ test('registers the mossWorkbench Remote namespace', async () => {
     { services: [], events: [], objects: [] })
   assert.deepEqual(
     contributions[0].invocations.map(invocation => invocation.method).sort(),
-    ['createTask', 'discardTaskSession', 'getResultPack', 'getSessionProject', 'getTask',
-      'getWorkbench', 'linkSessionBranch', 'linkTaskSession', 'resolveAttention',
-      'updateTask'])
+    ['createTask', 'discardTaskSession', 'getPreferences', 'getPromptDefaults',
+      'getResultPack', 'getSessionProject', 'getTask', 'getWorkbench', 'linkSessionBranch',
+      'linkTaskSession', 'resolveAttention', 'savePreferences', 'updateTask'])
   assert.ok(contributions[0].invocations.every(invocation =>
     invocation.service === 'mossWorkbench'
     && invocation.namespace === 'mossWorkbench'
@@ -369,6 +379,15 @@ test('reports per-section errors and marks detail failures', async () => {
   assert.equal(workbench.tasks.length, 1)
   assert.equal(workbench.tasks[0].detailError, true)
   assert.deepEqual(workbench.tasks[0].sessions, [])
+  assert.equal('instructions' in workbench.tasks[0], false)
+})
+
+test('project detail fills fields omitted from the task list', async () => {
+  const { control, services } = await configured()
+  control.state.tasks = [{ taskId: 't_1', title: '竞品分析' }]
+
+  const workbench = await services.mossWorkbench.getWorkbench()
+  assert.equal(workbench.tasks[0].instructions, '先列来源')
 })
 
 test('resolves a task cwd', async () => {
@@ -424,6 +443,54 @@ test('reads a session project and links a branch through Control', async () => {
     authorization: 'Bearer service-token',
     body: { sourceSessionId: 's_source', childSessionId: 's_child' },
   })
+})
+
+test('reads and saves preferences and writes the Host cache', async () => {
+  const { control, services } = await configured()
+  const received = []
+  services.mossPromptData = {
+    setPreferences(value) {
+      received.push(value)
+    },
+    defaults: () => ({ common: '公共默认' }),
+  }
+
+  const current = await services.mossWorkbench.getPreferences()
+  assert.equal(current.responseStyle, 'STANDARD')
+  assert.deepEqual(await services.mossWorkbench.getPromptDefaults(), { common: '公共默认' })
+
+  const saved = await services.mossWorkbench.savePreferences({
+    responseStyle: 'DETAILED', language: 'EN',
+  })
+  assert.equal(saved.responseStyle, 'STANDARD')
+  assert.equal(received.length, 1)
+  assert.equal(received[0].responseStyle, 'STANDARD')
+
+  const [read, write] = control.requests.slice(-2)
+  assert.equal(read.path, '/moss/web/preferences')
+  assert.equal(read.method, 'GET')
+  assert.deepEqual(write, {
+    path: '/moss/web/preferences',
+    method: 'PUT',
+    authorization: 'Bearer service-token',
+    body: { responseStyle: 'DETAILED', language: 'EN' },
+  })
+})
+
+test('a failed preference save leaves the Host cache untouched', async () => {
+  const { control, services } = await configured()
+  const received = []
+  services.mossPromptData = {
+    setPreferences(value) {
+      received.push(value)
+    },
+  }
+  control.state.fail = true
+
+  await assert.rejects(services.mossWorkbench.savePreferences({
+    responseStyle: 'DETAILED', language: 'EN',
+  }))
+  assert.equal(received.length, 0)
 })
 
 test('fails closed when Control is not configured', async () => {

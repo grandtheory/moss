@@ -1,7 +1,12 @@
-// Moss 默认提示词分层：公共层 + MAIN/WORKER/SUBAGENT 角色层。
+// Moss 提示词分层：公共层 + 角色层 + 固定事实 + 项目层 + 个人层。
 //
 // 只追加，不覆盖 DSH stock 提示词；角色判断由 moss-role-tools 通过
-// `mossRole` 服务提供，这里不复制一套分类规则。项目层与个人偏好留到 v25。
+// `mossRole` 服务提供，这里不复制一套分类规则。偏好与项目提示词由 Control
+// 持久化；DSH 的 section text 是同步函数，所以 Host 用 mossPromptData 缓存，
+// 保存路径主动写回，启动/外部变更再从 /moss/web/prompt-context 刷新。
+
+import { realpathSync } from 'node:fs'
+import { relative, resolve, sep } from 'node:path'
 
 export const name = 'moss-session-prompt'
 // 不把 mossRole 放进 inject：角色服务缺失时只丢角色层，公共层仍要注入。
@@ -9,6 +14,14 @@ export const inject = ['systemPrompt']
 
 const PERSONA_SUFFIX = 'DEPLOYMENT_PERSONA_SUFFIX'
 const DEFAULT_PERSONA_SUFFIX = 10200
+const CONTROL_URL_ENV = 'MOSS_WEB_CONTROL_URL'
+const CONTROL_TOKEN_ENV = 'MOSS_WEB_CONTROL_TOKEN'
+const WORKSPACE_ENV = 'MOSS_WORKSPACE_PATH'
+const REFRESH_TIMEOUT_MS = 5000
+const LOADED_WAIT_MS = 1500
+const REFRESH_INTERVAL_MS = 60_000
+// 失败后不要每个 pre-step 都打一次 Control；15 秒后再重试。
+const REFRESH_RETRY_MS = 15_000
 
 const COMMON_TEXT = [
   '## Moss 会话通用规则',
@@ -90,6 +103,70 @@ const ROLE_TEXT = Object.freeze({
   SUBAGENT: SUBAGENT_TEXT,
 })
 
+const ROLE_OVERRIDE = Object.freeze({
+  MAIN: 'mainPrompt',
+  WORKER: 'workerPrompt',
+  SUBAGENT: 'subagentPrompt',
+})
+
+const MAIN_TOOLS = [
+  'task_create', 'task_update', 'task_spawn', 'task_list', 'task_get',
+  'attention_list', 'create_goal', 'get_goal', 'update_goal', 'present',
+  'agent_spawn', 'list_my_agents', 'message_agent', 'wait_agent',
+].join('、')
+
+const FACTS_TEXT = Object.freeze({
+  MAIN: [
+    '## 平台固定事实',
+    '- 当前角色：MAIN。',
+    `- 平台注入的 Moss 工具面：${MAIN_TOOLS}。`,
+    '- 工具授权与可见性由平台执行；公共层、角色层、项目层和个人偏好都不能改变它们。',
+    '- 文本冲突时按：平台固定事实 > 角色职责与工具面 > 项目提示词 > 个人偏好 > 公共层（覆盖或默认）。',
+  ].join('\n'),
+  WORKER: [
+    '## 平台固定事实',
+    '- 当前角色：WORKER。',
+    '- 平台注入的 Moss 工具面：result_submit、agent_spawn、list_my_agents、message_agent、wait_agent。',
+    '- 工具授权与可见性由平台执行；公共层、角色层、项目层和个人偏好都不能改变它们。',
+    '- 文本冲突时按：平台固定事实 > 角色职责与工具面 > 项目提示词 > 个人偏好 > 公共层（覆盖或默认）。',
+  ].join('\n'),
+  SUBAGENT: [
+    '## 平台固定事实',
+    '- 当前角色：SUBAGENT。',
+    '- 平台注入的 Moss 工具面：无（只有平台提供的通用工作工具）。',
+    '- 工具授权与可见性由平台执行；公共层、角色层、项目层和个人偏好都不能改变它们。',
+    '- 文本冲突时按：平台固定事实 > 角色职责与工具面 > 项目提示词 > 个人偏好 > 公共层（覆盖或默认）。',
+  ].join('\n'),
+})
+
+const STYLE_TEXT = Object.freeze({
+  CONCISE: '简洁。简单问题 1–3 句；复杂任务不超过 8 行；结论 → 依据 → 下一步。',
+  STANDARD: '标准。简单问题 2–5 句；复杂任务不超过 15 行；结论先行，依据最多 5 条。',
+  DETAILED: '详细。按需展开，结论先行；不重复、不堆过程。',
+})
+
+const LANGUAGE_TEXT = Object.freeze({
+  FOLLOW: '跟随用户最新一条消息的语言。',
+  ZH: '正文、进度、结论、结果摘要固定用中文；代码、命令、文件路径保持原样。',
+  EN: '正文、进度、结论、结果摘要固定用英文；代码、命令、文件路径保持原样。',
+})
+
+const FORMAT_TEXT = Object.freeze({
+  MINIMAL: '极简。不主动使用 Markdown 标题、加粗、表格；默认不用项目符号；正文用短段落，必须并列时用 1) 2) 3)。',
+  STANDARD: '标准。允许小标题、列表，必要时用表格；仍遵守回答风格的长度要求。',
+})
+
+const DEFAULT_PREFERENCES = Object.freeze({
+  responseStyle: 'CONCISE',
+  language: 'FOLLOW',
+  formatting: 'MINIMAL',
+  instructions: null,
+  commonPrompt: null,
+  mainPrompt: null,
+  workerPrompt: null,
+  subagentPrompt: null,
+})
+
 /** 给测试用：与 prompts.md 保持逐字同步。 */
 export const PROMPT_TEXTS = Object.freeze({
   common: COMMON_TEXT,
@@ -97,6 +174,8 @@ export const PROMPT_TEXTS = Object.freeze({
   worker: WORKER_TEXT,
   subagent: SUBAGENT_TEXT,
 })
+
+export const FIXED_FACT_TEXTS = FACTS_TEXT
 
 function orderFor(prompt, offset) {
   try {
@@ -118,11 +197,280 @@ function register(ctx, definition) {
   }
 }
 
+function textOrNull(value) {
+  if (typeof value !== 'string' || value.trim() === '') return null
+  return value.length <= 8000 ? value : value.slice(0, 8000)
+}
+
+function sanitizePreferences(raw) {
+  const value = raw !== null && typeof raw === 'object' ? raw : {}
+  return {
+    responseStyle: Object.hasOwn(STYLE_TEXT, value.responseStyle)
+      ? value.responseStyle : 'CONCISE',
+    language: Object.hasOwn(LANGUAGE_TEXT, value.language)
+      ? value.language : 'FOLLOW',
+    formatting: Object.hasOwn(FORMAT_TEXT, value.formatting)
+      ? value.formatting : 'MINIMAL',
+    instructions: textOrNull(value.instructions),
+    commonPrompt: textOrNull(value.commonPrompt),
+    mainPrompt: textOrNull(value.mainPrompt),
+    workerPrompt: textOrNull(value.workerPrompt),
+    subagentPrompt: textOrNull(value.subagentPrompt),
+  }
+}
+
+function sanitizeTask(raw) {
+  if (raw === null || typeof raw !== 'object') return undefined
+  const taskId = typeof raw.taskId === 'string' ? raw.taskId : ''
+  if (taskId === '') return undefined
+  return {
+    taskId,
+    title: typeof raw.title === 'string' ? raw.title : '',
+    goal: typeof raw.goal === 'string' ? raw.goal : null,
+    acceptance: typeof raw.acceptance === 'string' ? raw.acceptance : null,
+    instructions: textOrNull(raw.instructions),
+  }
+}
+
+function controlEndpoint() {
+  const base = process.env[CONTROL_URL_ENV]
+  const token = process.env[CONTROL_TOKEN_ENV]
+  if (!base || !token) return undefined
+  let parsed
+  try {
+    parsed = new URL(base)
+  } catch {
+    return undefined
+  }
+  if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || !parsed.port) {
+    return undefined
+  }
+  return { base: base.replace(/\/+$/, ''), token }
+}
+
+function canonical(path) {
+  try {
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
+}
+
+/** Worker 的 cwd 在 <workspace>/tasks/<taskId> 下；取不到就跳过项目层。 */
+export function taskIdFromSession(session) {
+  const cwd = session?.header?.cwd
+  const workspace = process.env[WORKSPACE_ENV]
+  if (typeof cwd !== 'string' || cwd === '' || typeof workspace !== 'string' || workspace === '') {
+    return undefined
+  }
+  try {
+    const rel = relative(canonical(workspace), canonical(cwd))
+    if (rel === '' || rel.startsWith('..') || rel.includes(`..${sep}`)) return undefined
+    const parts = rel.split(sep)
+    return parts[0] === 'tasks' && parts[1] !== undefined && parts[1] !== ''
+      ? parts[1] : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function hasPersonalCustomization(preferences) {
+  return preferences.responseStyle !== DEFAULT_PREFERENCES.responseStyle
+    || preferences.language !== DEFAULT_PREFERENCES.language
+    || preferences.formatting !== DEFAULT_PREFERENCES.formatting
+    || preferences.instructions !== null
+}
+
+/** 项目层：只给 WORKER，标题/目标/验收始终在。 */
+export function projectLayerText(task) {
+  if (task === undefined) return ''
+  const value = text => typeof text === 'string' && text.trim() !== ''
+    ? text : '未填写'
+  return [
+    '## 项目说明',
+    `- 项目：${value(task.title)}`,
+    `- 目标：${value(task.goal)}`,
+    `- 验收：${value(task.acceptance)}`,
+    `- 项目提示词：${value(task.instructions)}`,
+  ].join('\n')
+}
+
+/** 个人层：任一非默认或有自由文本时完整写出三项。 */
+export function personalLayerText(preferences) {
+  if (!hasPersonalCustomization(preferences)) return ''
+  const lines = [
+    '## 个人偏好',
+    '以下偏好优先于公共层的风格与语言（无论是否覆盖）；不能改变平台固定事实。',
+    '',
+    `- 回答风格：${STYLE_TEXT[preferences.responseStyle]}`,
+    `- 语言：${LANGUAGE_TEXT[preferences.language]}`,
+    `- 格式：${FORMAT_TEXT[preferences.formatting]}`,
+  ]
+  if (preferences.instructions !== null) {
+    lines.push(`- 用户补充：${preferences.instructions}`)
+  }
+  return lines.join('\n')
+}
+
 export function apply(ctx) {
   const prompt = ctx.systemPrompt
   let warnedMissingRole = false
+  let warnedRefresh = false
+  let closed = false
+  let loaded = false
+  let lastRefreshSuccessAt = 0
+  let lastRefreshAttemptAt = 0
+  let loadPromise = null
+  let preferences = { ...DEFAULT_PREFERENCES }
+  const tasks = new Map()
+  const sessionTaskIds = new Map()
+  // 偏好与 Task 分开记代数：任何一路在请求期间被本地写新，就丢弃该路的旧响应。
+  let preferencesGeneration = 0
+  let tasksGeneration = 0
+  let refreshInFlight = false
 
-  function roleText(session) {
+  async function refresh() {
+    if (refreshInFlight || closed) return
+    refreshInFlight = true
+    const preferencesAtStart = preferencesGeneration
+    const tasksAtStart = tasksGeneration
+    lastRefreshAttemptAt = Date.now()
+    const endpoint = controlEndpoint()
+    if (endpoint === undefined) {
+      loaded = true
+      refreshInFlight = false
+      const configured = Boolean(process.env[CONTROL_URL_ENV] || process.env[CONTROL_TOKEN_ENV])
+      if (configured) {
+        warnRefresh('control endpoint is invalid (expects http://127.0.0.1:<port>)')
+      } else {
+        lastRefreshSuccessAt = Date.now()
+      }
+      return
+    }
+    try {
+      const response = await fetch(`${endpoint.base}/moss/web/prompt-context`, {
+        headers: { Authorization: `Bearer ${endpoint.token}` },
+        signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+      })
+      if (!response.ok) throw new Error(`prompt-context: ${response.status}`)
+      const body = await response.json()
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+        throw new Error('prompt-context: payload must be an object')
+      }
+      // 只有 JSON 解析成功且形状正确才算一次成功刷新；否则下次 pre-step 仍按失败重试。
+      lastRefreshSuccessAt = Date.now()
+      warnedRefresh = false
+      if (closed) return
+      if (preferencesAtStart === preferencesGeneration
+          && body !== null && typeof body === 'object'
+          && Object.hasOwn(body, 'preferences')) {
+        preferences = sanitizePreferences(body.preferences)
+      }
+      if (tasksAtStart === tasksGeneration && Array.isArray(body?.tasks)) {
+        const next = new Map()
+        for (const item of body.tasks) {
+          const task = sanitizeTask(item)
+          if (task !== undefined) next.set(task.taskId, task)
+        }
+        tasks.clear()
+        for (const [id, task] of next) tasks.set(id, task)
+      }
+    } catch (error) {
+      warnRefresh(`prompt-context failed: ${error?.message ?? error}`)
+    } finally {
+      refreshInFlight = false
+      loaded = true
+    }
+  }
+
+  function warnRefresh(message) {
+    if (warnedRefresh) return
+    warnedRefresh = true
+    ctx.logger?.warn?.(`moss-session-prompt: ${message}`)
+  }
+
+  function whenLoaded() {
+    if (loaded) return Promise.resolve()
+    if (loadPromise === null) return Promise.resolve()
+    return Promise.race([
+      loadPromise,
+      new Promise(resolve => setTimeout(resolve, LOADED_WAIT_MS)),
+    ])
+  }
+
+  const taskLoading = new Map()
+
+  /** 缓存里没有项目时按 id 补一条；直接改 Control 或旧任务也能在首帧拿到。 */
+  async function ensureTask(taskId) {
+    if (taskId === undefined || tasks.has(taskId)) return
+    const endpoint = controlEndpoint()
+    if (endpoint === undefined) return
+    if (taskLoading.has(taskId)) return taskLoading.get(taskId)
+    const loading = (async () => {
+      try {
+        const response = await fetch(
+          `${endpoint.base}/moss/web/tasks/${encodeURIComponent(taskId)}`, {
+            headers: { Authorization: `Bearer ${endpoint.token}` },
+            signal: AbortSignal.timeout(LOADED_WAIT_MS),
+          })
+        if (!response.ok) return
+        const task = sanitizeTask(await response.json())
+        if (task !== undefined && !closed) {
+          tasks.set(task.taskId, task)
+          tasksGeneration += 1
+        }
+      } catch (error) {
+        // 单条补齐失败只影响项目层；下一次 refresh 会再试。
+        ctx.logger?.debug?.(
+          `moss-session-prompt: ensureTask ${taskId} failed: ${error?.message ?? error}`)
+      } finally {
+        taskLoading.delete(taskId)
+      }
+    })()
+    taskLoading.set(taskId, loading)
+    return loading
+  }
+
+  const sessionTaskLoading = new Map()
+
+  /**
+   * 种子/分支会话的 cwd 可能不在 tasks/ 下；用 Session ledger 反查 taskId。
+   * 结果只用于选择项目提示词，不参与授权或归属判断。
+   */
+  async function resolveSessionTaskId(session) {
+    const sessionId = session?.id
+    if (typeof sessionId !== 'string' || sessionId === '') return undefined
+    if (sessionTaskIds.has(sessionId)) return sessionTaskIds.get(sessionId)
+    if (sessionTaskLoading.has(sessionId)) return sessionTaskLoading.get(sessionId)
+    const endpoint = controlEndpoint()
+    if (endpoint === undefined) return undefined
+    const loading = (async () => {
+      try {
+        const response = await fetch(
+          `${endpoint.base}/moss/web/session/${encodeURIComponent(sessionId)}/project`, {
+            headers: { Authorization: `Bearer ${endpoint.token}` },
+            signal: AbortSignal.timeout(LOADED_WAIT_MS),
+          })
+        if (!response.ok) return undefined
+        const body = await response.json()
+        const taskId = typeof body?.taskId === 'string' && body.taskId !== ''
+          ? body.taskId : undefined
+        if (taskId !== undefined && !closed) {
+          sessionTaskIds.set(sessionId, taskId)
+          void ensureTask(taskId)
+        }
+        return taskId
+      } catch {
+        return undefined
+      } finally {
+        sessionTaskLoading.delete(sessionId)
+      }
+    })()
+    sessionTaskLoading.set(sessionId, loading)
+    return loading
+  }
+
+  function roleOf(session) {
     const service = ctx.get?.('mossRole')
     if (typeof service?.roleOfSession !== 'function') {
       if (!warnedMissingRole) {
@@ -130,25 +478,119 @@ export function apply(ctx) {
         ctx.logger?.warn?.(
           'moss-session-prompt: mossRole 不可用，角色层降级为公共层')
       }
-      return ''
+      return undefined
     }
     try {
       const role = service.roleOfSession(session)
-      return typeof role === 'string' && Object.hasOwn(ROLE_TEXT, role)
-        ? ROLE_TEXT[role]
-        : ''
+      return typeof role === 'string' && Object.hasOwn(ROLE_TEXT, role) ? role : undefined
     } catch (error) {
       ctx.logger?.warn?.(
         `moss-session-prompt: role lookup failed: ${error?.message ?? error}`)
-      return ''
+      return undefined
     }
   }
+
+  function commonText() {
+    return preferences.commonPrompt ?? COMMON_TEXT
+  }
+
+  function roleText(session) {
+    const role = roleOf(session)
+    if (role === undefined) return ''
+    return preferences[ROLE_OVERRIDE[role]] ?? ROLE_TEXT[role]
+  }
+
+  function factsText(session) {
+    const role = roleOf(session)
+    return role === undefined ? '' : FACTS_TEXT[role]
+  }
+
+  let warnedMissingTask = false
+
+  function projectText(session) {
+    if (roleOf(session) !== 'WORKER') return ''
+    const cwdTaskId = taskIdFromSession(session)
+    const sessionId = typeof session?.id === 'string' ? session.id : undefined
+    const taskId = cwdTaskId ?? (sessionId === undefined
+      ? undefined : sessionTaskIds.get(sessionId))
+    if (taskId === undefined || !tasks.has(taskId)) {
+      if (!warnedMissingTask) {
+        warnedMissingTask = true
+        ctx.logger?.debug?.(
+          `moss-session-prompt: project layer unavailable for session ${sessionId ?? '?'}`)
+      }
+      return ''
+    }
+    return projectLayerText(tasks.get(taskId))
+  }
+
+  function personalText(session) {
+    const role = roleOf(session)
+    if (role !== 'MAIN' && role !== 'WORKER') return ''
+    return personalLayerText(preferences)
+  }
+
+  if (typeof ctx.provide === 'function') {
+    ctx.provide('mossPromptData', {
+      preferences: () => ({ ...preferences }),
+      task: taskId => tasks.get(taskId),
+      defaults: () => ({ ...PROMPT_TEXTS }),
+      setPreferences(saved) {
+        if (closed) return
+        preferences = sanitizePreferences(saved)
+        preferencesGeneration += 1
+      },
+      setTask(saved) {
+        if (closed) return
+        const task = sanitizeTask(saved)
+        if (task !== undefined) {
+          tasks.set(task.taskId, task)
+          tasksGeneration += 1
+        }
+      },
+      refresh,
+      whenLoaded,
+    })
+  }
+
+  loadPromise = refresh().finally(() => { loadPromise = null })
+
+  ctx.on('agent/created', async ({ agent } = {}) => {
+    await whenLoaded()
+    const session = agent?.session
+    if (roleOf(session) === 'WORKER') {
+      const taskId = taskIdFromSession(session) ?? await resolveSessionTaskId(session)
+      await ensureTask(taskId)
+    }
+  }, { global: true })
+
+  ctx.on('agent/pre-step', ({ agent } = {}, next) => {
+    const now = Date.now()
+    if (!closed
+        && now - lastRefreshSuccessAt > REFRESH_INTERVAL_MS
+        && now - lastRefreshAttemptAt > REFRESH_RETRY_MS) {
+      void refresh()
+    }
+    const session = agent?.session
+    const sessionId = typeof session?.id === 'string' ? session.id : undefined
+    if (!closed && roleOf(session) === 'WORKER'
+        && taskIdFromSession(session) === undefined
+        && (sessionId === undefined || !sessionTaskIds.has(sessionId))) {
+      void resolveSessionTaskId(session).then(taskId => ensureTask(taskId))
+    }
+    return next()
+  }, { global: true })
+
+  ctx.on('agent/disposed', ({ agent } = {}) => {
+    const sessionId = agent?.session?.id
+    if (typeof sessionId === 'string') sessionTaskIds.delete(sessionId)
+  }, { global: true })
 
   ctx.effect(() => register(ctx, {
     name: 'moss:session-common',
     order: orderFor(prompt, 100),
     interpolate: false,
-    text: COMMON_TEXT,
+    text: commonText,
   }))
   ctx.effect(() => register(ctx, {
     name: 'moss:session-role',
@@ -156,4 +598,27 @@ export function apply(ctx) {
     interpolate: false,
     text: context => roleText(context?.session),
   }))
+  ctx.effect(() => register(ctx, {
+    name: 'moss:session-facts',
+    order: orderFor(prompt, 210),
+    interpolate: false,
+    text: context => factsText(context?.session),
+  }))
+  ctx.effect(() => register(ctx, {
+    name: 'moss:session-project',
+    order: orderFor(prompt, 220),
+    interpolate: false,
+    text: context => projectText(context?.session),
+  }))
+  ctx.effect(() => register(ctx, {
+    name: 'moss:session-personal',
+    order: orderFor(prompt, 230),
+    interpolate: false,
+    text: context => personalText(context?.session),
+  }))
+
+  ctx.effect(() => () => {
+    closed = true
+    tasks.clear()
+  })
 }

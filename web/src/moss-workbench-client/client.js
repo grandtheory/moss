@@ -77,6 +77,9 @@ window.__ModuleLoader__.load({
       method('linkSessionBranch', 'LinkSessionBranchRequest'),
       method('resolveAttention', 'ResolveAttentionRequest'),
       method('getResultPack', 'GetResultPackRequest'),
+      method('getPreferences'),
+      method('savePreferences', 'SavePreferencesRequest'),
+      method('getPromptDefaults'),
     ]
 
     const EMPTY = Object.freeze({
@@ -1069,20 +1072,380 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'mw-sidebar' }, rows)
     }
 
+    const PREFERENCE_STYLES = [
+      { value: 'CONCISE', label: '简洁', hint: '简洁：简单问题 1–3 句，复杂任务不超过 8 行。' },
+      { value: 'STANDARD', label: '标准', hint: '标准：简单问题 2–5 句，复杂任务不超过 15 行。' },
+      { value: 'DETAILED', label: '详细', hint: '详细：按需展开；结论先行，不重复过程。' },
+    ]
+    const PREFERENCE_LANGUAGES = [
+      { value: 'FOLLOW', label: '跟随用户' },
+      { value: 'ZH', label: '中文' },
+      { value: 'EN', label: '英文' },
+    ]
+    const PREFERENCE_FORMATS = [
+      { value: 'MINIMAL', label: '极简' },
+      { value: 'STANDARD', label: '标准' },
+    ]
+    const PREFERENCE_LAYERS = [
+      { key: 'commonPrompt', defaultKey: 'common', label: '公共层' },
+      { key: 'mainPrompt', defaultKey: 'main', label: '主会话（MAIN）' },
+      { key: 'workerPrompt', defaultKey: 'worker', label: '项目会话（WORKER）' },
+      { key: 'subagentPrompt', defaultKey: 'subagent', label: '子代理（SUBAGENT）' },
+    ]
+    const PREFERENCE_EMPTY = Object.freeze({
+      responseStyle: 'CONCISE',
+      language: 'FOLLOW',
+      formatting: 'MINIMAL',
+      instructions: '',
+      commonPrompt: '',
+      mainPrompt: '',
+      workerPrompt: '',
+      subagentPrompt: '',
+    })
+    const PREFERENCE_LIMIT = 8000
+
+    function preferenceValue(value) {
+      return typeof value === 'string' ? value : ''
+    }
+
+    function preferenceSnapshot(raw) {
+      const value = raw !== null && typeof raw === 'object' ? raw : {}
+      return {
+        responseStyle: PREFERENCE_STYLES.some(item => item.value === value.responseStyle)
+          ? value.responseStyle : 'CONCISE',
+        language: PREFERENCE_LANGUAGES.some(item => item.value === value.language)
+          ? value.language : 'FOLLOW',
+        formatting: PREFERENCE_FORMATS.some(item => item.value === value.formatting)
+          ? value.formatting : 'MINIMAL',
+        instructions: preferenceValue(value.instructions),
+        commonPrompt: preferenceValue(value.commonPrompt),
+        mainPrompt: preferenceValue(value.mainPrompt),
+        workerPrompt: preferenceValue(value.workerPrompt),
+        subagentPrompt: preferenceValue(value.subagentPrompt),
+      }
+    }
+
+    function PreferenceSegmented(props) {
+      const { value, options, onChange, disabled } = props
+      return h('div', { className: 'mw-segmented' }, options.map(option => h('button', {
+        key: option.value,
+        type: 'button',
+        className: value === option.value ? 'is-active' : undefined,
+        'aria-pressed': value === option.value,
+        disabled,
+        onClick: () => onChange(option.value),
+      }, option.label)))
+    }
+
+    function PreferenceTextarea(props) {
+      const { id, value, onChange, placeholder, rows, disabled } = props
+      const over = value.length > PREFERENCE_LIMIT
+      return h('div', { className: 'mw-textarea-wrap' }, [
+        h('textarea', {
+          key: 'input',
+          id,
+          className: 'mw-field-textarea mw-prefs-textarea',
+          rows: rows ?? 5,
+          value,
+          placeholder,
+          disabled,
+          onChange: event => onChange(event.target.value),
+        }),
+        h('span', {
+          key: 'count',
+          className: over ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
+        }, `${value.length}/${PREFERENCE_LIMIT}`),
+      ])
+    }
+
+    /**
+     * 设置面板里的“偏好”分区：风格/语言/格式、个人提示词、四层覆盖。
+     * 保存经 Host Remote 写 Control，再由 Host 更新提示词缓存。
+     */
+    function PreferencesSection(props) {
+      const { load, save, defaults } = props
+      const [preferences, setPreferences] = useState(PREFERENCE_EMPTY)
+      const [loading, setLoading] = useState(true)
+      const [loadError, setLoadError] = useState(false)
+      const [saving, setSaving] = useState(false)
+      const [saveError, setSaveError] = useState(null)
+      const [saved, setSaved] = useState(false)
+      const [dirty, setDirty] = useState(false)
+      const [advancedOpen, setAdvancedOpen] = useState(false)
+      const [layerOpen, setLayerOpen] = useState({})
+      const mounted = useRef(true)
+      const request = useRef(0)
+      const defaultsCache = useRef(null)
+      const savedSnapshot = useRef(PREFERENCE_EMPTY)
+      const dirtyRef = useRef(false)
+
+      async function read() {
+        const current = ++request.current
+        setLoading(true)
+        setLoadError(false)
+        try {
+          const value = resultValue(await load())
+          if (!mounted.current || request.current !== current) return
+          const snapshot = preferenceSnapshot(value)
+          savedSnapshot.current = snapshot
+          // 重试时若用户已在默认值上编辑，保留草稿；服务端值仍作为取消/保存基准。
+          if (!dirtyRef.current) setPreferences(snapshot)
+          setDirty(dirtyRef.current)
+          setLoadError(false)
+        } catch {
+          if (!mounted.current || request.current !== current) return
+          if (!dirtyRef.current) setPreferences(PREFERENCE_EMPTY)
+          setLoadError(true)
+        } finally {
+          if (mounted.current && request.current === current) setLoading(false)
+        }
+      }
+
+      useEffect(() => {
+        mounted.current = true
+        void read()
+        return () => { mounted.current = false }
+      }, [])
+
+      // 宿主设置壳没有关闭拦截 API；至少让页面刷新/关闭时浏览器提示。
+      useEffect(() => {
+        if (!dirty || typeof window === 'undefined') return undefined
+        const handler = event => {
+          event.preventDefault()
+          event.returnValue = ''
+        }
+        window.addEventListener('beforeunload', handler)
+        return () => window.removeEventListener('beforeunload', handler)
+      }, [dirty])
+
+      function update(key, value) {
+        setPreferences(current => ({ ...current, [key]: value }))
+        dirtyRef.current = true
+        setDirty(true)
+        setSaved(false)
+      }
+
+      const tooLong = Object.values(preferences).some(value =>
+        typeof value === 'string' && value.length > PREFERENCE_LIMIT)
+      const styleHint = (PREFERENCE_STYLES.find(item =>
+        item.value === preferences.responseStyle) ?? PREFERENCE_STYLES[0]).hint
+
+      async function submit() {
+        if (saving || loading || tooLong) return
+        setSaving(true)
+        setSaveError(null)
+        setSaved(false)
+        try {
+          const value = resultValue(await save({ ...preferences }))
+          if (!mounted.current) return
+          const snapshot = preferenceSnapshot(value)
+          savedSnapshot.current = snapshot
+          dirtyRef.current = false
+          setPreferences(snapshot)
+          setDirty(false)
+          setLoadError(false)
+          setSaved(true)
+        } catch {
+          if (mounted.current) setSaveError('保存失败，请重试。')
+        } finally {
+          if (mounted.current) setSaving(false)
+        }
+      }
+
+      function cancel() {
+        if (saving) return
+        dirtyRef.current = false
+        setPreferences(savedSnapshot.current)
+        setDirty(false)
+        setSaveError(null)
+        setSaved(false)
+        setLayerOpen({})
+      }
+
+      /**
+       * 空层点“自定义”时预填内置默认，用户从当前文本改起；
+       * 已有自定义则点“恢复默认”清空。
+       */
+      async function customize(layer, value) {
+        if (value !== '') {
+          update(layer.key, '')
+          setLayerOpen(current => ({ ...current, [layer.key]: false }))
+          return
+        }
+        setLayerOpen(current => ({ ...current, [layer.key]: true }))
+        if (defaultsCache.current === null) {
+          try {
+            const loaded = resultValue(await defaults())
+            defaultsCache.current = loaded !== null && typeof loaded === 'object'
+              ? loaded : {}
+          } catch {
+            defaultsCache.current = {}
+          }
+        }
+        if (!mounted.current) return
+        const text = defaultsCache.current?.[layer.defaultKey]
+        if (typeof text === 'string' && text.trim() !== '') {
+          update(layer.key, text)
+        }
+      }
+
+      return h('div', { className: 'mw-prefs' }, [
+        h('div', { key: 'header', className: 'mw-prefs-header' }, [
+          h('h2', { key: 'title' }, '偏好'),
+          h('p', { key: 'subtitle' }, '只影响你自己的主会话和项目会话；子代理不读取这些偏好。'),
+        ]),
+        loading
+          ? h('div', { key: 'loading', className: 'mw-hint' }, '正在读取偏好…')
+          : null,
+        loadError
+          ? h('div', { key: 'load-error', className: 'mw-prefs-error' }, [
+            h('span', { key: 'text' }, '无法读取偏好，已使用默认值。'),
+            h('button', {
+              key: 'retry',
+              type: 'button',
+              className: 'mw-button mw-button-ghost',
+              onClick: () => { void read() },
+            }, '重试'),
+          ])
+          : null,
+        saveError === null
+          ? null
+          : h('div', { key: 'save-error', className: 'mw-prefs-error' }, saveError),
+        saved
+          ? h('div', { key: 'saved', className: 'mw-prefs-success' }, '偏好已保存')
+          : null,
+        h('div', { key: 'style', className: 'mw-field' }, [
+          h('div', { key: 'label', className: 'mw-field-label' }, '回答风格'),
+          h(PreferenceSegmented, {
+            key: 'control',
+            value: preferences.responseStyle,
+            options: PREFERENCE_STYLES,
+            disabled: loading || saving,
+            onChange: value => update('responseStyle', value),
+          }),
+          h('div', { key: 'hint', className: 'mw-field-hint' }, styleHint),
+        ]),
+        h('div', { key: 'language', className: 'mw-field' }, [
+          h('div', { key: 'label', className: 'mw-field-label' }, '语言'),
+          h(PreferenceSegmented, {
+            key: 'control',
+            value: preferences.language,
+            options: PREFERENCE_LANGUAGES,
+            disabled: loading || saving,
+            onChange: value => update('language', value),
+          }),
+        ]),
+        h('div', { key: 'format', className: 'mw-field' }, [
+          h('div', { key: 'label', className: 'mw-field-label' }, '格式'),
+          h(PreferenceSegmented, {
+            key: 'control',
+            value: preferences.formatting,
+            options: PREFERENCE_FORMATS,
+            disabled: loading || saving,
+            onChange: value => update('formatting', value),
+          }),
+          h('div', { key: 'hint', className: 'mw-field-hint' },
+            '极简：不主动加标题、加粗、表格，正文以短段落为主，默认不用列表；'
+            + '标准：允许小标题和列表，必要时用表格。该开关只控制结构，'
+            + '不改变回答长度；长度由“回答风格”决定。'),
+        ]),
+        h('div', { key: 'instructions', className: 'mw-field' }, [
+          h('div', { key: 'label', className: 'mw-field-label' }, '我的提示词'),
+          h(PreferenceTextarea, {
+            key: 'input',
+            id: 'mw-prefs-instructions',
+            value: preferences.instructions,
+            placeholder: '例如：先给结论，再给依据；不要使用表情。',
+            disabled: loading || saving,
+            onChange: value => update('instructions', value),
+          }),
+          h('div', { key: 'hint', className: 'mw-field-hint' },
+            '对所有主会话和项目会话生效，不进入子代理。'),
+        ]),
+        h('div', { key: 'advanced', className: 'mw-prefs-advanced' }, [
+          h('button', {
+            key: 'toggle',
+            type: 'button',
+            className: 'mw-prefs-advanced-toggle',
+            'aria-expanded': advancedOpen,
+            disabled: loading || saving,
+            onClick: () => setAdvancedOpen(value => !value),
+          }, '高级：默认提示词'),
+          advancedOpen
+            ? h('div', { key: 'body', className: 'mw-prefs-advanced-body' }, [
+              h('div', { key: 'notice', className: 'mw-field-hint' },
+                '“当前角色”和“可见工具”由系统注入，不能在这里删除。'),
+              ...PREFERENCE_LAYERS.map(layer => {
+                const value = preferences[layer.key]
+                const open = layerOpen[layer.key] === true || value !== ''
+                return h('div', { key: layer.key, className: 'mw-prefs-layer' }, [
+                  h('div', { key: 'head', className: 'mw-prefs-layer-head' }, [
+                    h('span', { key: 'name', className: 'mw-prefs-layer-name' }, layer.label),
+                    h('span', { key: 'tag', className: 'mw-prefs-tag' },
+                      value === '' ? '使用内置默认' : '已自定义'),
+                    h('button', {
+                      key: 'action',
+                      type: 'button',
+                      className: 'mw-button mw-button-ghost',
+                      disabled: loading || saving,
+                      onClick: () => { void customize(layer, value) },
+                    }, value === '' ? '自定义' : '恢复默认'),
+                  ]),
+                  open
+                    ? h(PreferenceTextarea, {
+                      key: 'input',
+                      id: `mw-prefs-${layer.key}`,
+                      value,
+                      rows: 8,
+                      placeholder: '留空则使用内置默认。',
+                      disabled: loading || saving,
+                      onChange: next => update(layer.key, next),
+                    })
+                    : null,
+                ])
+              }),
+            ])
+            : null,
+        ]),
+        h('div', { key: 'footer', className: 'mw-prefs-footer' }, [
+          h('button', {
+            key: 'cancel',
+            type: 'button',
+            className: 'mw-button mw-button-ghost',
+            disabled: loading || saving || !dirty,
+            onClick: cancel,
+          }, '取消'),
+          h('button', {
+            key: 'save',
+            type: 'button',
+            className: 'mw-button',
+            disabled: loading || saving || tooLong || !dirty,
+            onClick: () => { void submit() },
+          }, saving ? '保存中…' : '保存'),
+          tooLong
+            ? h('span', { key: 'over', className: 'mw-prefs-error-text' }, '最多 8000 字符')
+            : null,
+        ]),
+      ])
+    }
+
     /** 新建任务卡片：名称、目标、验收标准一次配置完，目录由任务自动创建。 */
     function TaskCreateDialog(props) {
       const { open, onClose, onCreate } = props
       const [title, setTitle] = useState('')
       const [goal, setGoal] = useState('')
       const [acceptance, setAcceptance] = useState('')
+      const [instructions, setInstructions] = useState('')
       const [saving, setSaving] = useState(false)
       const [error, setError] = useState(null)
+      const instructionsTooLong = instructions.length > 8000
 
       useEffect(() => {
         if (!open) return
         setTitle('')
         setGoal('')
         setAcceptance('')
+        setInstructions('')
         setSaving(false)
         setError(null)
       }, [open])
@@ -1102,6 +1465,10 @@ window.__ModuleLoader__.load({
           setError('项目名称不能为空')
           return
         }
+        if (instructionsTooLong) {
+          setError('项目提示词最多 8000 字符')
+          return
+        }
         setSaving(true)
         setError(null)
         try {
@@ -1109,6 +1476,7 @@ window.__ModuleLoader__.load({
             title: title.trim(),
             goal: goal.trim(),
             acceptance: acceptance.trim(),
+            instructions: instructions.trim(),
           })
           onClose()
         } catch (failure) {
@@ -1142,7 +1510,7 @@ window.__ModuleLoader__.load({
             key: 'create',
             variant: 'primary',
             onClick: () => { void submit() },
-            disabled: saving || title.trim() === '',
+            disabled: saving || title.trim() === '' || instructionsTooLong,
           }, saving ? '创建中…' : '创建项目'),
         ],
       }, h('div', { className: 'mw-dialog-body' }, [
@@ -1189,6 +1557,36 @@ window.__ModuleLoader__.load({
             onKeyDown: submitOnShortcut,
           }),
         ]),
+        h('div', { key: 'instructions', className: 'mw-field mw-task-instructions-field' }, [
+          h('label', {
+            key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-instructions',
+          }, '项目提示词'),
+          h('div', { key: 'wrap', className: 'mw-textarea-wrap' }, [
+            h('textarea', {
+              key: 'input',
+              id: 'mw-task-instructions',
+              className: 'mw-field-textarea mw-project-instructions-edit',
+              rows: 4,
+              value: instructions,
+              placeholder: '例如：先列来源，再给结论；不要改项目目录外的文件。',
+              onChange: event => setInstructions(event.target.value),
+              onKeyDown: submitOnShortcut,
+            }),
+            h('span', {
+              key: 'count',
+              className: instructionsTooLong
+                ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
+            }, `${instructions.length}/8000`),
+          ]),
+          h('div', {
+            key: 'hint',
+            className: instructionsTooLong
+              ? 'mw-field-hint mw-prefs-error-text'
+              : 'mw-field-hint',
+          },
+          `只对项目会话生效；不要放密钥或生产凭据。${
+            instructionsTooLong ? ' 最多 8000 字符' : ''}`),
+        ]),
         error === null
           ? null
           : h('div', { key: 'error', className: 'mw-dialog-error' }, error),
@@ -1221,6 +1619,8 @@ window.__ModuleLoader__.load({
       const [editing, setEditing] = useState(false)
       const [goal, setGoal] = useState('')
       const [acceptance, setAcceptance] = useState('')
+      const [instructions, setInstructions] = useState('')
+      const [instructionsKnown, setInstructionsKnown] = useState(false)
       const [saving, setSaving] = useState(false)
       const [saveError, setSaveError] = useState(null)
       const [archiveOpen, setArchiveOpen] = useState(false)
@@ -1233,6 +1633,7 @@ window.__ModuleLoader__.load({
 
       const task = snapshot.tasks.find(item => item.taskId === snapshot.selectedTaskId)
       const taskId = task?.taskId
+      const instructionsTooLong = editing && instructions.length > 8000
 
       // 切换任务时退出编辑，避免把上一个任务的草稿带到下一个任务。
       useEffect(() => {
@@ -1241,6 +1642,7 @@ window.__ModuleLoader__.load({
         savingRef.current = false
         setSaving(false)
         setEditing(false)
+        setInstructionsKnown(false)
         setSaveError(null)
         setArchiveOpen(false)
         setArchiveError(null)
@@ -1265,6 +1667,8 @@ window.__ModuleLoader__.load({
         if (task.archived === true) return
         setGoal(task.goal ?? '')
         setAcceptance(task.acceptance ?? '')
+        setInstructions(task.instructions ?? '')
+        setInstructionsKnown(task.instructions !== undefined)
         setSaveError(null)
         setEditing(true)
       }
@@ -1277,10 +1681,13 @@ window.__ModuleLoader__.load({
         setSaving(true)
         setSaveError(null)
         try {
-          await actions.updateTask(requestTaskId, {
+          const patch = {
             goal: goal.trim(),
             acceptance: acceptance.trim(),
-          })
+          }
+          // 详情拉取失败时 instructions 未知；不能把未知当成空串清空已保存内容。
+          if (instructionsKnown) patch.instructions = instructions.trim()
+          await actions.updateTask(requestTaskId, patch)
           if (saveRequest.current === request) setEditing(false)
         } catch (error) {
           if (saveRequest.current === request) {
@@ -1384,7 +1791,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'mw-button',
             onClick: () => { void saveEdit() },
-            disabled: saving,
+            disabled: saving || instructionsTooLong,
           }, saving ? '保存中…' : '保存配置'),
         ]
         : [
@@ -1426,7 +1833,7 @@ window.__ModuleLoader__.load({
           { id: 'save', label: '保存配置', disabled: saving },
         ]
         : [
-          { id: 'edit', label: '编辑配置' },
+          // 移动端项目详情只读；项目提示词不提供移动编辑入口。
           { id: 'new-session', label: '新建会话', disabled: !creatable || busy },
           { id: 'archive', label: '归档项目' },
           { id: 'main', label: '回到主会话' },
@@ -1435,8 +1842,7 @@ window.__ModuleLoader__.load({
 
       function selectMobileAction(id) {
         setMenuOpen(false)
-        if (id === 'edit') beginEdit()
-        else if (id === 'new-session' && creatable && !busy) {
+        if (id === 'new-session' && creatable && !busy) {
           void actions.createTaskSession(task.taskId)
         } else if (id === 'archive') {
           setArchiveError(null)
@@ -1505,6 +1911,7 @@ window.__ModuleLoader__.load({
               rows: 3,
               value: goal,
               placeholder: '这个项目要达成什么？',
+              disabled: saving,
               onChange: event => setGoal(event.target.value),
             })
             : task.goal
@@ -1520,11 +1927,50 @@ window.__ModuleLoader__.load({
               rows: 3,
               value: acceptance,
               placeholder: '做到什么程度算完成？',
+              disabled: saving,
               onChange: event => setAcceptance(event.target.value),
             })
             : task.acceptance
               ? h('p', { key: 'p' }, task.acceptance)
               : h('div', { key: 'empty', className: 'mw-hint' }, '还没有填写。'),
+        ]),
+        h('section', { key: 'instructions', className: 'mw-section' }, [
+          h('h2', { key: 'h' }, '项目提示词'),
+          editing && instructionsKnown
+            ? h('div', { key: 'edit-wrap' }, [
+              h('div', { key: 'wrap', className: 'mw-textarea-wrap' }, [
+                h('textarea', {
+                  key: 'edit',
+                  className: 'mw-textarea mw-project-instructions-edit',
+                  rows: 4,
+                  value: instructions,
+                  placeholder: '例如：先列来源，再给结论；不要改项目目录外的文件。',
+                  disabled: saving,
+                  onChange: event => setInstructions(event.target.value),
+                }),
+                h('span', {
+                  key: 'count',
+                  className: instructionsTooLong
+                    ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
+                }, `${instructions.length}/8000`),
+              ]),
+              h('p', { key: 'readonly', className: 'mw-project-instructions-readonly' },
+                task.instructions || '未填写'),
+            ])
+            : task.detailError
+              ? h('div', { key: 'unavailable', className: 'mw-hint' },
+                '项目提示词暂时无法加载；本次保存不会改动它。')
+              : task.instructions
+                ? h('p', { key: 'p' }, task.instructions)
+                : h('div', { key: 'empty', className: 'mw-hint' }, '未填写'),
+          h('div', {
+            key: 'hint',
+            className: instructionsTooLong
+              ? 'mw-field-hint mw-prefs-error-text'
+              : 'mw-field-hint',
+          },
+          `只对项目会话生效；不要放密钥或生产凭据。${
+            instructionsTooLong ? ' 最多 8000 字符' : ''}`),
         ]),
         h('section', { key: 'sessions', className: 'mw-section' }, [
           h('h2', { key: 'h' }, '会话'),
@@ -2207,6 +2653,17 @@ window.__ModuleLoader__.load({
       }
       installConnectionRecovery(ctx)
       installPwaHead(ctx)
+      ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: 'moss-preferences',
+        order: 20,
+        label: () => '偏好',
+        inject: () => ({
+          load: () => remote.getPreferences(),
+          save: request => remote.savePreferences(request),
+          defaults: () => remote.getPromptDefaults(),
+        }),
+      }, PreferencesSection))
       const store = createStore()
       let refreshing = false
       let expandedInitialized = false
@@ -2837,6 +3294,40 @@ html[data-moss-no-branch] button[aria-label="Ramifique para uma nova conversa"]{
 .mw-field-textarea{min-height:140px;resize:vertical}
 .mw-field-input:focus,.mw-field-textarea:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-1px}
 .mw-field-hint{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.mw-prefs{display:flex;flex-direction:column;gap:20px;max-width:640px;min-width:0;padding:4px 0 24px}
+.mw-prefs-header h2{margin:0;font-size:18px;line-height:26px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.mw-prefs-header p{margin:4px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.mw-segmented{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);width:fit-content;max-width:100%}
+.mw-segmented button{appearance:none;border:0;border-radius:calc(var(--dsw-radius-sm) - 2px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;padding:5px 12px;cursor:pointer}
+.mw-segmented button:hover:not(:disabled){background:var(--dsw-alias-card-fill-hover);color:var(--dsw-alias-label-primary)}
+.mw-segmented button.is-active{background:var(--dsw-alias-state-business-primary);color:#fff}
+.mw-segmented button:disabled{opacity:.55;cursor:default}
+.mw-textarea-wrap{position:relative;min-width:0}
+.mw-prefs-textarea{padding-bottom:30px;min-height:120px}
+.mw-prefs-counter{position:absolute;right:10px;bottom:8px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);pointer-events:none}
+.mw-prefs-counter.is-over{color:var(--dsw-alias-state-error-primary)}
+.mw-prefs-error{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--dsw-alias-state-error-primary);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-state-error-primary);font-size:13px;line-height:20px}
+.mw-prefs-error-text{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}
+.mw-prefs-success{padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-state-business-primary);font-size:13px;line-height:20px}
+.mw-prefs-advanced{border-top:1px solid var(--dsw-alias-border-l2);padding-top:12px}
+.mw-prefs-advanced-toggle{appearance:none;border:0;background:transparent;padding:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;font-weight:500;cursor:pointer}
+.mw-prefs-advanced-body{display:flex;flex-direction:column;gap:14px;margin-top:12px}
+.mw-prefs-layer{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base)}
+.mw-prefs-layer-head{display:flex;align-items:center;gap:8px;min-width:0}
+.mw-prefs-layer-name{font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}
+.mw-prefs-tag{font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.mw-prefs-layer-head .mw-button{margin-left:auto}
+.mw-prefs-footer{display:flex;align-items:center;gap:12px;padding-top:4px}
+.mw-project-instructions-readonly{display:none}
+@media (max-width:1023px) and (pointer:coarse){
+  .mw-task-instructions-field,.mw-project-instructions-edit{display:none}
+  .mw-project-instructions-readonly{display:block}
+}
+@media (max-width:767px){
+  .mw-prefs{max-width:none;padding-bottom:16px}
+  .mw-segmented{width:100%}
+  .mw-segmented button{flex:1;padding-left:6px;padding-right:6px}
+}
 .mw-folder{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px}
 .mw-folder-icon{display:inline-flex;color:var(--dsw-alias-label-tertiary)}
 .mw-dialog-error{padding:8px 10px;border:1px solid var(--dsw-alias-state-error-primary);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-state-error-primary);font-size:13px;line-height:20px}

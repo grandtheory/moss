@@ -44,6 +44,8 @@ import io.github.grandtheory.moss.application.AttentionPolicyService;
 import io.github.grandtheory.moss.application.AttentionService;
 import io.github.grandtheory.moss.application.AttentionTransitionException;
 import io.github.grandtheory.moss.application.PrincipalContext;
+import io.github.grandtheory.moss.application.PromptPreferencesDraft;
+import io.github.grandtheory.moss.application.PromptPreferencesService;
 import io.github.grandtheory.moss.application.ResultPackService;
 import io.github.grandtheory.moss.application.SessionBranchException;
 import io.github.grandtheory.moss.application.SessionPendingException;
@@ -68,6 +70,10 @@ import io.github.grandtheory.moss.domain.AttentionItem;
 import io.github.grandtheory.moss.domain.AttentionKinds;
 import io.github.grandtheory.moss.domain.AttentionPolicy;
 import io.github.grandtheory.moss.domain.AttentionState;
+import io.github.grandtheory.moss.domain.FormattingStyle;
+import io.github.grandtheory.moss.domain.PromptLanguage;
+import io.github.grandtheory.moss.domain.PromptPreferences;
+import io.github.grandtheory.moss.domain.ResponseStyle;
 import io.github.grandtheory.moss.domain.ResultPack;
 import io.github.grandtheory.moss.domain.Session;
 import io.github.grandtheory.moss.domain.SessionEvent;
@@ -90,7 +96,7 @@ import io.github.grandtheory.moss.domain.TenancyAccessException;
 public final class MossWebControl implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(MossWebControl.class);
-    private static final int MAX_BODY = 64 * 1024;
+    private static final int MAX_BODY = 256 * 1024;
     private static final int RESULT_SUMMARY_MAX_CHARS = 2000;
     private static final int RESULT_ARTIFACT_MAX = 50;
     private static final int ATTENTION_BODY_MAX_CHARS = 2000;
@@ -112,6 +118,7 @@ public final class MossWebControl implements AutoCloseable {
     private final ResultPackService results;
     private final WorkbenchEventService events;
     private final SessionService sessions;
+    private final PromptPreferencesService promptPreferences;
     private final ObjectMapper mapper = JsonMapper.builder().build();
 
     private final AtomicReference<TenancyContext> context = new AtomicReference<>();
@@ -172,6 +179,19 @@ public final class MossWebControl implements AutoCloseable {
                           AttentionService attention, ResultPackService results,
                           WorkbenchEventService events, SessionService sessions,
                           AttentionPolicyService attentionPolicies) {
+        this(server, tenantId, provider, accountId, displayName, serviceToken,
+                toolGuard, turnLedger, webTurns, tasks, attention, results,
+                events, sessions, attentionPolicies, null);
+    }
+
+    public MossWebControl(MossServer server, String tenantId, String provider,
+                          String accountId, String displayName, String serviceToken,
+                          ToolGuardService toolGuard, TurnLedger turnLedger,
+                          WebTurnStore webTurns, TaskService tasks,
+                          AttentionService attention, ResultPackService results,
+                          WorkbenchEventService events, SessionService sessions,
+                          AttentionPolicyService attentionPolicies,
+                          PromptPreferencesService promptPreferences) {
         this.server = server;
         this.tenantId = tenantId;
         this.provider = provider;
@@ -187,6 +207,7 @@ public final class MossWebControl implements AutoCloseable {
         this.results = results;
         this.events = events;
         this.sessions = sessions;
+        this.promptPreferences = promptPreferences;
     }
 
     /** {@code moss web} 启动时把解析好的固定身份交给 Control。 */
@@ -283,6 +304,14 @@ public final class MossWebControl implements AutoCloseable {
                 return;
             }
             String path = exchange.getRequestURI().getPath();
+            if (path.equals("/moss/web/preferences")) {
+                promptPreferences(exchange);
+                return;
+            }
+            if (path.equals("/moss/web/prompt-context")) {
+                promptContext(exchange);
+                return;
+            }
             if (path.equals("/moss/web/tasks")) {
                 taskCollection(exchange);
                 return;
@@ -449,7 +478,7 @@ public final class MossWebControl implements AutoCloseable {
             PrincipalContext who = identity();
             ArrayNode array = mapper.createArrayNode();
             tasks.list(who.tenant().tenantId(), who.principal().principalId(), archived)
-                    .forEach(task -> array.add(taskView(task)));
+                    .forEach(task -> array.add(taskListView(task)));
             ObjectNode response = JsonNodeFactory.instance.objectNode();
             response.set("tasks", array);
             json(exchange, 200, response);
@@ -465,15 +494,147 @@ public final class MossWebControl implements AutoCloseable {
                 error(exchange, 400, "E_TITLE_REQUIRED");
                 return;
             }
+            String instructions;
+            try {
+                instructions = strictOptionalText(request, "instructions");
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_TASK_FIELD");
+                return;
+            }
+            if (!validTaskInstructions(instructions)) {
+                error(exchange, 400, "E_TASK_INSTRUCTIONS");
+                return;
+            }
             PrincipalContext who = identity();
             Task task = tasks.create(who.principal(), who.workspace(), title,
-                    optionalText(request, "goal"), optionalText(request, "acceptance"));
+                    optionalText(request, "goal"), optionalText(request, "acceptance"),
+                    instructions);
             recordEvent("task-" + task.taskId(), task.taskId(),
                     SessionEventType.TASK_CREATED, taskView(task));
             json(exchange, 201, taskView(task));
             return;
         }
         error(exchange, 405, "E_METHOD");
+    }
+
+    private void promptPreferences(HttpExchange exchange) throws IOException {
+        requireWorkbench();
+        if (promptPreferences == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        PrincipalContext who = identity();
+        if ("GET".equals(exchange.getRequestMethod())) {
+            json(exchange, 200, preferenceView(promptPreferences.get(who.principal())));
+            return;
+        }
+        if ("PUT".equals(exchange.getRequestMethod())) {
+            JsonNode request = body(exchange);
+            ResponseStyle responseStyle;
+            PromptLanguage language;
+            FormattingStyle formatting;
+            String instructions;
+            String commonPrompt;
+            String mainPrompt;
+            String workerPrompt;
+            String subagentPrompt;
+            try {
+                responseStyle = enumField(request, "responseStyle",
+                        ResponseStyle.class, ResponseStyle.CONCISE);
+                language = enumField(request, "language",
+                        PromptLanguage.class, PromptLanguage.FOLLOW);
+                formatting = enumField(request, "formatting",
+                        FormattingStyle.class, FormattingStyle.MINIMAL);
+                instructions = strictOptionalText(request, "instructions");
+                commonPrompt = strictOptionalText(request, "commonPrompt");
+                mainPrompt = strictOptionalText(request, "mainPrompt");
+                workerPrompt = strictOptionalText(request, "workerPrompt");
+                subagentPrompt = strictOptionalText(request, "subagentPrompt");
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_PREFERENCE_FIELD");
+                return;
+            }
+            if (!withinPromptLimit(instructions, commonPrompt, mainPrompt,
+                    workerPrompt, subagentPrompt)) {
+                error(exchange, 400, "E_PREFERENCE_TOO_LONG");
+                return;
+            }
+            PromptPreferences saved = promptPreferences.save(who.principal(),
+                    new PromptPreferencesDraft(responseStyle, language, formatting,
+                            instructions, commonPrompt, mainPrompt,
+                            workerPrompt, subagentPrompt));
+            json(exchange, 200, preferenceView(saved));
+            return;
+        }
+        error(exchange, 405, "E_METHOD");
+    }
+
+    private void promptContext(HttpExchange exchange) throws IOException {
+        requireWorkbench();
+        if (!"GET".equals(exchange.getRequestMethod())) {
+            error(exchange, 405, "E_METHOD");
+            return;
+        }
+        if (promptPreferences == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        PrincipalContext who = identity();
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.set("preferences", preferenceView(promptPreferences.get(who.principal())));
+        ArrayNode tasksNode = mapper.createArrayNode();
+        tasks.list(who.tenant().tenantId(), who.principal().principalId(), ArchivedFilter.ALL)
+                .forEach(task -> {
+                    ObjectNode node = JsonNodeFactory.instance.objectNode();
+                    node.put("taskId", task.taskId());
+                    node.put("title", task.title());
+                    node.put("goal", task.goal());
+                    node.put("acceptance", task.acceptance());
+                    node.put("instructions", task.instructions());
+                    tasksNode.add(node);
+                });
+        response.set("tasks", tasksNode);
+        json(exchange, 200, response);
+    }
+
+    private ObjectNode preferenceView(PromptPreferences preferences) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("responseStyle", preferences.responseStyle().name());
+        node.put("language", preferences.language().name());
+        node.put("formatting", preferences.formatting().name());
+        node.put("instructions", preferences.instructions());
+        node.put("commonPrompt", preferences.commonPrompt());
+        node.put("mainPrompt", preferences.mainPrompt());
+        node.put("workerPrompt", preferences.workerPrompt());
+        node.put("subagentPrompt", preferences.subagentPrompt());
+        node.put("updatedAt", preferences.updatedAt() == null
+                ? null : preferences.updatedAt().toString());
+        return node;
+    }
+
+    private static <E extends Enum<E>> E enumField(JsonNode node, String field,
+                                                   Class<E> type, E fallback) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull()) {
+            return fallback;
+        }
+        if (!value.isTextual()) {
+            throw new IllegalArgumentException(field);
+        }
+        return Enum.valueOf(type, value.asText());
+    }
+
+    private static boolean withinPromptLimit(String... values) {
+        for (String value : values) {
+            if (value != null && value.length() > PromptPreferences.MAX_PROMPT_LENGTH) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean validTaskInstructions(String value) {
+        return value == null || value.length() <= PromptPreferences.MAX_PROMPT_LENGTH;
     }
 
     private void taskItem(HttpExchange exchange, String taskId) throws IOException {
@@ -517,10 +678,22 @@ public final class MossWebControl implements AutoCloseable {
             boolean hasTitle = request.has("title");
             boolean hasGoal = request.has("goal");
             boolean hasAcceptance = request.has("acceptance");
+            boolean hasInstructions = request.has("instructions");
             boolean hasArchived = request.has("archived");
             String title = optionalText(request, "title");
             String goal = optionalText(request, "goal");
             String acceptance = optionalText(request, "acceptance");
+            String instructions;
+            try {
+                instructions = strictOptionalText(request, "instructions");
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_TASK_FIELD");
+                return;
+            }
+            if (!validTaskInstructions(instructions)) {
+                error(exchange, 400, "E_TASK_INSTRUCTIONS");
+                return;
+            }
             if (hasTitle && title == null) {
                 error(exchange, 400, "E_TITLE_REQUIRED");
                 return;
@@ -540,7 +713,7 @@ public final class MossWebControl implements AutoCloseable {
             if (hasAcceptance) {
                 acceptance = optionalText(request, "acceptance");
             }
-            boolean contentChanged = hasTitle || hasGoal || hasAcceptance;
+            boolean contentChanged = hasTitle || hasGoal || hasAcceptance || hasInstructions;
             if (task.archived() && contentChanged) {
                 error(exchange, 409, "E_TASK_ARCHIVED");
                 return;
@@ -550,7 +723,8 @@ public final class MossWebControl implements AutoCloseable {
                 updated = tasks.update(taskId,
                         hasTitle ? title : task.title(),
                         hasGoal ? goal : task.goal(),
-                        hasAcceptance ? acceptance : task.acceptance());
+                        hasAcceptance ? acceptance : task.acceptance(),
+                        hasInstructions ? instructions : task.instructions());
             }
             boolean archivedChanged = archived != null && archived != task.archived();
             if (archivedChanged) {
@@ -1502,12 +1676,23 @@ public final class MossWebControl implements AutoCloseable {
                 who.workspace().workspaceId(), who.agent().agentId());
     }
 
+    /**
+     * 列表只带摘要字段；项目提示词可能很长，详情与 prompt-context 再给。
+     * 主要收益在 task_list 等直接读列表的模型工具；工作台详情仍按需拉完整详情。
+     */
+    private ObjectNode taskListView(Task task) {
+        ObjectNode node = taskView(task);
+        node.remove("instructions");
+        return node;
+    }
+
     private ObjectNode taskView(Task task) {
         ObjectNode node = JsonNodeFactory.instance.objectNode();
         node.put("taskId", task.taskId());
         node.put("title", task.title());
         node.put("goal", task.goal());
         node.put("acceptance", task.acceptance());
+        node.put("instructions", task.instructions());
         node.put("archived", task.archived());
         node.put("relativePath", task.relativePath());
         Path root = workspaceRoot.get();

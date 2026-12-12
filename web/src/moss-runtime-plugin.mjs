@@ -95,6 +95,9 @@ export const workbenchDescriptors = Object.freeze([
   method('linkSessionBranch', 'LinkSessionBranchRequest'),
   method('resolveAttention', 'ResolveAttentionRequest'),
   method('getResultPack', 'GetResultPackRequest'),
+  method('getPreferences'),
+  method('savePreferences', 'SavePreferencesRequest'),
+  method('getPromptDefaults'),
 ])
 
 async function controlRequest(methodName, path, body) {
@@ -125,6 +128,10 @@ async function controlRequest(methodName, path, body) {
   return parsed
 }
 
+function promptData(ctx) {
+  return typeof ctx.get === 'function' ? ctx.get('mossPromptData') : undefined
+}
+
 function createWorkbenchService(ctx) {
   const service = {
     async getWorkbench() {
@@ -148,7 +155,8 @@ function createWorkbenchService(ctx) {
         try {
           const detail = await controlRequest(
             'GET', `/moss/web/tasks/${encodeURIComponent(String(task.taskId))}`)
-          return { ...task, sessions: detail.sessions ?? [], results: detail.results ?? [] }
+          // 列表是摘要投影（不含 instructions）；详情覆盖摘要字段。
+          return { ...task, ...detail, sessions: detail.sessions ?? [], results: detail.results ?? [] }
         } catch {
           // 详情失败不能伪装成“没有会话”：标记出来，由项目详情显示错误与重试。
           return { ...task, sessions: [], results: [], detailError: true }
@@ -181,22 +189,29 @@ function createWorkbenchService(ctx) {
           }
         }
       }
+      const data = promptData(ctx)
+      if (task !== null && typeof task === 'object') data?.setTask?.(task)
       return task
     },
     async createTask(request) {
-      return controlRequest('POST', '/moss/web/tasks', {
+      const task = await controlRequest('POST', '/moss/web/tasks', {
         title: request.title,
         goal: request.goal,
         acceptance: request.acceptance,
+        instructions: request.instructions,
       })
+      promptData(ctx)?.setTask?.(task)
+      return task
     },
     async updateTask(request) {
       const body = {}
-      for (const key of ['title', 'goal', 'acceptance', 'archived']) {
+      for (const key of ['title', 'goal', 'acceptance', 'instructions', 'archived']) {
         if (request[key] !== undefined) body[key] = request[key]
       }
-      return controlRequest(
+      const task = await controlRequest(
         'PATCH', `/moss/web/tasks/${encodeURIComponent(String(request.taskId))}`, body)
+      promptData(ctx)?.setTask?.(task)
+      return task
     },
     async linkTaskSession(request) {
       return controlRequest('POST', '/moss/web/task/session', {
@@ -239,6 +254,17 @@ function createWorkbenchService(ctx) {
         if (error.statusCode === 404) return null
         throw error
       }
+    },
+    async getPreferences() {
+      return controlRequest('GET', '/moss/web/preferences')
+    },
+    async savePreferences(request) {
+      const saved = await controlRequest('PUT', '/moss/web/preferences', request)
+      promptData(ctx)?.setPreferences?.(saved)
+      return saved
+    },
+    async getPromptDefaults() {
+      return promptData(ctx)?.defaults?.() ?? null
     },
   }
   service.typertRemote = {

@@ -13,6 +13,7 @@ import io.github.grandtheory.moss.application.port.ArchivedFilter;
 import io.github.grandtheory.moss.application.port.AttentionQuery;
 import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.PromptPreferencesStore;
 import io.github.grandtheory.moss.application.port.ResultPackStore;
 import io.github.grandtheory.moss.application.port.SessionEventStore;
 import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
@@ -32,6 +33,10 @@ import io.github.grandtheory.moss.domain.Principal;
 import io.github.grandtheory.moss.domain.PrincipalIdentity;
 import io.github.grandtheory.moss.domain.PrincipalKind;
 import io.github.grandtheory.moss.domain.PrincipalStatus;
+import io.github.grandtheory.moss.domain.PromptLanguage;
+import io.github.grandtheory.moss.domain.PromptPreferences;
+import io.github.grandtheory.moss.domain.ResponseStyle;
+import io.github.grandtheory.moss.domain.FormattingStyle;
 import io.github.grandtheory.moss.domain.ResultPack;
 import io.github.grandtheory.moss.domain.Session;
 import io.github.grandtheory.moss.domain.SessionEvent;
@@ -72,6 +77,8 @@ abstract class StoreContractTest {
 
         TaskStore tasks();
 
+        PromptPreferencesStore promptPreferences();
+
         AttentionStore attention();
 
         ResultPackStore results();
@@ -105,6 +112,32 @@ abstract class StoreContractTest {
                     stores.tenantId(), principal.principalId()))
                     .extracting(PrincipalIdentity::provider)
                     .containsExactly("cli", "feishu");
+        }
+    }
+
+    @Test
+    void promptPreferencesArePrincipalScopedAndUpsert() {
+        try (var stores = fixture()) {
+            assertThat(stores.promptPreferences().find(stores.tenantId(), "p_prefs"))
+                    .isEmpty();
+
+            PromptPreferences first = new PromptPreferences(
+                    stores.tenantId(), "p_prefs", ResponseStyle.STANDARD,
+                    PromptLanguage.ZH, FormattingStyle.STANDARD,
+                    "先给结论", "公共", null, null, null, NOW);
+            stores.promptPreferences().save(first);
+            assertThat(stores.promptPreferences().find(stores.tenantId(), "p_prefs"))
+                    .contains(first);
+            assertThat(stores.promptPreferences().find(stores.tenantId(), "p_other"))
+                    .isEmpty();
+
+            PromptPreferences second = new PromptPreferences(
+                    stores.tenantId(), "p_prefs", ResponseStyle.DETAILED,
+                    PromptLanguage.EN, FormattingStyle.MINIMAL,
+                    null, null, "主会话", null, null, NOW.plusSeconds(1));
+            stores.promptPreferences().save(second);
+            assertThat(stores.promptPreferences().find(stores.tenantId(), "p_prefs"))
+                    .contains(second);
         }
     }
 
@@ -359,8 +392,8 @@ abstract class StoreContractTest {
 
             Task archived = new Task(task.taskId(), task.tenantId(), task.principalId(),
                     task.workspaceId(), task.title(), task.goal(), task.acceptance(),
-                    task.relativePath(), task.createdAt(), NOW.plusSeconds(10),
-                    NOW.plusSeconds(10));
+                    task.instructions(), task.relativePath(), task.createdAt(),
+                    NOW.plusSeconds(10), NOW.plusSeconds(10));
             stores.tasks().update(archived);
             assertThat(stores.tasks().find("t_contract")).contains(archived);
             assertThat(stores.tasks().list(
@@ -527,7 +560,7 @@ abstract class StoreContractTest {
     private static Task task(StoreFixture stores, Principal principal,
                              Workspace workspace, String id) {
         return new Task(id, stores.tenantId(), principal.principalId(), workspace.workspaceId(),
-                "Contract task", "goal", "acceptance",
+                "Contract task", "goal", "acceptance", null,
                 "tasks/" + id, NOW, NOW, null);
     }
 

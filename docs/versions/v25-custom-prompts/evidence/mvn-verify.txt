@@ -1,0 +1,989 @@
+[INFO] Scanning for projects...
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Build Order:
+[INFO] 
+[INFO] Moss                                                               [pom]
+[INFO] Moss Domain                                                        [jar]
+[INFO] Moss Application                                                   [jar]
+[INFO] Moss Adapters                                                      [pom]
+[INFO] Moss DSH Adapter                                                   [jar]
+[INFO] Moss Filesystem Adapter                                            [jar]
+[INFO] Moss PostgreSQL Adapter                                            [jar]
+[INFO] Moss Harness                                                       [jar]
+[INFO] Moss Portal                                                        [jar]
+[INFO] 
+[INFO] -----------------< io.github.grandtheory:moss-parent >------------------
+[INFO] Building Moss 0.1.0-SNAPSHOT                                       [1/9]
+[INFO]   from pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] -----------------< io.github.grandtheory:moss-domain >------------------
+[INFO] Building Moss Domain 0.1.0-SNAPSHOT                                [2/9]
+[INFO]   from domain/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-domain ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/domain/src/main/resources
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/domain/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-domain ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-domain ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/domain/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-domain ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-domain ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.github.grandtheory.moss.domain.TenancyRulesTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.054 s -- in io.github.grandtheory.moss.domain.TenancyRulesTest
+[INFO] Running io.github.grandtheory.moss.domain.PromptPreferencesTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in io.github.grandtheory.moss.domain.PromptPreferencesTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-domain ---
+[INFO] 
+[INFO] ---------------< io.github.grandtheory:moss-application >---------------
+[INFO] Building Moss Application 0.1.0-SNAPSHOT                           [3/9]
+[INFO]   from application/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-application ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/application/src/main/resources
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/application/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-application ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-application ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/application/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-application ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-application ---
+[INFO] No tests to run.
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-application ---
+[INFO] 
+[INFO] ----------------< io.github.grandtheory:moss-adapters >-----------------
+[INFO] Building Moss Adapters 0.1.0-SNAPSHOT                              [4/9]
+[INFO]   from adapters/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] ---------------< io.github.grandtheory:moss-adapter-dsh >---------------
+[INFO] Building Moss DSH Adapter 0.1.0-SNAPSHOT                           [5/9]
+[INFO]   from adapters/dsh/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-adapter-dsh ---
+[INFO] Copying 0 resource from src/main/resources to target/classes
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-adapter-dsh ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-adapter-dsh ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/adapters/dsh/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-adapter-dsh ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-adapter-dsh ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.github.grandtheory.moss.adapter.dsh.DshSessionPatchTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.056 s -- in io.github.grandtheory.moss.adapter.dsh.DshSessionPatchTest
+[INFO] Running io.github.grandtheory.moss.adapter.dsh.DshToolGuardContractTest
+[WARNING] Tests run: 1, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 0.015 s -- in io.github.grandtheory.moss.adapter.dsh.DshToolGuardContractTest
+[INFO] Running io.github.grandtheory.moss.adapter.dsh.DshToolGuardPluginTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.007 s -- in io.github.grandtheory.moss.adapter.dsh.DshToolGuardPluginTest
+[INFO] Running io.github.grandtheory.moss.adapter.dsh.DshRuntimeStderrPumpTest
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.061 s -- in io.github.grandtheory.moss.adapter.dsh.DshRuntimeStderrPumpTest
+[INFO] Running io.github.grandtheory.moss.adapter.dsh.TurnBridgeTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.020 s -- in io.github.grandtheory.moss.adapter.dsh.TurnBridgeTest
+[INFO] Running io.github.grandtheory.moss.adapter.dsh.ToolGuardPluginNodeTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.313 s -- in io.github.grandtheory.moss.adapter.dsh.ToolGuardPluginNodeTest
+[INFO] Running io.github.grandtheory.moss.adapter.dsh.JsonRpcConnectionThreadTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in io.github.grandtheory.moss.adapter.dsh.JsonRpcConnectionThreadTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 1
+[INFO] 
+[WARNING] Corrupted channel by directly writing to native stream in forked JVM 1. See FAQ web page and the dump file /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/adapters/dsh/target/surefire-reports/2026-12-13T01-04-10_785-jvmRun1.dumpstream
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-adapter-dsh ---
+[INFO] 
+[INFO] -----------< io.github.grandtheory:moss-adapter-filesystem >------------
+[INFO] Building Moss Filesystem Adapter 0.1.0-SNAPSHOT                    [6/9]
+[INFO]   from adapters/filesystem/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-adapter-filesystem ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/adapters/filesystem/src/main/resources
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/adapters/filesystem/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-adapter-filesystem ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-adapter-filesystem ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/adapters/filesystem/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-adapter-filesystem ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-adapter-filesystem ---
+[INFO] No tests to run.
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-adapter-filesystem ---
+[INFO] 
+[INFO] ------------< io.github.grandtheory:moss-adapter-postgres >-------------
+[INFO] Building Moss PostgreSQL Adapter 0.1.0-SNAPSHOT                    [7/9]
+[INFO]   from adapters/postgres/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-adapter-postgres ---
+[INFO] Copying 0 resource from src/main/resources to target/classes
+[INFO] Copying 9 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-adapter-postgres ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-adapter-postgres ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/adapters/postgres/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-adapter-postgres ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-adapter-postgres ---
+[INFO] No tests to run.
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-adapter-postgres ---
+[INFO] 
+[INFO] -----------------< io.github.grandtheory:moss-harness >-----------------
+[INFO] Building Moss Harness 0.1.0-SNAPSHOT                               [8/9]
+[INFO]   from harness/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-harness ---
+[INFO] Copying 0 resource from src/main/resources to target/classes
+[INFO] Copying 2 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-harness ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-harness ---
+[INFO] Copying 1 resource from src/test/resources to target/test-classes
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-harness ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-harness ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.github.grandtheory.moss.harness.ToolGuardHttpServerTest
+01:04:12.818 ERROR i.g.g.m.a.toolguard.ToolGuardService - tool guard audit failed: audit down
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.292 s -- in io.github.grandtheory.moss.harness.ToolGuardHttpServerTest
+[INFO] Running io.github.grandtheory.moss.harness.AttentionServiceTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.018 s -- in io.github.grandtheory.moss.harness.AttentionServiceTest
+[INFO] Running io.github.grandtheory.moss.harness.ToolGuardServiceTest
+01:04:12.911 ERROR i.g.g.m.a.toolguard.ToolGuardService - tool guard audit failed: db down
+01:04:12.915 WARN  i.g.g.m.a.toolguard.ToolGuardService - approval notification failed: notifier down
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.057 s -- in io.github.grandtheory.moss.harness.ToolGuardServiceTest
+[INFO] Running io.github.grandtheory.moss.harness.IdleRuntimeReaperTest
+01:04:12.924 INFO  i.g.g.m.a.SessionKernelRegistry - turn submitted session=s_log run=t_1
+01:04:12.924 INFO  i.g.g.m.a.SessionKernelRegistry - turn finished session=s_log run=t_1 status=FINISHED
+01:04:12.925 INFO  i.g.g.m.a.SessionKernelRegistry - runtime reaped session=s_log
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.007 s -- in io.github.grandtheory.moss.harness.IdleRuntimeReaperTest
+[INFO] Running io.github.grandtheory.moss.harness.ToolGuardTokenRegistryTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in io.github.grandtheory.moss.harness.ToolGuardTokenRegistryTest
+[INFO] Running io.github.grandtheory.moss.harness.PosixWorkspaceFilesTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.062 s -- in io.github.grandtheory.moss.harness.PosixWorkspaceFilesTest
+[INFO] Running io.github.grandtheory.moss.harness.TaskServiceTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in io.github.grandtheory.moss.harness.TaskServiceTest
+[INFO] Running io.github.grandtheory.moss.harness.ToolCatalogBaselineTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in io.github.grandtheory.moss.harness.ToolCatalogBaselineTest
+01:04:13.070 ERROR o.t.d.DockerClientProviderStrategy - Could not find a valid Docker environment. Please check configuration. Attempted configurations were:
+	UnixSocketClientProviderStrategy: failed with exception InvalidConfigurationException (Could not find unix domain socket). Root cause NoSuchFileException (/var/run/docker.sock)
+	DockerDesktopClientProviderStrategy: failed with exception NullPointerException (Cannot invoke "java.nio.file.Path.toString()" because the return value of "org.testcontainers.dockerclient.DockerDesktopClientProviderStrategy.getSocketPath()" is null)As no valid configuration was found, execution cannot continue.
+See https://java.testcontainers.org/on_failure.html for more details.
+[INFO] Running io.github.grandtheory.moss.harness.PostgresRestartRecoveryTest
+[WARNING] Tests run: 1, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresRestartRecoveryTest
+[INFO] Running io.github.grandtheory.moss.harness.SessionServiceWorkbenchTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.008 s -- in io.github.grandtheory.moss.harness.SessionServiceWorkbenchTest
+[INFO] Running io.github.grandtheory.moss.harness.WorkspacePathPolicyTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.011 s -- in io.github.grandtheory.moss.harness.WorkspacePathPolicyTest
+[INFO] Running io.github.grandtheory.moss.harness.AgentConfigurationTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.031 s -- in io.github.grandtheory.moss.harness.AgentConfigurationTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresPortalEventStoreTest
+[WARNING] Tests run: 2, Failures: 0, Errors: 0, Skipped: 2, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresPortalEventStoreTest
+[INFO] Running io.github.grandtheory.moss.harness.MossWebConfigTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in io.github.grandtheory.moss.harness.MossWebConfigTest
+[INFO] Running io.github.grandtheory.moss.harness.HeadlessWalkingSkeletonTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.009 s -- in io.github.grandtheory.moss.harness.HeadlessWalkingSkeletonTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresSettingsTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in io.github.grandtheory.moss.harness.PostgresSettingsTest
+[INFO] Running io.github.grandtheory.moss.harness.MossServerTest
+01:04:16.731 INFO  i.g.g.m.a.SessionKernelRegistry - turn submitted session=s_1069cbecc1cb run=t_b263b0581b72
+01:04:16.738 INFO  i.g.g.m.a.SessionKernelRegistry - runtime stopped session=s_1069cbecc1cb
+01:04:16.738 INFO  i.g.g.m.a.SessionKernelRegistry - turn finished session=s_1069cbecc1cb run=t_b263b0581b72 status=STOPPED
+01:04:16.746 WARN  i.g.g.moss.harness.MossAssembly - Tool Guard 使用内存 store：审计/审批重启即丢；生产请配置 --db-*
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.114 s -- in io.github.grandtheory.moss.harness.MossServerTest
+[INFO] Running io.github.grandtheory.moss.harness.TurnServiceFailureTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.108 s -- in io.github.grandtheory.moss.harness.TurnServiceFailureTest
+[INFO] Running io.github.grandtheory.moss.harness.DshEnvironmentTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.009 s -- in io.github.grandtheory.moss.harness.DshEnvironmentTest
+[INFO] Running io.github.grandtheory.moss.harness.DshWebHostPumpTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in io.github.grandtheory.moss.harness.DshWebHostPumpTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresStoreContractTest
+[WARNING] Tests run: 13, Failures: 0, Errors: 0, Skipped: 13, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresStoreContractTest
+[INFO] Running io.github.grandtheory.moss.harness.MossConfigTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.010 s -- in io.github.grandtheory.moss.harness.MossConfigTest
+[INFO] Running io.github.grandtheory.moss.harness.MossHarnessTest
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+hello
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web-baseline/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web-baseline/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web-baseline/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web-baseline/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/node_modules) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web-baseline/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web-baseline/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/node_modules) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-web/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-poc/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-poc/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-poc/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/node_modules) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-poc/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-poc/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v24-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v24-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v24-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v24-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v25-leak/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v25-leak/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v25-leak/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v25-leak/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/sdk/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/sdk/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/sdk/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v20-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v20-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v20-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v20-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/headless/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/headless/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/headless/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v241-check/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v241-check/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v241-check/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16433989632241361609/tenants/t_default/principals/p_0baf23c19d0c/.dsh-home/profiles/moss-v241-check/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/pnpm-workspace.yaml) but not the target file/directory
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web-baseline/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web-baseline/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web-baseline/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web-baseline/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/node_modules) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web-baseline/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web-baseline/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/node_modules) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-web/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-poc/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-poc/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-poc/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/node_modules) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-poc/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-poc/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v24-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v24-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v24-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v24-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v25-leak/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v25-leak/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v25-leak/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v25-leak/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/sdk/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/sdk/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/sdk/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v20-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v20-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v20-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v20-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/headless/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/headless/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/headless/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v241-check/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v241-check/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v241-check/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2753713353304012642/tenants/t_default/principals/p_63f18834c176/.dsh-home/profiles/moss-v241-check/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/pnpm-workspace.yaml) but not the target file/directory
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+hello
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web-baseline/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web-baseline/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web-baseline/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web-baseline/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/node_modules) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web-baseline/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web-baseline/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/node_modules) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-web/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-poc/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-poc/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-poc/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/node_modules) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-poc/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-poc/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v24-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v24-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v24-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v24-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v25-leak/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v25-leak/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v25-leak/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v25-leak/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/sdk/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/sdk/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/sdk/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v20-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v20-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v20-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v20-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/headless/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/headless/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/headless/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v241-check/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v241-check/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/plugins) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v241-check/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/package.json) but not the target file/directory
+12月 13, 2026 1:04:18 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14051896486357354405/tenants/t_default/principals/p_7d41c8f74a85/.dsh-home/profiles/moss-v241-check/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/pnpm-workspace.yaml) but not the target file/directory
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+
+status=FAILED error=fake failure
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web-baseline/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web-baseline/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web-baseline/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web-baseline/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/node_modules) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web-baseline/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web-baseline/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/node_modules) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-web/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-poc/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-poc/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-poc/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/node_modules) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-poc/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-poc/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v24-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v24-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v24-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v24-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v25-leak/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v25-leak/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v25-leak/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v25-leak/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/sdk/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/sdk/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/sdk/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v20-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v20-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v20-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v20-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/headless/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/headless/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/headless/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v241-check/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v241-check/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v241-check/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5028027467655496981/tenants/t_default/principals/p_a4af47e17ad9/.dsh-home/profiles/moss-v241-check/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/pnpm-workspace.yaml) but not the target file/directory
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+hello
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web-baseline/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web-baseline/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web-baseline/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web-baseline/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/node_modules) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web-baseline/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web-baseline/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/node_modules) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-web/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-poc/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-poc/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-poc/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/node_modules) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-poc/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-poc/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v24-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v24-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v24-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v24-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v25-leak/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v25-leak/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v25-leak/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v25-leak/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/sdk/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/sdk/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/sdk/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v20-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v20-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v20-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v20-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/headless/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/headless/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/headless/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v241-check/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v241-check/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v241-check/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-16727907990424243794/tenants/t_default/principals/p_ee6b78036fbf/.dsh-home/profiles/moss-v241-check/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/pnpm-workspace.yaml) but not the target file/directory
+hello
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web-baseline/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web-baseline/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web-baseline/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web-baseline/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/node_modules) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web-baseline/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web-baseline/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web-baseline/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/node_modules) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-web/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-web/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-poc/pnpm-lock.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-lock.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-poc/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-poc/node_modules) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/node_modules) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-poc/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-poc/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-poc/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v24-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v24-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v24-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v24-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v24-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v25-leak/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v25-leak/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v25-leak/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v25-leak/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v25-leak/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/sdk/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/sdk/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/sdk/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/sdk/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v20-local/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v20-local/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v20-local/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v20-local/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v20-local/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/headless/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/headless/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/headless/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/headless/pnpm-workspace.yaml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v241-check/cordis.patch.yml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/cordis.patch.yml) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v241-check/plugins) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/plugins) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v241-check/package.json) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/package.json) but not the target file/directory
+12月 13, 2026 1:04:19 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-2940428715587112416/tenants/t_default/principals/p_714454e01294/.dsh-home/profiles/moss-v241-check/pnpm-workspace.yaml) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles/moss-v241-check/pnpm-workspace.yaml) but not the target file/directory
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.468 s -- in io.github.grandtheory.moss.harness.MossHarnessTest
+[INFO] Running io.github.grandtheory.moss.harness.PromptPreferencesServiceTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.001 s -- in io.github.grandtheory.moss.harness.PromptPreferencesServiceTest
+[INFO] Running io.github.grandtheory.moss.harness.SessionKernelRegistryTest
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.163 s -- in io.github.grandtheory.moss.harness.SessionKernelRegistryTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresMigrationTest
+[WARNING] Tests run: 6, Failures: 0, Errors: 0, Skipped: 6, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresMigrationTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresConcurrencyTest
+[WARNING] Tests run: 3, Failures: 0, Errors: 0, Skipped: 3, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresConcurrencyTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresToolGuardStoreTest
+[WARNING] Tests run: 5, Failures: 0, Errors: 0, Skipped: 5, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresToolGuardStoreTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresUidTest
+[WARNING] Tests run: 2, Failures: 0, Errors: 0, Skipped: 2, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresUidTest
+[INFO] Running io.github.grandtheory.moss.harness.MemoryStoreContractTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.007 s -- in io.github.grandtheory.moss.harness.MemoryStoreContractTest
+[INFO] Running io.github.grandtheory.moss.harness.SetprivLauncherTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in io.github.grandtheory.moss.harness.SetprivLauncherTest
+[INFO] Running io.github.grandtheory.moss.harness.MossServeProcessTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.205 s -- in io.github.grandtheory.moss.harness.MossServeProcessTest
+[INFO] Running io.github.grandtheory.moss.harness.JsonRpcConnectionTest
+01:04:21.251 WARN  i.g.g.m.a.dsh.JsonRpcConnection - DSH stdout closed: Write end dead
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.108 s -- in io.github.grandtheory.moss.harness.JsonRpcConnectionTest
+[INFO] Running io.github.grandtheory.moss.harness.MossWebControlTest
+[INFO] Tests run: 26, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.664 s -- in io.github.grandtheory.moss.harness.MossWebControlTest
+[INFO] Running io.github.grandtheory.moss.harness.DshRuntimeFactoryTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.096 s -- in io.github.grandtheory.moss.harness.DshRuntimeFactoryTest
+[INFO] Running io.github.grandtheory.moss.harness.MossServeTest
+01:04:23.118 INFO  i.g.g.moss.harness.MossServe - health stores=ok runtimes=0 turns=0 closing=false
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.001 s -- in io.github.grandtheory.moss.harness.MossServeTest
+[INFO] Running io.github.grandtheory.moss.harness.TurnBridgeTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in io.github.grandtheory.moss.harness.TurnBridgeTest
+[INFO] Running io.github.grandtheory.moss.harness.PosixTaskFilesTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.009 s -- in io.github.grandtheory.moss.harness.PosixTaskFilesTest
+[INFO] Running io.github.grandtheory.moss.harness.DshTurnContractTest
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.692 s -- in io.github.grandtheory.moss.harness.DshTurnContractTest
+[INFO] Running io.github.grandtheory.moss.harness.StaticModelProviderCatalogTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.023 s -- in io.github.grandtheory.moss.harness.StaticModelProviderCatalogTest
+[INFO] Running io.github.grandtheory.moss.harness.DshWebHostEnvironmentTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in io.github.grandtheory.moss.harness.DshWebHostEnvironmentTest
+[INFO] Running io.github.grandtheory.moss.harness.InMemoryPrincipalStoreTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in io.github.grandtheory.moss.harness.InMemoryPrincipalStoreTest
+[INFO] Running io.github.grandtheory.moss.harness.SessionRuntimeLocatorTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in io.github.grandtheory.moss.harness.SessionRuntimeLocatorTest
+[INFO] Running io.github.grandtheory.moss.harness.TurnLedgerTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.001 s -- in io.github.grandtheory.moss.harness.TurnLedgerTest
+[INFO] Running io.github.grandtheory.moss.arch.ArchitectureTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.238 s -- in io.github.grandtheory.moss.arch.ArchitectureTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 300, Failures: 0, Errors: 0, Skipped: 32
+[INFO] 
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-harness ---
+[INFO] 
+[INFO] -----------------< io.github.grandtheory:moss-portal >------------------
+[INFO] Building Moss Portal 0.1.0-SNAPSHOT                                [9/9]
+[INFO]   from portal/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-portal ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] Copying 12 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-portal ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-portal ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/portal/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-portal ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-portal ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.github.grandtheory.moss.portal.PortalArchitectureTest
+2026-12-13T01:04:30.757+08:00 INFO  c.tngtech.archunit.core.PluginLoader - Detected Java version 25.0.4.1
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.358 s -- in io.github.grandtheory.moss.portal.PortalArchitectureTest
+[INFO] Running io.github.grandtheory.moss.portal.host.HostManagerTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.070 s -- in io.github.grandtheory.moss.portal.host.HostManagerTest
+[INFO] Running io.github.grandtheory.moss.portal.host.DshCookieJarTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.149 s -- in io.github.grandtheory.moss.portal.host.DshCookieJarTest
+[INFO] Running io.github.grandtheory.moss.portal.config.MossPortalPropertiesTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.170 s -- in io.github.grandtheory.moss.portal.config.MossPortalPropertiesTest
+[INFO] Running io.github.grandtheory.moss.portal.security.MossSessionAbsoluteTimeoutFilterTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in io.github.grandtheory.moss.portal.security.MossSessionAbsoluteTimeoutFilterTest
+[INFO] Running io.github.grandtheory.moss.portal.security.MossOidcUserServiceTest
+2026-12-13T01:04:33.783+08:00 INFO  i.g.g.moss.harness.MossServer - server closing inFlight=0 grace=2000ms
+2026-12-13T01:04:33.783+08:00 INFO  i.g.g.moss.harness.MossServer - server closed drained=true remaining=0 shutdownGraceLeft=1999ms
+2026-12-13T01:04:33.973+08:00 INFO  i.g.g.moss.harness.MossServer - server closing inFlight=0 grace=2000ms
+2026-12-13T01:04:33.973+08:00 INFO  i.g.g.moss.harness.MossServer - server closed drained=true remaining=0 shutdownGraceLeft=1999ms
+2026-12-13T01:04:34.009+08:00 INFO  i.g.g.moss.harness.MossServer - server closing inFlight=0 grace=2000ms
+2026-12-13T01:04:34.010+08:00 INFO  i.g.g.moss.harness.MossServer - server closed drained=true remaining=0 shutdownGraceLeft=1999ms
+2026-12-13T01:04:34.122+08:00 INFO  i.g.g.moss.harness.MossServer - server closing inFlight=0 grace=2000ms
+2026-12-13T01:04:34.122+08:00 INFO  i.g.g.moss.harness.MossServer - server closed drained=true remaining=0 shutdownGraceLeft=1999ms
+2026-12-13T01:04:34.184+08:00 INFO  i.g.g.moss.harness.MossServer - server closing inFlight=0 grace=2000ms
+2026-12-13T01:04:34.184+08:00 INFO  i.g.g.moss.harness.MossServer - server closed drained=true remaining=0 shutdownGraceLeft=1999ms
+2026-12-13T01:04:34.284+08:00 INFO  i.g.g.moss.harness.MossServer - server closing inFlight=0 grace=2000ms
+2026-12-13T01:04:34.284+08:00 INFO  i.g.g.moss.harness.MossServer - server closed drained=true remaining=0 shutdownGraceLeft=1999ms
+2026-12-13T01:04:34.375+08:00 INFO  i.g.g.moss.harness.MossServer - server closing inFlight=0 grace=2000ms
+2026-12-13T01:04:34.375+08:00 INFO  i.g.g.moss.harness.MossServer - server closed drained=true remaining=0 shutdownGraceLeft=1999ms
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.861 s -- in io.github.grandtheory.moss.portal.security.MossOidcUserServiceTest
+[INFO] Running io.github.grandtheory.moss.portal.security.MossAuthenticationEntryPointTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in io.github.grandtheory.moss.portal.security.MossAuthenticationEntryPointTest
+[INFO] Running io.github.grandtheory.moss.portal.security.MossAccessTokenValidatorTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.379 s -- in io.github.grandtheory.moss.portal.security.MossAccessTokenValidatorTest
+[INFO] Running io.github.grandtheory.moss.portal.security.MossTokenRefreshFilterTest
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+WARNING: A Java agent has been loaded dynamically (/Users/lijinzhao/.m2/repository/net/bytebuddy/byte-buddy-agent/1.18.11/byte-buddy-agent-1.18.11.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.542 s -- in io.github.grandtheory.moss.portal.security.MossTokenRefreshFilterTest
+[INFO] Running io.github.grandtheory.moss.portal.web.MossHandshakeInterceptorTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.013 s -- in io.github.grandtheory.moss.portal.web.MossHandshakeInterceptorTest
+[INFO] Running io.github.grandtheory.moss.portal.web.ProxyServiceTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.202 s -- in io.github.grandtheory.moss.portal.web.ProxyServiceTest
+[INFO] Running io.github.grandtheory.moss.portal.web.ProxyPathTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in io.github.grandtheory.moss.portal.web.ProxyPathTest
+[INFO] Running io.github.grandtheory.moss.portal.web.PortalAssetsControllerTest
+2026-12-13T01:04:35.645+08:00 INFO  o.s.mock.web.MockServletContext - Initializing Spring TestDispatcherServlet ''
+2026-12-13T01:04:35.645+08:00 INFO  o.s.t.w.s.TestDispatcherServlet - Initializing Servlet ''
+2026-12-13T01:04:35.647+08:00 INFO  o.s.t.w.s.TestDispatcherServlet - Completed initialization in 1 ms
+2026-12-13T01:04:35.675+08:00 INFO  o.s.mock.web.MockServletContext - Initializing Spring TestDispatcherServlet ''
+2026-12-13T01:04:35.675+08:00 INFO  o.s.t.w.s.TestDispatcherServlet - Initializing Servlet ''
+2026-12-13T01:04:35.675+08:00 INFO  o.s.t.w.s.TestDispatcherServlet - Completed initialization in 0 ms
+2026-12-13T01:04:35.684+08:00 INFO  o.s.mock.web.MockServletContext - Initializing Spring TestDispatcherServlet ''
+2026-12-13T01:04:35.685+08:00 INFO  o.s.t.w.s.TestDispatcherServlet - Initializing Servlet ''
+2026-12-13T01:04:35.685+08:00 INFO  o.s.t.w.s.TestDispatcherServlet - Completed initialization in 0 ms
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.163 s -- in io.github.grandtheory.moss.portal.web.PortalAssetsControllerTest
+[INFO] Running io.github.grandtheory.moss.portal.web.PortalAssetsUnconfiguredTest
+2026-12-13T01:04:35.706+08:00 INFO  o.s.t.c.s.AnnotationConfigContextLoaderUtils - Could not detect default configuration classes for test class [io.github.grandtheory.moss.portal.web.PortalAssetsUnconfiguredTest]: PortalAssetsUnconfiguredTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-13T01:04:35.777+08:00 INFO  o.s.b.t.c.SpringBootTestContextBootstrapper - Found @SpringBootConfiguration io.github.grandtheory.moss.portal.MossPortalApplication for test class io.github.grandtheory.moss.portal.web.PortalAssetsUnconfiguredTest
+2026-12-13T01:04:35.781+08:00 INFO  o.s.t.c.s.AnnotationConfigContextLoaderUtils - Could not detect default configuration classes for test class [io.github.grandtheory.moss.portal.web.PortalAssetsUnconfiguredTest]: PortalAssetsUnconfiguredTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-13T01:04:35.784+08:00 INFO  o.s.b.t.c.SpringBootTestContextBootstrapper - Found @SpringBootConfiguration io.github.grandtheory.moss.portal.MossPortalApplication for test class io.github.grandtheory.moss.portal.web.PortalAssetsUnconfiguredTest
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.1)
+
+2026-12-13T01:04:35.931+08:00 INFO  i.g.g.m.p.w.PortalAssetsUnconfiguredTest - Starting PortalAssetsUnconfiguredTest using Java 25.0.4.1 with PID 96390 (started by lijinzhao in /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/portal)
+2026-12-13T01:04:35.931+08:00 INFO  i.g.g.m.p.w.PortalAssetsUnconfiguredTest - No active profile set, falling back to 1 default profile: "default"
+2026-12-13T01:04:36.411+08:00 WARN  i.g.g.m.p.config.MossRuntimeConfig - moss portal admission is narrowed to allowed-sub=prn_test
+2026-12-13T01:04:36.411+08:00 WARN  i.g.g.m.p.config.MossRuntimeConfig - moss portal file isolation is off: Host 与 portal 同 UID，不能宣称隔离
+2026-12-13T01:04:36.411+08:00 WARN  i.g.g.m.p.config.MossRuntimeConfig - moss portal 未配置数据库：portal_events 使用内存存储，重启即丢
+2026-12-13T01:04:36.413+08:00 INFO  i.g.g.moss.harness.IdleRuntimeReaper - idle reaper started idleTimeout=28800000ms interval=60000ms
+2026-12-13T01:04:36.414+08:00 INFO  i.g.g.moss.harness.MossServer - moss server started
+2026-12-13T01:04:36.780+08:00 INFO  o.s.b.t.m.w.SpringBootMockServletContext - Initializing Spring TestDispatcherServlet ''
+2026-12-13T01:04:36.780+08:00 INFO  o.s.t.w.s.TestDispatcherServlet - Initializing Servlet ''
+2026-12-13T01:04:36.782+08:00 INFO  o.s.t.w.s.TestDispatcherServlet - Completed initialization in 2 ms
+2026-12-13T01:04:36.824+08:00 INFO  i.g.g.m.p.w.PortalAssetsUnconfiguredTest - Started PortalAssetsUnconfiguredTest in 1.014 seconds (process running for 6.585)
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.157 s -- in io.github.grandtheory.moss.portal.web.PortalAssetsUnconfiguredTest
+[INFO] Running io.github.grandtheory.moss.portal.web.PortalPagesTest
+2026-12-13T01:04:36.850+08:00 INFO  o.s.b.t.c.SpringBootTestContextBootstrapper - Found @SpringBootConfiguration io.github.grandtheory.moss.portal.MossPortalApplication for test class io.github.grandtheory.moss.portal.web.PortalPagesTest
+2026-12-13T01:04:36.852+08:00 INFO  o.s.b.t.c.SpringBootTestContextBootstrapper - Found @SpringBootConfiguration io.github.grandtheory.moss.portal.MossPortalApplication for test class io.github.grandtheory.moss.portal.web.PortalPagesTest
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.1)
+
+2026-12-13T01:04:36.869+08:00 INFO  i.g.g.m.portal.web.PortalPagesTest - Starting PortalPagesTest using Java 25.0.4.1 with PID 96390 (started by lijinzhao in /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/portal)
+2026-12-13T01:04:36.869+08:00 INFO  i.g.g.m.portal.web.PortalPagesTest - No active profile set, falling back to 1 default profile: "default"
+2026-12-13T01:04:36.964+08:00 WARN  i.g.g.m.p.config.MossRuntimeConfig - moss portal admission is narrowed to allowed-sub=prn_test
+2026-12-13T01:04:36.964+08:00 WARN  i.g.g.m.p.config.MossRuntimeConfig - moss portal file isolation is off: Host 与 portal 同 UID，不能宣称隔离
+2026-12-13T01:04:36.964+08:00 WARN  i.g.g.m.p.config.MossRuntimeConfig - moss portal 未配置数据库：portal_events 使用内存存储，重启即丢
+2026-12-13T01:04:36.965+08:00 INFO  i.g.g.moss.harness.IdleRuntimeReaper - idle reaper started idleTimeout=28800000ms interval=60000ms
+2026-12-13T01:04:36.965+08:00 INFO  i.g.g.moss.harness.MossServer - moss server started
+2026-12-13T01:04:37.031+08:00 INFO  o.s.b.t.m.w.SpringBootMockServletContext - Initializing Spring TestDispatcherServlet ''
+2026-12-13T01:04:37.031+08:00 INFO  o.s.t.w.s.TestDispatcherServlet - Initializing Servlet ''
+2026-12-13T01:04:37.032+08:00 INFO  o.s.t.w.s.TestDispatcherServlet - Completed initialization in 1 ms
+2026-12-13T01:04:37.040+08:00 INFO  i.g.g.m.portal.web.PortalPagesTest - Started PortalPagesTest in 0.185 seconds (process running for 6.802)
+[INFO] Tests run: 32, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.485 s -- in io.github.grandtheory.moss.portal.web.PortalPagesTest
+[INFO] Running io.github.grandtheory.moss.portal.web.WebSocketContainerTest
+2026-12-13T01:04:37.334+08:00 INFO  o.s.t.c.s.AnnotationConfigContextLoaderUtils - Could not detect default configuration classes for test class [io.github.grandtheory.moss.portal.web.WebSocketContainerTest]: WebSocketContainerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-13T01:04:37.335+08:00 INFO  o.s.b.t.c.SpringBootTestContextBootstrapper - Found @SpringBootConfiguration io.github.grandtheory.moss.portal.MossPortalApplication for test class io.github.grandtheory.moss.portal.web.WebSocketContainerTest
+2026-12-13T01:04:37.335+08:00 INFO  o.s.t.c.s.AnnotationConfigContextLoaderUtils - Could not detect default configuration classes for test class [io.github.grandtheory.moss.portal.web.WebSocketContainerTest]: WebSocketContainerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-13T01:04:37.336+08:00 INFO  o.s.b.t.c.SpringBootTestContextBootstrapper - Found @SpringBootConfiguration io.github.grandtheory.moss.portal.MossPortalApplication for test class io.github.grandtheory.moss.portal.web.WebSocketContainerTest
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.1)
+
+2026-12-13T01:04:37.347+08:00 INFO  i.g.g.m.p.web.WebSocketContainerTest - Starting WebSocketContainerTest using Java 25.0.4.1 with PID 96390 (started by lijinzhao in /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/portal)
+2026-12-13T01:04:37.347+08:00 INFO  i.g.g.m.p.web.WebSocketContainerTest - No active profile set, falling back to 1 default profile: "default"
+2026-12-13T01:04:37.432+08:00 INFO  o.s.boot.tomcat.TomcatWebServer - Tomcat initialized with port 0 (http)
+2026-12-13T01:04:37.437+08:00 INFO  o.a.coyote.http11.Http11NioProtocol - Initializing ProtocolHandler ["http-nio-auto-1"]
+2026-12-13T01:04:37.437+08:00 INFO  o.a.catalina.core.StandardService - Starting service [Tomcat]
+2026-12-13T01:04:37.437+08:00 INFO  o.a.catalina.core.StandardEngine - Starting Servlet engine: [Apache Tomcat/11.0.24]
+2026-12-13T01:04:37.453+08:00 INFO  o.s.b.w.c.s.WebApplicationContextInitializer - Root WebApplicationContext: initialization completed in 105 ms
+2026-12-13T01:04:37.458+08:00 WARN  i.g.g.m.p.config.MossRuntimeConfig - moss portal admission is narrowed to allowed-sub=prn_test
+2026-12-13T01:04:37.458+08:00 WARN  i.g.g.m.p.config.MossRuntimeConfig - moss portal file isolation is off: Host 与 portal 同 UID，不能宣称隔离
+2026-12-13T01:04:37.458+08:00 WARN  i.g.g.m.p.config.MossRuntimeConfig - moss portal 未配置数据库：portal_events 使用内存存储，重启即丢
+2026-12-13T01:04:37.458+08:00 INFO  i.g.g.moss.harness.IdleRuntimeReaper - idle reaper started idleTimeout=28800000ms interval=60000ms
+2026-12-13T01:04:37.458+08:00 INFO  i.g.g.moss.harness.MossServer - moss server started
+2026-12-13T01:04:37.506+08:00 INFO  o.a.coyote.http11.Http11NioProtocol - Starting ProtocolHandler ["http-nio-auto-1"]
+2026-12-13T01:04:37.508+08:00 INFO  o.s.boot.tomcat.TomcatWebServer - Tomcat started on port 54469 (http) with context path '/'
+2026-12-13T01:04:37.509+08:00 INFO  i.g.g.m.p.web.WebSocketContainerTest - Started WebSocketContainerTest in 0.172 seconds (process running for 7.271)
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.177 s -- in io.github.grandtheory.moss.portal.web.WebSocketContainerTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 94, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-portal ---
+[INFO] 
+[INFO] --- spring-boot:4.1.1:repackage (repackage) @ moss-portal ---
+[INFO] Replacing main artifact /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/portal/target/moss-portal-0.1.0-SNAPSHOT.jar with repackaged archive, adding nested dependencies in BOOT-INF/.
+[INFO] The original artifact has been renamed to /Users/lijinzhao/Developer/moss-v25-custom-prompts/core/portal/target/moss-portal-0.1.0-SNAPSHOT.jar.original
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Summary for Moss 0.1.0-SNAPSHOT:
+[INFO] 
+[INFO] Moss ............................................... SUCCESS [  0.001 s]
+[INFO] Moss Domain ........................................ SUCCESS [  0.765 s]
+[INFO] Moss Application ................................... SUCCESS [  0.023 s]
+[INFO] Moss Adapters ...................................... SUCCESS [  0.000 s]
+[INFO] Moss DSH Adapter ................................... SUCCESS [  0.740 s]
+[INFO] Moss Filesystem Adapter ............................ SUCCESS [  0.010 s]
+[INFO] Moss PostgreSQL Adapter ............................ SUCCESS [  0.025 s]
+[INFO] Moss Harness ....................................... SUCCESS [ 18.008 s]
+[INFO] Moss Portal ........................................ SUCCESS [  7.797 s]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  27.525 s
+[INFO] Finished at: 2026-12-13T01:04:37+08:00
+[INFO] ------------------------------------------------------------------------
