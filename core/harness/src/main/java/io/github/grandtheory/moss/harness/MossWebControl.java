@@ -339,6 +339,12 @@ public final class MossWebControl implements AutoCloseable {
                         path.length() - "/role".length()));
                 return;
             }
+            if (path.startsWith("/moss/web/session/") && path.endsWith("/children")) {
+                sessionChildren(exchange, path.substring(
+                        "/moss/web/session/".length(),
+                        path.length() - "/children".length()));
+                return;
+            }
             switch (path) {
                 case "/moss/web/runtime/ready" -> runtimeReady(exchange);
                 case "/moss/web/runtime/stopped" -> runtimeStopped(exchange);
@@ -1740,6 +1746,44 @@ public final class MossWebControl implements AutoCloseable {
         } else {
             response.put("taskId", session.taskId());
         }
+        json(exchange, 200, response);
+    }
+
+    /**
+     * 列出某个会话在 Moss ledger 里的直接子级（parent_session_id = 该会话）。
+     *
+     * <p>只读、只覆盖直接下一级；v20 的临时子代理不写 ledger，由 Host 侧合并
+     * DSH catalog。遍历该 Principal 的全部项目再按父会话过滤，不新增端口。
+     */
+    private void sessionChildren(HttpExchange exchange, String sessionId) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "GET");
+        if (sessionId.isBlank() || sessionId.contains("/")) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return;
+        }
+        Session caller = sessions.find(sessionId).orElse(null);
+        if (caller == null || !caller.scope().equals(currentScope())) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return;
+        }
+        PrincipalContext who = identity();
+        ArrayNode children = mapper.createArrayNode();
+        for (Task task : tasks.list(who.tenant().tenantId(), who.principal().principalId(),
+                ArchivedFilter.ALL)) {
+            for (Session child : sessions.listByTask(who.tenant().tenantId(),
+                    who.principal().principalId(), task.taskId())) {
+                if (!sessionId.equals(child.parentSessionId())) {
+                    continue;
+                }
+                ObjectNode node = sessionView(child);
+                node.put("taskTitle", task.title());
+                node.put("archived", task.archived());
+                children.add(node);
+            }
+        }
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.set("children", children);
         json(exchange, 200, response);
     }
 

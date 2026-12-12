@@ -110,9 +110,27 @@ function fakeControl() {
 function fakeContext() {
   const tools = []
   const approvals = []
-  const activations = []
+  const created = []
+  const prompted = []
+  const workspaceCalls = []
   const logs = []
   const services = new Map()
+  services.set('workspaceRegistry', {
+    async create(path, title) {
+      workspaceCalls.push({ path, title })
+      return { id: 'ws_t_1', path, title }
+    },
+  })
+  services.set('sessionController', {
+    async create(request) {
+      created.push(request)
+      return { sessionId: request.sessionId }
+    },
+    async prompt(request, signal) {
+      prompted.push({ request, signal })
+      return { accepted: true }
+    },
+  })
   const ctx = {
     provide(serviceName, value) {
       services.set(serviceName, value)
@@ -140,19 +158,13 @@ function fakeContext() {
         return outcome
       },
     },
-    subagents: {
-      async startActivation(spec) {
-        activations.push(spec)
-        return { childId: spec.childId, name: spec.name }
-      },
-    },
     effect(factory) {
       const disposer = factory()
       return typeof disposer === 'function' ? disposer : () => {}
     },
   }
   applyAttention(ctx)
-  return { ctx, tools, approvals, activations, logs }
+  return { ctx, tools, approvals, created, prompted, workspaceCalls, logs }
 }
 
 let approver = { outcome: 'allowed-once' }
@@ -186,11 +198,17 @@ function exec(signal = new AbortController().signal) {
 test('registers the workbench tools', async () => {
   const { tools } = await configured()
   assert.equal(name, 'moss-task-tools')
-  assert.deepEqual(inject, ['tools', 'subagents', 'approval', 'sessions', 'mossAttention'])
+  assert.deepEqual(inject, [
+    'tools', 'approval', 'sessions', 'mossAttention',
+    'sessionController', 'workspaceRegistry',
+  ])
   assert.deepEqual(tools.map(candidate => candidate.name).sort(),
     ['attention_list', 'result_submit', 'task_create',
       'task_get', 'task_list', 'task_spawn', 'task_update'])
   assert.deepEqual(tool(tools, 'task_spawn').parameters.required, ['taskId', 'label', 'brief'])
+  assert.deepEqual(
+    Object.keys(tool(tools, 'task_spawn').parameters.properties).sort(),
+    ['brief', 'label', 'taskId'])
 })
 
 test('creates and updates tasks through Control', async () => {
@@ -309,17 +327,20 @@ test('result_submit only accepts the caller session', async () => {
   assert.equal(control.requests.some(request => request.path === '/moss/web/results'), false)
 })
 
-test('spawns a worker only after native approval', async () => {
+test('spawns a root worker only after native approval', async () => {
   approver = { outcome: 'allowed-once' }
-  const { control, workspace, tools, approvals, activations } = await configured()
+  const {
+    control, workspace, tools, approvals, created, prompted, workspaceCalls,
+  } = await configured()
 
   const result = await tool(tools, 'task_spawn').execute({
-    taskId: 't_1', label: '定价收集', brief: '收集三家定价', name: 'pricing',
+    taskId: 't_1', label: '定价收集', brief: '收集三家定价',
   }, exec())
 
   assert.equal(result.kind, 'activation')
   assert.equal(result.taskId, 't_1')
   assert.equal(result.label, '定价收集')
+  assert.equal(typeof result.sessionId, 'string')
 
   assert.equal(approvals.length, 1)
   assert.equal(approvals[0].toolName, 'task_spawn')
@@ -341,49 +362,105 @@ test('spawns a worker only after native approval', async () => {
   assert.ok(control.requests.some(request =>
     request.path === '/moss/web/events' && request.body?.type === 'SPAWN_APPROVED'))
 
+  const cwd = join(workspace, 'tasks/t_1')
+  assert.deepEqual(workspaceCalls, [{ path: cwd, title: '竞品分析' }])
+
   const reserve = control.requests.find(request => request.path === '/moss/web/task/reserve')
   assert.ok(reserve)
   assert.equal(reserve.body.taskId, 't_1')
   assert.equal(reserve.body.parentSessionId, 's_main')
   assert.equal(reserve.body.label, '定价收集')
-  const cwd = join(workspace, 'tasks/t_1/sessions/pricing')
   assert.equal(reserve.body.cwd, cwd)
-  assert.ok(existsSync(cwd))
+  assert.equal(reserve.body.sessionId, result.sessionId)
 
-  assert.equal(activations.length, 1)
-  assert.equal(activations[0].provider, 'spawn')
-  assert.equal(activations[0].name, 'pricing')
-  assert.equal(activations[0].cwd, cwd)
-  assert.equal(activations[0].maxDepth, 1)
-  assert.deepEqual(activations[0].prompt, [{ type: 'text', text: '收集三家定价' }])
-  assert.equal(activations[0].childId, reserve.body.sessionId)
+  // 与人创建同一条 stock 路径：按 workspaceId 建根会话，再投递 brief。
+  assert.deepEqual(created, [{ workspaceId: 'ws_t_1', sessionId: result.sessionId }])
+  assert.equal(prompted.length, 1)
+  assert.equal(prompted[0].request.sessionId, result.sessionId)
+  assert.equal(prompted[0].request.mode, 'queue')
+  assert.deepEqual(prompted[0].request.content, [{ type: 'text', text: '收集三家定价' }])
+  assert.equal(typeof prompted[0].request.requestId, 'string')
+  assert.ok(prompted[0].signal instanceof AbortSignal)
 
   const spawned = control.requests.find(request => request.path === '/moss/web/task/spawned')
-  assert.deepEqual(spawned.body, { taskId: 't_1', sessionId: reserve.body.sessionId })
+  assert.deepEqual(spawned.body, { taskId: 't_1', sessionId: result.sessionId })
 })
 
 test('a rejected approval creates nothing', async () => {
   approver = { outcome: 'rejected' }
-  const { control, workspace, tools, activations } = await configured()
+  const { control, tools, created, workspaceCalls } = await configured()
 
   await assert.rejects(
     tool(tools, 'task_spawn').execute({ taskId: 't_1', label: '定价', brief: '调研' }, exec()),
     error => error.code === 'E_SPAWN_DENIED')
 
-  assert.equal(activations.length, 0)
+  assert.equal(created.length, 0)
+  assert.equal(workspaceCalls.length, 0)
   assert.equal(control.requests.some(request => request.path === '/moss/web/task/reserve'), false)
-  assert.equal(existsSync(join(workspace, 'tasks/t_1/sessions')), false)
 })
 
 test('an unavailable approval fails closed', async () => {
   approver = { outcome: 'unavailable' }
-  const { control, tools, activations } = await configured()
+  const { control, tools, created } = await configured()
 
   await assert.rejects(
     tool(tools, 'task_spawn').execute({ taskId: 't_1', label: '定价', brief: '调研' }, exec()),
     error => error.code === 'E_APPROVAL_UNAVAILABLE')
-  assert.equal(activations.length, 0)
+  assert.equal(created.length, 0)
   assert.equal(control.requests.some(request => request.path === '/moss/web/task/reserve'), false)
+})
+
+test('a create failure cleans the reserved worker', async () => {
+  approver = { outcome: 'allowed-once' }
+  const fake = await configured()
+  const original = fake.ctx.get('sessionController')
+  fake.ctx.get('sessionController').create = async () => {
+    throw new Error('create failed')
+  }
+  try {
+    await assert.rejects(
+      tool(fake.tools, 'task_spawn').execute(
+        { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
+      error => error.code === 'E_SPAWN_FAILED')
+    assert.ok(fake.control.requests.some(request =>
+      request.path === '/moss/web/task/spawn-failed'))
+    assert.ok(fake.control.requests.some(request =>
+      request.path === '/moss/web/events'
+      && request.body?.type === 'SPAWN_REJECTED'
+      && request.body?.payload?.outcome === 'create-failed'))
+  } finally {
+    fake.ctx.get('sessionController').create = original.create
+  }
+})
+
+test('a prompt failure reports a created-but-unstarted worker', async () => {
+  approver = { outcome: 'allowed-once' }
+  const fake = await configured()
+  fake.ctx.get('sessionController').prompt = async () => {
+    throw new Error('prompt failed')
+  }
+  await assert.rejects(
+    tool(fake.tools, 'task_spawn').execute(
+      { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
+    error => error.code === 'E_SPAWN_PROMPT_FAILED')
+  assert.ok(fake.control.requests.some(request =>
+    request.path === '/moss/web/task/spawn-failed'))
+  assert.ok(fake.control.requests.some(request =>
+    request.path === '/moss/web/events'
+    && request.body?.type === 'SPAWN_REJECTED'
+    && request.body?.payload?.outcome === 'prompt-failed'))
+})
+
+test('a missing stock controller fails closed after reserve', async () => {
+  approver = { outcome: 'allowed-once' }
+  const fake = await configured()
+  fake.ctx.get('sessionController').create = undefined
+  await assert.rejects(
+    tool(fake.tools, 'task_spawn').execute(
+      { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
+    error => error.code === 'E_NO_SESSION_CONTROLLER')
+  assert.ok(fake.control.requests.some(request =>
+    request.path === '/moss/web/task/spawn-failed'))
 })
 
 test('transient attention failure does not block the native approval flow', async () => {
@@ -432,13 +509,43 @@ test('closes the approval attention even when the turn signal aborts', async () 
     && request.body?.payload?.outcome === 'cancelled'))
 })
 
-test('rejects bad child names before asking the user', async () => {
-  const { tools, approvals } = await configured()
+test('task_spawn no longer allocates a per-worker directory', async () => {
+  approver = { outcome: 'allowed-once' }
+  const { workspace, tools } = await configured()
 
+  const result = await tool(tools, 'task_spawn').execute(
+    { taskId: 't_1', label: '定价', brief: '调研' }, exec())
+  assert.equal(typeof result.sessionId, 'string')
+  assert.equal(existsSync(join(workspace, 'tasks/t_1')), false)
+  assert.equal(existsSync(join(workspace, 'tasks/t_1/sessions')), false)
+})
+
+test('a workspace failure records a rejected spawn event', async () => {
+  approver = { outcome: 'allowed-once' }
+  const fake = await configured()
+  fake.ctx.get('workspaceRegistry').create = async () => {
+    throw new Error('workspace unavailable')
+  }
   await assert.rejects(
-    tool(tools, 'task_spawn').execute({
-      taskId: 't_1', label: '定价', brief: '调研', name: 'Bad Name',
-    }, exec()),
-    error => error.code === 'E_BAD_NAME')
-  assert.equal(approvals.length, 0)
+    tool(fake.tools, 'task_spawn').execute(
+      { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
+    error => error.code === 'E_WORKSPACE_UNAVAILABLE')
+  assert.ok(fake.control.requests.some(request =>
+    request.path === '/moss/web/events'
+    && request.body?.type === 'SPAWN_REJECTED'
+    && request.body?.payload?.outcome === 'workspace-failed'))
+  assert.equal(fake.control.requests.some(request =>
+    request.path === '/moss/web/task/reserve'), false)
+})
+
+test('a create response with another session id is rejected', async () => {
+  approver = { outcome: 'allowed-once' }
+  const fake = await configured()
+  fake.ctx.get('sessionController').create = async () => ({ sessionId: 's_other' })
+  await assert.rejects(
+    tool(fake.tools, 'task_spawn').execute(
+      { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
+    error => error.code === 'E_SPAWN_ID_MISMATCH')
+  assert.ok(fake.control.requests.some(request =>
+    request.path === '/moss/web/task/spawn-failed'))
 })

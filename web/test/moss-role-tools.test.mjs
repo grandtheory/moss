@@ -6,17 +6,18 @@ import { apply, inject, name } from '../src/moss-role-tools.mjs'
 
 const MAIN_ONLY = [
   'task_create', 'task_update', 'task_spawn', 'task_list', 'task_get',
-  'attention_list', 'create_goal', 'get_goal', 'update_goal',
-  'present', 'list_agents', 'send_message', 'wait_agent',
+  'attention_list', 'create_goal', 'get_goal', 'update_goal', 'present',
 ]
+const MOSS_AGENT = ['agent_spawn', 'list_my_agents', 'message_agent']
 const REMOVED = [
   'team_task_create', 'team_task_get', 'team_task_update', 'team_task_list',
   'workflow', 'plugin_manager', 'subagent', 'subagent_fork', 'result_get',
+  'list_agents', 'send_message',
 ]
 const COMMON = [
   'bash', 'read', 'write', 'edit', 'glob', 'grep', 'ask_user_question',
-  'todo_write', 'job_list', 'skill', 'web_fetch',
-  'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view',
+  'todo_write', 'job_list', 'skill', 'web_fetch', 'wait_agent',
+  ...MOSS_AGENT,
 ]
 const ALL = [...MAIN_ONLY, 'result_submit', ...REMOVED, ...COMMON].filter(
   (tool, index, list) => list.indexOf(tool) === index)
@@ -57,7 +58,7 @@ async function roleControl(roles) {
 }
 
 function fakeAgent({
-  sessionId = 's_1', origin, cwd, seeded = false, names = ALL,
+  sessionId = 's_1', origin, cwd, seeded = false, preset, depth, names = ALL,
   restrictThrows = false, viewThrows = false, schemasThrows = false,
 }) {
   const state = {
@@ -72,6 +73,8 @@ function fakeAgent({
   if (origin !== undefined) header.origin = origin
   if (cwd !== undefined) header.cwd = cwd
   if (seeded) header.isSeeded = true
+  if (preset !== undefined) header.agentPreset = preset
+  if (depth !== undefined) header.delegationDepth = depth
   const agent = {
     session: { id: sessionId, header },
     ctx: {
@@ -155,18 +158,22 @@ test('main session hides worker and removed tools, keeps management and schedule
   fake.handlers.get('agent/created')({ agent })
   assert.equal(state.restrictCalls.length, 1)
   const mainDeny = state.restrictCalls[0].deny
-  assert.deepEqual([...mainDeny].sort(), ['plugin_manager', 'result_get',
-    'result_submit', 'subagent', 'subagent_fork', 'team_task_create',
-    'team_task_get', 'team_task_list', 'team_task_update', 'workflow'].sort())
+  assert.deepEqual([...mainDeny].sort(), ['list_agents', 'plugin_manager',
+    'result_get', 'result_submit', 'send_message', 'subagent', 'subagent_fork',
+    'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
+    'workflow'].sort())
   assert.equal(state.contextCalls.length, 1)
   assert.equal(state.contextCalls[0].name, 'moss:main-workspace-paths')
   assert.equal(state.contextCalls[0].interpolate, false)
   assert.match(state.contextCalls[0].text, /\/ws\/tasks\/<taskId>\/files\//)
-  assert.match(state.contextCalls[0].text, /\/ws\/tasks\/<taskId>\/sessions\/<name>\//)
+  assert.match(state.contextCalls[0].text, /项目子会话也在这里工作/)
+  assert.equal(state.contextCalls[0].text.includes('sessions/<name>'), false)
   for (const tool of COMMON.filter(entry => !entry.startsWith('schedule_'))) {
     assert.equal(mainDeny.includes(tool), false)
   }
   for (const tool of MAIN_ONLY) assert.equal(mainDeny.includes(tool), false)
+  assert.equal(mainDeny.includes('wait_agent'), false)
+  for (const tool of MOSS_AGENT) assert.equal(mainDeny.includes(tool), false)
   for (const tool of ['schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view']) {
     assert.equal(mainDeny.includes(tool), false)
   }
@@ -179,7 +186,7 @@ test('main session hides worker and removed tools, keeps management and schedule
   assert.equal(control.requests.length, 0) // cwd 已分类，不查 Control
 })
 
-test('task_spawn subagent is a worker without asking Control', async () => {
+test('legacy subagent worker is a worker without asking Control', async () => {
   const control = await roleControl({})
   const fake = fakeContext()
   apply(fake.ctx)
@@ -188,17 +195,64 @@ test('task_spawn subagent is a worker without asking Control', async () => {
   fake.handlers.get('agent/created')({ agent })
   const workerDeny = state.restrictCalls.at(-1).deny
   assert.equal(state.restrictCalls.length, 1) // origin 直接分类，不经过 PENDING
-  assert.equal(workerDeny.length, 22)
+  assert.equal(workerDeny.length, 21)
   for (const tool of MAIN_ONLY) assert.equal(workerDeny.includes(tool), true)
   for (const tool of REMOVED) assert.equal(workerDeny.includes(tool), true)
   // preset 会重新挂载原始委派工具，profile 顶层的 disabled 管不到它们。
   for (const tool of ['subagent', 'subagent_fork']) {
     assert.equal(workerDeny.includes(tool), true)
   }
-  for (const tool of ['result_submit', 'schedule_create', 'bash', 'read']) {
+  for (const tool of ['result_submit', 'schedule_create', 'bash', 'read', 'wait_agent']) {
     assert.equal(workerDeny.includes(tool), false)
   }
+  for (const tool of MOSS_AGENT) assert.equal(workerDeny.includes(tool), false)
   assert.equal(state.contextCalls.length, 0)
+
+  await preStep(fake.handlers, agent)
+  assert.equal(control.requests.length, 0)
+})
+
+test('root worker under tasks/ is a worker without asking Control', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/ws'
+  const control = await roleControl({})
+  const fake = fakeContext()
+  apply(fake.ctx)
+  const { agent, state } = fakeAgent({ sessionId: 's_root_worker', cwd: '/ws/tasks/t_1' })
+
+  fake.handlers.get('agent/created')({ agent })
+  const workerDeny = state.restrictCalls.at(-1).deny
+  assert.equal(workerDeny.length, 21)
+  for (const tool of MAIN_ONLY) assert.equal(workerDeny.includes(tool), true)
+  assert.equal(workerDeny.includes('result_submit'), false)
+  assert.equal(workerDeny.includes('wait_agent'), false)
+  for (const tool of MOSS_AGENT) assert.equal(workerDeny.includes(tool), false)
+  assert.equal(state.contextCalls.length, 0)
+  assert.equal(control.requests.length, 0)
+})
+
+test('helper sessions get only the working tool face', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/ws'
+  const control = await roleControl({})
+  const fake = fakeContext()
+  apply(fake.ctx)
+  const { agent, state } = fakeAgent({
+    sessionId: 's_helper', origin: 'subagent', preset: 'moss-helper', depth: 1,
+    cwd: '/ws/tasks/t_1',
+  })
+
+  fake.handlers.get('agent/created')({ agent })
+  const deny = state.restrictCalls.at(-1).deny
+  assert.equal(deny.length, 26)
+  for (const tool of [...MAIN_ONLY, ...REMOVED, ...MOSS_AGENT,
+    'result_submit', 'wait_agent']) {
+    assert.equal(deny.includes(tool), true, `${tool} should be denied for a helper`)
+  }
+  for (const tool of ['bash', 'read', 'read_image', 'write', 'edit', 'glob',
+    'grep', 'web_fetch', 'web_search', 'skill', 'todo_write']) {
+    assert.equal(deny.includes(tool), false, `${tool} should stay visible for a helper`)
+  }
+  assert.equal(state.contextCalls.length, 0)
+  assert.equal(control.requests.length, 0)
 
   await preStep(fake.handlers, agent)
   assert.equal(control.requests.length, 0)
@@ -213,15 +267,15 @@ test('unclassified root session waits for Control then replaces the pending rest
   const { agent, state } = fakeAgent({ sessionId: 's_root_worker' })
 
   fake.handlers.get('agent/created')({ agent })
-  assert.equal(state.restrictCalls.at(-1).deny.length, 23)
+  assert.equal(state.restrictCalls.at(-1).deny.length, 26)
 
   await preStep(fake.handlers, agent)
-  assert.equal(state.restrictCalls.at(-1).deny.length, 23) // 404 → PENDING
+  assert.equal(state.restrictCalls.at(-1).deny.length, 26) // 404 → PENDING
   assert.equal(control.requests.length, 1)
 
   roles.s_root_worker = 'WORKER'
   await preStep(fake.handlers, agent)
-  assert.equal(state.restrictCalls.at(-1).deny.length, 22)
+  assert.equal(state.restrictCalls.at(-1).deny.length, 21)
   assert.equal(state.restrictDisposals, 1) // 先 lift PENDING 再应用 WORKER
   assert.equal(state.contextCalls.length, 0)
 
@@ -284,7 +338,7 @@ test('uses the agent/preset restrictable set, not the global view', async () => 
 
   fake.handlers.get('agent/created')({ agent })
   const deny = state.restrictCalls.at(-1).deny
-  assert.equal(deny.length, 22)
+  assert.equal(deny.length, 21)
   // 这些是 preset-scoped 工具；只看全局 schemas 会漏掉它们。
   for (const tool of ['create_goal', 'present', 'list_agents', 'workflow',
     'plugin_manager', 'result_get']) {

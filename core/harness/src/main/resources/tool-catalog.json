@@ -49,6 +49,9 @@
     {"name": "task_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "task_get", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "result_submit", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
-    {"name": "attention_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true}
+    {"name": "attention_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "agent_spawn", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "list_my_agents", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "message_agent", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true}
   ]
 }
