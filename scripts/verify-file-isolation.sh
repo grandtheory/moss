@@ -12,6 +12,8 @@ if [[ "${EUID}" -ne 0 ]]; then
 fi
 
 ROOT="$(mktemp -d /tmp/moss-isolation.XXXXXX)"
+# 711 仅用于这个隔离探针的可替换祖先；生产 storage/ 与 principals/ 是
+# 0755（DSH 附件库需要对 Principal home 的祖先做 open+fsync）。
 chmod 711 "${ROOT}"
 trap 'rm -rf "${ROOT}"' EXIT
 

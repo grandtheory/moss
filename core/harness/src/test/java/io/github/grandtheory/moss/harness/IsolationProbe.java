@@ -106,8 +106,8 @@ public final class IsolationProbe {
 
         require(uidOf(a.principalRoot()) == UID_A, "A owner 不是 " + UID_A);
         require(uidOf(b.principalRoot()) == UID_B, "B owner 不是 " + UID_B);
-        require(modeOf(a.principalRoot().getParent()).equals("rwx--x--x"),
-                "principals 不是 711");
+        require(modeOf(a.principalRoot().getParent()).equals("rwxr-xr-x"),
+                "principals 不是 755");
         for (Path path : List.of(
                 a.principalRoot(), a.workspaceRoot(), a.sessionsRoot(),
                 a.principalRoot().resolve("storages"), a.tmpRoot(),

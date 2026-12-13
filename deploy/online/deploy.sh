@@ -19,6 +19,10 @@ OPT=/opt/moss/prod
 DSH_HOME="$OPT/dsh-home"
 ENV_DIR=/etc/moss/prod
 ENV_FILE="$ENV_DIR/portal.env"
+EGRESS_DIR="$OPT/egress"
+EGRESS_ENV="$ENV_DIR/egress.conf"
+EGRESS_UNIT=/etc/systemd/system/mihomo.service
+PORTAL_DROPIN_DIR=/etc/systemd/system/moss-portal.service.d
 UNIT=moss-portal.service
 PROFILE="${MOSS_DSH_PROFILE:-moss-web}"
 # 与 systemd unit 相同的 PATH：profile 安装要从 `dsh --dump-default-config` 生成
@@ -100,26 +104,28 @@ check_redirect() {
 
 # A release that changes the profile's dependency set needs a real install,
 # which the portal (running as `moss`, against a root-owned tree) cannot do.
-# Compare the would-be package.json in a throwaway home and fail before
-# touching the live profile.
+# Compare the would-be profile dependency files in a throwaway home and fail
+# before touching the live profile. pnpm-workspace.yaml carries the overrides,
+# so it is part of the dependency set.
 require_profile_dependencies() {
-  local source=$1 probe expected actual
+  local source=$1 probe expected actual marker
   probe="$(mktemp -d)"
   G_PROBE="$probe"
   PATH="$SERVICE_PATH" node "$source/install-profile.mjs" \
     --home "$probe" --profile "$PROFILE" --source "$source" \
     --dsh-command-json '["dsh"]' >/dev/null
-  expected="$probe/profiles/$PROFILE/package.json"
-  actual="$DSH_HOME/profiles/$PROFILE/package.json"
-  if [ ! -f "$actual" ]; then
+  expected="$probe/profiles/$PROFILE"
+  actual="$DSH_HOME/profiles/$PROFILE"
+  if [ ! -f "$actual/package.json" ] || [ ! -f "$actual/pnpm-workspace.yaml" ]; then
     die "shared profile is not installed; run deploy/online/bootstrap.sh first"
   fi
-  if ! cmp -s "$expected" "$actual"; then
+  if ! cmp -s "$expected/package.json" "$actual/package.json" \
+      || ! cmp -s "$expected/pnpm-workspace.yaml" "$actual/pnpm-workspace.yaml"; then
     die "profile dependency set changed; run deploy/online/bootstrap.sh on the host before deploying this release"
   fi
-  local marker="$DSH_HOME/profiles/$PROFILE/.moss-deps"
+  marker="$actual/.moss-deps"
   if [ ! -f "$marker" ] \
-      || [ "$(tr -d '\n' < "$marker")" != "$(sha256sum "$expected" | cut -d' ' -f1)" ]; then
+      || [ "$(tr -d '\n' < "$marker")" != "$(sha256sum "$expected/package.json" | cut -d' ' -f1)" ]; then
     die "profile dependencies are missing or incomplete; run deploy/online/bootstrap.sh on the host"
   fi
   rm -rf -- "$probe"
@@ -191,6 +197,135 @@ refresh_profile() {
   chmod -R a+rX "$DSH_HOME/profiles/$PROFILE"
 }
 
+# 还原上一份出口安装（替换/daemon-reload/restart 失败时调用）。没有备份说明
+# 是首次安装：撤掉刚装的文件并停掉单元，别把主机卡在坏配置上。
+restore_egress() {
+  local backup=$1 f had_previous=0
+  # 备份里任何一项都说明“以前装过”（含手工迁移前的 unit/drop-in）。逐项恢复：
+  # 备份有的放回，备份没有的删掉本次新写的；只有备份完全为空才是首次安装。
+  for f in mihomo geosite.dat config.yaml version mihomo.service portal-egress.conf egress.conf; do
+    if [ -f "$backup/$f" ]; then had_previous=1; break; fi
+  done
+  if [ "$had_previous" = 1 ]; then
+    for f in mihomo geosite.dat config.yaml version; do
+      if [ -f "$backup/$f" ]; then mv -f "$backup/$f" "$EGRESS_DIR/$f"; else rm -f "$EGRESS_DIR/$f"; fi
+    done
+    if [ -f "$backup/mihomo.service" ]; then
+      mv -f "$backup/mihomo.service" "$EGRESS_UNIT"
+    else
+      rm -f "$EGRESS_UNIT"
+    fi
+    if [ -f "$backup/portal-egress.conf" ]; then
+      mv -f "$backup/portal-egress.conf" "$PORTAL_DROPIN_DIR/egress.conf"
+    else
+      rm -f "$PORTAL_DROPIN_DIR/egress.conf"
+    fi
+    if [ -f "$backup/egress.conf" ]; then
+      mv -f "$backup/egress.conf" "$EGRESS_ENV"
+    else
+      rm -f "$EGRESS_ENV"
+    fi
+    systemctl daemon-reload
+    systemctl restart mihomo >/dev/null 2>&1 || true
+    echo "restored the previous egress install" >&2
+  else
+    rm -f "$EGRESS_DIR/mihomo" "$EGRESS_DIR/geosite.dat" \
+          "$EGRESS_DIR/config.yaml" "$EGRESS_DIR/version" "$EGRESS_UNIT" \
+          "$PORTAL_DROPIN_DIR/egress.conf" "$EGRESS_ENV"
+    systemctl daemon-reload
+    systemctl stop mihomo >/dev/null 2>&1 || true
+    systemctl disable mihomo >/dev/null 2>&1 || true
+    echo "removed the first egress install" >&2
+  fi
+  rm -rf -- "$backup"
+}
+
+# 安装/刷新出口服务。失败时停在旧 release：本函数在切 current 之前调用。
+# 顺序：校验 checksum → 用新二进制/新 geosite 解析新配置 → 备份 → 原子替换
+# → daemon-reload → restart → 等 active；失败则恢复备份并重启旧配置。
+install_egress() {
+  local incoming=$1 f stage backup healthy=0
+  if [ ! -f "$incoming/mihomo" ]; then
+    # 回滚到一个没有 egress 产物的旧 build：保留主机现有的出口安装。
+    [ -f "$EGRESS_DIR/version" ] \
+      || die "release has no egress assets and the host has no egress install"
+    echo "release has no egress assets; keeping the installed egress"
+    return 0
+  fi
+  for f in mihomo mihomo.sha256 geosite.dat geosite.sha256 version \
+           mihomo-config.yaml egress.conf mihomo.service moss-portal-egress.conf; do
+    [ -f "$incoming/$f" ] && [ ! -L "$incoming/$f" ] \
+      || die "missing or symlinked $incoming/$f"
+  done
+  ( cd "$incoming" && sha256sum -c mihomo.sha256 && sha256sum -c geosite.sha256 ) \
+    || die "egress artifact checksum failed"
+
+  stage="$EGRESS_DIR/.stage.$$"
+  backup="$EGRESS_DIR/.backup.$$"
+  rm -rf -- "$stage" "$backup"
+  install -d -o root -g root -m 755 "$EGRESS_DIR"
+  # 上次部署被杀时可能留下含凭据的临时目录；deploy 有 flock，不担心并发。
+  find "$EGRESS_DIR" -maxdepth 1 -type d \
+    \( -name '.stage.*' -o -name '.backup.*' \) -exec rm -rf -- {} + 2>/dev/null || true
+  install -d -o root -g root -m 700 "$stage"
+  install -m 0755 -o root -g root "$incoming/mihomo" "$stage/mihomo"
+  install -m 0644 -o root -g root "$incoming/geosite.dat" "$stage/geosite.dat"
+  install -m 0600 -o root -g root "$incoming/mihomo-config.yaml" "$stage/config.yaml"
+  install -m 0644 -o root -g root "$incoming/version" "$stage/version"
+  install -m 0644 -o root -g root "$incoming/mihomo.service" "$stage/mihomo.service"
+  install -m 0644 -o root -g root "$incoming/moss-portal-egress.conf" "$stage/portal-egress.conf"
+  install -m 0600 -o root -g root "$incoming/egress.conf" "$stage/egress.conf"
+
+  # 坏配置在碰线上文件之前失败；-d 指向 incoming，让它读到随产物下发的 geosite。
+  "$stage/mihomo" -t -d "$incoming" -f "$incoming/mihomo-config.yaml" >/dev/null \
+    || { rm -rf -- "$stage"; die "mihomo rejected the rendered configuration"; }
+
+  install -d -o root -g root -m 700 "$backup"
+  for f in mihomo geosite.dat config.yaml version; do
+    if [ -f "$EGRESS_DIR/$f" ]; then cp -p "$EGRESS_DIR/$f" "$backup/$f"; fi
+  done
+  if [ -f "$EGRESS_UNIT" ]; then cp -p "$EGRESS_UNIT" "$backup/mihomo.service"; fi
+  if [ -f "$PORTAL_DROPIN_DIR/egress.conf" ]; then
+    cp -p "$PORTAL_DROPIN_DIR/egress.conf" "$backup/portal-egress.conf"
+  fi
+  if [ -f "$EGRESS_ENV" ]; then cp -p "$EGRESS_ENV" "$backup/egress.conf"; fi
+
+  # 替换/daemon-reload 失败也要走恢复。用 && 串联：guard 里 errexit 被
+  # 忽略，只有显式短路才能保证任何一步失败都进 restore。
+  if ! {
+    mv -f "$stage/mihomo" "$EGRESS_DIR/mihomo" \
+      && mv -f "$stage/geosite.dat" "$EGRESS_DIR/geosite.dat" \
+      && mv -f "$stage/config.yaml" "$EGRESS_DIR/config.yaml" \
+      && mv -f "$stage/version" "$EGRESS_DIR/version" \
+      && mv -f "$stage/mihomo.service" "$EGRESS_UNIT" \
+      && install -d -o root -g root -m 755 "$PORTAL_DROPIN_DIR" \
+      && mv -f "$stage/portal-egress.conf" "$PORTAL_DROPIN_DIR/egress.conf" \
+      && mv -f "$stage/egress.conf" "$EGRESS_ENV" \
+      && rm -rf -- "$stage" \
+      && systemctl daemon-reload
+  }; then
+    restore_egress "$backup"
+    die "egress install failed while replacing files; restored the previous install"
+  fi
+
+  if ! systemctl enable mihomo >/dev/null 2>&1; then
+    echo "warning: could not enable mihomo; it will not start on boot" >&2
+  fi
+  if systemctl restart mihomo; then
+    local _
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      if systemctl is-active --quiet mihomo; then healthy=1; break; fi
+      sleep 1
+    done
+  fi
+  if [ "$healthy" != 1 ]; then
+    restore_egress "$backup"
+    die "mihomo failed to start with the new egress config; restored the previous install"
+  fi
+  rm -rf -- "$backup"
+  echo "egress proxy $(tr -d '\n' < "$EGRESS_DIR/version")"
+}
+
 prune_releases() {
   local keep=0 dir current
   # Newest first; always keep the current target even if it is old.
@@ -238,6 +373,7 @@ deploy() {
 
   require_profile_dependencies "$tmp/web/src"
   refresh_profile "$tmp/web/src"
+  install_egress "$incoming"
 
   if [ -e "$ROOT/releases/$sha" ] || [ -L "$ROOT/releases/$sha" ]; then
     [ -L "$ROOT/releases/$sha" ] && die "refusing symlink at $ROOT/releases/$sha"

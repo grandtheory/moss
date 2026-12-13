@@ -15,6 +15,9 @@ STORAGE="$ROOT/storage"
 OPT=/opt/moss/prod
 DSH_HOME="$OPT/dsh-home"
 ENV_FILE=/etc/moss/prod/portal.env
+EGRESS_DIR="$OPT/egress"
+EGRESS_ENV=/etc/moss/prod/egress.conf
+EGRESS_DROPIN=/etc/systemd/system/moss-portal.service.d/egress.conf
 PROFILE="${MOSS_DSH_PROFILE:-moss-web}"
 SERVICE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -30,6 +33,16 @@ for cmd in java node dsh pnpm nginx curl rsync sha256sum ss flock systemctl \
            setpriv chown runuser setsid cmp mktemp tar openssl skmr; do
   need_cmd "$cmd"
 done
+
+DSH_VERSION=0.2.3-alpha.3
+# Validate the binary the Host actually runs (SERVICE_PATH), not root's PATH.
+if PATH="$SERVICE_PATH" command -v dsh >/dev/null 2>&1; then
+  dsh_version="$(PATH="$SERVICE_PATH" dsh --version 2>/dev/null | head -n 1 || true)"
+  case "$dsh_version" in
+    *"$DSH_VERSION"*) ok "dsh $dsh_version" ;;
+    *) bad "dsh version is '${dsh_version:-unknown}', expected $DSH_VERSION (profile deps are pinned to it)" ;;
+  esac
+fi
 
 if command -v rsync >/dev/null 2>&1; then
   version="$(rsync --version | awk 'NR==1 {print $3}')"
@@ -49,6 +62,21 @@ if id moss >/dev/null 2>&1; then
   else
     bad "java, node, dsh, pnpm or skmr is not reachable by user moss with PATH=$SERVICE_PATH"
   fi
+fi
+
+if [ -x /usr/local/sbin/skmr ] && [ -x /usr/local/bin/skmr ]; then
+  ok "skmr wrapper and binary are installed"
+else
+  bad "skmr wrapper /usr/local/sbin/skmr or binary /usr/local/bin/skmr is missing (re-run bootstrap.sh)"
+fi
+
+# The model-facing bash tool starts with a minimal environment; bash's default
+# PATH must resolve skmr to the wrapper, not the raw binary.
+model_skmr="$(env -i /bin/bash -c 'command -v skmr' 2>/dev/null || true)"
+if [ "$model_skmr" = "/usr/local/sbin/skmr" ]; then
+  ok "model shell resolves skmr to the wrapper"
+else
+  bad "model shell resolves skmr to '${model_skmr:-nothing}'; expected /usr/local/sbin/skmr"
 fi
 
 # setpriv must be able to switch to a principal UID; this also proves the
@@ -83,10 +111,56 @@ done
 
 if [ -L "$STORAGE" ]; then
   bad "$STORAGE is a symlink"
-elif [ "$(stat -c '%U:%G %a' "$STORAGE" 2>/dev/null)" = "moss:moss 711" ]; then
-  ok "$STORAGE is moss:moss 0711"
+elif [ "$(stat -c '%U:%G %a' "$STORAGE" 2>/dev/null)" = "moss:moss 755" ]; then
+  ok "$STORAGE is moss:moss 0755"
 else
-  bad "$STORAGE must be moss:moss 0711 (re-run bootstrap.sh)"
+  bad "$STORAGE must be moss:moss 0755 (re-run bootstrap.sh before deploying the new jar)"
+fi
+
+# Egress is installed by the deploy (not bootstrap); before the first migration
+# it is absent, so this block only becomes strict once a version marker exists.
+if [ -f "$EGRESS_DIR/version" ]; then
+  want="$(tr -d '\n' < "$EGRESS_DIR/version")"
+  want="${want#mihomo }"
+  if [ -x "$EGRESS_DIR/mihomo" ]; then
+    # Match the version as a substring; the `mihomo -v` line layout is upstream-owned.
+    out="$("$EGRESS_DIR/mihomo" -v 2>/dev/null || true)"
+    if printf '%s\n' "$out" \
+        | awk -v v="$want" 'index($0, v) { found = 1 } END { exit found ? 0 : 1 }'; then
+      ok "mihomo $want"
+    else
+      first="${out%%$'\n'*}"
+      bad "mihomo is '${first:-unknown}', expected $want (re-run the deploy)"
+    fi
+  else
+    bad "$EGRESS_DIR/mihomo is missing (re-run the deploy)"
+  fi
+  for port in 7890 7891 7892; do
+    if ss -ltn 2>/dev/null | grep -q "127.0.0.1:$port"; then
+      ok "egress listener 127.0.0.1:$port"
+    else
+      bad "egress listener 127.0.0.1:$port is not listening"
+    fi
+  done
+  for f in "$EGRESS_DIR/config.yaml" "$EGRESS_ENV"; do
+    if [ "$(stat -c '%U:%G %a' "$f" 2>/dev/null)" = "root:root 600" ]; then
+      ok "$f is root:root 0600"
+    else
+      bad "$f must be root:root 0600"
+    fi
+  done
+  if [ -f "$EGRESS_DROPIN" ]; then
+    ok "portal egress drop-in"
+  else
+    bad "$EGRESS_DROPIN is missing (re-run the deploy)"
+  fi
+  if systemctl is-active --quiet mihomo; then
+    ok "mihomo is running"
+  else
+    bad "mihomo is not running (journalctl -u mihomo)"
+  fi
+else
+  printf 'note %s\n' "egress proxy is not installed yet (the deploy installs it)"
 fi
 
 profile_dir="$DSH_HOME/profiles/$PROFILE"
@@ -114,6 +188,31 @@ if [ -f "$profile_dir/package.json" ] && [ -f "$profile_dir/.moss-deps" ]; then
   fi
 else
   bad "shared profile dependency marker $profile_dir/.moss-deps is missing (re-run bootstrap.sh)"
+fi
+# pnpm 11+ ignores package.json#pnpm, so a missing workspace override silently
+# installs 0.3.0 prereleases that the 0.2.3 Host cannot drive. Check the
+# version visualize will actually import, not just the config file.
+tools_pkg="$profile_dir/node_modules/@deepseek-ai/dsh-tools/package.json"
+if [ -f "$tools_pkg" ]; then
+  tools_version="$(node -p "require('$tools_pkg').version" 2>/dev/null || true)"
+  if [ "$tools_version" = "$DSH_VERSION" ]; then
+    ok "profile dsh-tools is $DSH_VERSION"
+  else
+    bad "profile dsh-tools is '${tools_version:-unknown}', expected $DSH_VERSION (pnpm overrides missing; re-run bootstrap.sh)"
+  fi
+  visualize_dir="$profile_dir/node_modules/@nagi-ovo/dsh-visualize"
+  if [ -d "$visualize_dir" ]; then
+    visualize_tools="$(node -e "const p = require.resolve('@deepseek-ai/dsh-tools/package.json', { paths: ['$visualize_dir'] }); process.stdout.write(require(p).version)" 2>/dev/null || true)"
+    if [ "$visualize_tools" = "$DSH_VERSION" ]; then
+      ok "visualize resolves dsh-tools to $DSH_VERSION"
+    else
+      bad "visualize resolves dsh-tools to '${visualize_tools:-unknown}', expected $DSH_VERSION (duplicate or stale install; re-run bootstrap.sh)"
+    fi
+  else
+    bad "profile has no @nagi-ovo/dsh-visualize install (re-run bootstrap.sh)"
+  fi
+else
+  bad "profile has no @deepseek-ai/dsh-tools install (re-run bootstrap.sh)"
 fi
 if [ -d "$DSH_HOME/profiles" ]; then
   mode="$(stat -c '%a' "$DSH_HOME/profiles" 2>/dev/null || true)"
@@ -278,7 +377,7 @@ if command -v node >/dev/null 2>&1; then
     bad "node ${node_version:-unknown} is unsupported (DSH 0.2.3 needs ^24.22.3 || >=26.13.1)"
   fi
 fi
-if command -v dsh >/dev/null 2>&1; then ok "dsh present"; fi
+if PATH="$SERVICE_PATH" command -v dsh >/dev/null 2>&1; then ok "dsh present"; fi
 
 if systemctl is-active --quiet nginx; then ok "nginx is running"; else bad "nginx is not running"; fi
 if nginx -t >/dev/null 2>&1; then ok "nginx configuration"; else bad "nginx -t failed"; fi

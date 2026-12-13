@@ -10,12 +10,16 @@
 // 个人/项目根仍由 profile 的 `skill-filesystem.includeDefaultRoots:false`
 // 关掉；插件自带的 skill（visualize / office / upstream）继续走原 provider。
 
-import { realpathSync } from 'node:fs'
+import { chmodSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 export const name = 'moss-skillmaster'
 export const inject = ['systemPrompt']
 
 const PERSONA_SUFFIX = 'DEPLOYMENT_PERSONA_SUFFIX'
+// DSH 的 bash 工具只注入 DSH_*；把 Principal 的 SkillMaster home 作为
+// DSH_* 事实注册进去，wrapper 在隔离与非隔离模式都能找到 api.key。
+const SKILLMASTER_HOME_VAR = 'DSH_SKILLMASTER_HOME'
 const DEFAULT_PERSONA_SUFFIX = 10200
 /**
  * 固定事实层：紧跟在 moss-session-prompt 的 moss:session-facts（+210）之后、
@@ -54,14 +58,15 @@ export function rewriteCatalogMessages(decision) {
   return changed ? { ...decision, messages } : decision
 }
 
-// SkillMaster 守则：官方五条，只把第二句补上“查到之后用 skmr skill invoke
-// 加载”。其余原文逐字保留；读取方式由 invoke 头部 permissions 与技能正文
-// 告知，编辑管理官方第三句已指向 `skmr help`。别处不再写 SkillMaster 的事实。
+// SkillMaster 守则：官方第 5 版五条，逐字保留。第 5 版第二句已包含
+// “用 skmr skill invoke 加载正文”与“不要用宿主自带的 Skill 工具”；
+// 读取方式由 invoke 头部 permissions 与技能正文告知，编辑管理官方第三句
+// 已指向 `skmr help`。别处不再写 SkillMaster 的事实。
 const SKILLMASTER_RULES = [
   '## SkillMaster 守则',
-  '来源：`skmr 1.10.4 self rule print`（2026-12-13）；第二句按 Moss 接入增补加载方式。',
+  '来源：`skmr 1.11.0 self rule print`（第 5 版，2026-12-13）。',
   '- 涉及个人隐私的查询，先问用户是否同意；同意后再搜，不要先搜。',
-  '- 开始任何任务前，先跑 `skmr skills search "<任务一句话>"`；查到相关的就用 `skmr skill invoke <地址>` 加载，没有查到就按常规继续。',
+  '- 开始任何任务前，先跑 `skmr skills search "<任务一句话>"`；查到相关的，用 `skmr skill invoke <地址>` 加载正文后再做，不要用宿主自带的 Skill 工具；没有查到就按常规继续。',
   '- 要新建/修改/发布/共享/删除 skill 时，先跑 `skmr help` 看怎么做。',
   '- 凭据失效（登录过期、被撤销、闲置太久）时，自己运行 `skmr auth login`，把打印的链接交给用户点批准，不要让用户自己开终端。',
   '- 闲聊、常识问答和简单计算/翻译不用。',
@@ -83,6 +88,35 @@ export function apply(ctx) {
   // 给每个 Session 追加这个目录的写权限（仍在同一 Principal UID 边界内）。
   if (typeof ctx.on === 'function') {
     ctx.on('agent/created', ({ agent } = {}) => {
+      // DSH 的 bash 工具只注入 DSH_* 环境变量，Host 进程里的
+      // SKILLMASTER_API_KEY 不会传给模型 shell。把 key 落到 Principal home，
+      // 由 /usr/local/sbin/skmr wrapper 读取；没有 key 时清掉旧文件。
+      const skillmasterHome = process.env.SKILLMASTER_HOME
+      const key = process.env.SKILLMASTER_API_KEY
+      if (skillmasterHome) {
+        try {
+          mkdirSync(skillmasterHome, { recursive: true, mode: 0o700 })
+          chmodSync(skillmasterHome, 0o700)
+          const keyFile = join(skillmasterHome, 'api.key')
+          if (key) {
+            // 临时文件 + rename：并发的 wrapper 只会看到完整 key。
+            const keyTmp = `${keyFile}.tmp-${process.pid}`
+            try {
+              writeFileSync(keyTmp, key, { mode: 0o600 })
+              chmodSync(keyTmp, 0o600)
+              renameSync(keyTmp, keyFile)
+            } catch (error) {
+              rmSync(keyTmp, { recursive: true, force: true })
+              throw error
+            }
+          } else {
+            // recursive: api.key 被换成目录时也要能删掉，避免旧 key 残留。
+            rmSync(keyFile, { force: true, recursive: true })
+          }
+        } catch (error) {
+          logger?.warn?.(`moss-skillmaster: key file ${skillmasterHome} failed: ${error?.message ?? error}`)
+        }
+      }
       const policy = ctx.get?.('sandboxPolicy')
       const home = process.env.MOSS_PRINCIPAL_HOME
       if (policy?.registerWritableRoot === undefined || agent?.session === undefined || !home) return
@@ -95,6 +129,32 @@ export function apply(ctx) {
     }, { global: true })
     // 在 dsh-tool-skill 注入目录之后、消息落库之前改写它。
     ctx.on('agent/pre-step', async (_payload, next) => rewriteCatalogMessages(await next()))
+  }
+  const skillmasterHome = process.env.SKILLMASTER_HOME
+  if (typeof ctx.inject === 'function' && skillmasterHome) {
+    try {
+      ctx.inject(['shellEnv'], shellCtx => {
+        try {
+          // The plugin is also loaded inside each subagent preset; the shell
+          // registry is shared per Host process, so register only once.
+          const declared = shellCtx.shellEnv.list?.() ?? []
+          if (declared.some(entry => entry.contributor === 'moss-skillmaster')) return
+          shellCtx.shellEnv.register({
+            name: 'moss-skillmaster',
+            variables: {
+              [SKILLMASTER_HOME_VAR]: {
+                description: 'SkillMaster state directory for the current Principal.',
+              },
+            },
+            resolve: () => ({ [SKILLMASTER_HOME_VAR]: skillmasterHome }),
+          })
+        } catch (error) {
+          logger?.warn?.(`moss-skillmaster: shellEnv registration failed: ${error?.message ?? error}`)
+        }
+      })
+    } catch (error) {
+      logger?.warn?.(`moss-skillmaster: shellEnv registration failed: ${error?.message ?? error}`)
+    }
   }
   ctx.effect(() => {
     try {

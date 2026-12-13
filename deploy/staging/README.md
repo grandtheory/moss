@@ -14,7 +14,7 @@
    sudo bash deploy/staging/bootstrap.sh
    ```
 
-   bootstrap 还会按 `deploy/skmr.env` 安装钉住的 SkillMaster CLI 到 `/usr/local/bin/skmr`（root 属主、0755）；每次 deploy 会用发布产物刷新并校验 SHA-256。Host 侧强制 `SKILLMASTER_AUTO_UPDATE=0`，升级只改 `deploy/skmr.env` 并重跑 bootstrap/部署。
+   bootstrap 还会按 `deploy/skmr.env` 安装钉住的 SkillMaster CLI 到 `/usr/local/bin/skmr`（root 属主、0755），并安装 `/usr/local/sbin/skmr` wrapper（从 `DSH_SKILLMASTER_HOME` 读取 Principal key）；每次 deploy 会用发布产物刷新并校验 SHA-256。Host 侧强制 `SKILLMASTER_AUTO_UPDATE=0`，升级只改 `deploy/skmr.env` 并重跑 bootstrap/部署。
 
 4. 模板 DSH home（每个实例从这里复制，预热后约 107 MB；首次安装下载/缓存可临时到约 1.4G）：
 

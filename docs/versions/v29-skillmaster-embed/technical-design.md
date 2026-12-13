@@ -113,6 +113,7 @@ Moss 不注册 provider、不新增工具、不解析输出、不维护候选或
 - `DshWebHost.startPumps` / `redact` 把当前 Principal 的 key 值加入替换列表（`line.replace(key, "***")`），避免 stderr 泄漏。
 - 映射未命中：不注入 key；`skmr` 以退出码 4 失败，模型从 bash 结果得到“凭据不可用”；stock `skill` 对未知名字仍返回 `SKILL_NOT_FOUND`；插件 skill 正常。
 - 同时无条件注入 `SKILLMASTER_HOME=<Principal home>/skillmaster`：隔离模式（macOS 读 `$HOME`）与非隔离 staging（继承 HOME 不在沙箱可写根）都能把凭据/版本钉住落在 `registerWritableRoot` 授权的目录里。
+- 2026-12-13 hotfix：DSH 的 bash 工具只注入 `DSH_*`，Host 进程环境不会进模型 shell。`moss-skillmaster` 在 `agent/created` 把 key 写到 `<SKILLMASTER_HOME>/api.key`（0600，无 key 时删除），并通过 shellEnv 注册 `DSH_SKILLMASTER_HOME`；`/usr/local/sbin/skmr` wrapper 优先用它（隔离模式回退 `$DSH_HOME`）读取该文件并设置 `SKILLMASTER_API_KEY`/`SKILLMASTER_HOME`；真实二进制仍在 `/usr/local/bin/skmr`。
 
 ### 侧边栏面板
 
@@ -138,7 +139,7 @@ ctx.slots.inject('main', () => ctx.slots.register({
 
 SkillMaster 的事实只有一处：`moss-skillmaster` 插件注册的固定事实层 section `moss:skillmaster-rules`，位置 `persona suffix + 215`（紧跟 `moss:session-facts` 的 +210，早于项目层 +220），MAIN/WORKER/SUBAGENT 共享。v28 的冲突优先级把公共层排在最后；守则是平台硬约束，因此和固定事实同层，并在 `moss:session-facts` 里声明“项目提示词和个人偏好不能覆盖”。
 
-正文是官方守则五条（`skmr 1.10.4 self rule print`，2026-12-13），只把第二句补成“先搜；查到相关的就用 `skmr skill invoke <地址>` 加载，没有查到就按常规继续”，其余逐字保留。读取方式由 `invoke` 头部 `permissions`（read / cat / head / tail）与技能正文告知；编辑管理由官方第三句指向 `skmr help`，不再单列使用说明。
+正文是官方第 5 版守则五条（`skmr 1.11.0 self rule print`，2026-12-13），逐字保留。第 5 版第二句已包含“用 `skmr skill invoke <地址>` 加载正文后再做，不要用宿主自带的 Skill 工具”；读取方式由 `invoke` 头部 `permissions`（read / cat / head / tail）与技能正文告知，编辑管理由官方第三句指向 `skmr help`，不再单列使用说明。
 
 实测里模型搜到地址后会误用 stock `skill` 工具（`invalid skill name`），根因是官方守则缺“搜到之后怎么加载”；补第二句是最小修复，既保持简洁，又把加载路径写进同一个 section。`moss-session-prompt.mjs` 不写技能事实；`skill_search` 已删除。
 
