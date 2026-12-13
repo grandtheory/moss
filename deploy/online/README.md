@@ -50,6 +50,15 @@
 - Host 给 `skmr` 子进程强制 `SKILLMASTER_AUTO_UPDATE=0`；模型 bash 只拿 `DSH_*`，所以 wrapper 同时 `export SKILLMASTER_AUTO_UPDATE=0 SKILLMASTER_REPORT=0`，保证模型直接跑 `skmr` 时也不自升级/上报。升级流程：本地/预发 `skmr self update` 验证 → 改 `deploy/skmr.env` 的版本与 checksum（取自 `https://dl.skillmasterai.com/checksums.txt`）→ 跑 CI 与 A3/A5/A12 → 已有主机第一次装 wrapper 必须重跑一次 bootstrap；之后的正常部署只覆盖 `/usr/local/bin/skmr` 真实二进制，wrapper 保留。
 - `host-check.sh` 要求 `skmr` 在 `moss` 的 service PATH 里，并要求 `/usr/local/sbin/skmr` wrapper 与 `/usr/local/bin/skmr` 二进制都存在；没装或路径不可达会直接报 FAIL。
 
+### 出口代理（mihomo）
+
+- `deploy/egress/egress.env` 钉 mihomo 与 geosite 的版本、目标架构（`EGRESS_ARCH=amd64`）和 SHA-256；geosite 用 Loyalsoldier 的日期 tag（不可变），不跟随 MetaCubeX 的可变 `latest`。Online Build 用 `deploy/egress/fetch.sh` 下载校验，并用刚下载的 mihomo + geosite 解析一份假凭据配置（`mihomo -t`），再上传 `moss-online-egress`；主机不在运行期从 GitHub 下载。
+- Online Deploy 用 `deploy/egress/render.sh` 从 `PROD_RESIDENTIAL_PROXY`（只接受 `https://`，凭据须百分号编码）渲染 `mihomo-config.yaml` 与 `egress.conf`，随 `incoming/<sha>/` 上传；`deploy.sh` 的 `install_egress()` 在切 `current` 前校验 SHA、用新二进制跑 `mihomo -t`、备份现有文件、原子替换、装 `mihomo.service` 与 portal 的 `EnvironmentFile` drop-in，再 `systemctl enable mihomo` + `systemctl restart mihomo`。替换/`daemon-reload`/restart/健康检查失败会恢复上一份配置并重启旧配置，deploy 停在旧 release；`enable` 失败只告警。
+- 规则：私网/`GEOSITE,cn`/`DOMAIN-SUFFIX,cn`/`xiaomimimo.com`/`skillmasterai.com`/`aliyuncs.com`/`feedcoopapi.com`/`grandtheory.cn`/`qq.com` 直连，其余走住宅；另有 7891 绑定 `egress` 选择组（默认住宅、可切直连）、7892 强制直连，预留给未来的精细控制。模型不选择线路。
+- **从手工方案迁移**：首次用本版本部署前，先确认没有手工启动的 mihomo 进程占着 7890（`systemctl` 同名 unit 会被覆盖并 restart；手工进程不会被自动停）。部署后 `/etc/systemd/system/mihomo.service` 与 portal 的 drop-in 会被覆盖成生成版；确认 `/opt/moss/prod/egress/version` 存在、`host-check.sh` 的 egress 项全绿后，手工删除旧的 `/opt/mihomo/`（里面有旧配置与住宅凭据副本）和旧的 `upstream.url`/`sub.url` 等临时文件。旧 `/opt/mihomo` 不会被部署脚本自动删除。
+- 回滚到没有 egress 产物的旧 build：workflow 先用 GitHub API 判断目标 build 是否有 `moss-online-egress`，没有就跳过渲染/上传；确认有却下载失败会直接失败，不会静默沿用旧出口。`install_egress()` 保留主机现有安装；不会因为回滚删掉出口服务。
+- 网络连通性不在 `host-check.sh` 里硬判（避免住宅抖动阻塞部署）；用 `bash deploy/egress/smoke.sh` 单独验证外网站点与国内直连（国内端点拿到 2xx/3xx/4xx 即算连通，5xx 记失败；耗时只供人工参考）。Staging 不在 v31 范围。
+
 5. 检查主机：
 
    ```bash
@@ -75,6 +84,8 @@
 | variable | `PROD_TOOL_GUARD_ALLOW`、`PROD_TENANT_ID`（默认 `t_prod`）、`PROD_HOST_MAX_ACTIVE`（未设置时生产默认 10）、`PROD_SESSION_*`（可选） |
 | secret | `PROD_SKILLMASTER_KEYS`（v29；Principal displayName → `skm_…` 的 JSON 对象；不设置时 SkillMaster 技能不可用，插件 skill 不受影响） |
 | variable | `PROD_SKILLMASTER_CONSOLE_URL`（v29 可选；不设置时用 `https://console.skillmasterai.com/`） |
+| secret | `PROD_RESIDENTIAL_PROXY`（v31；IPRoyal 住宅代理 URL，必须 `https://user:pass@geo.iproyal.com:12321`，特殊字符百分号编码；SkillMaster 里存的是 `http://` 形式时，设置时把 scheme 换成 `https://`（host/port/凭据不变），否则 render 会拒绝；部署时渲染进 mihomo 配置，不写进 `portal.env`） |
+| secret | `PROD_WEB_SEARCH_KEY`（v31；火山引擎联网搜索 API key；渲染进 `portal.env` 的 `WEB_SEARCH_KEY`，Host 插件读取） |
 | variable | `PROD_ANDROID_PACKAGE_NAME`、`PROD_ANDROID_SHA256_FINGERPRINTS`（可选；配置后 `/.well-known/assetlinks.json` 返回 200，供 TWA 使用，见 [`deploy/android-twa/README.md`](../../deploy/android-twa/README.md)） |
 
 用 `gh variable set` / `gh secret set --env production` 填入，不要把值写进仓库或命令历史。`PROD_SKILLMASTER_KEYS` 的键是 Moss 里显示的 Principal 名称（OIDC `name`，不是登录用户名）；手工跑 bootstrap 时如需非默认控制台，额外带 `MOSS_SKILLMASTER_CONSOLE_URL=…`（profile 安装时写进面板）。建议同时设置 `PROD_KNOWN_HOSTS`；缺省时 SSH 使用 `accept-new`。`PROD_PORT` 渲染进 `portal.env` 的 `MOSS_PORTAL_PORT`；主机 nginx 的 `MOSS_PROD_PORT` 必须与它一致（改端口后要带同一个值重跑 bootstrap），否则部署会被 `require_nginx_matches` 拒绝。

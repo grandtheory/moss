@@ -125,6 +125,28 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      # 生产出口的二进制与 geosite 数据同样钉版本、构建时校验；主机不在
+      # 运行期从 GitHub 下载。渲染一份假凭据的配置，用刚下载的二进制和
+      # geosite 解析一遍，坏配置在构建就失败。
+      - name: Fetch and verify the egress assets
+        run: |
+          set -euo pipefail
+          deploy/egress/fetch.sh "$RUNNER_TEMP/egress"
+          ls -lh "$RUNNER_TEMP/egress"
+          check="$RUNNER_TEMP/egress-check"
+          RESIDENTIAL_PROXY='https://user:pass@127.0.0.1:12321' \
+            deploy/egress/render.sh "$check"
+          cp "$RUNNER_TEMP/egress/geosite.dat" "$check/geosite.dat"
+          "$RUNNER_TEMP/egress/mihomo" -t -d "$check" -f "$check/mihomo-config.yaml"
+
+      - name: Upload the egress assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-online-egress
+          path: ${{ runner.temp }}/egress/
+          if-no-files-found: error
+          overwrite: true
+
       - name: Upload the portal jar
         uses: actions/upload-artifact@v4
         with:

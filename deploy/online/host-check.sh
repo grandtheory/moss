@@ -15,6 +15,9 @@ STORAGE="$ROOT/storage"
 OPT=/opt/moss/prod
 DSH_HOME="$OPT/dsh-home"
 ENV_FILE=/etc/moss/prod/portal.env
+EGRESS_DIR="$OPT/egress"
+EGRESS_ENV=/etc/moss/prod/egress.conf
+EGRESS_DROPIN=/etc/systemd/system/moss-portal.service.d/egress.conf
 PROFILE="${MOSS_DSH_PROFILE:-moss-web}"
 SERVICE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -112,6 +115,52 @@ elif [ "$(stat -c '%U:%G %a' "$STORAGE" 2>/dev/null)" = "moss:moss 755" ]; then
   ok "$STORAGE is moss:moss 0755"
 else
   bad "$STORAGE must be moss:moss 0755 (re-run bootstrap.sh before deploying the new jar)"
+fi
+
+# Egress is installed by the deploy (not bootstrap); before the first migration
+# it is absent, so this block only becomes strict once a version marker exists.
+if [ -f "$EGRESS_DIR/version" ]; then
+  want="$(tr -d '\n' < "$EGRESS_DIR/version")"
+  want="${want#mihomo }"
+  if [ -x "$EGRESS_DIR/mihomo" ]; then
+    # Match the version as a substring; the `mihomo -v` line layout is upstream-owned.
+    out="$("$EGRESS_DIR/mihomo" -v 2>/dev/null || true)"
+    if printf '%s\n' "$out" \
+        | awk -v v="$want" 'index($0, v) { found = 1 } END { exit found ? 0 : 1 }'; then
+      ok "mihomo $want"
+    else
+      first="${out%%$'\n'*}"
+      bad "mihomo is '${first:-unknown}', expected $want (re-run the deploy)"
+    fi
+  else
+    bad "$EGRESS_DIR/mihomo is missing (re-run the deploy)"
+  fi
+  for port in 7890 7891 7892; do
+    if ss -ltn 2>/dev/null | grep -q "127.0.0.1:$port"; then
+      ok "egress listener 127.0.0.1:$port"
+    else
+      bad "egress listener 127.0.0.1:$port is not listening"
+    fi
+  done
+  for f in "$EGRESS_DIR/config.yaml" "$EGRESS_ENV"; do
+    if [ "$(stat -c '%U:%G %a' "$f" 2>/dev/null)" = "root:root 600" ]; then
+      ok "$f is root:root 0600"
+    else
+      bad "$f must be root:root 0600"
+    fi
+  done
+  if [ -f "$EGRESS_DROPIN" ]; then
+    ok "portal egress drop-in"
+  else
+    bad "$EGRESS_DROPIN is missing (re-run the deploy)"
+  fi
+  if systemctl is-active --quiet mihomo; then
+    ok "mihomo is running"
+  else
+    bad "mihomo is not running (journalctl -u mihomo)"
+  fi
+else
+  printf 'note %s\n' "egress proxy is not installed yet (the deploy installs it)"
 fi
 
 profile_dir="$DSH_HOME/profiles/$PROFILE"
