@@ -180,6 +180,35 @@ jobs:
             *) echo "::error::unexpected skmr version: $out" >&2; exit 1 ;;
           esac
 
+      # 旧 build 可能没有 egress 产物（回滚场景）；缺产物时保留主机现有的
+      # 出口安装，不能因为回滚把一个无关的能力删掉。产物存在却下载失败
+      # 不能静默降级，所以先查 artifact 是否存在，再决定是否下载。
+      - name: Check the egress artifact
+        id: egress
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          names="$(gh api \
+            "repos/${{ github.repository }}/actions/runs/${{ steps.gate.outputs.build_run }}/artifacts" \
+            --paginate \
+            --jq '.artifacts[] | select(.expired | not) | .name')"
+          if printf '%s\n' "$names" | grep -qx 'moss-online-egress'; then
+            echo "exists=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=0" >> "$GITHUB_OUTPUT"
+            echo "no egress artifact for this build; keeping the installed egress" >&2
+          fi
+
+      - name: Download the egress assets
+        if: steps.egress.outputs.exists == '1'
+        uses: actions/download-artifact@v4
+        with:
+          name: moss-online-egress
+          run-id: ${{ steps.gate.outputs.build_run }}
+          github-token: ${{ github.token }}
+          path: dist/egress
+
       # Every business value reads a `PROD_*` name. An omitted production
       # variable stays empty instead of falling back to a repository-level
       # value meant for another environment.
@@ -200,6 +229,8 @@ jobs:
           MODEL_API_KEY: ${{ secrets.PROD_MODEL_API_KEY }}
           SKILLMASTER_KEYS: ${{ secrets.PROD_SKILLMASTER_KEYS }}
           SKILLMASTER_CONSOLE_URL: ${{ vars.PROD_SKILLMASTER_CONSOLE_URL }}
+          RESIDENTIAL_PROXY: ${{ secrets.PROD_RESIDENTIAL_PROXY }}
+          WEB_SEARCH_KEY: ${{ secrets.PROD_WEB_SEARCH_KEY }}
           TOOL_GUARD_ALLOW: ${{ vars.PROD_TOOL_GUARD_ALLOW }}
           TENANT_ID: ${{ vars.PROD_TENANT_ID }}
           AUDIENCE: ${{ vars.PROD_AUDIENCE }}
@@ -216,7 +247,7 @@ jobs:
           missing=""
           for name in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
                       DB_URL DB_USER DB_PASSWORD DSH_PROFILE MODEL \
-                      PROVIDER MODEL_API_KEY; do
+                      PROVIDER MODEL_API_KEY RESIDENTIAL_PROXY WEB_SEARCH_KEY; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
@@ -251,7 +282,7 @@ jobs:
           allow="${TOOL_GUARD_ALLOW:-read,glob,grep}"
           allow="$(printf '%s' "$allow" | tr -d '[:space:]')"
           [ -n "$allow" ] || allow="read,glob,grep"
-          for tool in ask_user_question task_create task_update session_spawn task_list task_get result_submit attention_list subagent_spawn subagent_list subagent_message session_overview session_continue session_stop visualize; do
+          for tool in ask_user_question task_create task_update session_spawn task_list task_get result_submit attention_list subagent_spawn subagent_list subagent_message session_overview session_continue session_stop visualize web_search web_fetch; do
             case ",$allow," in
               *",$tool,"*) ;;
               *) allow="$allow,$tool" ;;
@@ -295,6 +326,8 @@ jobs:
              line XIAOMI_API_KEY "$MODEL_API_KEY"
              [ -z "${SKILLMASTER_KEYS:-}" ] || line MOSS_SKILLMASTER_KEYS "$SKILLMASTER_KEYS"
              [ -z "${SKILLMASTER_CONSOLE_URL:-}" ] || line MOSS_SKILLMASTER_CONSOLE_URL "$SKILLMASTER_CONSOLE_URL"
+             line WEB_SEARCH_KEY "$WEB_SEARCH_KEY"
+             line DSH_WEB_SEARCH_PROVIDER "moss"
              line MOSS_DB_URL "$DB_URL"
              line MOSS_DB_USER "$DB_USER"
              line MOSS_DB_PASSWORD "$DB_PASSWORD"
@@ -308,6 +341,11 @@ jobs:
              [ -z "${ANDROID_SHA256_FINGERPRINTS:-}" ] || line MOSS_PORTAL_ANDROID_SHA256_FINGERPRINTS "$ANDROID_SHA256_FINGERPRINTS"
            } > deploy/portal.env)
           chmod 600 deploy/portal.env
+          if [ -f dist/egress/mihomo ]; then
+            deploy/egress/render.sh dist/egress
+          else
+            echo "no egress artifact for $SHA; keeping the installed egress" >&2
+          fi
 
           {
             echo "PUBLIC_URL=$BASE_URL"
@@ -353,6 +391,12 @@ jobs:
           rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/web-src.tar.gz "$DEPLOY_USER@$DEPLOY_HOST:$incoming/web-src.tar.gz"
           rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/skmr "$DEPLOY_USER@$DEPLOY_HOST:$incoming/skmr"
           rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/skmr.sha256 "$DEPLOY_USER@$DEPLOY_HOST:$incoming/skmr.sha256"
+          if [ -f dist/egress/mihomo ]; then
+            for f in mihomo mihomo.sha256 geosite.dat geosite.sha256 version \
+                     mihomo-config.yaml egress.conf mihomo.service moss-portal-egress.conf; do
+              rsync -az --chown=root:root -e "ssh $SSH_OPTS" "dist/egress/$f" "$DEPLOY_USER@$DEPLOY_HOST:$incoming/$f"
+            done
+          fi
           rsync -az --chown=root:root -e "ssh $SSH_OPTS" deploy/portal.env "$DEPLOY_USER@$DEPLOY_HOST:$incoming/portal.env"
           ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "chmod 600 '$incoming/portal.env'"
 

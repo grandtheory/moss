@@ -97,6 +97,8 @@
           # 子代理同样从 SkillMaster 取技能，并共享公共层守则。
           - id: moss-skillmaster
             name: ./plugins/moss-skillmaster/index.mjs
+          - id: moss-web-search
+            name: ./plugins/moss-web-search/index.mjs
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:
@@ -106,6 +108,7 @@
             name: '@deepseek-ai/dsh-tool-web'
             config:
               fetch: true
+              search: true
     # 服务插件排在消费者之前；消费者用 inject: ['mossAttention'] 拿到 client。
     - id: moss-attention
       name: ./plugins/moss-attention/index.mjs
@@ -125,6 +128,9 @@
     # 这里只挂固定事实层守则、catalog 边界改写与 Principal home 写权限。
     - id: moss-skillmaster
       name: ./plugins/moss-skillmaster/index.mjs
+    # v31：web_search 的 search provider（火山引擎），模型工具名不变。
+    - id: moss-web-search
+      name: ./plugins/moss-web-search/index.mjs
     # v29：纯 CLI 形态下，按命令文本把 skmr 的 search / invoke 渲染成卡片。
     # 卡片与 bash 行并存；不解析 CLI 输出，CLI 升级不需要改这里。
     - id: moss-skillmaster-cards

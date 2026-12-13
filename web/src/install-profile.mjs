@@ -241,6 +241,7 @@ for (const plugin of [
   'moss-attention-hooks',
   'moss-attention-approvals', 'moss-workbench-client', 'moss-mobile-ui',
   'moss-skillmaster', 'moss-skillmaster-cards', 'moss-skillmaster-panel',
+  'moss-web-search',
 ]) {
   const pluginDir = join(pluginsDir, plugin)
   // Swap the directory in one rename so a running Host never loads a

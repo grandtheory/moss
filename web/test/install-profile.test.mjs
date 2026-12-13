@@ -132,11 +132,14 @@ test('install-profile installs SkillMaster and generates the standard preset ove
     assert.ok(existsSync(join(profile, 'plugins/moss-skillmaster/index.mjs')))
     assert.ok(existsSync(join(profile, 'plugins/moss-skillmaster-cards/client.js')))
     assert.ok(existsSync(join(profile, 'plugins/moss-skillmaster-panel/client.js')))
+    assert.ok(existsSync(join(profile, 'plugins/moss-web-search/index.mjs')))
 
     const patch = readFileSync(join(profile, 'cordis.patch.yml'), 'utf8')
     assert.match(patch, /plugins\/moss-skillmaster\/index\.mjs/)
     assert.match(patch, /plugins\/moss-skillmaster-cards\/index\.mjs/)
     assert.match(patch, /plugins\/moss-skillmaster-panel\/index\.mjs/)
+    assert.equal((patch.match(/plugins\/moss-web-search\/index\.mjs/g) ?? []).length, 2)
+    assert.match(patch, /search: true/)
 
     // 部署 URL 写进插件副本的 client.js；源码保持生产默认。
     const panelClient = readFileSync(join(profile, 'plugins/moss-skillmaster-panel/client.js'), 'utf8')
