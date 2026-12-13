@@ -30,7 +30,7 @@
 | A6 | T6 | 五类边界明确报错，不静默成功 | `evidence/web-tests.txt`、`evidence/mvn-verify.txt` |
 | A7 | T7 | 进行中、结果、来源标记、进入会话可见 | `evidence/web-tests.txt`、本地走查 |
 | A8 | T8 | 事件字段齐全；同 requestId 不重复 | `evidence/mvn-verify.txt` |
-| A9 | T9 | 归档/恢复与运行中拒绝符合界面 | `evidence/mvn-verify.txt`（Control 守卫；UI 未走查） |
+| A9 | T9 | 归档/恢复与运行中拒绝符合界面 | `evidence/mvn-verify.txt`、`evidence/local-host-2026-12-13.md`（§8） |
 | A10 | T10 | v25、移动端、既有数据、子代理消息不回归 | `evidence/web-tests.txt`、`evidence/mvn-verify.txt`（移动端未重跑） |
 | A11 | T11 | worker 自检不通过时停止且不调用工具 | `evidence/local-host-2026-12-13.md`（行为；逐字文案未复验） |
 | A12 | T12 | “不是这个”能停止、记录、重新路由 | `evidence/web-tests.txt`、`evidence/mvn-verify.txt`、`evidence/local-host-2026-12-13.md`（行为；逐字文案未复验） |
@@ -139,12 +139,12 @@
 
 ### 4.4 界面（Node）
 
-- `moss-workbench-client.test.mjs`：本次只随 `updateTask` 字段切换更新，没有覆盖新建弹窗、归档确认、运行中拒绝、搜索或粗指针隐藏；这些流程没有自动化，也没有本轮 UI 走查证据（审计后改了归档交互，未重跑）。
+- `moss-workbench-client.test.mjs`：本次只随 `updateTask` 字段切换更新，没有覆盖新建弹窗、归档确认、运行中拒绝、搜索或粗指针隐藏；这些流程仍无组件级单测，归档交互由 §4.5 的本地走查覆盖（证据 §8）。
 
 ### 4.5 本地真实 Host / UI 走查
 
 - 启动本地 Host（alpha.2），准备两个项目、四条会话。
-- 走 T5/T7/T11/T12；T4 只验证了“点名接续”和 worker 自检，T9/T10 未走查。记录主会话原文、目标会话前缀、worker 回复、事件与工作台状态。
+- 走 T5/T7/T9/T11/T12；T4 只验证了“点名接续”和 worker 自检，T10 未走查。记录主会话原文、目标会话前缀、worker 回复、事件与工作台状态。
 - 会话目录需预先创建（内存模式 `InMemoryTaskFiles` 不建目录）；这是本地走查限制，不是产品缺陷。
 
 ## 5. 结果
@@ -157,14 +157,14 @@
 | T2 | 部分：API 覆盖 title-only、8000/8001、goal/acceptance 拒绝；工具 schema 断言只有 title/description/instructions，工具侧 8000/8001 未单独测 | `evidence/mvn-verify.txt`、`evidence/web-tests.txt` |
 | T3 | 通过：标题始终在，描述/提示词非空才出现，无 `未填写`，MAIN 无项目层 | `evidence/web-tests.txt` |
 | T4 | 部分：真实 Host 走了「点名接续」与「worker 自检」；直接回答/子代理/多候选/无匹配未逐条走查 | `evidence/local-host-2026-12-13.md` |
-| T5 | 通过：MAIN 先 `session_overview` 再 `session_continue`；目标收到前缀消息并继续执行；主会话点名项目、会话与理由。逐字回复模板是审计后加的，未复验 | `evidence/local-host-2026-12-13.md` |
+| T5 | 通过：MAIN 先 `session_overview` 再 `session_continue`；目标收到前缀消息并继续执行；主会话点名项目、会话与理由。逐字模板已确认进入提示词（§8），真实接续回复未重跑 | `evidence/local-host-2026-12-13.md` |
 | T6 | 通过（单测）：`E_SESSION_ENDED` / `E_SESSION_BUSY` / `E_TASK_ARCHIVED` / `E_ACCESS_DENIED` / `E_TASK_SESSION_MISMATCH` / `E_UNAVAILABLE` / `E_MESSAGE_FAILED`，以及 `queued:true` 路径；真实 Host 未逐条 | `evidence/web-tests.txt`、`evidence/mvn-verify.txt` |
 | T7 | 通过：运行中 `running=true` / `routingState=RUNNING`，结束后回到 `WAITING_INPUT`；结果包与消息可读 | `evidence/local-host-2026-12-13.md` |
 | T8 | 通过（单测）：`SESSION_CONTINUED` 字段齐全（含 `messagePreview`）、同 requestId 幂等；`latestOfType` 内存实现通过，JDBC 未执行 | `evidence/web-tests.txt`、`evidence/mvn-verify.txt` |
-| T9 | 部分：Control 归档守卫（运行中 `E_TASK_BUSY`）通过；项目行/详情归档确认与恢复未走查、未自动化，空项目直接归档未自动化 | `evidence/mvn-verify.txt` |
+| T9 | 部分：Control 归档守卫通过；本地走查覆盖空项目直接归档/恢复、非空项目确认弹窗、运行中拒绝、桌面详情入口（§8）；组件级 UI 单测仍缺 | `evidence/mvn-verify.txt`、`evidence/local-host-2026-12-13.md`（§8） |
 | T10 | 部分：v25 回归与全量单测通过，子代理 `message_agent` 有单测；移动端粗指针本次未重跑 | `evidence/web-tests.txt`、`evidence/mvn-verify.txt` |
-| T11 | 通过：worker 对无关接续回复「不属于本会话：…」，该 turn 没有工具调用。完整句式是审计后加的，未复验 | `evidence/local-host-2026-12-13.md` |
-| T12 | 通过：`session_stop` 让运行中的 worker 以 `aborted(user)` 结束，Session 保持 `ACTIVE`，`stopped=true`。本用例不构造排队场景；逐字纠正文案未复验 | `evidence/local-host-2026-12-13.md` |
+| T11 | 通过：worker 对无关接续回复「不属于本会话：…」，该 turn 没有工具调用。完整句式已确认进入提示词（§8），真实拒绝回复未重跑 | `evidence/local-host-2026-12-13.md` |
+| T12 | 通过：`session_stop` 让运行中的 worker 以 `aborted(user)` 结束，Session 保持 `ACTIVE`，`stopped=true`。本用例不构造排队场景；逐字纠正文案已确认进入提示词（§8），真实纠正回复未重跑 | `evidence/local-host-2026-12-13.md` |
 
 ## 6. 已知问题与缺口
 
@@ -177,6 +177,6 @@
 - 人建项目会话 `subagentLabel` 为空，摘要 `label` 回落到 sessionId；主会话点名会话时可能显示用户看不到的 id，不影响派发，留给后续版本。
 - `latestOfType` 只按 sessionId 查，未再带 tenant/principal 过滤；sessionId 来自当前 Principal 的项目列表，跨租户碰撞不现实，属接受的低风险。
 - ENDED 会话的停止尝试仍会落一条 `SESSION_CONTINUE_REJECTED`（`stopped:false`），用于如实记录尝试，属接受的事件噪声。
-- 项目行/详情归档确认、运行中拒绝、恢复、搜索匹配描述、粗指针隐藏没有组件级 UI 单测，也没有本轮 UI 走查（审计后改了归档交互，未重跑）；后续补。
+- 项目行/详情归档确认、运行中拒绝、恢复、搜索匹配描述、粗指针隐藏没有组件级 UI 单测；归档与恢复已按证据 §8 本地走查，搜索与粗指针仍只有 v25 的既有实现。
 - 历史项目会话 `parentSessionId` 为空时 `session_continue` / `session_stop` 返回 `E_ACCESS_DENIED`；正常路径（`task_spawn` / 人建 / 分支）都会挂到 MAIN，只影响旧数据。
 - T4 的五类路由、T9 的确认弹窗、T10 的移动端本次没有逐条走查；由预发/后续版本补。
