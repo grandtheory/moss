@@ -297,8 +297,100 @@ function eventIdFor(session, event) {
   return safe === '' ? `evt_${Date.now()}` : safe
 }
 
+/**
+ * 用户停止后接续已经发出的插话。
+ *
+ * DSH 的 cancel(keepInbox) 会保留 inbox，但停在 next-step 的插话没有 driver 再去
+ * claim；这里在 turn 以 aborted/user 收尾时，把用户来源的插话移回 next-turn 并
+ * followup。abort 之后再 followup 会 latch 一次唤醒，driver 收敛后开新轮次。
+ * 非用户来源的 context 留在原队列，不触发唤醒。
+ *
+ * 注意：session/event 是在 Session.append 的发布窗口内同步派发的，窗口内再
+ * append 会被 DSH 的 `session append cannot reenter` 拒绝。因此这里只做只读
+ * 读取，把 remove/followup 放到 queueMicrotask 里，等发布窗口关闭后再改 inbox。
+ */
+function scheduleUserSteeringResume(ctx, session, event) {
+  try {
+    if (event?.type !== 'turn/end') return
+    const reason = event.data?.reason
+    if (reason?.kind !== 'aborted' || reason.reason?.kind !== 'user') return
+    const sessionId = session?.id
+    const agent = ctx.agents?.get?.(sessionId)
+    if (agent === undefined) return
+    const ids = []
+    const seen = new Set()
+    for (const message of agent.inbox?.nextStep ?? []) {
+      if (message?.source?.kind !== 'user' || seen.has(message.id)) continue
+      seen.add(message.id)
+      ids.push(message.id)
+    }
+    if (ids.length === 0) return
+    queueMicrotask(() => resumeUserSteering(ctx, sessionId, ids))
+  } catch (error) {
+    ctx.logger?.warn?.(
+      `moss-runtime-plugin: schedule steering resume ${session?.id ?? 'unknown'} failed: ${error instanceof Error ? error.message : error}`)
+  }
+}
+
+/**
+ * 在 append 发布窗口关闭后，把已记录的用户插话接成后续轮次。
+ *
+ * 先把本批消息全部从 next-step 移除，再逐条 followup：即使某个 followup 在
+ * idle 状态下同步启动新轮并 claim 了 next-step，也不会把后面的插话提前吃掉，
+ * 顺序恒为用户发送顺序。
+ */
+function resumeUserSteering(ctx, sessionId, ids) {
+  let agent
+  try {
+    agent = ctx.agents?.get?.(sessionId)
+  } catch (error) {
+    ctx.logger?.warn?.(
+      `moss-runtime-plugin: resume steering ${sessionId ?? 'unknown'} lookup failed: ${error instanceof Error ? error.message : error}`)
+    return
+  }
+  if (agent === undefined || typeof agent.followup !== 'function') return
+
+  const messages = []
+  for (const id of ids) {
+    try {
+      const message = agent.inbox?.nextStep?.find(candidate => candidate.id === id)
+      if (message === undefined) continue
+      if (agent.inbox.remove(id) !== true) continue
+      messages.push(message)
+    } catch (error) {
+      ctx.logger?.warn?.(
+        `moss-runtime-plugin: resume steering ${id} failed: ${error instanceof Error ? error.message : error}`)
+    }
+  }
+
+  for (const message of messages) {
+    try {
+      agent.followup(message)
+    } catch (error) {
+      const queued = agent.inbox?.nextTurn?.some(candidate => candidate.id === message.id) === true
+      const pending = agent.inbox?.nextStep?.some(candidate => candidate.id === message.id) === true
+      if (queued) {
+        // 已经进了 next-turn，但没有拿到唤醒；保留消息，等下一次自然唤醒。
+        ctx.logger?.warn?.(
+          `moss-runtime-plugin: steering ${message.id} queued without wake: ${error instanceof Error ? error.message : error}`)
+        continue
+      }
+      if (!pending) {
+        try {
+          agent.inbox.append('next-step', message)
+        } catch (restoreError) {
+          ctx.logger?.warn?.(
+            `moss-runtime-plugin: restore steering ${message.id} failed: ${restoreError instanceof Error ? restoreError.message : restoreError}`)
+        }
+      }
+      ctx.logger?.warn?.(
+        `moss-runtime-plugin: resume steering ${message.id} failed: ${error instanceof Error ? error.message : error}`)
+    }
+  }
+}
+
 /** P1 binds the Principal workspace; v14 adds the Remote registry. */
-export const inject = ['workspaceRegistry', 'typert']
+export const inject = ['workspaceRegistry', 'typert', 'agents']
 
 export function apply(ctx) {
   if (!configured()) {
@@ -482,6 +574,7 @@ export function apply(ctx) {
       status: event.data.reason?.kind ?? 'unknown',
     }).catch(error => ctx.logger.warn(
       `moss-runtime-plugin: turn end ${session.id}#${event.data.turn} failed: ${error.message ?? error}`))
+    scheduleUserSteeringResume(ctx, session, event)
   })
 
   ctx.effect(() => () => {

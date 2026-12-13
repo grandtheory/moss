@@ -305,7 +305,7 @@ harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly`
 ```text
 web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）；从 dsh --dump-default-config 生成 preset-standard override
 web/src/cordis.patch.yml      MiMo provider（Anthropic Messages 端点）、禁用 DeepSeek、插入 Moss 插件
-web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计、偏好/项目 Remote 与提示词缓存写回
+web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计、停止后用户插话接续、偏好/项目 Remote 与提示词缓存写回
 web/src/moss-tool-guard.mjs   tools/execute allow/deny、root session 归并、派发标记
 web/src/moss-role-tools.mjs   角色工具面 + ctx.provide('mossRole') 角色信号
 web/src/moss-session-prompt.mjs 提示词五层（公共/角色/固定事实/项目/个人）+ ctx.provide('mossPromptData') 缓存
