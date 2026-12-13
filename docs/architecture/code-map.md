@@ -148,7 +148,7 @@ Launchers.java                ProcessBuilder 的公共装配
 ### 当前已实现（`adapters/filesystem`）
 
 ```text
-PosixWorkspaceFiles.java      711/700、chown、私有 HOME/TMPDIR/DSH_HOME、profile overlay
+PosixWorkspaceFiles.java      755/700、chown、私有 HOME/TMPDIR/DSH_HOME、profile overlay
 PosixTaskFiles.java           workspace/tasks/<id>/{files,sessions} 的 700 与 chown
 ```
 
@@ -303,7 +303,7 @@ harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly`
 ### `web/`（v9 起，v14 扩展的 Node 运行时资产）
 
 ```text
-web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）；从 dsh --dump-default-config 生成 preset-standard override
+web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）；依赖对齐 DSH 0.2.3-alpha.3，overrides 写在 pnpm-workspace.yaml 为 visualize 补 peer（pnpm 11+ 不读 package.json#pnpm）；从 dsh --dump-default-config 生成 preset-standard override
 web/src/cordis.patch.yml      MiMo provider（Anthropic Messages 端点）、禁用 DeepSeek、插入 Moss 插件
 web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计、偏好/项目 Remote 与提示词缓存写回
 web/src/moss-tool-guard.mjs   tools/execute allow/deny、root session 归并、派发标记
@@ -315,7 +315,7 @@ web/src/moss-attention-approvals.mjs 原生工具 / 沙箱审批适配（approva
 web/src/moss-task-tools.mjs   task_* / session_spawn / result_* / attention_list、项目提示词与缓存写回
 web/src/moss-agent-tools.mjs  subagent_spawn / subagent_list / subagent_message（只操作子代理）
 web/src/moss-session-tools.mjs MAIN 的 session_overview / session_continue / session_stop；Control 判定归属，DSH 执行 prompt/cancel
-web/src/moss-skillmaster.mjs  固定事实层 SkillMaster 守则（官方五条，第二句补加载）；pre-step 给 DSH skill catalog 提醒补通道边界；Session 沙箱写权限
+web/src/moss-skillmaster.mjs  固定事实层 SkillMaster 守则（官方五条，第二句补加载）；pre-step 给 DSH skill catalog 提醒补通道边界；Session 沙箱写权限；把 Principal key 写到 skillmaster/api.key 供 skmr wrapper
 web/src/moss-skillmaster-cards/  按 bash 命令渲染 skmr search / invoke 卡片（client-capable package）
 web/src/moss-skillmaster-panel/  侧栏 SkillMaster 控制台 iframe（client-capable package）
 web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区（client-capable package）

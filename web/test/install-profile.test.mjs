@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -74,6 +75,24 @@ test('the Moss profile installs the inline visualizer', () => {
     const profile = join(home, 'profiles/moss-web')
     const pkg = JSON.parse(readFileSync(join(profile, 'package.json'), 'utf8'))
     assert.equal(pkg.dependencies['@nagi-ovo/dsh-visualize'], '0.1.11')
+    assert.equal(pkg.dependencies['@deepseek-ai/dsh-llm-pi-ai'], '0.2.3-alpha.3')
+    // pnpm 11+ ignores package.json#pnpm, so overrides must stay in the
+    // workspace file; asserting them in package.json would pass while the
+    // real install resolved visualize's peers to 0.3.0 prereleases.
+    assert.equal(pkg.pnpm, undefined)
+    const workspace = readFileSync(join(profile, 'pnpm-workspace.yaml'), 'utf8')
+    assert.match(workspace, /^autoInstallPeers: true$/m)
+    assert.match(workspace, /^overrides:$/m)
+    assert.match(workspace, /^ {2}"@deepseek-ai\/dsh-tools": 0\.2\.3-alpha\.3$/m)
+    // cordis/schemastery must track whatever the Host's DSH bundles resolve;
+    // pinning them here would give plugins a second copy.
+    const overrides = workspace.split(/^overrides:$/m)[1] ?? ''
+    assert.doesNotMatch(overrides, /cordis|schemastery/)
+    // .moss-deps hashes package.json only, so the workspace digest must live
+    // there; otherwise an overrides-only change would not trigger a reinstall.
+    assert.equal(
+      pkg.mossProfileWorkspaceDigest,
+      createHash('sha256').update(workspace).digest('hex'))
 
     const patch = readFileSync(join(profile, 'cordis.patch.yml'), 'utf8')
     assert.match(patch, /- id: dsh-visualize\n\s+name: '@nagi-ovo\/dsh-visualize'/)

@@ -131,7 +131,17 @@ install -d -o root -g root -m 755 "$ROOT" "$ROOT/releases" "$ROOT/incoming"
 # storage.root: Principal 目录由 Workspace.relativePathFor 展开为
 # tenants/<tenant>/principals/<principal>，所以这里叫 storage，避免和布局里的
 # principals 叠成两层。
-install -d -o moss -g moss -m 711 "$ROOT/storage"
+install -d -o moss -g moss -m 755 "$ROOT/storage"
+chmod 0755 "$ROOT/storage"
+# Migrate the old 0711 intermediate directories: DSH's attachment store fsyncs
+# every ancestor and needs read permission. Principal roots stay 0700.
+if [ -d "$ROOT/storage/tenants" ]; then
+  chmod 0755 "$ROOT/storage/tenants"
+  find "$ROOT/storage/tenants" -mindepth 1 -maxdepth 1 -type d \
+    -exec chmod 0755 {} + 2>/dev/null || true
+  find "$ROOT/storage/tenants" -mindepth 2 -maxdepth 2 -type d -name principals \
+    -exec chmod 0755 {} + 2>/dev/null || true
+fi
 install -d -o moss -g moss -m 750 /var/lib/moss/prod /var/log/moss
 install -d -o root -g root -m 755 "$OPT" "$DSH_ROOT"
 install -d -o root -g root -m 700 "$ENV_DIR"

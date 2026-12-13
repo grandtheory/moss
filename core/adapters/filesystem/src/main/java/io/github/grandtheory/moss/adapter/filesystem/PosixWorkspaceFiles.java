@@ -28,8 +28,8 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
 
     private static final Set<PosixFilePermission> DIR_700 =
             PosixFilePermissions.fromString("rwx------");
-    private static final Set<PosixFilePermission> DIR_711 =
-            PosixFilePermissions.fromString("rwx--x--x");
+    private static final Set<PosixFilePermission> DIR_755 =
+            PosixFilePermissions.fromString("rwxr-xr-x");
     private static final Set<PosixFilePermission> FILE_600 =
             PosixFilePermissions.fromString("rw-------");
     private static final List<String> PRIVATE_DIRS =
@@ -67,7 +67,13 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
         requireNoSymlinkComponents(root);
 
         Path principals = root.getParent();
-        ensureDirectory(principals, DIR_711);
+        // DSH 的附件库在持久化前会对 Principal 家目录的每一级祖先做
+        // open(O_RDONLY) + fsync；0711 只给穿越、不给读，Principal UID 会在
+        // open(principals) 处 EACCES。中间层改为 0755 只暴露 tenant/principal
+        // 目录名；每个 Principal 的根仍是 0700，文件边界不变。
+        ensureDirectory(principals.getParent().getParent(), DIR_755);
+        ensureDirectory(principals.getParent(), DIR_755);
+        ensureDirectory(principals, DIR_755);
         ensureDirectory(root, DIR_700);
         for (String name : PRIVATE_DIRS) {
             ensureDirectory(root.resolve(name), DIR_700);
@@ -86,7 +92,7 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
         try {
             if (!Files.exists(storageRoot, LinkOption.NOFOLLOW_LINKS)) {
                 Files.createDirectories(storageRoot);
-                Files.setPosixFilePermissions(storageRoot, DIR_711);
+                Files.setPosixFilePermissions(storageRoot, DIR_755);
             }
             if (Files.isSymbolicLink(storageRoot)) {
                 throw new IllegalStateException("storage.root 不能是符号链接: " + storageRoot);
@@ -106,7 +112,7 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
                         "storage.root 不能对 group/other 可写: " + storageRoot);
             }
             if (enforceOwnership) {
-                Files.setPosixFilePermissions(storageRoot, DIR_711);
+                Files.setPosixFilePermissions(storageRoot, DIR_755);
             }
             validateAncestors(storageRoot.toRealPath());
         } catch (IOException failure) {

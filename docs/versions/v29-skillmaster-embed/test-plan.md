@@ -183,4 +183,4 @@
 1. `X-Frame-Options: DENY` 时浏览器会加载自己的错误页并触发 iframe `load`，8 秒提示不会出现；顶部“在新标签打开”始终可用。生产 console 允许内嵌，实际不受影响。
 2. 切到“会话”再回 `SkillMaster` 时 iframe 会重新挂载，页面内导航状态丢失；登录态只依赖 console 自己的 Cookie。
 3. 真实 SkillMaster 数据路径与双用户 key 隔离需要在所有者生成 `skm_` key 后补跑。
-4. 模型侧 `bash` 能读到 Host 进程里的 `SKILLMASTER_API_KEY`（与现有 `XIAOMI_API_KEY` 同一边界）；这是当前凭据注入方式的已知取舍。
+4. 模型侧 `bash` 只得到 `DSH_*`；Host 进程里的 `SKILLMASTER_API_KEY` 不会进模型 shell。2026-12-13 hotfix 改为：`moss-skillmaster` 把 key 写到 Principal home 的 `skillmaster/api.key`（0600），`/usr/local/sbin/skmr` wrapper 读取并设置环境，凭据边界仍是该 Principal UID。

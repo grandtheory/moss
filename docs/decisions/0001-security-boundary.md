@@ -1,6 +1,7 @@
 # 0001 安全边界：Principal 授权主体、Tool Guard 与每 Principal UID 隔离
 
 - **状态**：已定（方向，2026-11-29 所有者同意：文件隔离采用每 Principal 一个 UID；Container 降为可选，不作为文件隔离前提）
+- **修订**：2026-12-13（`storage/` 与 `principals/` 从 711 改 755，见 §3.1；Principal 根仍 700）
 - **编号**：本仓 ADR 从 0001 重新起号；下文提到的旧仓编号（0005/0007/0008/0010/0011）不占用本仓序列
 - **日期**：2026-11-29
 - **相关**：旧仓（moss-backup）的 0005 限界上下文、0007 内核无状态、0008 身份独立于渠道、0010 DSH SDK 接入、0011 上下文预算；这些 ADR 未迁入本仓，本文自包含
@@ -72,7 +73,7 @@ POST /moss/tools/authorize
 #### 3.1 目录与权限
 
 ```text
-<storage.root>/tenants/t_default/principals/        711（可穿越，不可列目录）
+<storage.root>/tenants/t_default/principals/        755（可穿越、可列目录名）
 <storage.root>/tenants/t_default/principals/p_A/    700，owner = uid_A
   workspace/                                        700，owner = uid_A
   sessions/                                         700，owner = uid_A
@@ -80,9 +81,11 @@ POST /moss/tools/authorize
   tmp/                                              700，owner = uid_A
 ```
 
-- `principals/` 用 `711`：允许内核按已知路径穿越，但不能列目录；
+- `storage/` 与 `principals/` 用 `755`：允许内核按已知路径穿越，也允许列目录名；
 - `p_A/` 及其子树用 `700`，owner 固定为 `uid_A`；
 - Gateway 创建目录后立即 `chown` 到 `uid_A`，并校验/修正 mode；重复 provision 幂等。
+
+> 2026-12-13 修订：中间层从 711 改 755。DSH 附件库持久化时会对 Principal home 的每一级祖先做 `open(O_RDONLY)` + fsync；711 会让 Principal UID 在 `open(principals)` 处 `EACCES`，图片/文件上传全部失败。755 只额外暴露 tenant/principal 目录名；`p_A/` 仍是 700，进入/读取其他 Principal 仍被内核拒绝。
 
 #### 3.2 执行身份
 
@@ -111,7 +114,8 @@ POST /moss/tools/authorize
 | 能力 | 每 Principal UID + 700 |
 |---|---|
 | `bash` 读写其他 Principal 的文件 | 保证拒绝（`EACCES`） |
-| 列其他 Principal 的目录 | 保证拒绝（`711` 不可列） |
+| 读取/进入其他 Principal 的目录 | 保证拒绝（`p_A/` 700） |
+| 列出 tenant/principal 目录名 | **不保证**（中间层 755；仅暴露名字） |
 | 网络外联 / 访问 localhost 服务 | **不保证**；需 VPC/安全组/网络策略 |
 | 进程可见性（`ps`） | **不保证**；共享 PID namespace |
 | fork bomb / 内存耗尽 | **部分**；靠 rlimits/cgroup |

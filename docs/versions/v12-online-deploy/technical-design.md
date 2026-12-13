@@ -48,14 +48,16 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
   releases/<sha>/                  root:root 0755（jar + web-src 解包）
   current -> releases/<sha>        root:root
   incoming/<sha>/                  root:root 0700（上传暂存）
-  storage/                         moss:moss 0711（storage.root）
+  storage/                         moss:moss 0755（storage.root；v12 原 0711，2026-12-13 改）
     tenants/<tenant>/              moss 所有（createDirectories 默认）
       principals/<principal>/      uid:uid 0700
         .dsh-home/                 uid:uid 0700；profiles/<name> 是每 Principal 的 overlay
         workspace/ sessions/ tmp/ home/ storages/
 ```
 
-`storage.root` 用 `storage` 这个名字，实际布局由 `Workspace.relativePathFor` 展开为 `tenants/<tenant>/principals/<principal>`，避免与布局里的 `principals` 叠成两层。`PosixWorkspaceFiles.provision` 建立目录并把 **Principal 根子树** `chown -R <osUid>:<osUid>`；中间的 `tenants/`、`<tenant>/` 属主仍是 `moss`。代码校验容忍 `storage.root` 属于 `moss` 或 root；生产布局（bootstrap/host-check）要求 `moss:moss 0711`，祖先不可被 group/other 写（已有校验保留）。
+`storage.root` 用 `storage` 这个名字，实际布局由 `Workspace.relativePathFor` 展开为 `tenants/<tenant>/principals/<principal>`，避免与布局里的 `principals` 叠成两层。`PosixWorkspaceFiles.provision` 建立目录并把 **Principal 根子树** `chown -R <osUid>:<osUid>`；中间的 `tenants/`、`<tenant>/` 属主仍是 `moss`。代码校验容忍 `storage.root` 属于 `moss` 或 root；生产布局（bootstrap/host-check）要求 `moss:moss 0755`，祖先不可被 group/other 写（已有校验保留）。
+
+> 2026-12-13 hotfix：`storage/` 与 `principals/` 从 0711 改为 0755。DSH 附件库持久化时会对 Principal home 的每一级祖先做 `open(O_RDONLY)` + fsync；0711 让 Principal UID 在 `open(principals)` 处 EACCES，图片/文件上传全部失败。0755 只暴露 tenant/principal 目录名，Principal 根仍是 0700。
 
 ### D3 · 共享 profile 与每 Principal overlay
 
