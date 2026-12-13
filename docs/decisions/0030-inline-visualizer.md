@@ -16,10 +16,11 @@ Moss 先试了 `dsh-inline-visualizer`。它确实能让 MiMo 调用 `widget_gui
 1. **采用 `@nagi-ovo/dsh-visualize@0.1.11`**（BSD-3-Clause）作为 Moss 对话面的内联可视化插件。
 2. **工具是 `visualize`**：`create` 接收内联 HTML/SVG `fragment`，`mode: "inline" | "wide" | "page"`；`update` 用 `path` + `old_str`/`new_str` 修正，不重发整段。
 3. **折叠展示**：工具过程折叠时，卡片再显示在最终回答下方；这是本版选它的首要原因。
-4. **Moss 的提示词覆盖**：插件自带 `visualize` skill，默认允许静态节点图走 Mermaid；Moss 的 `moss-visualize-guidance` 要求静态流程图/架构图/对比图也用卡片，只有用户明确要 Mermaid 源码时才给代码块。
-5. **独立提示词插件**：`web/src/moss-visualize-guidance.mjs` 注入“结论先行 / 何时出图 / 多图叙事 / 静态图也用卡片”，不修改 v27 正在改的 `moss-session-prompt.mjs`。
-6. **装配在 `moss-web` profile**：`web/src/install-profile.mjs` 增加依赖，`web/src/cordis.patch.yml` 增加 `dsh-visualize` 行。
-7. **对话面与文件面分开**：对话里是卡片；需要保存、分享、归档时再升级为 HTML/Office/飞书/PDF。
+4. **Moss 版 `visualize` skill 覆盖插件自带 skill**：插件在 rank 600 注册 bundled `visualize` skill，默认交互优先、允许静态节点图走 Mermaid，还会要求模型读 `references/design.md`。Moss 用 `moss-visualize-skill` 在 rank 250 注册同名 skill，保留 fragment/主题/图片/update 契约，改成静态优先、去掉 Mermaid 回退、不强制读设计文档。
+5. **“什么时候出图”留给角色与 guidance**：`moss-session-prompt.mjs` 的角色层负责“这个角色怎么交付”（MAIN 用 `present`，WORKER 用 `result_submit`）；`moss-visualize-guidance` 只对 MAIN/WORKER 注入“显式/主动/规格触发”和摆放规则；`moss-role-tools` 把 `visualize` 从 SUBAGENT 工具面移除，卡片权限由工具面决定，不再靠提示词说“不要出卡片”。
+6. **文档图文约定进公共层**：Markdown 先把图写成 `files/figs/<name>.svg` 再引用，HTML 内联 SVG；项目或用户明确要纯文字时按他们。聊天正文的 8 行限制不再套到文档文件。
+7. **装配在 `moss-web` profile**：`web/src/install-profile.mjs` 增加依赖与 `moss-visualize-skill` 目录，`web/src/cordis.patch.yml` 增加 `moss-visualize-skill` 与 `dsh-visualize` 行。
+8. **对话面与文件面分开**：对话里是卡片；需要保存、分享、归档时再升级为 HTML/飞书/PDF（Word 不作为正式载体）。
 
 ## 备选
 
@@ -43,7 +44,8 @@ Moss 先试了 `dsh-inline-visualizer`。它确实能让 MiMo 调用 `widget_gui
 ### 负面 / 已知限制
 
 - 第三方插件，需要 pin 版本并在合并前 review。
-- 插件 skill 默认允许静态图走 Mermaid，与 Moss 的产品目标冲突，需要 guidance 覆盖；MiMo 是否听话要测。
+- Moss skill 覆盖依赖 skill registry 的 rank：Moss 用 250，插件 bundled 是 600；如果未来插件改 rank 或 skill 名，覆盖会失效，安装测试要守住。
+- 静态优先是否能让 MiMo 稳定少写脚本、少读设计文档，要真实走查。
 - 卡片存储 `$DSH_HOME/visualize/sessions/` 默认不自动清理，需要保留策略。
 - page 模式在 TWA/移动端的新标签行为要测。
 - 出图质量受模型能力影响；MiMo 先按“简单 SVG + 标准图表”验收。
@@ -58,7 +60,7 @@ Moss 先试了 `dsh-inline-visualizer`。它确实能让 MiMo 调用 `widget_gui
 ### 运维
 
 - `@nagi-ovo/dsh-visualize` 进 `moss-web` profile 依赖；bootstrap 检测依赖集变化并重装。
-- 回滚：移除依赖、`dsh-visualize` 行与 `moss-visualize-guidance` 行，重跑 bootstrap；不涉及数据迁移。
+- 回滚：移除依赖、`dsh-visualize` 行、`moss-visualize-skill` 行与 `moss-visualize-guidance` 行，重跑 bootstrap；不涉及数据迁移。
 - 卡片存储需要监控占用；v28.1 定保留/清理策略。
 
 ## 不做

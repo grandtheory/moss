@@ -118,10 +118,14 @@
     # 不复制角色分类，也不覆盖 DSH stock 提示词。
     - id: moss-session-prompt
       name: ./plugins/moss-session-prompt/index.mjs
-    # v28：对话面内联可视化的 Moss 提示词。独立插件，避免改 v27 正在改的
-    # moss-session-prompt.mjs；只注入“结论先行 / 何时出图 / 多图叙事”。
+    # v28：对话面内联可视化的“什么时候值得出图、怎么摆”。角色提示词负责
+    # 角色能不能用卡片；fragment 契约由下面的 moss-visualize-skill 负责。
     - id: moss-visualize-guidance
       name: ./plugins/moss-visualize-guidance/index.mjs
+    # v28：Moss 版 visualize skill，rank 250 覆盖插件自带的 bundled skill
+    # （rank 600）：静态优先、去掉 Mermaid 回退、不强制读设计文档。
+    - id: moss-visualize-skill
+      name: ./plugins/moss-visualize-skill/index.mjs
     # v28：对话面内联可视化。`visualize` 工具把 HTML fragment 渲染成对话卡片；
     # DSH 折叠工具过程时，卡片会再显示在最终回答下方。
     - id: dsh-visualize

@@ -20,7 +20,7 @@ const COMMON = [
   'todo_write', 'job_list', 'skill', 'web_fetch', 'wait_agent',
   ...MOSS_AGENT,
 ]
-const ALL = [...MAIN_ONLY, 'result_submit', ...REMOVED, ...COMMON].filter(
+const ALL = [...MAIN_ONLY, 'result_submit', ...REMOVED, ...COMMON, 'visualize'].filter(
   (tool, index, list) => list.indexOf(tool) === index)
 
 const servers = []
@@ -209,10 +209,11 @@ test('subagent classification is unchanged at depth 2', async () => {
   fake.handlers.get('agent/created')({ agent })
   assert.equal(state.restrictCalls.length, 1)
   const deny = state.restrictCalls[0].deny
-  assert.equal(deny.length, 29)
+  assert.equal(deny.length, 30)
   assert.equal(deny.includes('result_submit'), true)
   assert.equal(deny.includes('wait_agent'), true)
   assert.equal(deny.includes('task_spawn'), true)
+  assert.equal(deny.includes('visualize'), true)
   assert.equal(deny.includes('bash'), false)
   assert.equal(state.contextCalls.length, 0)
   assert.equal(control.requests.length, 0)
@@ -230,7 +231,7 @@ test('a DSH subagent session is a subagent without asking Control', async () => 
   fake.handlers.get('agent/created')({ agent })
   const deny = state.restrictCalls.at(-1).deny
   assert.equal(state.restrictCalls.length, 1) // origin 直接分类，不经过 PENDING
-  assert.equal(deny.length, 29)
+  assert.equal(deny.length, 30)
   for (const tool of MAIN_ONLY) assert.equal(deny.includes(tool), true)
   for (const tool of REMOVED) assert.equal(deny.includes(tool), true)
   // preset 会重新挂载原始委派工具，profile 顶层的 disabled 管不到它们。
@@ -300,9 +301,9 @@ test('subagent sessions get only the working tool face', async () => {
 
   fake.handlers.get('agent/created')({ agent })
   const deny = state.restrictCalls.at(-1).deny
-  assert.equal(deny.length, 29)
+  assert.equal(deny.length, 30)
   for (const tool of [...MAIN_ONLY, ...REMOVED, ...MOSS_AGENT,
-    'result_submit', 'wait_agent']) {
+    'result_submit', 'wait_agent', 'visualize']) {
     assert.equal(deny.includes(tool), true, `${tool} should be denied for a subagent`)
   }
   for (const tool of ['bash', 'read', 'read_image', 'write', 'edit', 'glob',

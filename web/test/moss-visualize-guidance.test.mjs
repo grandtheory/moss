@@ -10,35 +10,30 @@ test('the visualizer guidance is a system-prompt section, not a role prompt', ()
   assert.deepEqual(inject, ['systemPrompt'])
 })
 
-test('the guidance keeps the conclusion-first and multi-card rules', () => {
+test('the guidance keeps the when and placement rules, not the tool contract', () => {
   for (const phrase of [
-    '先给一句结论',
+    '图放在结论之后',
     '`visualize`',
     '2–3 张卡片',
-    'mode: "page"',
-    'action: "update"',
-    'Mermaid',
-    '不要向用户提工具名',
     '解释原理',
     '纯事实查询',
-    'result_submit',
-    '加载 `visualize` skill',
-    '回答前自检',
-    '静态卡片',
-    '40 行',
-    '写文档时',
-    '图片路径代替聊天卡片',
-    'files/figs',
-    '不受聊天',
+    '项目提示词或用户明确要求纯文字',
+    '文档是文件',
+    '以 `visualize` skill 为准',
   ]) {
     assert.ok(GUIDANCE.includes(phrase), `missing: ${phrase}`)
   }
+  // The fragment contract lives in the Moss visualize skill, not here.
+  for (const phrase of ['mode: "page"', 'action: "update"', 'Mermaid', 'result_submit', '40 行']) {
+    assert.ok(!GUIDANCE.includes(phrase), `should have moved to the skill: ${phrase}`)
+  }
 })
 
-test('apply registers a moss:visualize section after the persona suffix', () => {
+test('apply registers a role-aware moss:visualize section after the persona suffix', () => {
   const registered = []
   const ctx = {
     effect: run => run(),
+    get: () => ({ roleOfSession: () => 'MAIN' }),
     logger: { warn() {} },
     systemPrompt: {
       getSectionOrder: () => 10200,
@@ -55,5 +50,28 @@ test('apply registers a moss:visualize section after the persona suffix', () => 
   assert.equal(registered[0].name, 'moss:visualize')
   assert.equal(registered[0].order, 10440)
   assert.equal(registered[0].interpolate, false)
-  assert.equal(registered[0].text, GUIDANCE)
+  assert.equal(typeof registered[0].text, 'function')
+  assert.equal(registered[0].text({ session: { header: {} } }), GUIDANCE)
+})
+
+test('subagents get no card guidance', () => {
+  const registered = []
+  const ctx = {
+    effect: run => run(),
+    get: () => ({ roleOfSession: () => 'SUBAGENT' }),
+    logger: { warn() {} },
+    systemPrompt: {
+      getSectionOrder: () => 10200,
+      section: definition => {
+        registered.push(definition)
+        return () => {}
+      },
+    },
+  }
+
+  apply(ctx)
+
+  assert.equal(registered[0].text({ session: { header: {} } }), '')
+  assert.equal(registered[0].text({ session: { header: { origin: 'subagent' } } }), '')
+  assert.equal(registered[0].text({ session: { header: { agentPreset: 'moss-subagent' } } }), '')
 })

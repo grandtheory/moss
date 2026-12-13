@@ -168,7 +168,7 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.match(routing[0], /走第 2 条/)
   assert.doesNotMatch(routing[0], /一次性给出结论/)
   assert.match(routing[1], /^2\. .*session_continue/)
-  assert.match(routing[1], /说不出具体关联/)
+  assert.match(routing[1], /符合接续硬规则/)
   assert.match(routing[1], /不要用新会话绕过/)
   assert.match(routing[2], /^3\. .*task_spawn/)
   assert.match(routing[2], /调研、写作、改代码、跑数据/)
@@ -190,8 +190,7 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.match(text, /明确点名多条时按点名逐条发/)
   assert.match(text, /每条都要点明项目和理由/)
   assert.doesNotMatch(text, /接续回复/)
-  assert.match(text, /没有 result_submit/)
-  assert.doesNotMatch(text, /调用 result_submit/)
+  assert.doesNotMatch(text, /result_submit/)
   assert.doesNotMatch(text, /(使用|调用|通过)\s*(subagent(_fork)?|workflow)/)
 })
 
@@ -204,7 +203,7 @@ test('WORKER layer requires the result pack and hides project management', () =>
   assert.match(text, /不属于本会话：这条消息要处理的是 \{请求主题\}，我这边在做 \{当前主题\}。/)
   assert.match(text, /调用 result_submit/)
   assert.match(text, /不超过 100 字/)
-  assert.match(text, /看不到 task_create/)
+  assert.match(text, /缺少必要输入时直接问用户/)
   assert.match(text, /拆成若干边界清楚的并行子任务/)
   assert.match(text, /汇总并写进结果包/)
   assert.match(text, /每个子任务的 brief 必须自包含/)
@@ -212,8 +211,7 @@ test('WORKER layer requires the result pack and hides project management', () =>
   assert.doesNotMatch(text, /(使用|调用|通过)\s*(subagent(_fork)?|workflow)/)
   const taskMentions = text.split('\n')
     .filter(line => /task_(create|update|spawn)/.test(line))
-  assert.equal(taskMentions.length, 1)
-  assert.match(taskMentions[0], /^\- 项目会话不做项目管理：看不到/)
+  assert.equal(taskMentions.length, 0, 'tool-surface facts belong in the facts layer')
 })
 
 test('SUBAGENT layer has an output contract and no Moss management tools', () => {

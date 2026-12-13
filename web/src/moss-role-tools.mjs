@@ -95,7 +95,12 @@ const PENDING_DENY = Object.freeze([
   ...new Set([...MAIN_ONLY, ...WORKER_ONLY, ...REMOVED, ...MOSS_AGENT_TOOLS, WAIT_AGENT]),
 ])
 const SUBAGENT_DENY = Object.freeze([
-  ...new Set([...MAIN_ONLY, ...WORKER_ONLY, ...REMOVED, ...MOSS_AGENT_TOOLS, WAIT_AGENT]),
+  ...new Set([
+    ...MAIN_ONLY, ...WORKER_ONLY, ...REMOVED, ...MOSS_AGENT_TOOLS, WAIT_AGENT,
+    // 子代理的回复给父会话读，卡片对用户不可见；直接收走工具，
+    // 不靠提示词说“不要出卡片”。
+    'visualize',
+  ]),
 ])
 
 function mainPathText() {

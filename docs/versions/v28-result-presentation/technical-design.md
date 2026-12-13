@@ -18,12 +18,13 @@ Moss Web（浏览器）
 Moss Host（DSH Web Host）
   └─ @nagi-ovo/dsh-visualize / lib/index.js
        ├─ tool: visualize(action, fragment, title, mode, summary, path, old_str, new_str)
-       ├─ bundled skill: visualize（设计契约、图表、交互示例）
        ├─ 卡片存储：$DSH_HOME/visualize/sessions/<session>/
        ├─ fragment lint gate + self-repair
        └─ 图片嵌入：工作区文件 / 公网图片，SSRF 防护与大小限制
+  └─ moss-visualize-skill
+       └─ rank 250 的 visualize skill（覆盖插件 bundled rank 600）
   └─ moss-visualize-guidance
-       └─ 系统提示词段落 moss:visualize
+       └─ 系统提示词段落 moss:visualize（仅 MAIN/WORKER）
 ```
 
 - **不新增 core 端口、不新增 Control API、不新增数据库表**。
@@ -33,7 +34,7 @@ Moss Host（DSH Web Host）
 ### 1.2 数据流
 
 ```text
-1. 模型加载 visualize skill（或直接读 Moss guidance）
+1. 角色提示词判断这个角色能不能用卡片；guidance 判断这一问值不值得出图；模型加载 Moss 版 visualize skill 拿 fragment 契约
 2. 调 visualize({
      fragment: "内联 HTML/SVG",
      title, mode: "inline" | "wide" | "page",
@@ -57,9 +58,10 @@ Moss Host（DSH Web Host）
 
 | 文件 | 改动 | 作用 |
 |---|---|---|
-| `web/src/install-profile.mjs` | `dependencies` 增加 `@nagi-ovo/dsh-visualize: 0.1.11`，插件列表增加 `moss-visualize-guidance` | 让 profile 的 `pnpm install` 拉到插件，并复制 Moss 提示词插件 |
-| `web/src/cordis.patch.yml` | `insert` 增加 `moss-visualize-guidance` 与 `dsh-visualize` 行 | 让 Host 组合挂载提示词与可视化插件 |
-| `web/src/moss-visualize-guidance.mjs` | 新增 | 注入“结论先行 / 何时出图 / 多图叙事 / 静态图也用卡片”的系统提示词段落 |
+| `web/src/install-profile.mjs` | `dependencies` 增加 `@nagi-ovo/dsh-visualize: 0.1.11`，插件列表增加 `moss-visualize-guidance` 与 `moss-visualize-skill` | 让 profile 的 `pnpm install` 拉到插件，并复制 Moss 提示词与 skill 插件 |
+| `web/src/cordis.patch.yml` | `insert` 增加 `moss-visualize-guidance`、`moss-visualize-skill` 与 `dsh-visualize` 行 | 让 Host 组合挂载提示词、skill provider 与可视化插件 |
+| `web/src/moss-visualize-guidance.mjs` | 新增 | 只对 MAIN/WORKER 注入“什么时候值得出图、怎么摆”的系统提示词段落 |
+| `web/src/moss-visualize-skill/` | 新增 | rank 250 的 `visualize` skill provider；静态优先、去掉 Mermaid 回退、不强制读设计文档 |
 | `docs/versions/v28-result-presentation/*` | 新增 | 交付文档 |
 | `docs/decisions/0030-inline-visualizer.md` | 新增 | 决策记录 |
 
@@ -67,10 +69,17 @@ Moss Host（DSH Web Host）
 
 ### 1.4 与提示词的关系
 
-- `web/src/moss-session-prompt.mjs` 的 `COMMON_TEXT` 已要求“第一句就是结论”；本版不改这个文件（v27 正在占用）。
-- 插件自带 `visualize` skill，覆盖设计契约、Chart.js 图表、交互示例、`mode: "page"` 布局和 fragment 规则。
-- **Moss 的覆盖**：插件 skill 说“静态节点图可以给 Mermaid、不必出卡片”；但 Moss 的产品目标是让非技术用户直接看到结论，且 DSH 聊天不保证渲染 Mermaid。因此 `moss-visualize-guidance` 明确要求：静态流程图/架构图/对比图也用 `visualize` 卡片，只有用户明确要 Mermaid 源码或可复制代码时才给 Mermaid。
-- 如果 MiMo 仍然优先听 skill 而不是 Moss guidance，v28.1 调整 guidance 的措辞或顺序。
+- `web/src/moss-session-prompt.mjs` 本版同步调整：
+  - 公共层把“简洁/8 行”限定为聊天正文，文档文件不受限；并写入文档默认图文约定（Markdown 用 `files/figs/*.svg`，HTML 内联 SVG）。
+  - MAIN 层写明讲解类问题可以出静态卡片；WORKER 层把“最终消息一句话”改成“最终**文字**一句话 + 可以出卡”，并写明交付用 `result_submit`；SUBAGENT 层只保留给父会话写文字的规则。`moss-role-tools` 同时把 `visualize` 从 SUBAGENT 工具面移除，卡片权限由工具面决定，不再靠提示词说“不要出卡片”。
+  - 个人层说明风格/格式只约束正文文字，卡片和文档版式按产品规则。
+- 插件自带 `visualize` skill（rank 600）默认交互优先、允许静态图走 Mermaid、要求读 `references/design.md`。Moss 用 `moss-visualize-skill` 在 rank 250 注册同名 skill：
+  - 静态优先：默认不写脚本、不用滑块/拖拽/动画；
+  - 去掉“静态图可以改用 Mermaid”的回退；
+  - 不强制读 `design.md`/`charts.md`；
+  - 保留 fragment 硬规则、主题变量、图片 `data-viz-src`、`update`、1MB 上限。
+- `moss-visualize-guidance` 只负责“什么时候值得出图、怎么摆”，只对 MAIN/WORKER 注册；不再提 `result_submit`/`present`，也不覆盖角色收口。
+- 如果 MiMo 仍然优先写交互脚本或退回 Mermaid，调整 Moss skill 的措辞，而不是再加一层优先级。
 
 ## 2. 数据模型
 
@@ -136,8 +145,8 @@ Moss Host（DSH Web Host）
 
 | 期 | 交付 | 验收 |
 |---|---|---|
-| **v28.0** | 换插件、Moss guidance、profile 依赖、单元测试、本地 DSH 走查 | A1–A12；真实 MiMo 在预发跑 T2/T3/T6/T10/T11/T12 |
-| **v28.1**（按需） | 如果 MiMo 仍优先 Mermaid，或 page/TWA 有阻塞，调整 guidance 或配置 | 静态图卡片化；page 模式可用或记录限制 |
+| **v28.0** | 换插件、Moss guidance、Moss visualize skill 覆盖、角色/公共提示词收敛、profile 依赖、单元测试、本地 DSH 走查 | A1–A13；真实 MiMo 在预发跑 T2/T3/T6/T10/T11/T12/T13 |
+| **v28.1**（按需） | 如果 MiMo 仍优先写交互脚本或退回 Mermaid，调整 Moss skill 措辞；page/TWA 有阻塞则记录限制 | 静态图卡片化；page 模式可用或记录限制 |
 | **v29** | HTML 报告文件交付 / ResultPack 产物卡 | 依赖 v27 合并 |
 | **v30** | Office 编辑（`dsh-onlyoffice`） | 独立交付单元 |
 | **v31** | 飞书文档渲染（可选适配器） | 先做 Web Component spike |
@@ -146,7 +155,7 @@ Moss Host（DSH Web Host）
 
 | # | 问题 | 当前倾向 |
 |---|---|---|
-| 1 | 插件的 skill 说“静态图可以用 Mermaid”，Moss guidance 要求用卡片；MiMo 听谁的？ | 先按 guidance 跑 T2；TCP/流程类仍出 Mermaid 就调整措辞或顺序 |
+| 1 | Moss skill 覆盖是否稳定：插件以后改 rank 或 skill 名怎么办？ | 安装测试守住 rank 250 < 600；升级插件时跑 T1 + “available_skills 里 visualize 描述是 Moss 版” |
 | 2 | 折叠回合时，卡片是否真的显示在最终回答下方？ | 这是换插件的核心原因；预发 T12 验证 |
 | 3 | page 模式在 TWA/移动端能否打开、缩略图是否正常？ | T6/T13；不行就记录限制，v28 只保证 inline/wide |
 | 4 | 卡片存储在 `$DSH_HOME/visualize/sessions/`，何时清理？ | v28 先记录占用；v28.1 定保留策略 |
@@ -160,8 +169,8 @@ Moss Host（DSH Web Host）
 - fragment 走 lint；iframe 不透明源 + CSP；外部资源白名单；图片走 Host 路由并做 SSRF 防护。
 - 不接触密钥；文件隔离仍是 Principal UID + POSIX 权限。
 - 第三方插件 BSD-3-Clause，pin `0.1.11`；合并前 review `lib/index.js`、`lib/client.js` 与 skill 资源。
-- 回滚：移除 `@nagi-ovo/dsh-visualize` 依赖、`dsh-visualize` 行与 `moss-visualize-guidance` 行，重跑 bootstrap；不涉及数据迁移。
+- 回滚：移除 `@nagi-ovo/dsh-visualize` 依赖、`dsh-visualize` 行、`moss-visualize-skill` 行与 `moss-visualize-guidance` 行，重跑 bootstrap；不涉及数据迁移。
 
 ## 7. 验证
 
-见 [测试方案](test-plan.md)。本地能跑：`node --test web/test/install-profile.test.mjs web/test/moss-visualize-guidance.test.mjs`、`python3 scripts/check_docs.py`、`mvn -B -f core/pom.xml verify`。真实 MiMo 出图、折叠展示、page 模式与移动端在预发执行，本地记为未执行。
+见 [测试方案](test-plan.md)。本地能跑：`node --test web/test/install-profile.test.mjs web/test/moss-visualize-guidance.test.mjs web/test/moss-visualize-skill.test.mjs web/test/moss-session-prompt.test.mjs`、`python3 scripts/check_docs.py`、`mvn -B -f core/pom.xml verify`。真实 MiMo 出图、折叠展示、page 模式与移动端在预发执行，本地记为未执行。

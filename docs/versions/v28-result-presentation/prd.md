@@ -31,7 +31,7 @@ Moss 的用户里有大量非技术角色：项目负责人、运营、顾问、
 
 1. **安装并启用内联可视化插件**：把 `@nagi-ovo/dsh-visualize@0.1.11` 作为 `moss-web` profile 的依赖写入 `web/src/install-profile.mjs`，在 `web/src/cordis.patch.yml` 挂载；版本 pin，升级走独立改动。
 2. **聊天内联卡片**：Agent 通过 `visualize` 输出内联 HTML/SVG fragment，Moss Web UI 在对话中原位渲染；支持 `inline`、`wide`、`page` 三种 surface，以及 `update` 局部修正。
-3. **触发约定**：显式请求（“画 / 可视化 / 图 / 对比”）、主动请求（讲解、比较、架构设计）、规格请求（用户给的是视觉产物名词短语）都应出图；复杂主题拆多个 widget，widget 之间穿插文字；不向用户暴露“加载模块”这类机制。约定由插件的 tool description / design guidelines + 独立的 `web/src/moss-visualize-guidance.mjs` 提示词段落共同承担，**不改 `web/src/moss-session-prompt.mjs`**。
+3. **触发约定**：显式请求（“画 / 可视化 / 图 / 对比”）、主动请求（讲解、比较、架构设计）、规格请求（用户给的是视觉产物名词短语）都应出图；复杂主题拆多个 widget，widget 之间穿插文字；不向用户暴露“加载模块”这类机制。约定分三层且不重叠：角色层决定“这个角色能不能用卡片、怎么交付”，`web/src/moss-visualize-guidance.mjs` 只对 MAIN/WORKER 说明“什么时候值得出图、怎么摆”，Moss 版 `visualize` skill 负责 fragment 契约与静态优先。
 4. **主题与可读性**：卡片跟随 DSH 明暗主题；浅色主题用浅背景深文字，深色主题用深背景浅文字；每个形状显式 `fill`，避免回退成黑色。
 5. **安全边界**：fragment 先过插件 lint；卡片走不透明源 sandbox iframe + CSP，禁止 `fetch`/XHR/WebSocket/表单；外部静态资源只允许固定 CDN；`data-viz-src` 图片由 Host 嵌入，拒绝 loopback/内网/link-local；卡片不能读宿主页面、cookie、localStorage。
 6. **移动端 / TWA**：390px 宽下卡片不横向滚动；高度随内容自适应；卡片可在新窗口打开，`page` 模式显示 launcher。若插件在 TWA 下有限制，写进「已知限制」，不静默降级。
@@ -48,7 +48,8 @@ Moss 的用户里有大量非技术角色：项目负责人、运营、顾问、
 | Mermaid / 位图生成 | 本版聚焦代码可视化；Mermaid 可另行装插件 | 用户明确需要时 |
 | 多人协同 / 发布链接 | 需要文档服务器或发布链路 | 后续版本 |
 | TUI / headless 渲染 | 插件只在 Web UI 渲染；其他端显示普通工具结果 | 有终端用户需求时 |
-| 改 `moss-session-prompt.mjs`、`client.js`、`moss-task-tools.mjs` | v27 正在改这三个文件，避免撞车 | v27 合并后按需 |
+| 改 `client.js`、`moss-task-tools.mjs` | 工作台本体改动，与可视化无直接关系 | 后续版本按需 |
+| 用 Word/DOCX 承载正式交付 | 交付层定为飞书文档；Word 只保留导出能力 | 用户明确需要本地 Office 时 |
 | 飞书渠道卡片 | 渠道 adapter 另定 | C2b 或后续 |
 | 图像生成模型（文生图） | WorkBuddy 的图是代码渲染，不是位图；本版不需要 | 需要插画/照片时 |
 | 页面级 HTML 报告文件交付 | `mode: "page"` 只在对话里打开独立页面，不导出文件、不进 ResultPack | v29 |
@@ -59,7 +60,10 @@ Moss 的用户里有大量非技术角色：项目负责人、运营、顾问、
 |---|---|---|
 | `web/src/install-profile.mjs` | 否（共享 profile 依赖装配） | 所有 Principal 的 Host |
 | `web/src/cordis.patch.yml` | 否（共享 profile 配置） | 所有 Principal 的 Host |
-| `web/src/moss-visualize-guidance.mjs` | 否（提示词段落） | 所有会话 |
+| `web/src/moss-visualize-guidance.mjs` | 否（提示词段落） | MAIN/WORKER 会话 |
+| `web/src/moss-visualize-skill/` | 否（skill provider） | 所有会话的工具说明 |
+| `web/src/moss-session-prompt.mjs` | 否（v27 已合并，现由本版收敛角色/公共层） | MAIN/WORKER/SUBAGENT |
+| `web/src/moss-role-tools.mjs` | 否（工具可见性） | 所有会话；本版只加 `visualize` 的 SUBAGENT deny |
 | `docs/versions/v28-result-presentation/*` | 否 | 交付文档 |
 | `docs/decisions/0030-*.md` | 否 | 决策记录 |
 | `docs/architecture/overview.md`、`code-map.md` | 否（只在需要时加指针） | 架构事实 |

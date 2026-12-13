@@ -78,8 +78,15 @@ test('the Moss profile installs the inline visualizer', () => {
       patch,
       /- id: moss-visualize-guidance\n\s+name: \.\/plugins\/moss-visualize-guidance\/index\.mjs/)
     assert.ok(existsSync(join(profile, 'plugins/moss-visualize-guidance/index.mjs')))
+    assert.match(
+      patch,
+      /- id: moss-visualize-skill\n\s+name: \.\/plugins\/moss-visualize-skill\/index\.mjs/)
+    assert.ok(existsSync(join(profile, 'plugins/moss-visualize-skill/index.mjs')))
+    assert.ok(existsSync(join(profile, 'plugins/moss-visualize-skill/visualize-skill.md')))
     assert.ok(
-      patch.indexOf('id: moss-visualize-guidance') < patch.indexOf('id: dsh-visualize'))
+      patch.indexOf('id: moss-visualize-guidance') < patch.indexOf('id: moss-visualize-skill'))
+    assert.ok(
+      patch.indexOf('id: moss-visualize-skill') < patch.indexOf('id: dsh-visualize'))
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
