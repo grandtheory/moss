@@ -22,7 +22,7 @@ sha256() {
 }
 
 platform() {
-  local system arch
+  local system
   system="$(uname -s)"
   case "$system" in
     Linux) ;;
@@ -47,7 +47,7 @@ fetch() {
   local dir=$1
   [ -n "$dir" ] || die "fetch 需要目标目录"
   (
-    local tmp got
+    local tmp got arch
     platform
     mkdir -p "$dir"
     tmp="$(mktemp -d "${TMPDIR:-/tmp}/egress-fetch.XXXXXX")"
