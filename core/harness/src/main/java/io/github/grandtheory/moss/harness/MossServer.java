@@ -185,6 +185,19 @@ public final class MossServer implements AutoCloseable {
         gateway.stop(context);
     }
 
+    /** 按 sessionId 停止 Runtime；不结束 Session，也不要求调用方持有该会话的 context。 */
+    public boolean stopSession(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return false;
+        }
+        try {
+            return registry.stop(sessionId);
+        } catch (RuntimeException failure) {
+            log.warn("stop session failed session={}: {}", sessionId, failure.getMessage());
+            return false;
+        }
+    }
+
     /** 结束 Session 并关闭 Runtime。 */
     public void endSession(TenancyContext context) {
         requireOpen();

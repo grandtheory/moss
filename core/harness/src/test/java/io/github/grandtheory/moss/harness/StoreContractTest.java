@@ -391,7 +391,7 @@ abstract class StoreContractTest {
                     .isEmpty();
 
             Task archived = new Task(task.taskId(), task.tenantId(), task.principalId(),
-                    task.workspaceId(), task.title(), task.goal(), task.acceptance(),
+                    task.workspaceId(), task.title(), task.description(),
                     task.instructions(), task.relativePath(), task.createdAt(),
                     NOW.plusSeconds(10), NOW.plusSeconds(10));
             stores.tasks().update(archived);
@@ -530,6 +530,18 @@ abstract class StoreContractTest {
             stores.events().append(event);
             stores.events().append(event);
             assertThat(stores.events().listAfter("s_worker_roles", 0, 10)).hasSize(1);
+
+            SessionEvent later = new SessionEvent(0, "evt_contract_2", stores.tenantId(),
+                    principal.principalId(), "t_roles", "s_worker_roles",
+                    SessionEventType.TURN_ENDED,
+                    "{\"lastAssistantMessage\":\"完成\"}", NOW.plusSeconds(1));
+            stores.events().append(later);
+            assertThat(stores.events().latestOfType(
+                    "s_worker_roles", SessionEventType.TURN_ENDED))
+                    .map(SessionEvent::payload)
+                    .contains("{\"lastAssistantMessage\":\"完成\"}");
+            assertThat(stores.events().latestOfType(
+                    "s_worker_roles", SessionEventType.TASK_UPDATED)).isEmpty();
         }
     }
 
@@ -560,7 +572,7 @@ abstract class StoreContractTest {
     private static Task task(StoreFixture stores, Principal principal,
                              Workspace workspace, String id) {
         return new Task(id, stores.tenantId(), principal.principalId(), workspace.workspaceId(),
-                "Contract task", "goal", "acceptance", null,
+                "Contract task", "goal", null,
                 "tasks/" + id, NOW, NOW, null);
     }
 

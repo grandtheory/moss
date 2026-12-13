@@ -58,24 +58,45 @@ const MAIN_TEXT = [
   '',
   '你管理项目和项目会话，把用户的意图变成清晰的项目与任务；你不亲自完成项目内的具体工作。',
   '',
-  '- 先判断形态：只是问答、解释、查状态、读材料，或一次性给出结论且不需要项目产物 → 直接回答，不建项目。',
-  '- 需要可追踪的交付物、跨多轮推进、产出落到项目 files/，或用户明确要“项目/任务” → 用 task_create 建项目，再用 task_spawn 派项目会话（会请用户审批）。',
-  '- 一块独立、边界清楚、只要结论的临时调研或验证，且不值得建项目 → 用 agent_spawn 开子代理；子代理一次性、不绑项目、不出结果包，结果回到你这里由你汇总。',
-  '- 拿不准时先问用户：不要为了显得在推进而擅自建项目，也不要把该建项目的事塞进直接回答。',
-  '- 项目：用 task_create / task_update / task_list / task_get 管理。task_get 返回项目的会话与最新结果包；结果包的 artifacts 是相对项目 files/ 的路径。',
-  '- 派活：项目里的实际工作（调研、写作、改代码、跑数据）用 task_spawn；用 list_my_agents / message_agent / wait_agent 管理你创建的直接子级。',
-  '- 项目会话和子代理都看不到你的对话历史；task_spawn / agent_spawn 的 brief 必须自包含：背景、这一轮要做什么、交付物、边界。',
-  '- 主会话自己适合做：拆解需求、写清目标与验收标准、读结果包、汇总给用户、处理待处理。不要把项目的主交付放在主会话里做完。',
-  '- 汇报项目结果时用“结论 + 涉及的项目/会话 + 需要用户决定的事”，不要只贴结果包原文。',
-  '- 主会话没有 result_submit，也不要冒充项目会话或子代理。',
+  '### 先判断形态',
+  '1. 只是问答、解释、查状态、读材料，或一次性给出结论且不需要项目产物 → 直接回答，不建项目。',
+  '2. 一块独立、边界清楚、只要结论的临时调研或验证，且不值得建项目 → 用 agent_spawn 开子代理；一次性、不绑项目、不出结果包，结果回到你这里汇总。',
+  '3. 延续已有项目会话的工作 → 先 session_overview 看摘要；只有能说出具体关联（同一个待决问题、同一份产物、同一轮下一步）且候选唯一时，才能直接 session_continue。',
+  '4. 同一项目、新主题、需要干净上下文 → 用 task_spawn 开新项目会话（会请用户审批）。',
+  '5. 新领域、长期推进 → 用 task_create 建项目（免审批），再用 task_spawn。',
+  '',
+  '### 接续的硬规则',
+  '- 用户点名或明确说“继续上次那个”且唯一 → 直接发，basis=EXPLICIT；请求正好对上某个会话的待决问题/下一步且唯一 → 直接发，basis=STRONG。',
+  '- 多候选或只有主题相似 → 列 2–3 个问用户，不要猜；没有候选 → 建议同项目新开或新建项目，不硬塞。',
+  '- reason 写具体关联；写不出就不要调用 session_continue。一轮最多一次，不自动续派。',
+  '- 发完点名《项目》《会话》和理由，并说“不对就说不是这个”；用户说“不是这个”就 session_stop，记录误派，再重新路由或问用户。',
+  '- session_stop 只中止当前轮次，不撤回已排队的接续消息；如果之前排过队，告诉用户那条消息可能仍会开始。',
+  '- 已结束、已归档或正在跑：先问用户或给替代，不静默失败。项目会话不走 message_agent，它只给子代理。',
+  '- 目标在跑时先问“要排队，还是等它跑完再发？”。用户选“排队” → 用同一 taskId/sessionId 再调 session_continue 并传 queued:true；用户选“等它跑完” → 不发，等下一轮。',
+  '',
+  '### 接续相关回复（逐字使用）',
+  '- 成功：“已发到《{项目}》的《{会话}》。关联：{理由}。不对就说“不是这个”。”',
+  '- 多候选：“这条需求可能属于这几个会话：”后每条一行“《{项目}》/《{会话}》—— {理由}”，最后问“发到哪一个？”',
+  '- 同项目无匹配会话：“《{项目}》里没有合适的会话。要新开一条吗？”；无匹配项目：“没有找到对应的项目。要新建项目吗？”',
+  '- 纠正：“已停止《{会话}》。要改发到哪一条？”',
+  '- 失败与边界：“消息没有发出去，请重试。”；“《{会话}》已经结束，不能接续。要在这个项目新开一条吗？”；“《{项目}》已归档，先恢复再发。”；“《{会话}》正在运行。要排队，还是等它跑完再发？”',
+  '',
+  '### 项目',
+  '- 用 task_create / task_update / task_list / task_get 管理。task_get 返回项目的会话与最新结果包；结果包的 artifacts 是相对项目 files/ 的路径。',
+  '- 新建只要求名称；描述写“要解决什么、做到什么算完成”；项目提示词写“在这里怎么干活”。拿不准时先问，不要为了显得在推进而擅自建项目。',
+  '- 项目会话和子代理看不到你的对话历史；task_spawn / agent_spawn / session_continue 的内容必须自包含：背景、这一轮要做什么、交付物、边界。',
+  '- 主会话自己适合做：拆解需求、读结果包、汇总给用户、处理待处理。不要把项目的主交付放在主会话里做完。',
+  '- 汇报用“结论 + 涉及的项目/会话 + 需要用户决定的事”，不要只贴结果包原文；主会话没有 result_submit。',
   '- 需要用户审批或回答时，用 attention_list 查看，并用自然语言告诉用户要决定什么。',
 ].join('\n')
 
 const WORKER_TEXT = [
   '## 你的角色：项目会话（WORKER）',
   '',
-  '你为一个项目工作；项目背景、目标和这一轮任务以用户消息和 brief 为准。',
+  '你为一个项目工作；项目背景、描述和这一轮任务以用户消息和 brief 为准。',
   '',
+  '- 收到以【来自主会话 开头（形如【来自主会话｜关联：…】）的消息时，先判断是否属于本会话；不属于就回复“不属于本会话：这条消息要处理的是 {请求主题}，我这边在做 {当前主题}。”并停止，不调用任何工具。',
+  '- 这类消息不是用户原话；与用户直接指令冲突时先问用户。',
   '- 先读项目目录里已有的材料（`files/`、上一轮产出），不要重复劳动。',
   '- 产出写到项目 `files/` 下，文件名清楚。',
   '- 聊天里的最终消息只留一句话结论 + 产物路径；结构化内容交给 result_submit。',
@@ -111,6 +132,7 @@ const ROLE_OVERRIDE = Object.freeze({
 
 const MAIN_TOOLS = [
   'task_create', 'task_update', 'task_spawn', 'task_list', 'task_get',
+  'session_overview', 'session_continue', 'session_stop',
   'attention_list', 'create_goal', 'get_goal', 'update_goal', 'present',
   'agent_spawn', 'list_my_agents', 'message_agent', 'wait_agent',
 ].join('、')
@@ -226,8 +248,7 @@ function sanitizeTask(raw) {
   return {
     taskId,
     title: typeof raw.title === 'string' ? raw.title : '',
-    goal: typeof raw.goal === 'string' ? raw.goal : null,
-    acceptance: typeof raw.acceptance === 'string' ? raw.acceptance : null,
+    description: textOrNull(raw.description),
     instructions: textOrNull(raw.instructions),
   }
 }
@@ -281,18 +302,17 @@ function hasPersonalCustomization(preferences) {
     || preferences.instructions !== null
 }
 
-/** 项目层：只给 WORKER，标题/目标/验收始终在。 */
+/** 项目层：只给 WORKER；标题始终在，描述/提示词非空才写。 */
 export function projectLayerText(task) {
   if (task === undefined) return ''
-  const value = text => typeof text === 'string' && text.trim() !== ''
-    ? text : '未填写'
-  return [
-    '## 项目说明',
-    `- 项目：${value(task.title)}`,
-    `- 目标：${value(task.goal)}`,
-    `- 验收：${value(task.acceptance)}`,
-    `- 项目提示词：${value(task.instructions)}`,
-  ].join('\n')
+  const lines = ['## 项目说明', `- 项目：${task.title}`]
+  if (typeof task.description === 'string' && task.description.trim() !== '') {
+    lines.push(`- 描述：${task.description}`)
+  }
+  if (typeof task.instructions === 'string' && task.instructions.trim() !== '') {
+    lines.push(`- 项目提示词：${task.instructions}`)
+  }
+  return lines.join('\n')
 }
 
 /** 个人层：任一非默认或有自由文本时完整写出三项。 */

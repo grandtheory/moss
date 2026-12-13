@@ -40,6 +40,7 @@ const ROLE_TIMEOUT_MS = 2000
 /** 只有主会话可用的管理与全局读工具。 */
 const MAIN_ONLY = Object.freeze([
   'task_create', 'task_update', 'task_spawn', 'task_list', 'task_get',
+  'session_overview', 'session_continue', 'session_stop',
   'attention_list', 'create_goal', 'get_goal', 'update_goal',
   'present',
 ])

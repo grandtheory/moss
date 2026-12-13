@@ -53,7 +53,7 @@ ALTER TABLE tasks ADD CONSTRAINT tasks_instructions_length
     CHECK (instructions IS NULL OR length(instructions) <= 8000);
 ```
 
-`Task` 领域对象在 `acceptance` 之后增加 `String instructions`；`TaskService.create/update` 签名同步增加该参数。现有构造点只有 `TaskService`、`JdbcTaskStore` 与测试，改动可控。
+`Task` 领域对象在 `acceptance` 之后增加 `String instructions`；`TaskService.create/update` 签名同步增加该参数。现有构造点只有 `TaskService`、`JdbcTaskStore` 与测试，改动可控。v27 起 `goal`/`acceptance` 收敛为 `description`，项目层只读标题/描述/`instructions`。
 
 ### 2.3 迁移 `V9__prompt_preferences_and_task_instructions.sql`
 
@@ -154,8 +154,7 @@ GET /moss/web/prompt-context
     {
       "taskId": "t_...",
       "title": "官网改版",
-      "goal": null,
-      "acceptance": null,
+      "description": "比较三家方案，给出改版范围。",
       "instructions": "先列来源，再给结论。"
     }
   ]
@@ -186,7 +185,7 @@ DSH 的 `systemPrompt.section.text` 只能是字符串或**同步**函数（`Pro
 ```js
 {
   preferences(),                 // 当前偏好快照（默认值兜底）
-  task(taskId),                  // { title, goal, acceptance, instructions } 或 undefined
+  task(taskId),                  // { title, description, instructions } 或 undefined（v27 起）
   defaults(),                    // 四层内置文本，供界面“自定义”预填
   setPreferences(saved),         // 保存成功后由 Host 写入
   setTask(saved),                // Task 创建/更新后由 Host 写入
@@ -240,7 +239,7 @@ return parts[1]
 | `moss:session-common` | base+100 | 全部 | 公共层：覆盖文本或内置默认 |
 | `moss:session-role` | base+200 | 全部 | 角色层：覆盖文本或内置默认 |
 | `moss:session-facts` | base+210 | 全部 | 固定事实：当前角色 + Moss 工具面 |
-| `moss:session-project` | base+220 | WORKER | 项目标题/目标/验收 + 项目提示词 |
+| `moss:session-project` | base+220 | WORKER | 项目标题/描述 + 项目提示词（v27 起） |
 | `moss:session-personal` | base+230 | MAIN/WORKER | 风格/语言/格式 + 个人自由文本 |
 
 `base = getSectionOrder('DEPLOYMENT_PERSONA_SUFFIX')`，回退 10200。所有 section 仍 `interpolate: false`。
@@ -252,7 +251,7 @@ DSH stock（身份、工具、安全、persona）
 → 公共层（默认或覆盖）
 → 角色层（默认或覆盖）
 → 固定事实（角色 + 可见 Moss 工具，不可覆盖）
-→ 项目层（仅 WORKER，标题/目标/验收 + 项目提示词）
+→ 项目层（仅 WORKER，标题/描述 + 项目提示词；v27 起）
 → 个人层（MAIN/WORKER，仅在至少一项非默认或有自由文本时注入）
 ```
 
@@ -277,15 +276,16 @@ DSH stock（身份、工具、安全、persona）
 
 ### 6.3 项目层（仅 WORKER）
 
+> v27 已把目标/验收收敛为 `description`，空项不再写“未填写”；当前以 [v27 技术设计](../v27-main-dispatch/technical-design.md) 与 `docs/versions/v24-prompt-layers/prompts.md` §7.1 为准。
+
 ```text
 ## 项目说明
 - 项目：<title>
-- 目标：<goal 或“未填写”>
-- 验收：<acceptance 或“未填写”>
-- 项目提示词：<instructions 或“未填写”>
+- 描述：<description>（非空才出现）
+- 项目提示词：<instructions>（非空才出现）
 ```
 
-- 标题/目标/验收始终注入，即使项目提示词为空。
+- 标题始终注入；描述与项目提示词为空时整行省略。
 - 项目提示词是用户文本，原样追加；不解释、不改写。
 - 找不到 Task 或缓存为空时整层返回空，记录一次 debug 日志；不阻断会话。
 - MAIN 不注入项目层；MAIN 仍通过 `task_get` 读结果。
@@ -360,8 +360,8 @@ DSH stock（身份、工具、安全、persona）
 ### 7.3 项目提示词
 
 - `createTask` / `updateTask` 的请求对象增加 `instructions`；Host 服务转发到 Control。
-- 新建项目弹窗在“验收标准”后增加多行输入，占位、计数与提示按界面说明。
-- 项目详情增加“项目提示词”块；无内容显示 `未填写`。桌面点详情顶部 `编辑配置` 内联编辑目标、验收和项目提示词，不另开编辑弹窗；移动端项目详情只读。
+- 新建项目弹窗在“项目描述”后增加多行输入，占位、计数与提示按界面说明。
+- 项目详情增加“项目提示词”块；无内容显示 `未填写`。桌面点详情顶部 `编辑配置` 内联编辑描述和项目提示词，不另开编辑弹窗；移动端项目详情只读。
 - 详情拉取失败（`detailError`）时不把未知的 `instructions` 当空串提交；保存只发送已加载的字段，避免清空已保存内容。
 - 创建/更新成功后，Host `setTask(saved)` 更新缓存；无需重新拉全量。
 
@@ -455,7 +455,7 @@ async getPromptDefaults() {
 | 外部直接改 Control | Host 缓存最多滞后 60 秒 | `agent/pre-step` 周期刷新；文档注明 UI 是即时路径 |
 | 覆盖文本删掉关键工具说明 | 模型不会调用工具 | 固定事实层单独注入；测试 T7 |
 | 项目提示词过长/注入冲突 | 上下文膨胀、指令冲突 | 8000 上限；优先级写进固定事实层；测试 T10 |
-| 项目层重复 brief | token 增加 | 只注入标题/目标/验收/项目提示词；Worker brief 仍自包含 |
+| 项目层重复 brief | token 增加 | 只注入标题/描述/项目提示词；Worker brief 仍自包含 |
 | 默认 MINIMAL 与 v24 文本不同 | 回归误判 | 未定制时不注入个人层；A13 按行为与装配断言 |
 | 设置分区在窄屏不可见 | 移动端无法编辑偏好 | 复用宿主设置壳；窄屏走查 T12 |
 

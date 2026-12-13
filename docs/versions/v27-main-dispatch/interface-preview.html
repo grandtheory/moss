@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v27 主会话调度台 · 界面预览</title>
+<style>
+  :root {
+    --bg: #f2f4f1;
+    --surface: #ffffff;
+    --surface-2: #f7f8f6;
+    --ink: #1b201c;
+    --muted: #5c665e;
+    --faint: #8a938b;
+    --line: #dce1da;
+    --line-strong: #c3cbc2;
+    --accent: #2f6b4f;
+    --accent-ink: #ffffff;
+    --accent-soft: #e4efe8;
+    --danger: #a92d24;
+    --shadow: 0 18px 50px rgba(24, 36, 28, .18);
+    --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #101412; --surface: #191f1b; --surface-2: #202722;
+      --ink: #e7ece8; --muted: #a5afa7; --faint: #7d877f;
+      --line: #2e3731; --line-strong: #3d4841;
+      --accent: #74c196; --accent-ink: #0f1a13; --accent-soft: #22352b;
+      --danger: #ef8b82; --shadow: 0 18px 50px rgba(0, 0, 0, .5);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #101412; --surface: #191f1b; --surface-2: #202722;
+    --ink: #e7ece8; --muted: #a5afa7; --faint: #7d877f;
+    --line: #2e3731; --line-strong: #3d4841;
+    --accent: #74c196; --accent-ink: #0f1a13; --accent-soft: #22352b;
+    --danger: #ef8b82; --shadow: 0 18px 50px rgba(0, 0, 0, .5);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 0 64px;
+    background: var(--bg); color: var(--ink);
+    font-family: var(--font); font-size: 15px; line-height: 1.55;
+  }
+  .wrap {
+    max-width: 1120px; margin: 0 auto;
+    padding-left: max(20px, env(safe-area-inset-left, 0px));
+    padding-right: max(20px, env(safe-area-inset-right, 0px));
+  }
+  header.page { display: flex; flex-direction: column; gap: 8px; margin-bottom: 34px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  h1 { margin: 0; font-size: 30px; line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
+  .lede { margin: 0; max-width: 66ch; color: var(--muted); }
+  .meta { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+  section.mockup { margin: 0 0 44px; }
+  .mockup-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  .num { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+  .mockup h2 { margin: 0; font-size: 18px; letter-spacing: -.01em; }
+  .note { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+  .frame {
+    border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
+    box-shadow: var(--shadow); overflow: hidden;
+  }
+  .workspace { position: relative; display: grid; grid-template-columns: 236px 1fr; min-height: 620px; background: var(--surface); }
+  .sidebar { border-right: 1px solid var(--line); padding: 14px 10px; background: var(--surface-2); display: flex; flex-direction: column; gap: 3px; }
+  .side-head { display: flex; align-items: center; gap: 8px; padding: 0 6px 12px; }
+  .brand { width: 20px; height: 20px; border-radius: 6px; background: var(--accent); }
+  .side-title { font-weight: 600; font-size: 13px; flex: 1; }
+  .side-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border-radius: 7px; color: var(--muted); font-size: 13px; }
+  .side-row.main { color: var(--ink); background: var(--surface); border: 1px solid var(--line); }
+  .side-row.active { color: var(--ink); background: var(--accent-soft); }
+  .side-group { margin: 13px 8px 5px; font-family: var(--mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); display: flex; align-items: center; gap: 6px; }
+  .tag { font-family: var(--mono); font-size: 10px; color: var(--faint); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); margin-left: auto; flex: none; }
+  .dot.live { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .caret { color: var(--faint); font-family: var(--mono); font-size: 11px; }
+  .side-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 2px; }
+  .canvas { display: flex; flex-direction: column; background: var(--bg); min-width: 0; }
+  .chat-top { height: 50px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 18px; color: var(--muted); font-size: 13px; background: var(--surface); }
+  .chat-top strong { color: var(--ink); font-weight: 600; }
+  .chat-body { flex: 1; padding: 22px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .bubble { max-width: 72%; padding: 9px 13px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; }
+  .bubble.me { align-self: flex-end; background: var(--accent-soft); border-color: transparent; }
+  .bubble.main { border-left: 3px solid var(--accent); }
+  .bubble .said { color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  .bubble code { font-family: var(--mono); font-size: 12px; }
+  .overlay { position: absolute; inset: 0; background: rgba(14, 22, 17, .34); }
+  .dialog {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: min(560px, calc(100% - 48px));
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: var(--shadow); overflow: hidden;
+  }
+  .dialog-top { display: flex; align-items: center; padding: 15px 20px; border-bottom: 1px solid var(--line); }
+  .dialog-top h3 { margin: 0; font-size: 15px; flex: 1; }
+  .x { color: var(--faint); font-family: var(--mono); font-size: 14px; }
+  .dialog-body { padding: 18px 20px 8px; display: flex; flex-direction: column; gap: 14px; }
+  .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field-label { font-size: 12px; font-weight: 600; color: var(--ink); }
+  .field-hint { font-size: 11px; color: var(--faint); }
+  .input, textarea { width: 100%; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; padding: 8px 10px; resize: vertical; }
+  textarea { min-height: 76px; line-height: 1.5; }
+  .textarea-wrap { position: relative; }
+  .counter { position: absolute; right: 9px; bottom: 7px; font-family: var(--mono); font-size: 10px; color: var(--faint); background: var(--surface); padding-left: 6px; }
+  .counter.over { color: var(--danger); }
+  .btn { border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 8px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  .banner { margin: 14px 20px 0; padding: 9px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); color: var(--ink); font-size: 13px; display: flex; align-items: center; gap: 10px; }
+  .banner .grow { flex: 1; }
+  .detail { padding: 20px 24px 26px; display: flex; flex-direction: column; gap: 18px; }
+  .detail-head { display: flex; align-items: center; gap: 10px; }
+  .detail-head h3 { margin: 0; font-size: 19px; letter-spacing: -.01em; flex: 1; }
+  .menu { position: relative; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 9px; font-size: 12px; color: var(--muted); background: var(--surface); }
+  .block { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--surface); }
+  .block h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+  .block p { margin: 0; font-size: 13px; white-space: pre-wrap; }
+  .block .empty { color: var(--faint); }
+  .hint { color: var(--faint); font-size: 11px; margin-top: 6px; }
+  .confirm { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(430px, calc(100% - 48px)); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+  .confirm .dialog-body { padding-bottom: 4px; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); font-size: 12px; }
+  .row .r-title { flex: 1; }
+  .muted { color: var(--muted); }
+  .faint { color: var(--faint); }
+  .mono { font-family: var(--mono); font-size: 11px; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .split { grid-template-columns: 1fr; } .workspace { grid-template-columns: 200px 1fr; } }
+  .phone { width: 320px; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+  .phone-top { height: 42px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .phone-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; min-height: 420px; }
+  .toast { align-self: center; margin-top: auto; background: var(--ink); color: var(--bg); border-radius: 999px; padding: 6px 12px; font-size: 11px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; color: var(--muted); font-size: 12px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; background: var(--accent); }
+  .swatch.alt { background: var(--line-strong); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page">
+    <div class="eyebrow">v27 · interface preview</div>
+    <h1>主会话调度台</h1>
+    <p class="lede">项目收敛为名称、描述、提示词；主会话在证据足够时直接接续，不确定才问。预览只画关键画面与状态，文案以 interface.md 为准。</p>
+    <div class="meta">2026-12-13 · 第 2 关 · 所有页面按桌面宽画，窄屏差异见第 5 节</div>
+  </header>
+
+  <section class="mockup">
+    <div class="mockup-head"><span class="num">01</span><h2>新建项目：名称、描述、提示词</h2></div>
+    <div class="frame">
+      <div class="workspace">
+        <aside class="sidebar">
+          <div class="side-head"><div class="brand"></div><div class="side-title">Moss</div></div>
+          <div class="side-row main">主会话</div>
+          <div class="side-group">项目 <span class="tag">已归档</span></div>
+          <div class="side-row active"><span class="caret">›</span> 官网改版调研 <span class="dot"></span></div>
+          <div class="side-row"><span class="caret">›</span> 周报自动化 <span class="dot"></span></div>
+          <div class="side-foot">
+            <div class="side-row"><span class="caret">+</span> 新建项目</div>
+            <div class="side-row"><span class="caret">⚙</span> 设置</div>
+          </div>
+        </aside>
+        <div class="canvas">
+          <div class="chat-top"><strong>主会话</strong><span class="muted">· 项目与工作调度</span></div>
+          <div class="chat-body">
+            <div class="bubble me">建一个官网改版调研的项目，先收资料。</div>
+            <div class="bubble main"><div class="said">Moss</div>好，项目名称和一句描述就够了。</div>
+          </div>
+        </div>
+        <div class="overlay"></div>
+        <div class="dialog">
+          <div class="dialog-top"><h3>新建项目</h3><span class="x">✕</span></div>
+          <div class="dialog-body">
+            <div class="field">
+              <label class="field-label" for="p1">项目名称</label>
+              <input class="input" id="p1" value="官网改版调研">
+            </div>
+            <div class="field">
+              <label class="field-label" for="p2">项目描述 <span class="faint">可选</span></label>
+              <div class="textarea-wrap">
+                <textarea id="p2">收集竞品与现有官网问题，产出改版方向。做到能列出 3 个优先改版点就算完成。</textarea>
+                <span class="counter">48/8000</span>
+              </div>
+              <div class="field-hint">这个项目要解决什么、做到什么算完成。</div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="p3">项目提示词 <span class="faint">可选</span></label>
+              <div class="textarea-wrap">
+                <textarea id="p3" placeholder="例如：先列来源，再给结论；不要改项目目录外的文件。"></textarea>
+                <span class="counter">0/8000</span>
+              </div>
+              <div class="field-hint">只对项目会话生效；不要放密钥或生产凭据。</div>
+            </div>
+          </div>
+          <div class="dialog-foot"><button class="btn ghost">取消</button><button class="btn primary">创建项目</button></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">目标、验收两个字段已移除。粗指针设备不显示“项目提示词”。</p>
+  </section>
+
+  <section class="mockup">
+    <div class="mockup-head"><span class="num">02</span><h2>项目详情：描述、提示词、归档</h2></div>
+    <div class="frame">
+      <div class="workspace" style="min-height:540px">
+        <aside class="sidebar">
+          <div class="side-head"><div class="brand"></div><div class="side-title">Moss</div></div>
+          <div class="side-row main">主会话</div>
+          <div class="side-group">项目</div>
+          <div class="side-row active"><span class="caret">›</span> 官网改版调研 <span class="dot live"></span></div>
+          <div class="side-row"><span class="caret">›</span> 周报自动化 <span class="dot"></span></div>
+          <div class="side-foot"><div class="side-row"><span class="caret">+</span> 新建项目</div></div>
+        </aside>
+        <div class="canvas">
+          <div class="detail">
+            <div class="detail-head">
+              <h3>官网改版调研</h3>
+              <button class="btn">编辑配置</button>
+              <button class="btn">归档项目</button>
+            </div>
+            <div class="block">
+              <h4>项目描述</h4>
+              <p>收集竞品与现有官网问题，产出改版方向。做到能列出 3 个优先改版点就算完成。</p>
+            </div>
+            <div class="block">
+              <h4>项目提示词</h4>
+              <p class="empty">未填写</p>
+              <div class="hint">只对项目会话生效；不要放密钥或生产凭据。</div>
+            </div>
+            <div class="block">
+              <h4>项目会话</h4>
+              <div class="row"><span class="dot live"></span><span class="r-title">调研-定价来源</span><span class="muted">进行中</span></div>
+              <div class="row" style="margin-top:6px"><span class="dot"></span><span class="r-title">调研-竞品清单</span><span class="muted">已完成</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="overlay"></div>
+        <div class="confirm">
+          <div class="dialog-top"><h3>归档项目？</h3><span class="x">✕</span></div>
+          <div class="dialog-body"><p class="muted" style="margin:0;font-size:13px">这个项目有 2 条会话、1 个结果包。归档后默认列表不再显示，可以随时恢复。</p></div>
+          <div class="dialog-foot"><button class="btn ghost">取消</button><button class="btn primary">归档</button></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">空项目直接归档；有会话或结果包先确认；有会话在跑则拒绝并提示先停止。</p>
+  </section>
+
+  <section class="mockup">
+    <div class="mockup-head"><span class="num">03</span><h2>主会话接续：直接发、不确定才问、发错纠正</h2></div>
+    <div class="split">
+      <div class="frame">
+        <div class="chat-top"><strong>主会话</strong><span class="muted">· 证据足够，直接发</span></div>
+        <div class="chat-body">
+          <div class="bubble me">接着上次那个调研，把来源补上。</div>
+          <div class="bubble main"><div class="said">Moss</div>已发到《官网改版调研》的《调研-定价来源》。关联：这条会话的待决问题是“官方价格页待补”。不对就说“不是这个”。</div>
+          <div class="bubble me">不是这个</div>
+          <div class="bubble main"><div class="said">Moss</div>已停止《调研-定价来源》。要改发到哪一条？</div>
+        </div>
+      </div>
+      <div class="frame">
+        <div class="chat-top"><strong>主会话</strong><span class="muted">· 目标不唯一，先问</span></div>
+        <div class="chat-body">
+          <div class="bubble me">把渠道那份也补一下来源。</div>
+          <div class="bubble main"><div class="said">Moss</div>这条需求可能属于这几个会话：<br>
+            《官网改版调研》/《调研-竞品清单》—— 待办是“补竞品来源”<br>
+            《官网改版调研》/《调研-渠道政策》—— 待办是“代理政策待确认”<br>
+            发到哪一个？</div>
+          <div class="bubble me">第二个。</div>
+          <div class="bubble main"><div class="said">Moss</div>已发到《官网改版调研》的《调研-渠道政策》。关联：代理政策待确认。不对就说“不是这个”。</div>
+        </div>
+      </div>
+    </div>
+    <p class="note">只在“多名候选”或“只有主题相似”时打断；点名或唯一强关联直接发。</p>
+  </section>
+
+  <section class="mockup">
+    <div class="mockup-head"><span class="num">04</span><h2>目标会话：来源前缀与 worker 自检</h2></div>
+    <div class="split">
+      <div class="frame">
+        <div class="chat-top"><strong>调研-定价来源</strong><span class="muted">· 项目会话</span></div>
+        <div class="chat-body">
+          <div class="bubble" style="max-width:88%">
+            <div class="said">来自主会话｜关联：官方价格页待补</div>
+            这一轮把官方价格页的来源补齐：列出链接、抓取日期和可引用段落；不要改项目目录外的文件。
+          </div>
+          <div class="bubble main" style="max-width:88%"><div class="said">项目会话</div>收到，这一轮补官方价格页来源。</div>
+        </div>
+      </div>
+      <div class="frame">
+        <div class="chat-top"><strong>调研-竞品清单</strong><span class="muted">· 项目会话</span></div>
+        <div class="chat-body">
+          <div class="bubble" style="max-width:88%">
+            <div class="said">来自主会话｜关联：渠道政策待确认</div>
+            这一轮把渠道政策补一下来源。
+          </div>
+          <div class="bubble main" style="max-width:88%"><div class="said">项目会话</div>不属于本会话：这条消息要处理的是渠道政策，我这边在做竞品清单。已停止，不调用工具。</div>
+        </div>
+      </div>
+    </div>
+    <p class="note">聊天流是宿主的；来源标记用消息前缀，不做自定义气泡。worker 自检发生在调用任何工具之前。</p>
+  </section>
+
+  <section class="mockup">
+    <div class="mockup-head"><span class="num">05</span><h2>窄屏：详情只读，归档仍可用</h2></div>
+    <div style="display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start">
+      <div class="phone">
+        <div class="phone-top">官网改版调研</div>
+        <div class="phone-body">
+          <div style="display:flex;align-items:center;gap:8px"><strong style="font-size:15px;flex:1">官网改版调研</strong><span class="menu">…</span></div>
+          <div class="block"><h4>项目描述</h4><p>收集竞品与现有官网问题，产出改版方向。做到能列出 3 个优先改版点就算完成。</p></div>
+          <div class="block"><h4>项目会话</h4><div class="row"><span class="dot live"></span><span class="r-title">调研-定价来源</span><span class="muted">进行中</span></div></div>
+          <div class="toast">只读；项目提示词在桌面编辑</div>
+        </div>
+      </div>
+      <div class="phone">
+        <div class="phone-top">新建项目</div>
+        <div class="phone-body">
+          <div class="field"><label class="field-label">项目名称</label><input class="input" value="官网改版调研"></div>
+          <div class="field"><label class="field-label">项目描述 <span class="faint">可选</span></label><textarea>收集竞品与现有官网问题，产出改版方向。</textarea></div>
+          <div class="row" style="border-style:dashed;color:var(--faint)">项目提示词不在窄屏显示</div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:auto"><button class="btn ghost">取消</button><button class="btn primary">创建项目</button></div>
+        </div>
+      </div>
+      <div style="max-width:300px">
+        <p class="note" style="margin-top:0">窄屏规则沿用 v25：粗指针设备（≤1023px）详情只读、不能编辑项目提示词；新建时名称与描述仍可填。归档/恢复仍可从 <span class="mono">…</span> 菜单发起。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="mockup">
+    <div class="mockup-head"><span class="num">06</span><h2>状态补充</h2></div>
+    <div class="frame" style="padding:18px 20px;display:flex;flex-direction:column;gap:12px">
+      <div class="banner"><span>已归档</span><span class="grow"></span><button class="btn">恢复项目</button></div>
+      <div class="row"><span class="r-title">有会话正在运行，先等它结束或停止后再归档。</span><span class="muted">归档拒绝</span></div>
+      <div class="row"><span class="r-title">《调研-定价来源》正在运行。要排队，还是等它跑完再发？</span><span class="muted">接续排队</span></div>
+      <div class="row"><span class="r-title">《调研-定价来源》已经结束，不能接续。要在这个项目新开一条吗？</span><span class="muted">会话已结束</span></div>
+      <div class="field" style="max-width:420px">
+        <label class="field-label">项目描述</label>
+        <div class="textarea-wrap"><textarea>…</textarea><span class="counter over">8001/8000</span></div>
+        <div class="field-hint" style="color:var(--danger)">最多 8000 字符</div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

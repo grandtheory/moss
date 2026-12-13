@@ -48,7 +48,7 @@ public record PromptPreferences(
         if (value == null || value.isBlank()) {
             return null;
         }
-        if (value.length() > MAX_PROMPT_LENGTH) {
+        if (value.codePointCount(0, value.length()) > MAX_PROMPT_LENGTH) {
             throw new IllegalArgumentException(field + " 最多 " + MAX_PROMPT_LENGTH + " 字符");
         }
         return value;

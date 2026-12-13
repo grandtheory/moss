@@ -6,6 +6,7 @@ import { apply, inject, name } from '../src/moss-role-tools.mjs'
 
 const MAIN_ONLY = [
   'task_create', 'task_update', 'task_spawn', 'task_list', 'task_get',
+  'session_overview', 'session_continue', 'session_stop',
   'attention_list', 'create_goal', 'get_goal', 'update_goal', 'present',
 ]
 const MOSS_AGENT = ['agent_spawn', 'list_my_agents', 'message_agent']
@@ -208,7 +209,7 @@ test('subagent classification is unchanged at depth 2', async () => {
   fake.handlers.get('agent/created')({ agent })
   assert.equal(state.restrictCalls.length, 1)
   const deny = state.restrictCalls[0].deny
-  assert.equal(deny.length, 26)
+  assert.equal(deny.length, 29)
   assert.equal(deny.includes('result_submit'), true)
   assert.equal(deny.includes('wait_agent'), true)
   assert.equal(deny.includes('task_spawn'), true)
@@ -229,7 +230,7 @@ test('a DSH subagent session is a subagent without asking Control', async () => 
   fake.handlers.get('agent/created')({ agent })
   const deny = state.restrictCalls.at(-1).deny
   assert.equal(state.restrictCalls.length, 1) // origin 直接分类，不经过 PENDING
-  assert.equal(deny.length, 26)
+  assert.equal(deny.length, 29)
   for (const tool of MAIN_ONLY) assert.equal(deny.includes(tool), true)
   for (const tool of REMOVED) assert.equal(deny.includes(tool), true)
   // preset 会重新挂载原始委派工具，profile 顶层的 disabled 管不到它们。
@@ -258,7 +259,7 @@ test('root worker under tasks/ is a worker without asking Control', async () => 
 
   fake.handlers.get('agent/created')({ agent })
   const workerDeny = state.restrictCalls.at(-1).deny
-  assert.equal(workerDeny.length, 21)
+  assert.equal(workerDeny.length, 24)
   for (const tool of MAIN_ONLY) assert.equal(workerDeny.includes(tool), true)
   assert.equal(workerDeny.includes('result_submit'), false)
   assert.equal(workerDeny.includes('wait_agent'), false)
@@ -280,7 +281,7 @@ test('alpha.3 getAll restores the role face when schemas and view are gone', asy
   fake.handlers.get('agent/created')({ agent })
   assert.equal(state.restrictCalls.length, 1)
   const deny = state.restrictCalls[0].deny
-  assert.equal(deny.length, 21)
+  assert.equal(deny.length, 24)
   assert.equal(deny.includes('subagent'), true)
   assert.equal(deny.includes('task_spawn'), true)
   assert.equal(deny.includes('result_submit'), false)
@@ -299,7 +300,7 @@ test('subagent sessions get only the working tool face', async () => {
 
   fake.handlers.get('agent/created')({ agent })
   const deny = state.restrictCalls.at(-1).deny
-  assert.equal(deny.length, 26)
+  assert.equal(deny.length, 29)
   for (const tool of [...MAIN_ONLY, ...REMOVED, ...MOSS_AGENT,
     'result_submit', 'wait_agent']) {
     assert.equal(deny.includes(tool), true, `${tool} should be denied for a subagent`)
@@ -324,15 +325,15 @@ test('unclassified root session waits for Control then replaces the pending rest
   const { agent, state } = fakeAgent({ sessionId: 's_root_worker' })
 
   fake.handlers.get('agent/created')({ agent })
-  assert.equal(state.restrictCalls.at(-1).deny.length, 26)
+  assert.equal(state.restrictCalls.at(-1).deny.length, 29)
 
   await preStep(fake.handlers, agent)
-  assert.equal(state.restrictCalls.at(-1).deny.length, 26) // 404 → PENDING
+  assert.equal(state.restrictCalls.at(-1).deny.length, 29) // 404 → PENDING
   assert.equal(control.requests.length, 1)
 
   roles.s_root_worker = 'WORKER'
   await preStep(fake.handlers, agent)
-  assert.equal(state.restrictCalls.at(-1).deny.length, 21)
+  assert.equal(state.restrictCalls.at(-1).deny.length, 24)
   assert.equal(state.restrictDisposals, 1) // 先 lift PENDING 再应用 WORKER
   assert.equal(state.contextCalls.length, 0)
 
@@ -395,7 +396,7 @@ test('uses the agent/preset restrictable set, not the global view', async () => 
 
   fake.handlers.get('agent/created')({ agent })
   const deny = state.restrictCalls.at(-1).deny
-  assert.equal(deny.length, 21)
+  assert.equal(deny.length, 24)
   // 这些是 preset-scoped 工具；只看全局 schemas 会漏掉它们。
   for (const tool of ['create_goal', 'present', 'list_agents', 'workflow',
     'plugin_manager', 'result_get']) {

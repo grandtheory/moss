@@ -177,6 +177,7 @@ db/migration/V6__portal_events.sql        门户审计事件
 db/migration/V7__personal_workbench.sql   tasks / attention_items / result_packs / session_events 与 sessions 角色列
 db/migration/V8__attention_inbox_and_task_metadata.sql  Task 去状态、Attention producer/payload、策略表、旧事项迁移
 db/migration/V9__prompt_preferences_and_task_instructions.sql  Principal 偏好表 + tasks.instructions
+db/migration/V10__task_description.sql  tasks.description + goal/acceptance 回填 + 长度约束
 ```
 
 ### 当前已实现（v10 门户）
@@ -242,7 +243,7 @@ ToolGuardSettings.java         guard 开关、approvalsEnabled、审批超时、
 ToolGuardHttpServer.java       只绑回环的 /moss/tools/* 端点
 ToolGuardTokenRegistry.java    每 Runtime 一个绑定身份的 token
 StaticToolCatalog.java         构建期只读工具目录；baseline() 读 tool-catalog.json
-resources/tool-catalog.json    49 个工具：41 个 DSH 实际工具 + 8 个 Moss 工作台工具，及 scope/risk/path 基线
+resources/tool-catalog.json    54 个工具：41 个 DSH 实际工具 + 13 个 Moss 工作台工具，及 scope/risk/path 基线
 StoreToolResourceLookup.java   用现有 stores 校验跨 Principal 资源
 IdleRuntimeReaper.java         周期性调用 SessionKernelRegistry.reapIdle
 UuidIdGenerator.java           生产 id
@@ -271,7 +272,7 @@ SessionRuntimeLocatorTest.java 归属链 → 路径
 DshRuntimeFactoryTest.java     patch 内容/mode、命令、profile/key 预检、osUid 与 provision 顺序、guard 凭据注入/撤销、插件安装
 DshToolGuardPluginTest.java    插件资源安装、mode、幂等
 ToolGuardPluginNodeTest.java   Node 可用时跑插件 allow/deny/超时/路径/digest 单测
-ToolCatalogBaselineTest.java   49 工具目录（41 DSH + 8 Moss）与模型可见子集
+ToolCatalogBaselineTest.java   54 工具目录（41 DSH + 13 Moss）与模型可见子集
 src/test/js/moss-tool-guard.test.mjs  插件 Node 契约测试（node:test）
 MossHarnessTest.java           CLI 退出码、隔离开关/warn、显式注入空环境、guard 需 serve
 ToolGuardServiceTest.java      平台授权、路径、跨 Principal/外部审批、turn 绑定、审计失败/并发恢复
@@ -312,6 +313,7 @@ web/src/moss-attention.mjs    待处理服务插件：ctx.provide('mossAttention
 web/src/moss-attention-hooks.mjs  原生提问适配（ask_user_question → ASK_QUESTION）
 web/src/moss-attention-approvals.mjs 原生工具 / 沙箱审批适配（approval/request → TOOL_APPROVAL）
 web/src/moss-task-tools.mjs   task_* / result_* / attention_list、项目提示词与缓存写回
+web/src/moss-session-tools.mjs MAIN 的 session_overview / session_continue / session_stop；Control 判定归属，DSH 执行 prompt/cancel
 web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区（client-capable package）
 web/test/                     插件的 node:test 契约测试（假 Control）
 ```
