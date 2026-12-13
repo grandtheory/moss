@@ -91,7 +91,8 @@ fetch() {
 }
 
 install_binary() {
-  local binary=$1 target="${SKMR_INSTALL_DIR:-/usr/local/bin}/skmr" out
+  local binary=$1 target="${SKMR_INSTALL_DIR:-/usr/local/bin}/skmr" \
+    wrapper_dir="${SKMR_WRAPPER_DIR:-/usr/local/sbin}" out
   [ "$(id -u)" = 0 ] || die "install 需要 root（目标 ${target}）"
   [ -f "$binary" ] || die "找不到 $binary"
   out="$("$binary" --version 2>/dev/null || true)"
@@ -102,9 +103,29 @@ install_binary() {
   install -d -m 755 "$(dirname "$target")"
   install -m 0755 "$binary" "$target.new" || die "写不进 $target.new"
   mv -f "$target.new" "$target" || die "换不了 $target"
+  # DSH 的 bash 工具只注入 DSH_*，Host 的 SKILLMASTER_* 不会进模型 shell。
+  # 包装脚本从 Principal home 的 api.key 取凭据，再把真实二进制放在
+  # /usr/local/bin/skmr 供部署 workflow 直接覆盖升级。
+  install -d -m 755 "$wrapper_dir"
+  cat > "$wrapper_dir/skmr" <<'SKMR_WRAPPER'
+#!/bin/sh
+if [ -n "${DSH_HOME:-}" ]; then
+  sm_home="$(dirname "$DSH_HOME")/home/skillmaster"
+  if [ -d "$sm_home" ]; then
+    SKILLMASTER_HOME="$sm_home"
+    export SKILLMASTER_HOME
+    if [ -r "$sm_home/api.key" ]; then
+      SKILLMASTER_API_KEY="$(cat "$sm_home/api.key")"
+      export SKILLMASTER_API_KEY
+    fi
+  fi
+fi
+exec "${SKMR_REAL_BIN:-/usr/local/bin/skmr}" "$@"
+SKMR_WRAPPER
+  chmod 0755 "$wrapper_dir/skmr"
   out="$("$target" --version 2>/dev/null || true)"
   case "$out" in
-    "skmr $SKMR_VERSION"*) echo "已安装 ${target}（${out}）" ;;
+    "skmr $SKMR_VERSION"*) echo "已安装 ${target}（${out}），wrapper ${wrapper_dir}/skmr" ;;
     *) die "$target 装好了但跑不起来" ;;
   esac
 }

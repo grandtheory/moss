@@ -10,7 +10,8 @@
 // 个人/项目根仍由 profile 的 `skill-filesystem.includeDefaultRoots:false`
 // 关掉；插件自带的 skill（visualize / office / upstream）继续走原 provider。
 
-import { realpathSync } from 'node:fs'
+import { chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 export const name = 'moss-skillmaster'
 export const inject = ['systemPrompt']
@@ -83,6 +84,26 @@ export function apply(ctx) {
   // 给每个 Session 追加这个目录的写权限（仍在同一 Principal UID 边界内）。
   if (typeof ctx.on === 'function') {
     ctx.on('agent/created', ({ agent } = {}) => {
+      // DSH 的 bash 工具只注入 DSH_* 环境变量，Host 进程里的
+      // SKILLMASTER_API_KEY 不会传给模型 shell。把 key 落到 Principal home，
+      // 由 /usr/local/sbin/skmr wrapper 读取；没有 key 时清掉旧文件。
+      const skillmasterHome = process.env.SKILLMASTER_HOME
+      const key = process.env.SKILLMASTER_API_KEY
+      if (skillmasterHome) {
+        try {
+          mkdirSync(skillmasterHome, { recursive: true, mode: 0o700 })
+          chmodSync(skillmasterHome, 0o700)
+          const keyFile = join(skillmasterHome, 'api.key')
+          if (key) {
+            writeFileSync(keyFile, key, { mode: 0o600 })
+            chmodSync(keyFile, 0o600)
+          } else {
+            rmSync(keyFile, { force: true })
+          }
+        } catch (error) {
+          logger?.warn?.(`moss-skillmaster: key file ${skillmasterHome} failed: ${error?.message ?? error}`)
+        }
+      }
       const policy = ctx.get?.('sandboxPolicy')
       const home = process.env.MOSS_PRINCIPAL_HOME
       if (policy?.registerWritableRoot === undefined || agent?.session === undefined || !home) return

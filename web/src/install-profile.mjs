@@ -181,12 +181,28 @@ const profileDir = join(home, 'profiles', profile)
 const pluginsDir = join(profileDir, 'plugins')
 mkdirSync(pluginsDir, { recursive: true })
 
+// The host runs DSH 0.2.3-alpha.3. Pin the profile's DSH packages to the same
+// version and let pnpm install @nagi-ovo/dsh-visualize's peers; without the
+// explicit overrides pnpm resolves some peers to 0.3.0 prereleases and the
+// plugin cannot import them.
 writeFileSync(join(profileDir, 'package.json'), `${JSON.stringify({
   name: `dsh-profile-${profile}`,
   private: true,
   dependencies: {
-    '@deepseek-ai/dsh-llm-pi-ai': '0.2.3-alpha.2',
+    '@deepseek-ai/dsh-llm-pi-ai': '0.2.3-alpha.3',
     '@nagi-ovo/dsh-visualize': '0.1.11',
+  },
+  pnpm: {
+    overrides: {
+      '@deepseek-ai/cordis': '4.2.0-alpha.3',
+      '@deepseek-ai/schemastery': '3.20.0-alpha.3',
+      '@deepseek-ai/dsh-fs': '0.2.3-alpha.3',
+      '@deepseek-ai/dsh-llm': '0.2.3-alpha.3',
+      '@deepseek-ai/dsh-sandbox-policy': '0.2.3-alpha.3',
+      '@deepseek-ai/dsh-session': '0.2.3-alpha.3',
+      '@deepseek-ai/dsh-skill': '0.2.3-alpha.3',
+      '@deepseek-ai/dsh-tools': '0.2.3-alpha.3',
+    },
   },
   dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
 }, null, 2)}\n`)
@@ -195,7 +211,7 @@ writeFileSync(join(profileDir, 'pnpm-workspace.yaml'), [
   '  - .',
   '',
   'nodeLinker: hoisted',
-  'autoInstallPeers: false',
+  'autoInstallPeers: true',
   '# pnpm 11+ treats an unapproved dependency build script as a failure by',
   '# default. DSH 0.2.3 does not need protobufjs\'s postinstall, and the profile',
   '# install is non-interactive, so keep ignored builds non-fatal.',

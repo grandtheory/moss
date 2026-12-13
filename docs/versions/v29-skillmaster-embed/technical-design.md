@@ -113,6 +113,7 @@ Moss 不注册 provider、不新增工具、不解析输出、不维护候选或
 - `DshWebHost.startPumps` / `redact` 把当前 Principal 的 key 值加入替换列表（`line.replace(key, "***")`），避免 stderr 泄漏。
 - 映射未命中：不注入 key；`skmr` 以退出码 4 失败，模型从 bash 结果得到“凭据不可用”；stock `skill` 对未知名字仍返回 `SKILL_NOT_FOUND`；插件 skill 正常。
 - 同时无条件注入 `SKILLMASTER_HOME=<Principal home>/skillmaster`：隔离模式（macOS 读 `$HOME`）与非隔离 staging（继承 HOME 不在沙箱可写根）都能把凭据/版本钉住落在 `registerWritableRoot` 授权的目录里。
+- 2026-12-13 hotfix：DSH 的 bash 工具只注入 `DSH_*`，Host 进程环境不会进模型 shell。`moss-skillmaster` 在 `agent/created` 把 key 写到 `<SKILLMASTER_HOME>/api.key`（0600，无 key 时删除），`/usr/local/sbin/skmr` wrapper 从 `$DSH_HOME` 推导该文件并设置 `SKILLMASTER_API_KEY`/`SKILLMASTER_HOME`；真实二进制仍在 `/usr/local/bin/skmr`。
 
 ### 侧边栏面板
 

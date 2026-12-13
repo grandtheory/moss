@@ -51,6 +51,12 @@ if id moss >/dev/null 2>&1; then
   fi
 fi
 
+if [ -x /usr/local/sbin/skmr ] && [ -x /usr/local/bin/skmr ]; then
+  ok "skmr wrapper and binary are installed"
+else
+  bad "skmr wrapper /usr/local/sbin/skmr or binary /usr/local/bin/skmr is missing (re-run bootstrap.sh)"
+fi
+
 # setpriv must be able to switch to a principal UID; this also proves the
 # deploy host's util-linux is new enough for --clear-groups.
 if command -v setpriv >/dev/null 2>&1; then
@@ -83,10 +89,10 @@ done
 
 if [ -L "$STORAGE" ]; then
   bad "$STORAGE is a symlink"
-elif [ "$(stat -c '%U:%G %a' "$STORAGE" 2>/dev/null)" = "moss:moss 711" ]; then
-  ok "$STORAGE is moss:moss 0711"
+elif [ "$(stat -c '%U:%G %a' "$STORAGE" 2>/dev/null)" = "moss:moss 755" ]; then
+  ok "$STORAGE is moss:moss 0755"
 else
-  bad "$STORAGE must be moss:moss 0711 (re-run bootstrap.sh)"
+  bad "$STORAGE must be moss:moss 0755 (re-run bootstrap.sh or restart a Host)"
 fi
 
 profile_dir="$DSH_HOME/profiles/$PROFILE"

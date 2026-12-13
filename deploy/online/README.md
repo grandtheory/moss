@@ -46,8 +46,9 @@
 ### SkillMaster CLI（`skmr`）
 
 - 版本与各平台 tarball 的 SHA-256 钉在 `deploy/skmr.env`；构建时下载校验并随发布产物分发，bootstrap 与每次部署用同一份校验后原子装到 `/usr/local/bin/skmr`（root 属主、0755）。
+- bootstrap 同时装 `/usr/local/sbin/skmr` wrapper：DSH 的 bash 工具只注入 `DSH_*`，Host 进程里的 `SKILLMASTER_API_KEY` 不会进模型 shell；wrapper 从 `$DSH_HOME` 推导 Principal home，读取 `skillmaster/api.key`（0600，由 `moss-skillmaster` 在 `agent/created` 写入），再转成 `SKILLMASTER_API_KEY`/`SKILLMASTER_HOME` 调真实二进制。没有 key 时 wrapper 仍会设置 `SKILLMASTER_HOME`，`skmr` 按退出码 4 报凭据不可用。
 - Host 给 `skmr` 子进程强制 `SKILLMASTER_AUTO_UPDATE=0`：运行中不会自升级。升级流程：本地/预发 `skmr self update` 验证 → 改 `deploy/skmr.env` 的版本与 checksum（取自 `https://dl.skillmasterai.com/checksums.txt`）→ 跑 CI 与 A3/A5/A12 → 重跑 bootstrap 或正常部署。
-- `host-check.sh` 要求 `skmr` 在 `moss` 的 service PATH 里；没装或路径不可达会直接报 FAIL。
+- `host-check.sh` 要求 `skmr` 在 `moss` 的 service PATH 里，并要求 `/usr/local/sbin/skmr` wrapper 与 `/usr/local/bin/skmr` 二进制都存在；没装或路径不可达会直接报 FAIL。
 
 5. 检查主机：
 
@@ -240,7 +241,7 @@ bootstrap 用 main 的脚本与 unit、目标 SHA 的 `web/src` 重装共享 pro
 ## 生产隔离（按 Principal UID）
 
 - portal 以 `moss` 运行，带 `CAP_SETUID/SETGID/CHOWN/FOWNER/DAC_OVERRIDE/KILL`；`NoNewPrivileges=true`、`ProtectSystem=strict`、`PrivateTmp=true`。
-- 每个 Principal 的目录在 `/srv/moss/prod/storage/tenants/<tenant>/principals/<principal>`，由 `PosixWorkspaceFiles` 建 0700 并 `chown -R <osUid>`；中间 `tenants/<tenant>` 归 `moss`。DSH Host 用 `setpriv --reuid=<osUid> --regid=<osUid> --clear-groups --inh-caps=-all --ambient-caps=-all` 启动，`DSH_HOME` 是该 Principal 的 `.dsh-home`。
+- 每个 Principal 的目录在 `/srv/moss/prod/storage/tenants/<tenant>/principals/<principal>`，由 `PosixWorkspaceFiles` 建 0700 并 `chown -R <osUid>`；`storage`、`tenants/<tenant>` 与 `principals` 归 `moss`、**0755**。中间层不能是 0711：DSH 附件库持久化时会对 Principal home 的每一级祖先做 `open(O_RDONLY)` + fsync，Principal UID 没有读权限会在 `open(principals)` 处 EACCES，图片/文件上传全部失败；0755 只暴露目录名，Principal 根仍是 0700。DSH Host 用 `setpriv --reuid=<osUid> --regid=<osUid> --clear-groups --inh-caps=-all --ambient-caps=-all` 启动，`DSH_HOME` 是该 Principal 的 `.dsh-home`。
 - 非 0 → 非 0 的 UID 切换不会自动清 caps；必须显式清 inheritable/ambient，否则子进程保留 `CAP_DAC_OVERRIDE/CHOWN/KILL`。
 - 共享 profile `/opt/moss/prod/dsh-home/profiles/moss-web` root 所有：`profiles` 顶层 0755，profile 子树 0555/0444（owner 也无写位），other 可读可进入。DSH 每次启动都会重写 `cordis.yml`，所以 Principal 的 `.dsh-home/profiles` 不是整目录符号链接，而是**每 Principal 一份 overlay**：`cordis.yml` 与 `.plugin-manager` 是 Principal UID 可写的真实文件/目录，`node_modules`、`plugins`、`package.json`、`cordis.patch.yml` 等其余条目符号链接到共享 profile。`PosixWorkspaceFiles` 负责建立与迁移（旧的整目录符号链接会被替换）；共享 profile 仍是只读。
 - DSH 以 `HOME=<principal>/workspace` 启动（XDG、`DSH_AGENTS_HOME` 与 TMPDIR 仍在 Principal 的 `home/`、`tmp/`）。因此模型和用户在 DSH 里写 `~/x` 都落在该 Principal 的 workspace，与 shell 的 cwd 一致；Tool Guard 只在 `HOME == MOSS_WORKSPACE_PATH` 时把 `~/` 归一化为 workspace 相对路径，保证“授权检查的路径”与“实际写入的路径”是同一个（staging 的 `file-isolation=off` 继承 `HOME`，`~` 按无路径上报，需要路径的工具会被拒绝）。

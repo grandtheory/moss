@@ -64,6 +64,8 @@ Moss Host（DSH Web Host）
 | `web/src/moss-visualize-skill/` | 新增 | rank 250 的 `visualize` skill provider；静态优先、去掉 Mermaid 回退、不强制读设计文档 |
 | `web/src/moss-tool-guard.mjs` | 新增 `visualize` 分支 | 卡片 `path` 属于 DSH_HOME，不按工作区路径送到 Tool Guard |
 | `core/harness/src/main/resources/tool-catalog.json`、`ToolCatalogBaselineTest.java` | 增加 `visualize` | Tool Guard 开启时工具不被判 `E_TOOL_UNKNOWN` |
+
+> 2026-12-13 hotfix：生产 DSH 为 0.2.3-alpha.3。profile 的 `dsh-llm-pi-ai` 升到同版本，`pnpm.overrides` 把 visualize 的 peer 包钉在 alpha.3，并开启 `autoInstallPeers`；否则 `@nagi-ovo/dsh-visualize` 因缺 `@deepseek-ai/dsh-tools` 无法 import。
 | `core/portal/src/main/resources/application.yml`、`.github/workflows/{online,staging}-deploy.yml` | 默认允许集增加 `visualize` | Tool Guard 开启时工具不被判 `E_TOOL_NOT_GRANTED` |
 | `docs/versions/v28-result-presentation/*` | 新增 | 交付文档 |
 | `docs/decisions/0030-inline-visualizer.md` | 新增 | 决策记录 |

@@ -74,6 +74,12 @@ test('the Moss profile installs the inline visualizer', () => {
     const profile = join(home, 'profiles/moss-web')
     const pkg = JSON.parse(readFileSync(join(profile, 'package.json'), 'utf8'))
     assert.equal(pkg.dependencies['@nagi-ovo/dsh-visualize'], '0.1.11')
+    assert.equal(pkg.dependencies['@deepseek-ai/dsh-llm-pi-ai'], '0.2.3-alpha.3')
+    assert.equal(pkg.pnpm?.overrides?.['@deepseek-ai/dsh-tools'], '0.2.3-alpha.3')
+    assert.equal(pkg.pnpm?.overrides?.['@deepseek-ai/cordis'], '4.2.0-alpha.3')
+    assert.match(
+      readFileSync(join(profile, 'pnpm-workspace.yaml'), 'utf8'),
+      /^autoInstallPeers: true$/m)
 
     const patch = readFileSync(join(profile, 'cordis.patch.yml'), 'utf8')
     assert.match(patch, /- id: dsh-visualize\n\s+name: '@nagi-ovo\/dsh-visualize'/)

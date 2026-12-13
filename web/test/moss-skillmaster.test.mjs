@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -76,6 +76,54 @@ test('adds the SkillMaster boundary to the DSH skill catalog reminder', () => {
   // 幂等：同一消息重复经过这里不会叠加边界。
   const again = rewriteCatalogMessages(rewritten)
   assert.equal(again.messages[0].content[0].text.match(/not listed here/g).length, 1)
+})
+
+test('writes the Principal key file for the bash wrapper and removes it without a key', () => {
+  const home = mkdtempSync(join(tmpdir(), 'moss-skillmaster-key-'))
+  const skillmasterHome = join(home, 'home', 'skillmaster')
+  const previous = {
+    principalHome: process.env.MOSS_PRINCIPAL_HOME,
+    skillmasterHome: process.env.SKILLMASTER_HOME,
+    key: process.env.SKILLMASTER_API_KEY,
+  }
+  process.env.MOSS_PRINCIPAL_HOME = home
+  process.env.SKILLMASTER_HOME = skillmasterHome
+  process.env.SKILLMASTER_API_KEY = 'skm_test_key'
+  try {
+    const listeners = []
+    const ctx = {
+      logger: { warn() {} },
+      systemPrompt: { getSectionOrder: () => 10200, section: () => () => {} },
+      effect(fn) {
+        fn()
+      },
+      on(event, fn) {
+        listeners.push({ event, fn })
+      },
+      get() {
+        return undefined
+      },
+    }
+    apply(ctx)
+    const created = listeners.find(listener => listener.event === 'agent/created')
+    assert.ok(created)
+    created.fn({ agent: { session: {} } })
+    const keyFile = join(skillmasterHome, 'api.key')
+    assert.equal(readFileSync(keyFile, 'utf8'), 'skm_test_key')
+    assert.equal(statSync(keyFile).mode & 0o777, 0o600)
+
+    delete process.env.SKILLMASTER_API_KEY
+    created.fn({ agent: { session: {} } })
+    assert.equal(existsSync(keyFile), false)
+  } finally {
+    if (previous.principalHome === undefined) delete process.env.MOSS_PRINCIPAL_HOME
+    else process.env.MOSS_PRINCIPAL_HOME = previous.principalHome
+    if (previous.skillmasterHome === undefined) delete process.env.SKILLMASTER_HOME
+    else process.env.SKILLMASTER_HOME = previous.skillmasterHome
+    if (previous.key === undefined) delete process.env.SKILLMASTER_API_KEY
+    else process.env.SKILLMASTER_API_KEY = previous.key
+    rmSync(home, { recursive: true, force: true })
+  }
 })
 
 test('grants the physical Principal home to the bash sandbox per session', () => {

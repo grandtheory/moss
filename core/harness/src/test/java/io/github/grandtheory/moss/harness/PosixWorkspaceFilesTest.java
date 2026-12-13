@@ -32,7 +32,7 @@ class PosixWorkspaceFilesTest {
         files.provision(location);
 
         assertThat(perms(location.principalRoot().getParent()))
-                .isEqualTo(PosixFilePermissions.fromString("rwx--x--x"));
+                .isEqualTo(PosixFilePermissions.fromString("rwxr-xr-x"));
         for (Path path : new Path[]{
                 location.principalRoot(), location.workspaceRoot(), location.sessionsRoot(),
                 location.principalRoot().resolve("storages"),

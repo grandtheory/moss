@@ -79,7 +79,7 @@ MossServer / MossHarness（harness 宿主）
 
 ### 存储面
 
-- `tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`storages/`、`tmp/`、`home/`、私有 `.dsh-home/`；v4 创建并修正为 700、owner=`os_uid`（`principals/` 为 711），同时修正 v2/v3 遗留目录；
+- `tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`storages/`、`tmp/`、`home/`、私有 `.dsh-home/`；v4 创建并修正为 700、owner=`os_uid`（`storage/`、`principals/` 为 755，见下方附件持久化约束），同时修正 v2/v3 遗留目录；
 - PG：身份、归属与会话绑定（v3 已实现）；Principal 角色/工具授权与工具审计事实（C2a 已实现）；v14 产品事件落 `session_events`；跨入口统一的持久化 Turn 账本后续补；
 - 文件隔离由每 Principal 一个 UID + 目录权限负责；Runtime 通过 `setpriv` 以 `os_uid` 启动。
 
@@ -170,7 +170,7 @@ DSH tools/pre-execute / guards / DSH self-consent
 - 模型用 bash 直接跑 `skmr skills search` / `skmr skill invoke`；Moss 不注册 SkillMaster provider、不新增搜索工具、不解析 CLI 输出；
 - 客户端插件 `moss-skillmaster-cards` 只读 `tool/call` 的命令文本，按 `skmr` 子命令渲染“搜索词 / 技能地址”卡片（命令带版本时一并显示）；卡片与 bash 行并存；
 - SkillMaster 官方守则五条写死进固定事实层提示词（第二句补加载方式），由 `moss-skillmaster` 注册 `moss:skillmaster-rules` section，MAIN/WORKER/SUBAGENT 共享；插件还在 pre-step 给 DSH 的 skill catalog 提醒补通道边界；
-- `skmr` 以 Principal 身份运行：`SKILLMASTER_API_KEY` 由 portal 按 Principal 注入，`SKILLMASTER_HOME` 指向该 Principal 的 home，不写 workspace；全部 Principal 的 key map 不下发到 Host；
+- `skmr` 以 Principal 身份运行：portal 按 Principal 把 key 注入 Host 进程；Host 的 `moss-skillmaster` 在 `agent/created` 把 key 写到 Principal home 的 `skillmaster/api.key`（0600），`/usr/local/sbin/skmr` wrapper 读取它并设置 `SKILLMASTER_API_KEY`/`SKILLMASTER_HOME`。DSH 的 bash 工具只注入 `DSH_*`，Host 进程环境不会进模型 shell；全部 Principal 的 key map 不下发到 Host；
 - 侧栏 `moss-skillmaster-panel` 用 iframe 内嵌 SkillMaster 控制台，登录在 SkillMaster 自己的页面完成。
 
 细节与兼容性取舍见 [ADR 0031](../decisions/0031-skillmaster-personal-skills-with-plugin-compat.md)。
