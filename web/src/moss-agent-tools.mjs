@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 
 export const name = 'moss-agent-tools'
 export const inject = [
-  'tools', 'subagents', 'agents', 'workingDirectory', 'sessionController',
+  'tools', 'subagents', 'agents', 'workingDirectory',
 ]
 
 const CONTROL_URL_ENV = 'MOSS_WEB_CONTROL_URL'
@@ -278,7 +278,7 @@ function listMyAgentsTool(ctx) {
 function messageAgentTool(ctx) {
   return {
     name: 'message_agent',
-    description: '给一个直接子级发消息。项目会话会被唤醒并继续执行；子代理按 DSH 子代理消息投递。目标必须是自己直接子级列表里的 id；只有子代理可以用 name。',
+    description: '给一个直接子代理发消息，按 DSH 子代理消息投递。项目会话不走这里，用 session_continue。目标必须是自己直接子级列表里的 id；只有子代理可以用 name。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -308,32 +308,15 @@ function messageAgentTool(ctx) {
       if (child === undefined) {
         fail('E_NOT_DIRECT_CHILD', `目标不是直接子级: ${target}`)
       }
-      if (child.kind === 'subagent') {
-        const messageId = await ctx.subagents.sendMessage(
-          agent, child.id, [{ type: 'text', text: message }], { signal: exec.signal })
-        if (typeof messageId !== 'string' || messageId === '') {
-          fail('E_MESSAGE_FAILED', 'DSH 子代理没有确认消息投递')
-        }
-        return { messageId }
+      if (child.kind === 'project') {
+        fail('E_USE_SESSION_CONTINUE', '项目会话不走 message_agent，请用 session_continue')
       }
-      const controller = ctx.get('sessionController')
-      if (controller === undefined || typeof controller.prompt !== 'function') {
-        fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能给项目会话发消息')
+      const messageId = await ctx.subagents.sendMessage(
+        agent, child.id, [{ type: 'text', text: message }], { signal: exec.signal })
+      if (typeof messageId !== 'string' || messageId === '') {
+        fail('E_MESSAGE_FAILED', 'DSH 子代理没有确认消息投递')
       }
-      const requestId = randomUUID()
-      try {
-        await controller.prompt({
-          sessionId: child.id,
-          requestId,
-          mode: 'queue',
-          content: [{ type: 'text', text: `【来自父会话】\n\n${message}` }],
-        }, exec.signal)
-      } catch (error) {
-        if (exec.signal?.aborted) fail('E_CANCELLED', 'Moss 会话树工具调用已取消')
-        fail('E_MESSAGE_FAILED',
-          `消息投递失败: ${error instanceof Error ? error.message : String(error)}`)
-      }
-      return { messageId: requestId }
+      return { messageId }
     },
   }
 }

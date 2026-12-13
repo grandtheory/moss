@@ -39,6 +39,17 @@ window.__ModuleLoader__.load({
     const TASK_PANEL = 'moss-task-detail'
     const ATTENTION_PANEL = 'moss-attention'
 
+    /** 与服务端一致：8000 上限按 Unicode code point 计数，不按 UTF-16 单元。 */
+    function charCount(value) {
+      return Array.from(typeof value === 'string' ? value : '').length
+    }
+
+    /** 会话是否在跑：状态流是主来源，DSH 会话快照兜底。 */
+    function isSessionRunning(sessionId, statuses, sessions) {
+      return statuses?.get?.(sessionId)?.running === true
+        || sessions?.byId?.[sessionId]?.running === true
+    }
+
     function codec(typeSymbol) {
       return {
         mode: 'strict',
@@ -231,6 +242,8 @@ window.__ModuleLoader__.load({
       const [sessionArchived, setSessionArchived] = useState('hide')
       const [optionsOpen, setOptionsOpen] = useState(false)
       const [rowMenuTaskId, setRowMenuTaskId] = useState(null)
+      const [archiveDialog, setArchiveDialog] = useState(null)
+      const [archiveBusy, setArchiveBusy] = useState(false)
       const searchRef = useRef(null)
       const searchInputRef = useRef(null)
 
@@ -718,8 +731,8 @@ window.__ModuleLoader__.load({
         const searchText = query.trim().toLowerCase()
         const taskHits = shownTasks.filter(task =>
           task.title.toLowerCase().includes(searchText)
-          || (task.goal ?? '').toLowerCase().includes(searchText)
-          || (task.acceptance ?? '').toLowerCase().includes(searchText))
+          || (task.description ?? task.descriptionPreview ?? '')
+            .toLowerCase().includes(searchText))
         const sessionHits = []
         if (searchText !== '') {
           const mainTitle = '主会话'
@@ -769,7 +782,7 @@ window.__ModuleLoader__.load({
           rows.push(h('div', { key: 'h-task', className: 'mw-group-head' },
             h('span', null, '项目')))
           for (const task of taskHits) {
-            rows.push(hit(`hit-task-${task.taskId}`, task.title, task.goal, () => {
+            rows.push(hit(`hit-task-${task.taskId}`, task.title, task.descriptionPreview, () => {
               closeSearch()
               actions.selectTask(task.taskId)
             }))
@@ -1000,7 +1013,7 @@ window.__ModuleLoader__.load({
               items: archived
                 ? [{
                   id: 'restore',
-                  label: '取消归档',
+                  label: '恢复',
                   icon: h(IconUnarchiveOutlineRegular, { size: 16 }),
                 }]
                 : [{
@@ -1010,9 +1023,7 @@ window.__ModuleLoader__.load({
                 }],
               onSelect: id => {
                 setRowMenuTaskId(null)
-                void actions.updateTask(task.taskId, { archived: id === 'archive' })
-                  .catch(() => actions.notify?.(id === 'archive'
-                    ? '归档失败，请重试。' : '取消归档失败，请重试。'))
+                void (id === 'archive' ? archiveTask(task) : restoreTask(task))
               },
               onClose: () => setRowMenuTaskId(null),
               align: 'end',
@@ -1069,7 +1080,115 @@ window.__ModuleLoader__.load({
         onClose: () => setCreating(false),
         onCreate: handleCreateTask,
       }))
-      return h('div', { className: 'mw-sidebar' }, rows)
+
+      /** 项目行归档：运行中直接提示，非空项目走与详情页一致的确认弹窗。 */
+      async function archiveTask(target) {
+        const running = (target.sessions ?? []).some(session =>
+          isSessionRunning(session.sessionId, statuses, sessions))
+        if (running) {
+          actions.notify?.('有会话正在运行，先等它结束或停止后再归档。')
+          return
+        }
+        let detail
+        try {
+          detail = await actions.getTask(target.taskId)
+        } catch {
+          actions.notify?.('无法读取项目，请重试。')
+          return
+        }
+        const stillRunning = (detail.sessions ?? []).some(session =>
+          isSessionRunning(session.sessionId, statuses, sessions))
+        if (stillRunning) {
+          actions.notify?.('有会话正在运行，先等它结束或停止后再归档。')
+          return
+        }
+        const sessionCount = (detail.sessions ?? []).length
+        const resultCount = (detail.results ?? []).length
+        if (sessionCount === 0 && resultCount === 0) {
+          await setTaskArchived(target.taskId, true)
+          return
+        }
+        setArchiveDialog({
+          taskId: target.taskId,
+          title: target.title,
+          sessionCount,
+          resultCount,
+          error: null,
+        })
+      }
+
+      async function restoreTask(target) {
+        await setTaskArchived(target.taskId, false)
+      }
+
+      async function setTaskArchived(taskId, archived) {
+        try {
+          await actions.updateTask(taskId, { archived })
+          if (archived) setArchiveDialog(null)
+          actions.notify?.(archived ? '已归档，可在“已归档”里恢复。' : '已恢复。')
+        } catch (error) {
+          const code = error instanceof Error ? error.message : String(error)
+          const message = archived && code.includes('E_TASK_BUSY')
+            ? '有会话正在运行，先等它结束或停止后再归档。'
+            : archived ? '归档失败，请重试。' : '恢复失败，请重试。'
+          if (archived && archiveDialog !== null) {
+            setArchiveDialog(current =>
+              current === null ? null : { ...current, error: message })
+          } else {
+            actions.notify?.(message)
+          }
+        }
+      }
+
+      async function confirmArchive() {
+        if (archiveDialog === null || archiveBusy) return
+        const taskId = archiveDialog.taskId
+        setArchiveBusy(true)
+        setArchiveDialog(current =>
+          current === null ? null : { ...current, error: null })
+        try {
+          await setTaskArchived(taskId, true)
+        } finally {
+          setArchiveBusy(false)
+        }
+      }
+
+      return h('div', { className: 'mw-sidebar' }, [
+        ...rows,
+        archiveDialog === null ? null : h(Modal, {
+          key: 'archive-confirm',
+          open: true,
+          onClose: () => {
+            if (!archiveBusy) setArchiveDialog(null)
+          },
+          title: '归档项目？',
+          closeLabel: '关闭',
+          className: 'mw-task-dialog mw-confirm-dialog',
+          footer: [
+            h(Button, {
+              key: 'cancel',
+              variant: 'outline',
+              onClick: () => setArchiveDialog(null),
+              disabled: archiveBusy,
+            }, '取消'),
+            h(Button, {
+              key: 'archive',
+              variant: 'primary',
+              onClick: () => { void confirmArchive() },
+              disabled: archiveBusy,
+            }, archiveBusy ? '归档中…' : '归档'),
+          ],
+        }, h('div', { className: 'mw-dialog-body' }, [
+          h('p', { key: 'title', className: 'mw-confirm-title' }, archiveDialog.title),
+          h('p', { key: 'text', className: 'mw-confirm-text' },
+            `这个项目有 ${archiveDialog.sessionCount} 条会话、`
+            + `${archiveDialog.resultCount} 个结果包。`
+            + '归档后默认列表不再显示，可以随时恢复。'),
+          archiveDialog.error === null
+            ? null
+            : h('div', { key: 'error', className: 'mw-dialog-error' }, archiveDialog.error),
+        ])),
+      ])
     }
 
     const PREFERENCE_STYLES = [
@@ -1429,22 +1548,21 @@ window.__ModuleLoader__.load({
       ])
     }
 
-    /** 新建任务卡片：名称、目标、验收标准一次配置完，目录由任务自动创建。 */
+    /** 新建任务卡片：名称、描述、项目提示词；目录由任务自动创建。 */
     function TaskCreateDialog(props) {
       const { open, onClose, onCreate } = props
       const [title, setTitle] = useState('')
-      const [goal, setGoal] = useState('')
-      const [acceptance, setAcceptance] = useState('')
+      const [description, setDescription] = useState('')
       const [instructions, setInstructions] = useState('')
       const [saving, setSaving] = useState(false)
       const [error, setError] = useState(null)
-      const instructionsTooLong = instructions.length > 8000
+      const descriptionTooLong = charCount(description) > 8000
+      const instructionsTooLong = charCount(instructions) > 8000
 
       useEffect(() => {
         if (!open) return
         setTitle('')
-        setGoal('')
-        setAcceptance('')
+        setDescription('')
         setInstructions('')
         setSaving(false)
         setError(null)
@@ -1465,6 +1583,10 @@ window.__ModuleLoader__.load({
           setError('项目名称不能为空')
           return
         }
+        if (descriptionTooLong) {
+          setError('项目描述最多 8000 字符')
+          return
+        }
         if (instructionsTooLong) {
           setError('项目提示词最多 8000 字符')
           return
@@ -1474,8 +1596,7 @@ window.__ModuleLoader__.load({
         try {
           await onCreate({
             title: title.trim(),
-            goal: goal.trim(),
-            acceptance: acceptance.trim(),
+            description: description.trim(),
             instructions: instructions.trim(),
           })
           onClose()
@@ -1510,7 +1631,8 @@ window.__ModuleLoader__.load({
             key: 'create',
             variant: 'primary',
             onClick: () => { void submit() },
-            disabled: saving || title.trim() === '' || instructionsTooLong,
+            disabled: saving || title.trim() === ''
+              || descriptionTooLong || instructionsTooLong,
           }, saving ? '创建中…' : '创建项目'),
         ],
       }, h('div', { className: 'mw-dialog-body' }, [
@@ -1522,40 +1644,41 @@ window.__ModuleLoader__.load({
             id: 'mw-task-title',
             className: 'mw-field-input',
             value: title,
-            placeholder: '例如：竞品分析',
+            placeholder: '例如：官网改版调研',
+            disabled: saving,
             'data-modal-autofocus': '',
             onChange: event => setTitle(event.target.value),
             onKeyDown: submitOnShortcut,
           }),
         ]),
-        h('div', { key: 'goal', className: 'mw-field' }, [
-          h('label', { key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-goal' },
-            '目标'),
-          h('textarea', {
-            key: 'input',
-            id: 'mw-task-goal',
-            className: 'mw-field-textarea',
-            rows: 4,
-            value: goal,
-            placeholder: '这个项目要达成什么？',
-            onChange: event => setGoal(event.target.value),
-            onKeyDown: submitOnShortcut,
-          }),
-        ]),
-        h('div', { key: 'acceptance', className: 'mw-field' }, [
+        h('div', { key: 'description', className: 'mw-field' }, [
           h('label', {
-            key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-acceptance',
-          }, '验收标准'),
-          h('textarea', {
-            key: 'input',
-            id: 'mw-task-acceptance',
-            className: 'mw-field-textarea',
-            rows: 4,
-            value: acceptance,
-            placeholder: '做到什么程度算完成？',
-            onChange: event => setAcceptance(event.target.value),
-            onKeyDown: submitOnShortcut,
-          }),
+            key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-description',
+          }, '项目描述'),
+          h('div', { key: 'wrap', className: 'mw-textarea-wrap' }, [
+            h('textarea', {
+              key: 'input',
+              id: 'mw-task-description',
+              className: 'mw-field-textarea',
+              rows: 4,
+              value: description,
+              placeholder: '这个项目要解决什么、做到什么算完成。',
+              disabled: saving,
+              onChange: event => setDescription(event.target.value),
+              onKeyDown: submitOnShortcut,
+            }),
+            h('span', {
+              key: 'count',
+              className: descriptionTooLong
+                ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
+            }, `${charCount(description)}/8000`),
+          ]),
+          h('div', {
+            key: 'hint',
+            className: descriptionTooLong
+              ? 'mw-field-hint mw-prefs-error-text'
+              : 'mw-field-hint',
+          }, descriptionTooLong ? '最多 8000 字符' : '可选'),
         ]),
         h('div', { key: 'instructions', className: 'mw-field mw-task-instructions-field' }, [
           h('label', {
@@ -1569,6 +1692,7 @@ window.__ModuleLoader__.load({
               rows: 4,
               value: instructions,
               placeholder: '例如：先列来源，再给结论；不要改项目目录外的文件。',
+              disabled: saving,
               onChange: event => setInstructions(event.target.value),
               onKeyDown: submitOnShortcut,
             }),
@@ -1576,7 +1700,7 @@ window.__ModuleLoader__.load({
               key: 'count',
               className: instructionsTooLong
                 ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
-            }, `${instructions.length}/8000`),
+            }, `${charCount(instructions)}/8000`),
           ]),
           h('div', {
             key: 'hint',
@@ -1617,8 +1741,8 @@ window.__ModuleLoader__.load({
       const archivedSessionIds = useMemo(
         () => new Set(workspaces?.archivedSessionIds ?? []), [workspaces])
       const [editing, setEditing] = useState(false)
-      const [goal, setGoal] = useState('')
-      const [acceptance, setAcceptance] = useState('')
+      const [description, setDescription] = useState('')
+      const [descriptionKnown, setDescriptionKnown] = useState(false)
       const [instructions, setInstructions] = useState('')
       const [instructionsKnown, setInstructionsKnown] = useState(false)
       const [saving, setSaving] = useState(false)
@@ -1633,7 +1757,8 @@ window.__ModuleLoader__.load({
 
       const task = snapshot.tasks.find(item => item.taskId === snapshot.selectedTaskId)
       const taskId = task?.taskId
-      const instructionsTooLong = editing && instructions.length > 8000
+      const descriptionTooLong = editing && charCount(description) > 8000
+      const instructionsTooLong = editing && charCount(instructions) > 8000
 
       // 切换任务时退出编辑，避免把上一个任务的草稿带到下一个任务。
       useEffect(() => {
@@ -1642,6 +1767,7 @@ window.__ModuleLoader__.load({
         savingRef.current = false
         setSaving(false)
         setEditing(false)
+        setDescriptionKnown(false)
         setInstructionsKnown(false)
         setSaveError(null)
         setArchiveOpen(false)
@@ -1665,8 +1791,8 @@ window.__ModuleLoader__.load({
 
       function beginEdit() {
         if (task.archived === true) return
-        setGoal(task.goal ?? '')
-        setAcceptance(task.acceptance ?? '')
+        setDescription(task.description ?? '')
+        setDescriptionKnown(task.description !== undefined)
         setInstructions(task.instructions ?? '')
         setInstructionsKnown(task.instructions !== undefined)
         setSaveError(null)
@@ -1681,11 +1807,9 @@ window.__ModuleLoader__.load({
         setSaving(true)
         setSaveError(null)
         try {
-          const patch = {
-            goal: goal.trim(),
-            acceptance: acceptance.trim(),
-          }
-          // 详情拉取失败时 instructions 未知；不能把未知当成空串清空已保存内容。
+          const patch = {}
+          // 详情拉取失败时字段未知；不能把未知当成空串清空已保存内容。
+          if (descriptionKnown) patch.description = description.trim()
           if (instructionsKnown) patch.instructions = instructions.trim()
           await actions.updateTask(requestTaskId, patch)
           if (saveRequest.current === request) setEditing(false)
@@ -1713,14 +1837,48 @@ window.__ModuleLoader__.load({
         setArchiving(true)
         try {
           await actions.updateTask(requestTaskId, { archived })
-          if (archiveRequest.current === request) setArchiveOpen(false)
-        } catch {
           if (archiveRequest.current === request) {
-            setArchiveError(archived ? '归档失败，请重试。' : '取消归档失败，请重试。')
+            setArchiveOpen(false)
+            actions.notify?.(archived
+              ? '已归档，可在“已归档”里恢复。'
+              : '已恢复。')
+          }
+        } catch (error) {
+          if (archiveRequest.current === request) {
+            const code = error instanceof Error ? error.message : String(error)
+            if (archived && code === 'E_TASK_BUSY') {
+              setArchiveError('有会话正在运行，先等它结束或停止后再归档。')
+            } else {
+              setArchiveError(archived ? '归档失败，请重试。' : '恢复失败，请重试。')
+            }
           }
         } finally {
           if (archiveRequest.current === request) setArchiving(false)
         }
+      }
+
+      function requestArchive() {
+        // 详情没加载成功时数量未知，不能按空项目直接归档。
+        if (task.detailError) {
+          setArchiveOpen(false)
+          setArchiveError('无法读取项目，请刷新后重试。')
+          return
+        }
+        const sessionCount = (task.sessions ?? []).length
+        const resultCount = (task.results ?? []).length
+        const running = (task.sessions ?? []).some(session =>
+          isSessionRunning(session.sessionId, statuses, sessions))
+        if (running) {
+          setArchiveOpen(false)
+          setArchiveError('有会话正在运行，先等它结束或停止后再归档。')
+          return
+        }
+        if (sessionCount === 0 && resultCount === 0) {
+          void changeArchive(true)
+          return
+        }
+        setArchiveError(null)
+        setArchiveOpen(true)
       }
 
       if (task === undefined) {
@@ -1776,7 +1934,16 @@ window.__ModuleLoader__.load({
         }, '刷新'),
       ]
       const headerActions = archived
-        ? readActions
+        ? [
+          h('button', {
+            key: 'unarchive',
+            type: 'button',
+            className: 'mw-button',
+            onClick: () => { void changeArchive(false) },
+            disabled: archiving,
+          }, archiving ? '恢复中…' : '恢复项目'),
+          ...readActions,
+        ]
         : editing
         ? [
           h('button', {
@@ -1791,7 +1958,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'mw-button',
             onClick: () => { void saveEdit() },
-            disabled: saving || instructionsTooLong,
+            disabled: saving || descriptionTooLong || instructionsTooLong,
           }, saving ? '保存中…' : '保存配置'),
         ]
         : [
@@ -1805,7 +1972,7 @@ window.__ModuleLoader__.load({
             key: 'archive',
             type: 'button',
             className: 'mw-button mw-button-ghost',
-            onClick: () => { void changeArchive(true) },
+            onClick: requestArchive,
           }, '归档项目'),
           h('button', {
             key: 'back',
@@ -1824,7 +1991,7 @@ window.__ModuleLoader__.load({
       const mobileItems = archived
         ? [
           { id: 'main', label: '回到主会话' },
-          { id: 'unarchive', label: archiving ? '取消归档中…' : '取消归档', disabled: archiving },
+          { id: 'unarchive', label: archiving ? '恢复中…' : '恢复项目', disabled: archiving },
           { id: 'refresh', label: '刷新' },
         ]
         : editing
@@ -1845,8 +2012,7 @@ window.__ModuleLoader__.load({
         if (id === 'new-session' && creatable && !busy) {
           void actions.createTaskSession(task.taskId)
         } else if (id === 'archive') {
-          setArchiveError(null)
-          setArchiveOpen(true)
+          requestArchive()
         } else if (id === 'unarchive' && !archiving) { void changeArchive(false) }
         else if (id === 'cancel') setEditing(false)
         else if (id === 'save' && !saving) { void saveEdit() }
@@ -1902,39 +2068,42 @@ window.__ModuleLoader__.load({
             }, '重试'),
           ])
           : null,
-        h('section', { key: 'goal', className: 'mw-section' }, [
-          h('h2', { key: 'h' }, '目标'),
-          editing
-            ? h('textarea', {
-              key: 'edit',
-              className: 'mw-textarea',
-              rows: 3,
-              value: goal,
-              placeholder: '这个项目要达成什么？',
-              disabled: saving,
-              onChange: event => setGoal(event.target.value),
-            })
-            : task.goal
-              ? h('p', { key: 'p' }, task.goal)
-              : h('div', { key: 'empty', className: 'mw-hint' }, '还没有填写。'),
+        h('section', { key: 'description', className: 'mw-section' }, [
+          h('h2', { key: 'h' }, '项目描述'),
+          editing && descriptionKnown
+            ? h('div', { key: 'edit-wrap' }, [
+              h('div', { key: 'wrap', className: 'mw-textarea-wrap' }, [
+                h('textarea', {
+                  key: 'edit',
+                  className: 'mw-textarea',
+                  rows: 4,
+                  value: description,
+                  placeholder: '这个项目要解决什么、做到什么算完成。',
+                  disabled: saving,
+                  onChange: event => setDescription(event.target.value),
+                }),
+                h('span', {
+                  key: 'count',
+                  className: descriptionTooLong
+                    ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
+                }, `${charCount(description)}/8000`),
+              ]),
+            ])
+            : task.detailError
+              ? h('div', { key: 'unavailable', className: 'mw-hint' },
+                '项目描述暂时无法加载；本次保存不会改动它。')
+              : task.description
+                ? h('p', { key: 'p' }, task.description)
+                : h('div', { key: 'empty', className: 'mw-hint' }, '未填写'),
+          descriptionTooLong
+            ? h('div', { key: 'over', className: 'mw-field-hint mw-prefs-error-text' },
+              '最多 8000 字符')
+            : null,
         ]),
-        h('section', { key: 'acceptance', className: 'mw-section' }, [
-          h('h2', { key: 'h' }, '验收'),
-          editing
-            ? h('textarea', {
-              key: 'edit',
-              className: 'mw-textarea',
-              rows: 3,
-              value: acceptance,
-              placeholder: '做到什么程度算完成？',
-              disabled: saving,
-              onChange: event => setAcceptance(event.target.value),
-            })
-            : task.acceptance
-              ? h('p', { key: 'p' }, task.acceptance)
-              : h('div', { key: 'empty', className: 'mw-hint' }, '还没有填写。'),
-        ]),
-        h('section', { key: 'instructions', className: 'mw-section' }, [
+        h('section', {
+          key: 'instructions',
+          className: 'mw-section mw-task-prompt-section',
+        }, [
           h('h2', { key: 'h' }, '项目提示词'),
           editing && instructionsKnown
             ? h('div', { key: 'edit-wrap' }, [
@@ -1952,7 +2121,7 @@ window.__ModuleLoader__.load({
                   key: 'count',
                   className: instructionsTooLong
                     ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
-                }, `${instructions.length}/8000`),
+                }, `${charCount(instructions)}/8000`),
               ]),
               h('p', { key: 'readonly', className: 'mw-project-instructions-readonly' },
                 task.instructions || '未填写'),
@@ -2079,7 +2248,9 @@ window.__ModuleLoader__.load({
           }, h('div', { className: 'mw-dialog-body' }, [
             h('p', { key: 'title', className: 'mw-confirm-title' }, task.title),
             h('p', { key: 'text', className: 'mw-confirm-text' },
-              '归档后项目会从列表隐藏，可以取消归档。'),
+              `这个项目有 ${(task.sessions ?? []).length} 条会话、`
+              + `${(task.results ?? []).length} 个结果包。`
+              + '归档后默认列表不再显示，可以随时恢复。'),
             archiveError === null
               ? null
               : h('div', { key: 'error', className: 'mw-dialog-error' }, archiveError),
@@ -2913,6 +3084,9 @@ window.__ModuleLoader__.load({
           await refresh()
           return created
         },
+        async getTask(taskId) {
+          return resultValue(await remote.getTask({ taskId }))
+        },
         async updateTask(taskId, patch) {
           resultValue(await remote.updateTask({ taskId, ...patch }))
           await refresh()
@@ -3320,7 +3494,8 @@ html[data-moss-no-branch] button[aria-label="Ramifique para uma nova conversa"]{
 .mw-prefs-footer{display:flex;align-items:center;gap:12px;padding-top:4px}
 .mw-project-instructions-readonly{display:none}
 @media (max-width:1023px) and (pointer:coarse){
-  .mw-task-instructions-field,.mw-project-instructions-edit{display:none}
+  .mw-task-instructions-field,.mw-task-prompt-section,
+  .mw-project-instructions-edit{display:none}
   .mw-project-instructions-readonly{display:block}
 }
 @media (max-width:767px){

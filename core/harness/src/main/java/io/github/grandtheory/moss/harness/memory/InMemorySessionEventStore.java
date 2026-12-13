@@ -3,11 +3,13 @@ package io.github.grandtheory.moss.harness.memory;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.github.grandtheory.moss.application.port.SessionEventStore;
 import io.github.grandtheory.moss.domain.SessionEvent;
+import io.github.grandtheory.moss.domain.SessionEventType;
 
 /** 契约测试与无数据库模式用的 append-only 事件表。 */
 public final class InMemorySessionEventStore implements SessionEventStore {
@@ -36,5 +38,13 @@ public final class InMemorySessionEventStore implements SessionEventStore {
                 .sorted(Comparator.comparingLong(SessionEvent::seq))
                 .limit(Math.max(0, limit))
                 .toList();
+    }
+
+    @Override
+    public Optional<SessionEvent> latestOfType(String sessionId, SessionEventType type) {
+        return byEventId.values().stream()
+                .filter(event -> event.sessionId().equals(sessionId))
+                .filter(event -> event.type() == type)
+                .max(Comparator.comparingLong(SessionEvent::seq));
     }
 }

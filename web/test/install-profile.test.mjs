@@ -39,9 +39,14 @@ test('install-profile copies the vendored mobile UI and its patch row', () => {
     assert.ok(existsSync(join(plugin, 'NOTICE')), 'attribution notice is missing')
     assert.ok(existsSync(join(plugin, 'FORK.md')), 'fork notes are missing')
 
+    const sessionTools = join(profile, 'plugins/moss-session-tools')
+    assert.ok(existsSync(join(sessionTools, 'index.mjs')), 'session tools are missing')
+
     const patch = readFileSync(join(profile, 'cordis.patch.yml'), 'utf8')
     assert.match(patch, /id: dsh-web-mobile/)
     assert.match(patch, /plugins\/moss-mobile-ui\/index\.mjs/)
+    assert.match(patch, /id: moss-session-tools/)
+    assert.match(patch, /plugins\/moss-session-tools\/index\.mjs/)
     // 上游包里没有宿主半部入口；Moss 的 index.mjs 必须导出 lib/index.js。
     assert.match(
       readFileSync(join(plugin, 'index.mjs'), 'utf8'),

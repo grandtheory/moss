@@ -110,6 +110,8 @@
       name: ./plugins/moss-task-tools/index.mjs
     - id: moss-agent-tools
       name: ./plugins/moss-agent-tools/index.mjs
+    - id: moss-session-tools
+      name: ./plugins/moss-session-tools/index.mjs
     - id: moss-role-tools
       name: ./plugins/moss-role-tools/index.mjs
     # v24：默认提示词分层。只消费 moss-role-tools 的 mossRole 服务，

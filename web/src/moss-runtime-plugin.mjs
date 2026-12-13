@@ -196,8 +196,7 @@ function createWorkbenchService(ctx) {
     async createTask(request) {
       const task = await controlRequest('POST', '/moss/web/tasks', {
         title: request.title,
-        goal: request.goal,
-        acceptance: request.acceptance,
+        description: request.description,
         instructions: request.instructions,
       })
       promptData(ctx)?.setTask?.(task)
@@ -205,7 +204,7 @@ function createWorkbenchService(ctx) {
     },
     async updateTask(request) {
       const body = {}
-      for (const key of ['title', 'goal', 'acceptance', 'instructions', 'archived']) {
+      for (const key of ['title', 'description', 'instructions', 'archived']) {
         if (request[key] !== undefined) body[key] = request[key]
       }
       const task = await controlRequest(

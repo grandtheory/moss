@@ -38,7 +38,7 @@ public final class DshHostLauncher implements HostLauncher {
                 identity.principal().displayName(),
                 serviceToken,
                 guardEnabled ? assembly.toolGuardService() : null,
-                guardEnabled ? assembly.turnLedger() : null,
+                assembly.turnLedger(),
                 assembly.webTurns(), assembly.taskService(), assembly.attentionService(),
                 assembly.resultPackService(), assembly.workbenchEventService(),
                 assembly.sessionService(), assembly.attentionPolicyService(),

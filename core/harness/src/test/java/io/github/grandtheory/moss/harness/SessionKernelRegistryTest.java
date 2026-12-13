@@ -473,7 +473,7 @@ class SessionKernelRegistryTest {
         }
 
         @Override
-        public void stop(String sessionId) {
+        public boolean stop(String sessionId) {
             TurnObserver current = observer;
             observer = null;
             inFlight.set(false);
@@ -484,6 +484,7 @@ class SessionKernelRegistryTest {
                 current.onFinished(new TurnResult(
                         TurnResult.Status.STOPPED, "", "stopped", Usage.EMPTY));
             }
+            return true;
         }
 
         @Override

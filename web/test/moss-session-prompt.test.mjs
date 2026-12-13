@@ -145,11 +145,21 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.match(text, /task_get/)
   assert.match(text, /task_spawn/)
   assert.match(text, /agent_spawn/)
-  assert.match(text, /brief 必须自包含/)
+  assert.match(text, /内容必须自包含/)
   assert.match(text, /先判断形态/)
   assert.match(text, /直接回答，不建项目/)
   assert.match(text, /不值得建项目/)
-  assert.match(text, /拿不准时先问用户/)
+  assert.match(text, /拿不准时先问/)
+  assert.match(text, /session_overview/)
+  assert.match(text, /session_continue/)
+  assert.match(text, /session_stop/)
+  assert.match(text, /basis=EXPLICIT/)
+  assert.match(text, /多候选或只有主题相似/)
+  assert.match(text, /已发到《\{项目\}》的《\{会话\}》。关联：\{理由\}。/)
+  assert.match(text, /发到哪一个？/)
+  assert.match(text, /已停止《\{会话\}》。要改发到哪一条？/)
+  assert.match(text, /要排队，还是等它跑完再发？/)
+  assert.match(text, /queued:true/)
   assert.match(text, /没有 result_submit/)
   assert.doesNotMatch(text, /调用 result_submit/)
   assert.doesNotMatch(text, /(使用|调用|通过)\s*(subagent(_fork)?|workflow)/)
@@ -159,6 +169,9 @@ test('WORKER layer requires the result pack and hides project management', () =>
   const fake = applyWith({ role: 'WORKER' })
   const text = render(fake, 'moss:session-role')
   assert.match(text, /你的角色：项目会话（WORKER）/)
+  assert.match(text, /【来自主会话 开头/)
+  assert.match(text, /【来自主会话｜关联：…】/)
+  assert.match(text, /不属于本会话：这条消息要处理的是 \{请求主题\}，我这边在做 \{当前主题\}。/)
   assert.match(text, /调用 result_submit/)
   assert.match(text, /不超过 100 字/)
   assert.match(text, /看不到 task_create/)
@@ -279,7 +292,7 @@ test('common and role overrides replace only their own layer', () => {
   assert.match(render(fake, 'moss:session-role'), /你的角色：主会话（MAIN）/)
 })
 
-test('project layer is WORKER-only and always carries title, goal, acceptance', () => {
+test('project layer is WORKER-only and carries title plus non-empty description/instructions', () => {
   const previous = process.env.MOSS_WORKSPACE_PATH
   process.env.MOSS_WORKSPACE_PATH = '/workspace'
   try {
@@ -287,17 +300,25 @@ test('project layer is WORKER-only and always carries title, goal, acceptance', 
     fake.data.setTask({
       taskId: 't_1',
       title: '官网改版',
-      goal: '提升转化',
-      acceptance: '上线并回滚预案',
+      description: '提升转化，做到能列出 3 个改版点。',
       instructions: '先列来源，再给结论。',
     })
     const session = { id: 's_1', header: { cwd: '/workspace/tasks/t_1' } }
     const text = render(fake, 'moss:session-project', session)
     assert.match(text, /项目：官网改版/)
-    assert.match(text, /目标：提升转化/)
-    assert.match(text, /验收：上线并回滚预案/)
+    assert.match(text, /描述：提升转化，做到能列出 3 个改版点。/)
     assert.match(text, /项目提示词：先列来源，再给结论。/)
+    assert.doesNotMatch(text, /目标：/)
+    assert.doesNotMatch(text, /验收：/)
+    assert.doesNotMatch(text, /未填写/)
     assert.equal(render(fake, 'moss:session-project', {}), '')
+
+    fake.data.setTask({ taskId: 't_1', title: '空项目', description: null, instructions: '' })
+    const empty = render(fake, 'moss:session-project', session)
+    assert.match(empty, /项目：空项目/)
+    assert.doesNotMatch(empty, /描述：/)
+    assert.doesNotMatch(empty, /项目提示词：/)
+    assert.doesNotMatch(empty, /未填写/)
   } finally {
     if (previous === undefined) delete process.env.MOSS_WORKSPACE_PATH
     else process.env.MOSS_WORKSPACE_PATH = previous
@@ -310,11 +331,11 @@ test('project layer is empty for MAIN/SUBAGENT and for unknown tasks', () => {
   try {
     const session = { id: 's_1', header: { cwd: '/workspace/tasks/t_1' } }
     const main = applyWith({ role: 'MAIN' })
-    main.data.setTask({ taskId: 't_1', title: 'x', goal: null, acceptance: null, instructions: 'y' })
+    main.data.setTask({ taskId: 't_1', title: 'x', description: null, instructions: 'y' })
     assert.equal(render(main, 'moss:session-project', session), '')
 
     const subagent = applyWith({ role: 'SUBAGENT' })
-    subagent.data.setTask({ taskId: 't_1', title: 'x', goal: null, acceptance: null, instructions: 'y' })
+    subagent.data.setTask({ taskId: 't_1', title: 'x', description: null, instructions: 'y' })
     assert.equal(render(subagent, 'moss:session-project', session), '')
 
     const worker = applyWith({ role: 'WORKER' })
@@ -354,8 +375,8 @@ test('refresh loads preferences and tasks from prompt-context', async () => {
       json: async () => ({
         preferences: { responseStyle: 'DETAILED', instructions: '先给结论' },
         tasks: [{
-          taskId: 't_1', title: '项目', goal: '目标',
-          acceptance: '验收', instructions: '先列来源',
+          taskId: 't_1', title: '项目', description: '目标',
+          instructions: '先列来源',
         }],
       }),
     }
@@ -425,8 +446,8 @@ test('agent/created fills a missing worker task before the first step', async ()
     return {
       ok: true,
       json: async () => ({
-        taskId: 't_missing', title: '项目', goal: null,
-        acceptance: null, instructions: '先列来源',
+        taskId: 't_missing', title: '项目', description: null,
+        instructions: '先列来源',
       }),
     }
   }
@@ -473,8 +494,8 @@ test('agent/created resolves a seeded worker task from the session ledger', asyn
     return {
       ok: true,
       json: async () => ({
-        taskId: 't_seed', title: '种子项目', goal: '目标',
-        acceptance: '验收', instructions: '先列来源',
+        taskId: 't_seed', title: '种子项目', description: '目标',
+        instructions: '先列来源',
       }),
     }
   }
@@ -597,7 +618,7 @@ test('partial prompt-context responses do not clear the other half of the cache'
     const fake = applyWith({ role: 'MAIN' })
     await fake.data.whenLoaded()
     fake.data.setTask({
-      taskId: 't_1', title: '项目', goal: null, acceptance: null, instructions: '先列来源',
+      taskId: 't_1', title: '项目', description: null, instructions: '先列来源',
     })
 
     await fake.data.refresh()
@@ -651,7 +672,7 @@ test('an in-flight refresh cannot overwrite a newer local task', async () => {
   try {
     const fake = applyWith({ role: 'MAIN' })
     fake.data.setTask({
-      taskId: 't_new', title: '新项目', goal: null, acceptance: null, instructions: '新说明',
+      taskId: 't_new', title: '新项目', description: null, instructions: '新说明',
     })
     release({
       ok: true,
