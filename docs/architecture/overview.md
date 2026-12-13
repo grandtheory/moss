@@ -162,6 +162,19 @@ DSH tools/pre-execute / guards / DSH self-consent
 - DSH SDK 没有 `selectModel`，K1 用重启 + resume，换模型有一次进程重启延迟；
 - 验证状态：应用层与脚本化 DSH 已通过，PG 用例以 CI 为准，真实 DSH 跨模型验证（v5 T9）尚未执行。
 
+### 4.6 技能（v29）
+
+技能的创建、版本、分享与使用统计由 SkillMaster 承接，Moss 不维护第二份技能库：
+
+- DSH 的 `dsh-skill` registry、stock `skill` 工具与插件自带 provider 全部保留；只把 `skill-filesystem` 的 `includeDefaultRoots` 关掉，个人/项目目录不再是技能来源；
+- 模型用 bash 直接跑 `skmr skills search` / `skmr skill invoke`；Moss 不注册 SkillMaster provider、不新增搜索工具、不解析 CLI 输出；
+- 客户端插件 `moss-skillmaster-cards` 只读 `tool/call` 的命令文本，按 `skmr` 子命令渲染“搜索词 / 技能地址”卡片（命令带版本时一并显示）；卡片与 bash 行并存；
+- SkillMaster 官方守则五条写死进固定事实层提示词（第二句补加载方式），由 `moss-skillmaster` 注册 `moss:skillmaster-rules` section，MAIN/WORKER/SUBAGENT 共享；插件还在 pre-step 给 DSH 的 skill catalog 提醒补通道边界；
+- `skmr` 以 Principal 身份运行：`SKILLMASTER_API_KEY` 由 portal 按 Principal 注入，`SKILLMASTER_HOME` 指向该 Principal 的 home，不写 workspace；全部 Principal 的 key map 不下发到 Host；
+- 侧栏 `moss-skillmaster-panel` 用 iframe 内嵌 SkillMaster 控制台，登录在 SkillMaster 自己的页面完成。
+
+细节与兼容性取舍见 [ADR 0031](../decisions/0031-skillmaster-personal-skills-with-plugin-compat.md)。
+
 ## 5. 模块边界
 
 ```text
@@ -214,7 +227,7 @@ domain ← application ← adapters
 
 ## 8. 目标验收
 
-> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES` 已由 v4 的 Linux/CI 探针覆盖；C2a 已交付 Tool Guard 内核与 turn 绑定，v7 已交付 DSH 执行插件，v28 后工具目录为 55 项（42 个 DSH 工具 + 13 个 Moss 工作台工具，v28 新增 `visualize`），并用真实 DSH 契约测试 + 真实 DSH headless 假 guard 验证 allow/deny。完整 `moss serve` + PG 审计仍需有 PG 的环境才能验收。
+> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES` 已由 v4 的 Linux/CI 探针覆盖；C2a 已交付 Tool Guard 内核与 turn 绑定，v7 已交付 DSH 执行插件，v28 后工具目录为 55 项（42 个 DSH 工具 + 13 个 Moss 工作台工具；v28 新增 `visualize`，v29 纯 CLI 不新增工具），并用真实 DSH 契约测试 + 真实 DSH headless 假 guard 验证 allow/deny。完整 `moss serve` + PG 审计仍需有 PG 的环境才能验收。
 
 - 两个 Principal 的 Workspace / Agent / Session 互不可见；
 - A 的 `bash` 读写 B 的文件返回 `EACCES`；

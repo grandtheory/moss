@@ -51,6 +51,28 @@ jobs:
       - name: Pack the web runtime assets
         run: tar -czf web-src.tar.gz -C web src
 
+      # 同 Online Build：按 deploy/skmr.env 下载并校验外部 CLI，随产物分发。
+      - name: Fetch and verify the SkillMaster CLI
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/skmr"
+          deploy/skmr-install.sh fetch "$RUNNER_TEMP/skmr"
+          version="$(deploy/skmr-install.sh version)"
+          out="$("$RUNNER_TEMP/skmr/skmr" --version)"
+          case "$out" in
+            "skmr $version"*) echo "verified $out" ;;
+            *) echo "::error::unexpected skmr version: $out" >&2; exit 1 ;;
+          esac
+          (cd "$RUNNER_TEMP/skmr" && sha256sum skmr > skmr.sha256)
+
+      - name: Upload the SkillMaster CLI
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-skmr
+          path: ${{ runner.temp }}/skmr/
+          if-no-files-found: error
+          overwrite: true
+
       - name: Upload the portal jar
         uses: actions/upload-artifact@v4
         with:

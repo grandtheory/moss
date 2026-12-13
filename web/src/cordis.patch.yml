@@ -88,8 +88,15 @@
               sampleOverCapGlobResults: false
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              # v29：Moss 侧技能由 SkillMaster 承接；个人/项目目录不再作为来源。
+              # 子代理只保留 provider 技能与 SkillMaster；dsh-doc 目录技能只给主 agent。
+              includeDefaultRoots: false
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
+          # 子代理同样从 SkillMaster 取技能，并共享公共层守则。
+          - id: moss-skillmaster
+            name: ./plugins/moss-skillmaster/index.mjs
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:
@@ -114,6 +121,14 @@
       name: ./plugins/moss-session-tools/index.mjs
     - id: moss-role-tools
       name: ./plugins/moss-role-tools/index.mjs
+    # v29：SkillMaster 承接技能生命周期。stock skill 工具与插件自带技能保留；
+    # 这里只挂固定事实层守则、catalog 边界改写与 Principal home 写权限。
+    - id: moss-skillmaster
+      name: ./plugins/moss-skillmaster/index.mjs
+    # v29：纯 CLI 形态下，按命令文本把 skmr 的 search / invoke 渲染成卡片。
+    # 卡片与 bash 行并存；不解析 CLI 输出，CLI 升级不需要改这里。
+    - id: moss-skillmaster-cards
+      name: ./plugins/moss-skillmaster-cards/index.mjs
     # v24：默认提示词分层。只消费 moss-role-tools 的 mossRole 服务，
     # 不复制角色分类，也不覆盖 DSH stock 提示词。
     - id: moss-session-prompt
@@ -136,6 +151,10 @@
       name: ./plugins/moss-attention-approvals/index.mjs
     - id: moss-workbench-client
       name: ./plugins/moss-workbench-client/index.mjs
+    # v29：侧栏内嵌 SkillMaster 控制台；会话登录在 SkillMaster 自己的页面里完成。
+    # consoleUrl 在安装时写进插件副本的 client.js（不走 Host config sync）。
+    - id: moss-skillmaster-panel
+      name: ./plugins/moss-skillmaster-panel/index.mjs
     # v22：vendored dsh-web-mobile 3.3.6。客户端半部由 package.json 的
     # `dsh.client` 发现；Moss 自己的移动适配在 moss-workbench-client。
     - id: dsh-web-mobile

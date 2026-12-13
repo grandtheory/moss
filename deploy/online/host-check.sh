@@ -27,7 +27,7 @@ need_cmd() {
 }
 
 for cmd in java node dsh pnpm nginx curl rsync sha256sum ss flock systemctl \
-           setpriv chown runuser setsid cmp mktemp tar openssl; do
+           setpriv chown runuser setsid cmp mktemp tar openssl skmr; do
   need_cmd "$cmd"
 done
 
@@ -44,10 +44,10 @@ if id moss >/dev/null 2>&1; then ok "user moss"; else bad "user moss is missing 
 
 if id moss >/dev/null 2>&1; then
   if runuser -u moss -- env -i PATH="$SERVICE_PATH" sh -c \
-      'cd / && command -v java >/dev/null && command -v node >/dev/null && command -v dsh >/dev/null && command -v pnpm >/dev/null'; then
-    ok "java, node, dsh and pnpm are on the moss service PATH"
+      'cd / && command -v java >/dev/null && command -v node >/dev/null && command -v dsh >/dev/null && command -v pnpm >/dev/null && command -v skmr >/dev/null'; then
+    ok "java, node, dsh, pnpm and skmr are on the moss service PATH"
   else
-    bad "java, node, dsh or pnpm is not reachable by user moss with PATH=$SERVICE_PATH"
+    bad "java, node, dsh, pnpm or skmr is not reachable by user moss with PATH=$SERVICE_PATH"
   fi
 fi
 

@@ -46,6 +46,14 @@ install -d -m 755 /etc/nginx/conf.d/moss-previews
 install -m 755 "$(dirname "$0")/preview.sh" /usr/local/sbin/moss-preview.sh
 install -m 755 "$(dirname "$0")/host-check.sh" /usr/local/sbin/moss-host-check.sh
 
+# SkillMaster CLI：与生产同一个钉住版本；多个实例共用 /usr/local/bin/skmr。
+install -m 755 "$(dirname "$0")/../skmr-install.sh" /usr/local/sbin/moss-skmr-install.sh
+install -m 644 "$(dirname "$0")/../skmr.env" /usr/local/sbin/skmr.env
+/usr/local/sbin/moss-skmr-install.sh bootstrap || {
+  echo "bootstrap: SkillMaster CLI install failed (see deploy/skmr.env)" >&2
+  exit 1
+}
+
 # One file in the top-level conf.d directory pulls in every instance include
 # and defines the WebSocket upgrade map. nginx includes conf.d/*.conf, not
 # subdirectories, so this is the single entry point.

@@ -21,6 +21,9 @@ ENV_DIR=/etc/moss/prod
 ENV_FILE="$ENV_DIR/portal.env"
 UNIT=moss-portal.service
 PROFILE="${MOSS_DSH_PROFILE:-moss-web}"
+# 与 systemd unit 相同的 PATH：profile 安装要从 `dsh --dump-default-config` 生成
+# preset override，root 自己的 PATH 往往找不到 dsh。
+SERVICE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 KEEP_RELEASES="${MOSS_KEEP_RELEASES:-5}"
 HEALTH_SECONDS="${MOSS_HEALTH_SECONDS:-180}"
 LOCK=/run/lock/moss-online.lock
@@ -103,8 +106,9 @@ require_profile_dependencies() {
   local source=$1 probe expected actual
   probe="$(mktemp -d)"
   G_PROBE="$probe"
-  node "$source/install-profile.mjs" \
-    --home "$probe" --profile "$PROFILE" --source "$source" >/dev/null
+  PATH="$SERVICE_PATH" node "$source/install-profile.mjs" \
+    --home "$probe" --profile "$PROFILE" --source "$source" \
+    --dsh-command-json '["dsh"]' >/dev/null
   expected="$probe/profiles/$PROFILE/package.json"
   actual="$DSH_HOME/profiles/$PROFILE/package.json"
   if [ ! -f "$actual" ]; then
@@ -167,8 +171,9 @@ refresh_profile() {
   local source=$1
   [ -f "$source/install-profile.mjs" ] \
     || die "release is missing web/src/install-profile.mjs"
-  node "$source/install-profile.mjs" \
-    --home "$DSH_HOME" --profile "$PROFILE" --source "$source" >/dev/null
+  PATH="$SERVICE_PATH" node "$source/install-profile.mjs" \
+    --home "$DSH_HOME" --profile "$PROFILE" --source "$source" \
+    --dsh-command-json '["dsh"]' >/dev/null
   # A release built before `strictDepBuilds` existed (rollback) would otherwise
   # strip the setting; keep the shared profile's pnpm policy deployment-owned.
   local workspace_yaml="$DSH_HOME/profiles/$PROFILE/pnpm-workspace.yaml"

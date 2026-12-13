@@ -171,6 +171,35 @@ jobs:
           github-token: ${{ github.token }}
           path: dist
 
+      # 旧 build 没有 CLI 产物时回退到钉住的 tarball（与生产同一条链路）。
+      - name: Download the SkillMaster CLI
+        if: env.ACTION == 'deploy'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: moss-skmr
+          run-id: ${{ steps.build.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: dist
+
+      - name: Fall back to the pinned SkillMaster CLI
+        if: env.ACTION == 'deploy'
+        run: |
+          set -euo pipefail
+          if [ ! -f dist/skmr ]; then
+            deploy/skmr-install.sh fetch dist
+            (cd dist && sha256sum skmr > skmr.sha256)
+          fi
+          # GitHub artifacts do not preserve file modes; make the downloaded
+          # binary executable before running it.
+          chmod +x dist/skmr
+          version="$(deploy/skmr-install.sh version)"
+          out="$(dist/skmr --version)"
+          case "$out" in
+            "skmr $version"*) echo "using $out" ;;
+            *) echo "::error::unexpected skmr version: $out" >&2; exit 1 ;;
+          esac
+
       # Every business value is read from a `STAGING_*` name. GitHub falls back
       # to repository-level variables for names an environment does not define,
       # so distinct names make an omission empty instead of silently pointing
@@ -194,6 +223,8 @@ jobs:
           MODEL: ${{ vars.STAGING_MODEL }}
           PROVIDER: ${{ vars.STAGING_PROVIDER }}
           MODEL_API_KEY: ${{ secrets.STAGING_MODEL_API_KEY }}
+          SKILLMASTER_KEYS: ${{ secrets.STAGING_SKILLMASTER_KEYS }}
+          SKILLMASTER_CONSOLE_URL: ${{ vars.STAGING_SKILLMASTER_CONSOLE_URL }}
           TOOL_GUARD_ALLOW: ${{ vars.STAGING_TOOL_GUARD_ALLOW }}
           TENANT_ID: ${{ vars.STAGING_TENANT_ID }}
           AUDIENCE: ${{ vars.STAGING_AUDIENCE }}
@@ -305,6 +336,8 @@ jobs:
              line MOSS_MODEL "$MODEL"
              line MOSS_API_KEY_ENV "XIAOMI_API_KEY"
              line XIAOMI_API_KEY "$MODEL_API_KEY"
+             [ -z "${SKILLMASTER_KEYS:-}" ] || line MOSS_SKILLMASTER_KEYS "$SKILLMASTER_KEYS"
+             [ -z "${SKILLMASTER_CONSOLE_URL:-}" ] || line MOSS_SKILLMASTER_CONSOLE_URL "$SKILLMASTER_CONSOLE_URL"
              line MOSS_DB_URL "$DB_URL"
              line MOSS_DB_USER "$DB_USER"
              line MOSS_DB_PASSWORD "$DB_PASSWORD"
@@ -376,9 +409,22 @@ jobs:
           # root-owned on the host (instance.env carries every secret).
           rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/*.jar "$DEPLOY_USER@$DEPLOY_HOST:$INSTANCE_DIR/incoming-$SHA.jar"
           rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/web-src.tar.gz "$DEPLOY_USER@$DEPLOY_HOST:$INSTANCE_DIR/web-src.tar.gz"
+          rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/skmr "$DEPLOY_USER@$DEPLOY_HOST:$INSTANCE_DIR/skmr"
+          rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/skmr.sha256 "$DEPLOY_USER@$DEPLOY_HOST:$INSTANCE_DIR/skmr.sha256"
           rsync -az --chown=root:root -e "ssh $SSH_OPTS" deploy/instance.env "$DEPLOY_USER@$DEPLOY_HOST:$INSTANCE_DIR/instance.env"
           ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
             "chmod 600 '$INSTANCE_DIR/instance.env'"
+
+      # Staging 的多个实例共用主机上的 /usr/local/bin/skmr；先校验再原子换位。
+      - name: Install the SkillMaster CLI
+        if: env.ACTION == 'deploy'
+        run: |
+          set -euo pipefail
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd '$INSTANCE_DIR' && sha256sum -c skmr.sha256 && \
+             install -m 0755 skmr /usr/local/bin/skmr.new && \
+             mv -f /usr/local/bin/skmr.new /usr/local/bin/skmr && \
+             /usr/local/bin/skmr --version"
 
       - name: Deploy the instance
         if: env.ACTION == 'deploy'

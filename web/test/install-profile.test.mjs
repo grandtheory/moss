@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const source = join(here, '../src')
+const dshRoot = join(here, 'fixtures/dsh-root')
 
 test('the Moss profile defaults Work details to compact so reasoning previews stay hidden', () => {
   const patch = readFileSync(join(source, 'cordis.patch.yml'), 'utf8')
@@ -25,6 +26,7 @@ test('install-profile copies the vendored mobile UI and its patch row', () => {
   try {
     execFileSync('node', [
       join(source, 'install-profile.mjs'),
+      '--dsh-root', dshRoot,
       '--home', home,
       '--profile', 'moss-web',
       '--source', source,
@@ -63,6 +65,7 @@ test('the Moss profile installs the inline visualizer', () => {
   try {
     execFileSync('node', [
       join(source, 'install-profile.mjs'),
+      '--dsh-root', dshRoot,
       '--home', home,
       '--profile', 'moss-web',
       '--source', source,
@@ -87,6 +90,102 @@ test('the Moss profile installs the inline visualizer', () => {
       patch.indexOf('id: moss-visualize-guidance') < patch.indexOf('id: moss-visualize-skill'))
     assert.ok(
       patch.indexOf('id: moss-visualize-skill') < patch.indexOf('id: dsh-visualize'))
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('install-profile installs SkillMaster and generates the standard preset override', () => {
+  const home = mkdtempSync(join(tmpdir(), 'moss-skillmaster-profile-'))
+  try {
+    execFileSync('node', [
+      join(source, 'install-profile.mjs'),
+      '--dsh-root', dshRoot,
+      '--home', home,
+      '--profile', 'moss-web',
+      '--source', source,
+    ], {
+      stdio: 'pipe',
+      env: { ...process.env, MOSS_SKILLMASTER_CONSOLE_URL: 'https://console.example.test/' },
+    })
+
+    const profile = join(home, 'profiles/moss-web')
+    assert.ok(existsSync(join(profile, 'plugins/moss-skillmaster/index.mjs')))
+    assert.ok(existsSync(join(profile, 'plugins/moss-skillmaster-cards/client.js')))
+    assert.ok(existsSync(join(profile, 'plugins/moss-skillmaster-panel/client.js')))
+
+    const patch = readFileSync(join(profile, 'cordis.patch.yml'), 'utf8')
+    assert.match(patch, /plugins\/moss-skillmaster\/index\.mjs/)
+    assert.match(patch, /plugins\/moss-skillmaster-cards\/index\.mjs/)
+    assert.match(patch, /plugins\/moss-skillmaster-panel\/index\.mjs/)
+
+    // 部署 URL 写进插件副本的 client.js；源码保持生产默认。
+    const panelClient = readFileSync(join(profile, 'plugins/moss-skillmaster-panel/client.js'), 'utf8')
+    assert.match(panelClient, /const DEFAULT_URL = 'https:\/\/console\.example\.test\/'/)
+    assert.match(readFileSync(join(source, 'moss-skillmaster-panel/client.js'), 'utf8'),
+      /const DEFAULT_URL = 'https:\/\/console\.skillmasterai\.com\/'/)
+
+    // 完整 override 只出现一次，且只改 skill-filesystem 的默认根。
+    assert.equal((patch.match(/^- id: preset-standard$/gm) ?? []).length, 1)
+    const override = patch.slice(patch.indexOf('- id: preset-standard'))
+    assert.match(override, /- id: skill-filesystem[\s\S]*?includeDefaultRoots: false/)
+    assert.match(override, /customSkillDirs:\n\s+- \/opt\/dsh\/node_modules\/@deepseek-ai\/dsh-agent-preset\/skills/)
+    assert.doesNotMatch(override, /includeDefaultRoots: true/)
+    // 源 preset 的插件行一个都不能在生成时丢掉。
+    for (const plugin of ['persona', 'tool-bash', 'skill-filesystem', 'tool-skill']) {
+      assert.match(override, new RegExp(`- id: ${plugin}\\b`))
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('a reinstall derives the override from the stock preset, not the previous patch', () => {
+  const home = mkdtempSync(join(tmpdir(), 'moss-preset-refresh-'))
+  const log = join(home, 'dsh-args.log')
+  try {
+    const fake = join(home, 'fake-dsh.mjs')
+    writeFileSync(fake, [
+      "import { appendFileSync } from 'node:fs'",
+      'const args = process.argv.slice(2)',
+      'appendFileSync(process.env.FAKE_DSH_LOG, `${JSON.stringify(args)}\\n`)',
+      "const stale = args.includes('--dump-config') && !args.includes('--dump-default-config')",
+      'const plugin = stale ? "stale-plugin" : "fresh-plugin"',
+      'console.log([',
+      '  "- id: preset-standard",',
+      '  "  name: \'@deepseek-ai/dsh-agent-preset\'",',
+      '  "  config:",',
+      '  "    id: standard",',
+      '  "    plugins:",',
+      '  `      - id: ${plugin}`,',
+      '  "        name: \'@deepseek-ai/dsh-test\'",',
+      '  "      - id: skill-filesystem",',
+      '  "        name: \'@deepseek-ai/dsh-skill-filesystem\'",',
+      '  "        config:",',
+      '  "          customSkillDirs:",',
+      '  "            - /tmp/skills",',
+      '].join("\\n"))',
+    ].join('\n'))
+    const command = JSON.stringify([process.execPath, fake])
+    const run = () => execFileSync('node', [
+      join(source, 'install-profile.mjs'),
+      '--home', home,
+      '--profile', 'moss-web',
+      '--source', source,
+      '--dsh-command-json', command,
+    ], { stdio: 'pipe', env: { ...process.env, FAKE_DSH_LOG: log } })
+    run()
+    run()
+    const patch = readFileSync(join(home, 'profiles/moss-web/cordis.patch.yml'), 'utf8')
+    assert.match(patch, /- id: fresh-plugin/)
+    assert.doesNotMatch(patch, /- id: stale-plugin/)
+    assert.match(patch, /- id: skill-filesystem[\s\S]*?includeDefaultRoots: false/)
+    const calls = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(calls.length, 2)
+    for (const args of calls) {
+      assert.ok(args.includes('--dump-default-config'), args.join(' '))
+      assert.ok(!args.includes('--dump-config'), args.join(' '))
+    }
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

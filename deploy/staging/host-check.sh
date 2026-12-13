@@ -23,7 +23,7 @@ need_cmd() {
   if command -v "$1" >/dev/null 2>&1; then ok "command $1"; else bad "command $1 is missing"; fi
 }
 
-for cmd in java node dsh nginx curl rsync sha256sum ss flock systemctl systemd-run tar runuser; do
+for cmd in java node dsh nginx curl rsync sha256sum ss flock systemctl systemd-run tar runuser skmr; do
   need_cmd "$cmd"
 done
 
@@ -42,7 +42,7 @@ if id moss >/dev/null 2>&1; then ok "user moss"; else bad "user moss is missing 
 # says nothing about whether node/dsh are reachable from the service.
 if id moss >/dev/null 2>&1; then
   if runuser -u moss -- env -i PATH="$SERVICE_PATH" sh -c \
-      'cd / && command -v java >/dev/null && command -v node >/dev/null && command -v dsh >/dev/null'; then
+      'cd / && command -v java >/dev/null && command -v node >/dev/null && command -v dsh >/dev/null && command -v skmr >/dev/null'; then
     ok "java, node and dsh are on the moss service PATH"
   else
     bad "java, node or dsh is not reachable by user moss with PATH=$SERVICE_PATH"
