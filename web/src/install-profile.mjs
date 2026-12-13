@@ -7,6 +7,7 @@
  * additions are `plugins/moss-attention`, `plugins/moss-runtime-plugin`,
  * `plugins/moss-tool-guard`, `plugins/moss-task-tools`, `plugins/moss-agent-tools`,
  * `plugins/moss-role-tools`, `plugins/moss-session-prompt`,
+ * `plugins/moss-visualize-guidance`, `plugins/moss-visualize-skill`,
  * `plugins/moss-attention-hooks`, `plugins/moss-attention-approvals` and the
  * workbench client.
  *
@@ -61,6 +62,7 @@ writeFileSync(join(profileDir, 'package.json'), `${JSON.stringify({
   private: true,
   dependencies: {
     '@deepseek-ai/dsh-llm-pi-ai': '0.2.3-alpha.2',
+    '@nagi-ovo/dsh-visualize': '0.1.11',
   },
   dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
 }, null, 2)}\n`)
@@ -82,6 +84,7 @@ for (const plugin of [
   'moss-attention', 'moss-runtime-plugin', 'moss-tool-guard',
   'moss-task-tools', 'moss-agent-tools', 'moss-session-tools', 'moss-role-tools',
   'moss-session-prompt',
+  'moss-visualize-guidance', 'moss-visualize-skill',
   'moss-attention-hooks',
   'moss-attention-approvals', 'moss-workbench-client', 'moss-mobile-ui',
 ]) {

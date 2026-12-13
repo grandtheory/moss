@@ -22,7 +22,7 @@ class ToolCatalogBaselineTest {
             "schedule_edit", "schedule_list", "schedule_view", "send_message", "skill",
             "subagent", "subagent_fork", "team_task_create", "team_task_get",
             "team_task_list", "team_task_update", "todo_write", "update_goal",
-            "wait_agent", "web_fetch", "web_search", "workflow", "write");
+            "visualize", "wait_agent", "web_fetch", "web_search", "workflow", "write");
 
     /** 真实模型请求 `request/header` 中出现过的工具（web_search 随 provider 变化）。 */
     /** v14 的 Moss 工作台工具；不属于 DSH 工具面，但必须出现在目录里。 */
@@ -37,7 +37,7 @@ class ToolCatalogBaselineTest {
             "grep", "job_kill", "job_list", "job_output", "list_agents",
             "plugin_manager", "present", "read", "read_image", "schedule_create",
             "schedule_edit", "schedule_list", "schedule_view", "send_message", "skill",
-            "subagent", "subagent_fork", "todo_write", "update_goal", "wait_agent",
+            "subagent", "subagent_fork", "todo_write", "update_goal", "visualize", "wait_agent",
             "web_fetch", "web_search", "workflow", "write",
             "session_overview", "session_continue", "session_stop",
             "agent_spawn", "list_my_agents", "message_agent");
@@ -46,7 +46,7 @@ class ToolCatalogBaselineTest {
     void baselineCoversRegisteredAndModelVisibleTools() {
         StaticToolCatalog catalog = StaticToolCatalog.baseline();
 
-        assertThat(catalog.definitions()).hasSize(54);
+        assertThat(catalog.definitions()).hasSize(55);
         assertThat(catalog.definitions())
                 .extracting(ToolDefinition::tool)
                 .containsExactlyInAnyOrderElementsOf(
