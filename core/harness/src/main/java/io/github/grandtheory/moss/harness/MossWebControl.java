@@ -972,7 +972,7 @@ public final class MossWebControl implements AutoCloseable {
                     && (AttentionPolicyService.DEFAULT_APPROVAL_PRODUCER.equals(
                             envelope.producer())
                         || "moss.task-tools".equals(envelope.producer()))) {
-                // 创建同意只属于 MainSession 的 task_spawn；Worker 不能开审批项。
+                // 创建同意只属于 MainSession 的 session_spawn；Worker 不能开审批项。
                 if (envelope.sessionId() == null) {
                     error(exchange, 403, "E_NOT_MAIN_SESSION");
                     return;
@@ -1383,7 +1383,7 @@ public final class MossWebControl implements AutoCloseable {
         json(exchange, 200, resultView(pack));
     }
 
-    /** task_spawn 在 DSH 原生审批通过后预留 Worker：把子会话挂到该 Task。 */
+    /** session_spawn 在 DSH 原生审批通过后预留 Worker：把子会话挂到该 Task。 */
     private void taskReserve(HttpExchange exchange) throws IOException {
         requireWorkbench();
         requireMethod(exchange, "POST");
@@ -2037,7 +2037,7 @@ public final class MossWebControl implements AutoCloseable {
                 server.adoptSession(identity(), sessionId);
         log.info("moss web session adopted id={} principal={} workspace={}",
                 adopted.sessionId(), adopted.scope().principalId(), adopted.scope().workspaceId());
-        // 只有主会话由 session/created 采纳。项目会话先经项目行 `+` / task_spawn / 分支
+        // 只有主会话由 session/created 采纳。项目会话先经项目行 `+` / session_spawn / 分支
         // 显式 link 落库，各自已有 WORKER_CREATED / SESSION_ADOPTED(BRANCH)；插件迟到补报
         // 不能把它再记成 ROOT。
         if (adopted.taskId() == null) {

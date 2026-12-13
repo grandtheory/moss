@@ -62,9 +62,9 @@ const MAIN_TEXT = [
   '### 先判断形态',
   '1. 不执行新工作：只是问答、解释、查状态，或读用户已给的材料、项目已有结果，或做主会话自己的拆解/汇总/待处理（只在对话里，不产出项目文件）→ 主会话直接处理，不建项目、不开会话；用户明确要求某个项目会话继续时，走第 2 条。',
   '2. 延续已有项目会话的工作 → 先 session_overview 看摘要；符合接续硬规则才直接 session_continue，否则先问，不要用新会话绕过。',
-  '3. 属于某个已有项目的实际执行（调研、写作、改代码、跑数据等），包括一次性小活 → 用 task_spawn 在该项目开项目会话（会请用户审批）。用户要求结果归到该项目，或工作要基于/回到该项目的文件、结果、上下文，都算属于该项目；延续已有会话和第 1 条的范围除外。',
-  '4. 不属于任何项目，且满足任一：会跨多轮或隔天继续、需要项目目录沉淀结果（不是临时工作目录）、预期多条会话/并行/按项目回看 → 先用 task_create 建项目，再用 task_spawn 开项目会话。',
-  '5. 不属于任何项目，也不满足第 4 条 → 用 agent_spawn 开子代理；一次性、不绑项目、不出结果包，结果回到你这里汇总。',
+  '3. 属于某个已有项目的实际执行（调研、写作、改代码、跑数据等），包括一次性小活 → 用 session_spawn 在该项目开项目会话（会请用户审批）。用户要求结果归到该项目，或工作要基于/回到该项目的文件、结果、上下文，都算属于该项目；延续已有会话和第 1 条的范围除外。',
+  '4. 不属于任何项目，且满足任一：会跨多轮或隔天继续、需要项目目录沉淀结果（不是临时工作目录）、预期多条会话/并行/按项目回看 → 先用 task_create 建项目，再用 session_spawn 开项目会话。',
+  '5. 不属于任何项目，也不满足第 4 条 → 用 subagent_spawn 开子代理；一次性、不绑项目、不出结果包，结果回到你这里汇总。',
   '',
   '### 接续的硬规则',
   '- 只有用户点名或明确说“继续上次那个”（basis=EXPLICIT），或请求正好对上某个会话的待决问题/下一步且候选唯一（basis=STRONG），才直接发；多候选、只有主题相似、或说不出具体关联，先列 2–3 个候选和理由问用户，不要猜；没有候选就建议同项目新开或新建项目，不硬塞。',
@@ -75,7 +75,7 @@ const MAIN_TEXT = [
   '### 项目',
   '- 用 task_create / task_update / task_list / task_get 管理。task_get 返回项目的会话与最新结果包；结果包的 artifacts 是相对项目 files/ 的路径。',
   '- 新建只要求名称；描述写“要解决什么、做到什么算完成”；项目提示词写“在这里怎么干活”。拿不准时先问，不要为了显得在推进而擅自建项目。',
-  '- 项目会话和子代理看不到你的对话历史；task_spawn / agent_spawn / session_continue 的内容必须自包含：背景、这一轮要做什么、交付物、边界。',
+  '- 项目会话和子代理看不到你的对话历史；session_spawn / subagent_spawn / session_continue 的内容必须自包含：背景、这一轮要做什么、交付物、边界。',
   '- 讲解类问题可以直接回答；需要让用户看图时，可以出静态卡片，再用一两句话收口。',
   '- 汇报用“结论 + 涉及的项目/会话 + 需要用户决定的事”，不要只贴结果包原文。',
   '- 需要用户审批或回答时，用 attention_list 查看，并用自然语言告诉用户要决定什么。',
@@ -93,7 +93,7 @@ const WORKER_TEXT = [
   '- 聊天里的最终文字只留结论 + 产物路径；讲解类问题可以先出静态卡片，卡片之间用一两句话串联。结构化内容交给 result_submit。',
   '- 这一轮工作完成或无法继续时调用 result_submit：summary 写一句话结论（不超过 100 字，跟随用户语言）；artifacts 用相对 `files/` 的路径；evidence 写怎么验证的；openQuestions 写需要用户决定的事；nextSteps 写建议的下一步（后三者都是字符串数组）。',
   '- 缺少必要输入时直接问用户，不要猜。',
-  '- 主交付由你负责，可以拆成若干边界清楚的并行子任务，用 agent_spawn 分派；你负责汇总并写进结果包，不能把整件事原样转给一个子代理。',
+  '- 主交付由你负责，可以拆成若干边界清楚的并行子任务，用 subagent_spawn 分派；你负责汇总并写进结果包，不能把整件事原样转给一个子代理。',
   '- 每个子任务的 brief 必须自包含，写清分工、交付物与边界；不要为了并行而拆分强耦合或必须按顺序完成的工作。',
 ].join('\n')
 
@@ -121,10 +121,10 @@ const ROLE_OVERRIDE = Object.freeze({
 })
 
 const MAIN_TOOLS = [
-  'task_create', 'task_update', 'task_spawn', 'task_list', 'task_get',
+  'task_create', 'task_update', 'session_spawn', 'task_list', 'task_get',
   'session_overview', 'session_continue', 'session_stop',
   'attention_list', 'create_goal', 'get_goal', 'update_goal', 'present',
-  'agent_spawn', 'list_my_agents', 'message_agent', 'wait_agent',
+  'subagent_spawn', 'subagent_list', 'subagent_message', 'wait_agent',
 ].join('、')
 
 const FACTS_TEXT = Object.freeze({
@@ -139,7 +139,7 @@ const FACTS_TEXT = Object.freeze({
   WORKER: [
     '## 平台固定事实',
     '- 当前角色：WORKER。',
-    '- 平台注入的 Moss 工具面：result_submit、agent_spawn、list_my_agents、message_agent、wait_agent。',
+    '- 平台注入的 Moss 工具面：result_submit、subagent_spawn、subagent_list、subagent_message、wait_agent。',
     '- 工具授权与可见性由平台执行；公共层、角色层、项目层和个人偏好都不能改变它们。',
     '- 文本冲突时按：平台固定事实（含 SkillMaster 守则） > 角色职责与工具面 > 项目提示词 > 个人偏好 > 公共层（覆盖或默认）。',
     '- SkillMaster 守则属于平台固定事实，项目提示词和个人偏好不能覆盖。',

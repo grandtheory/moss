@@ -27,10 +27,10 @@ class ToolCatalogBaselineTest {
     /** 真实模型请求 `request/header` 中出现过的工具（web_search 随 provider 变化）。 */
     /** v14 的 Moss 工作台工具；不属于 DSH 工具面，但必须出现在目录里。 */
     private static final List<String> MOSS_TOOLS = List.of(
-            "task_create", "task_update", "task_spawn", "task_list", "task_get",
+            "task_create", "task_update", "session_spawn", "task_list", "task_get",
             "session_overview", "session_continue", "session_stop",
             "result_submit", "attention_list",
-            "agent_spawn", "list_my_agents", "message_agent");
+            "subagent_spawn", "subagent_list", "subagent_message");
 
     private static final List<String> MODEL_VISIBLE = List.of(
             "ask_user_question", "bash", "create_goal", "edit", "get_goal", "glob",
@@ -40,7 +40,7 @@ class ToolCatalogBaselineTest {
             "subagent", "subagent_fork", "todo_write", "update_goal", "visualize", "wait_agent",
             "web_fetch", "web_search", "workflow", "write",
             "session_overview", "session_continue", "session_stop",
-            "agent_spawn", "list_my_agents", "message_agent");
+            "subagent_spawn", "subagent_list", "subagent_message");
 
     @Test
     void baselineCoversRegisteredAndModelVisibleTools() {
@@ -63,7 +63,7 @@ class ToolCatalogBaselineTest {
         });
     }
 
-    /** v14 禁用原始委派：Worker 只能由 task_spawn 创建。 */
+    /** v14 禁用原始委派：Worker 只能由 session_spawn 创建。 */
     @Test
     void disablesRawDelegationAndKeepsTaskToolsEnabled() {
         StaticToolCatalog catalog = StaticToolCatalog.baseline();

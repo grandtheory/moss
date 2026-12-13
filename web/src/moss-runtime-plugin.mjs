@@ -439,7 +439,7 @@ export function apply(ctx) {
     }
   })
 
-  // Worker 的 ledger 行由 task_spawn 预留；这里只补充工作台事件。
+  // Worker 的 ledger 行由 session_spawn 预留；这里只补充工作台事件。
   // 未被预留的子会话会被 Control 403 拒绝，属于正常情况，降到 debug。
   const lastAssistant = new Map()
   ctx.on('session/event', (session, event) => {

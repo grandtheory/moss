@@ -4,7 +4,7 @@
 // 原生审批 answerer 之前投递一条 TOOL_APPROVAL，再 next() 让原生卡继续
 // 工作；原生允许 / 拒绝 / 取消 / 不可用后，按同一结果收口。
 //
-// task_spawn 自己已经投递 moss.approval/APPROVAL，这里必须跳过，避免一个
+// session_spawn 自己已经投递 moss.approval/APPROVAL，这里必须跳过，避免一个
 // 审批出现两条待处理。
 
 export const name = 'moss-attention-approvals'
@@ -63,8 +63,8 @@ export function apply(ctx) {
   // 必须 prepend：原生 answerer 也是 waterfall 监听器，先注册者先执行；
   // 不抢在它前面，浏览器已打开会话时本插件可能永远收不到请求。
   ctx.on('approval/request', async (request, next) => {
-    // task_spawn 的审批由 moss-task-tools 自己投递，不能重复。
-    if (request?.toolName === 'task_spawn') return next()
+    // session_spawn 的审批由 moss-task-tools 自己投递，不能重复。
+    if (request?.toolName === 'session_spawn') return next()
     // 已经取消的请求不再创建事项，也不再进入瀑布。
     if (request?.signal?.aborted) return next()
 

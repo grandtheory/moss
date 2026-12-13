@@ -209,6 +209,6 @@ test('only blocks raw delegation when the guard is off', async () => {
       agent: { session: { id: 'session-root', header: {} } },
       signal: new AbortController().signal,
     }, async () => 'ok'), error => error.code === 'E_USE_AGENT_SPAWN'
-      && error.message.includes('agent_spawn'))
+      && error.message.includes('subagent_spawn'))
   }
 })

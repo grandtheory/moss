@@ -39,7 +39,7 @@ const ROLE_TIMEOUT_MS = 2000
 
 /** 只有主会话可用的管理与全局读工具。 */
 const MAIN_ONLY = Object.freeze([
-  'task_create', 'task_update', 'task_spawn', 'task_list', 'task_get',
+  'task_create', 'task_update', 'session_spawn', 'task_list', 'task_get',
   'session_overview', 'session_continue', 'session_stop',
   'attention_list', 'create_goal', 'get_goal', 'update_goal',
   'present',
@@ -50,13 +50,13 @@ const WORKER_ONLY = Object.freeze(['result_submit'])
 
 /** v20 的委派/直接子级管理工具；持久会话可见，PENDING 与 SUBAGENT 由 deny 隐藏。 */
 const MOSS_AGENT_TOOLS = Object.freeze([
-  'agent_spawn', 'list_my_agents', 'message_agent',
+  'subagent_spawn', 'subagent_list', 'subagent_message',
 ])
 
 /**
  * 与 Project/Task 模型无关或模型不需要的高风险工具；持久会话都隐藏，但不卸载。
  *
- * - list_agents / send_message：原生整树语义；v20 由 list_my_agents / message_agent
+ * - list_agents / send_message：原生整树语义；v20 由 subagent_list / subagent_message
  *   接管，只允许直接子级。
  * - subagent / subagent_fork：dsh-web-app 的 per-session preset 会重新挂一份，
  *   profile 顶层的 `disabled: true` 管不到 preset 里的副本（2026-12-12 本地

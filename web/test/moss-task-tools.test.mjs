@@ -217,11 +217,11 @@ test('registers the workbench tools', async () => {
     'sessionController', 'workspaceRegistry',
   ])
   assert.deepEqual(tools.map(candidate => candidate.name).sort(),
-    ['attention_list', 'result_submit', 'task_create',
-      'task_get', 'task_list', 'task_spawn', 'task_update'])
-  assert.deepEqual(tool(tools, 'task_spawn').parameters.required, ['taskId', 'label', 'brief'])
+    ['attention_list', 'result_submit', 'session_spawn',
+      'task_create', 'task_get', 'task_list', 'task_update'])
+  assert.deepEqual(tool(tools, 'session_spawn').parameters.required, ['taskId', 'label', 'brief'])
   assert.deepEqual(
-    Object.keys(tool(tools, 'task_spawn').parameters.properties).sort(),
+    Object.keys(tool(tools, 'session_spawn').parameters.properties).sort(),
     ['brief', 'label', 'taskId'])
 })
 
@@ -370,7 +370,7 @@ test('spawns a root worker only after native approval', async () => {
     control, workspace, tools, approvals, created, prompted, workspaceCalls,
   } = await configured()
 
-  const result = await tool(tools, 'task_spawn').execute({
+  const result = await tool(tools, 'session_spawn').execute({
     taskId: 't_1', label: '定价收集', brief: '收集三家定价',
   }, exec())
 
@@ -380,7 +380,7 @@ test('spawns a root worker only after native approval', async () => {
   assert.equal(typeof result.sessionId, 'string')
 
   assert.equal(approvals.length, 1)
-  assert.equal(approvals[0].toolName, 'task_spawn')
+  assert.equal(approvals[0].toolName, 'session_spawn')
   assert.equal(approvals[0].agent.session.id, 's_main')
   assert.equal(approvals[0].callId, 'call-1')
   assert.match(approvals[0].reason, /定价收集/)
@@ -428,7 +428,7 @@ test('a rejected approval creates nothing', async () => {
   const { control, tools, created, workspaceCalls } = await configured()
 
   await assert.rejects(
-    tool(tools, 'task_spawn').execute({ taskId: 't_1', label: '定价', brief: '调研' }, exec()),
+    tool(tools, 'session_spawn').execute({ taskId: 't_1', label: '定价', brief: '调研' }, exec()),
     error => error.code === 'E_SPAWN_DENIED')
 
   assert.equal(created.length, 0)
@@ -441,7 +441,7 @@ test('an unavailable approval fails closed', async () => {
   const { control, tools, created } = await configured()
 
   await assert.rejects(
-    tool(tools, 'task_spawn').execute({ taskId: 't_1', label: '定价', brief: '调研' }, exec()),
+    tool(tools, 'session_spawn').execute({ taskId: 't_1', label: '定价', brief: '调研' }, exec()),
     error => error.code === 'E_APPROVAL_UNAVAILABLE')
   assert.equal(created.length, 0)
   assert.equal(control.requests.some(request => request.path === '/moss/web/task/reserve'), false)
@@ -453,7 +453,7 @@ test('a reserve failure creates no session and reports reserve-failed', async ()
   fake.control.state.reserveFails = true
 
   await assert.rejects(
-    tool(fake.tools, 'task_spawn').execute(
+    tool(fake.tools, 'session_spawn').execute(
       { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
     error => error.code === 'E_INTERNAL')
   assert.equal(fake.created.length, 0)
@@ -473,7 +473,7 @@ test('a create failure cleans the reserved worker', async () => {
   }
   try {
     await assert.rejects(
-      tool(fake.tools, 'task_spawn').execute(
+      tool(fake.tools, 'session_spawn').execute(
         { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
       error => error.code === 'E_SPAWN_FAILED')
     assert.ok(fake.control.requests.some(request =>
@@ -494,7 +494,7 @@ test('a prompt failure reports a created-but-unstarted worker', async () => {
     throw new Error('prompt failed')
   }
   await assert.rejects(
-    tool(fake.tools, 'task_spawn').execute(
+    tool(fake.tools, 'session_spawn').execute(
       { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
     error => error.code === 'E_SPAWN_PROMPT_FAILED')
   assert.ok(fake.control.requests.some(request =>
@@ -510,7 +510,7 @@ test('a missing stock controller fails closed after reserve', async () => {
   const fake = await configured()
   fake.ctx.get('sessionController').create = undefined
   await assert.rejects(
-    tool(fake.tools, 'task_spawn').execute(
+    tool(fake.tools, 'session_spawn').execute(
       { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
     error => error.code === 'E_NO_SESSION_CONTROLLER')
   assert.ok(fake.control.requests.some(request =>
@@ -524,7 +524,7 @@ test('transient attention failure does not block the native approval flow', asyn
   control.state.approvalStatus = 503
   control.state.approvalCode = 'E_UNAVAILABLE'
 
-  const result = await tool(tools, 'task_spawn').execute(
+  const result = await tool(tools, 'session_spawn').execute(
     { taskId: 't_1', label: '定价', brief: '调研' }, exec())
   assert.equal(result.taskId, 't_1')
   assert.equal(approvals.length, 1)
@@ -537,7 +537,7 @@ test('a non-main session fails before requesting native approval', async () => {
   control.state.forbidApproval = true
 
   await assert.rejects(
-    tool(tools, 'task_spawn').execute(
+    tool(tools, 'session_spawn').execute(
       { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
     error => error.code === 'E_NOT_MAIN_SESSION')
   assert.equal(approvals.length, 0)
@@ -550,7 +550,7 @@ test('closes the approval attention even when the turn signal aborts', async () 
   const { control, tools } = await configured()
 
   await assert.rejects(
-    tool(tools, 'task_spawn').execute(
+    tool(tools, 'session_spawn').execute(
       { taskId: 't_1', label: '定价', brief: '调研' }, exec(controller.signal)),
     error => error.code === 'E_APPROVAL_UNAVAILABLE')
 
@@ -563,11 +563,11 @@ test('closes the approval attention even when the turn signal aborts', async () 
     && request.body?.payload?.outcome === 'cancelled'))
 })
 
-test('task_spawn no longer allocates a per-worker directory', async () => {
+test('session_spawn no longer allocates a per-worker directory', async () => {
   approver = { outcome: 'allowed-once' }
   const { workspace, tools } = await configured()
 
-  const result = await tool(tools, 'task_spawn').execute(
+  const result = await tool(tools, 'session_spawn').execute(
     { taskId: 't_1', label: '定价', brief: '调研' }, exec())
   assert.equal(typeof result.sessionId, 'string')
   assert.equal(existsSync(join(workspace, 'tasks/t_1')), false)
@@ -581,7 +581,7 @@ test('a workspace failure records a rejected spawn event', async () => {
     throw new Error('workspace unavailable')
   }
   await assert.rejects(
-    tool(fake.tools, 'task_spawn').execute(
+    tool(fake.tools, 'session_spawn').execute(
       { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
     error => error.code === 'E_WORKSPACE_UNAVAILABLE')
   assert.ok(fake.control.requests.some(request =>
@@ -597,7 +597,7 @@ test('a create response with another session id is rejected', async () => {
   const fake = await configured()
   fake.ctx.get('sessionController').create = async () => ({ sessionId: 's_other' })
   await assert.rejects(
-    tool(fake.tools, 'task_spawn').execute(
+    tool(fake.tools, 'session_spawn').execute(
       { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
     error => error.code === 'E_SPAWN_ID_MISMATCH')
   assert.ok(fake.control.requests.some(request =>
