@@ -5,11 +5,11 @@ import { createServer } from 'node:http'
 import { apply, inject, name } from '../src/moss-role-tools.mjs'
 
 const MAIN_ONLY = [
-  'task_create', 'task_update', 'task_spawn', 'task_list', 'task_get',
+  'task_create', 'task_update', 'session_spawn', 'task_list', 'task_get',
   'session_overview', 'session_continue', 'session_stop',
   'attention_list', 'create_goal', 'get_goal', 'update_goal', 'present',
 ]
-const MOSS_AGENT = ['agent_spawn', 'list_my_agents', 'message_agent']
+const MOSS_AGENT = ['subagent_spawn', 'subagent_list', 'subagent_message']
 const REMOVED = [
   'team_task_create', 'team_task_get', 'team_task_update', 'team_task_list',
   'workflow', 'plugin_manager', 'subagent', 'subagent_fork', 'result_get',
@@ -212,7 +212,7 @@ test('subagent classification is unchanged at depth 2', async () => {
   assert.equal(deny.length, 30)
   assert.equal(deny.includes('result_submit'), true)
   assert.equal(deny.includes('wait_agent'), true)
-  assert.equal(deny.includes('task_spawn'), true)
+  assert.equal(deny.includes('session_spawn'), true)
   assert.equal(deny.includes('visualize'), true)
   assert.equal(deny.includes('bash'), false)
   assert.equal(state.contextCalls.length, 0)
@@ -284,7 +284,7 @@ test('alpha.3 getAll restores the role face when schemas and view are gone', asy
   const deny = state.restrictCalls[0].deny
   assert.equal(deny.length, 24)
   assert.equal(deny.includes('subagent'), true)
-  assert.equal(deny.includes('task_spawn'), true)
+  assert.equal(deny.includes('session_spawn'), true)
   assert.equal(deny.includes('result_submit'), false)
   assert.equal(control.requests.length, 0)
 })
@@ -326,7 +326,12 @@ test('unclassified root session waits for Control then replaces the pending rest
   const { agent, state } = fakeAgent({ sessionId: 's_root_worker' })
 
   fake.handlers.get('agent/created')({ agent })
-  assert.equal(state.restrictCalls.at(-1).deny.length, 29)
+  const pendingDeny = state.restrictCalls.at(-1).deny
+  assert.equal(pendingDeny.length, 29)
+  for (const toolName of ['subagent_spawn', 'subagent_list', 'subagent_message', 'wait_agent']) {
+    assert.equal(pendingDeny.includes(toolName), true,
+      `${toolName} should be denied for a pending session`)
+  }
 
   await preStep(fake.handlers, agent)
   assert.equal(state.restrictCalls.at(-1).deny.length, 29) // 404 → PENDING
@@ -345,7 +350,7 @@ test('unclassified root session waits for Control then replaces the pending rest
 test('filters names that are not registered yet and retries next step', async () => {
   process.env.MOSS_WORKSPACE_PATH = '/ws'
   await roleControl({ s_root_worker: 'WORKER' })
-  const missing = ['task_spawn', 'plugin_manager']
+  const missing = ['session_spawn', 'plugin_manager']
   const fake = fakeContext({ names: ALL.filter(name => !missing.includes(name)) })
   apply(fake.ctx)
   const { agent, state } = fakeAgent({
@@ -355,7 +360,7 @@ test('filters names that are not registered yet and retries next step', async ()
   })
 
   fake.handlers.get('agent/created')({ agent })
-  assert.equal(state.restrictCalls.at(-1).deny.includes('task_spawn'), false)
+  assert.equal(state.restrictCalls.at(-1).deny.includes('session_spawn'), false)
 
   await preStep(fake.handlers, agent)
   assert.equal(state.restrictCalls.at(-1).deny.includes('plugin_manager'), false)
@@ -364,7 +369,7 @@ test('filters names that are not registered yet and retries next step', async ()
   state.names = [...ALL]
   await preStep(fake.handlers, agent)
   const deny = state.restrictCalls.at(-1).deny
-  assert.equal(deny.includes('task_spawn'), true)
+  assert.equal(deny.includes('session_spawn'), true)
   assert.equal(deny.includes('plugin_manager'), true)
   assert.equal(deny.includes('result_submit'), false) // worker 保留 result_submit
 })
@@ -427,12 +432,12 @@ test('presets without the subagent tools still apply the full deny once', async 
   assert.equal(state.restrictDisposals, 0)
 })
 
-test('a seeded branch of a task_spawn worker is a worker even with parent cwd', async () => {
+test('a seeded branch of a session_spawn worker is a worker even with parent cwd', async () => {
   process.env.MOSS_WORKSPACE_PATH = '/ws'
   const control = await roleControl({})
   const fake = fakeContext()
   apply(fake.ctx)
-  // task_spawn 子会话 header.cwd 是父会话 cwd；分支继承它且没有 origin。
+  // session_spawn 子会话 header.cwd 是父会话 cwd；分支继承它且没有 origin。
   const { agent, state } = fakeAgent({
     sessionId: 's_worker_branch', cwd: '/ws', seeded: true,
   })

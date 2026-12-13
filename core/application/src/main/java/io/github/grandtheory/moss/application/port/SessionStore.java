@@ -32,7 +32,7 @@ public interface SessionStore {
      */
     void adoptRoot(Session session);
 
-    /** 采纳 task_spawn 创建的 Worker：role=WORKER，带 task_id/parent/label。 */
+    /** 采纳 session_spawn 创建的 Worker：role=WORKER，带 task_id/parent/label。 */
     void adoptWorker(Session session);
 
     /** 该 scope 下最近活跃、且未结束的会话。 */

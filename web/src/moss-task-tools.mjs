@@ -1,9 +1,9 @@
-// Moss 工作台的工具面：task_create / task_update / task_spawn / task_list /
+// Moss 工作台的工具面：task_create / task_update / session_spawn / task_list /
 // task_get / attention_list / result_submit。
 //
-// task_create / task_update / task_spawn 是工作台写入口：
+// task_create / task_update / session_spawn 是工作台写入口：
 // - 任务归类只通过 task_create / task_update；
-// - 创建项目会话只通过 task_spawn（原始 subagent / subagent_fork 由
+// - 创建项目会话只通过 session_spawn（原始 subagent / subagent_fork 由
 //   moss-role-tools 在模型工具面隐藏；profile 顶层 disabled 管不到 preset 副本）。
 // 角色可见性由 moss-role-tools 控制；本文件只负责工具契约与 Control 调用。
 //
@@ -183,7 +183,7 @@ function withQuery(path, params) {
 function taskCreateTool(ctx) {
   return {
   name: 'task_create',
-  description: '创建一个项目（工作项的归类文件夹）。仅主会话可用。项目是项目会话的归属，不是执行单元；创建后可用 task_spawn 在其中启动项目会话。',
+  description: '创建一个项目（工作项的归类文件夹）。仅主会话可用。项目是项目会话的归属，不是执行单元；创建后可用 session_spawn 在其中启动项目会话。',
   parameters: {
     type: 'object',
     additionalProperties: false,
@@ -341,9 +341,9 @@ async function resolveAttentionQuietly(ctx, attentionId, state, reason, signal) 
     () => attention.transition(attentionId, state, reason, signal))
 }
 
-function taskSpawnTool(ctx) {
+function sessionSpawnTool(ctx) {
   return {
-  name: 'task_spawn',
+  name: 'session_spawn',
   description: '在一个项目里启动新的项目会话（Worker）。仅主会话可用。先弹出 DSH 原生审批，用户批准后才创建；拒绝则什么也不创建。项目会话与从项目行新建的会话是同一种根会话，完成后通过结果包回到主会话。',
   parameters: {
     type: 'object',
@@ -361,7 +361,7 @@ function taskSpawnTool(ctx) {
     const label = requireText(args?.label, 'label')
     const brief = requireText(args?.brief, 'brief')
     if (exec.agent?.session === undefined) {
-      fail('E_NO_SESSION', 'task_spawn 必须由 Agent 会话调用')
+      fail('E_NO_SESSION', 'session_spawn 必须由 Agent 会话调用')
     }
 
     const task = await request('GET', `/moss/web/tasks/${encodeURIComponent(taskId)}`,
@@ -386,7 +386,7 @@ function taskSpawnTool(ctx) {
     try {
       outcome = await ctx.approval.request({
         agent: exec.agent,
-        toolName: 'task_spawn',
+        toolName: 'session_spawn',
         ...exec.callId === undefined ? {} : { callId: exec.callId },
         reason: `创建会话：${label}\n\n${brief}`,
         signal: exec.signal,
@@ -656,7 +656,7 @@ export function apply(ctx) {
     })
   }
   for (const build of [
-    taskCreateTool, taskUpdateTool, taskSpawnTool,
+    taskCreateTool, taskUpdateTool, sessionSpawnTool,
     taskListTool, taskGetTool, attentionListTool,
     resultSubmitTool,
   ]) {

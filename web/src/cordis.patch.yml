@@ -160,8 +160,8 @@
     - id: dsh-web-mobile
       name: ./plugins/moss-mobile-ui/index.mjs
 
-# v14：Worker 只能由 task_spawn 创建。禁用原始委派工具，避免模型绕过
-# task_id / 私有 cwd / 用户审批；subagents 服务本身仍然保留给 task_spawn。
+# v14：Worker 只能由 session_spawn 创建。禁用原始委派工具，避免模型绕过
+# task_id / 私有 cwd / 用户审批；subagents 服务本身仍然保留给 session_spawn。
 #
 # 注意：这里的顶层 disabled 只关掉 Host 组合里的那份；dsh-web-app 的
 # per-session preset 会重新挂一份同名工具（2026-12-12 本地真实 Host 走查

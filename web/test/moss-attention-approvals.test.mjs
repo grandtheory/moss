@@ -97,12 +97,12 @@ for (const outcomeName of ['rejected', 'cancelled', 'unavailable']) {
   })
 }
 
-test('does not mirror task_spawn; moss-task-tools owns that approval', async () => {
+test('does not mirror session_spawn; moss-task-tools owns that approval', async () => {
   const { ctx, handlers, emitted } = fakeContext()
   apply(ctx)
   let called = 0
   const outcome = await handlers.get('approval/request')(
-    request({ toolName: 'task_spawn' }), async () => { called++; return 'allowed-once' })
+    request({ toolName: 'session_spawn' }), async () => { called++; return 'allowed-once' })
   assert.equal(outcome, 'allowed-once')
   assert.equal(called, 1)
   assert.equal(emitted.length, 0)

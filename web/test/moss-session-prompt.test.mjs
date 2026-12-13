@@ -6,6 +6,15 @@ import {
   apply, inject, name, PROMPT_TEXTS, taskIdFromSession,
 } from '../src/moss-session-prompt.mjs'
 
+// 旧工具名只用构造方式拼出，避免 T9 的旧名扫描把它们当成活引用。
+const OLD_TOOL_NAMES = new RegExp(
+  '\\b(' + [
+    ['task', 'spawn'].join('_'),
+    ['agent', 'spawn'].join('_'),
+    ['list', 'my', 'agents'].join('_'),
+    ['message', 'agent'].join('_'),
+  ].join('|') + ')\\b')
+
 function fakeContext({
   role,
   roleThrows = false,
@@ -145,8 +154,8 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   const text = render(fake, 'moss:session-role')
   assert.match(text, /你的角色：主会话（MAIN）/)
   assert.match(text, /task_get/)
-  assert.match(text, /task_spawn/)
-  assert.match(text, /agent_spawn/)
+  assert.match(text, /session_spawn/)
+  assert.match(text, /subagent_spawn/)
   assert.match(text, /内容必须自包含/)
   assert.match(text, /先判断形态/)
   assert.match(text, /主会话直接处理，不建项目、不开会话/)
@@ -173,13 +182,13 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.match(routing[1], /^2\. .*session_continue/)
   assert.match(routing[1], /符合接续硬规则/)
   assert.match(routing[1], /不要用新会话绕过/)
-  assert.match(routing[2], /^3\. .*task_spawn/)
+  assert.match(routing[2], /^3\. .*session_spawn/)
   assert.match(routing[2], /调研、写作、改代码、跑数据/)
   assert.match(routing[2], /用户要求结果归到该项目/)
   assert.match(routing[2], /第 1 条的范围除外/)
-  assert.doesNotMatch(routing[2], /agent_spawn/)
+  assert.doesNotMatch(routing[2], /subagent_spawn/)
   assert.match(routing[3], /^4\. .*task_create/)
-  assert.match(routing[4], /^5\. .*agent_spawn/)
+  assert.match(routing[4], /^5\. .*subagent_spawn/)
   assert.match(text, /session_overview/)
   assert.match(text, /session_continue/)
   assert.match(text, /session_stop/)
@@ -194,6 +203,7 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.match(text, /每条都要点明项目和理由/)
   assert.doesNotMatch(text, /接续回复/)
   assert.doesNotMatch(text, /result_submit/)
+  assert.doesNotMatch(text, OLD_TOOL_NAMES)
   assert.doesNotMatch(text, /(使用|调用|通过)\s*(subagent(_fork)?|workflow)/)
 })
 
@@ -214,8 +224,9 @@ test('WORKER layer requires the result pack and hides project management', () =>
   assert.match(text, /每个子任务的 brief 必须自包含/)
   assert.match(text, /不能把整件事原样转给一个子代理/)
   assert.doesNotMatch(text, /(使用|调用|通过)\s*(subagent(_fork)?|workflow)/)
+  assert.doesNotMatch(text, OLD_TOOL_NAMES)
   const taskMentions = text.split('\n')
-    .filter(line => /task_(create|update|spawn)/.test(line))
+    .filter(line => /task_(create|update)|session_spawn/.test(line))
   assert.equal(taskMentions.length, 0, 'tool-surface facts belong in the facts layer')
 })
 
@@ -226,7 +237,7 @@ test('SUBAGENT layer has an output contract and no Moss management tools', () =>
   assert.match(text, /最终回复是给父会话读的：用文字/)
   assert.match(text, /做了什么 \/ 关键证据 \/ 未决问题/)
   assert.match(text, /不要向用户提问/)
-  assert.doesNotMatch(text, /agent_spawn|task_spawn|result_submit/)
+  assert.doesNotMatch(text, /subagent_spawn|session_spawn|result_submit/)
 })
 
 test('fixed facts name the role and the Moss tool surface', () => {
@@ -234,6 +245,11 @@ test('fixed facts name the role and the Moss tool surface', () => {
   assert.match(render(main, 'moss:session-facts'), /当前角色：MAIN/)
   assert.match(render(main, 'moss:session-facts'), /task_create/)
   assert.doesNotMatch(render(main, 'moss:session-facts'), /result_submit/)
+  for (const toolName of ['session_spawn', 'subagent_spawn', 'subagent_list', 'subagent_message']) {
+    assert.match(render(main, 'moss:session-facts'), new RegExp(toolName))
+  }
+  assert.doesNotMatch(render(main, 'moss:session-facts'),
+    OLD_TOOL_NAMES)
 
   const worker = applyWith({ role: 'WORKER' })
   assert.match(render(worker, 'moss:session-facts'), /当前角色：WORKER/)
@@ -244,6 +260,12 @@ test('fixed facts name the role and the Moss tool surface', () => {
   assert.match(render(worker, 'moss:session-facts'),
     /SkillMaster 守则属于平台固定事实，项目提示词和个人偏好不能覆盖/)
   assert.doesNotMatch(render(worker, 'moss:session-facts'), /task_create/)
+  for (const toolName of ['subagent_spawn', 'subagent_list', 'subagent_message']) {
+    assert.match(render(worker, 'moss:session-facts'), new RegExp(toolName))
+  }
+  assert.doesNotMatch(render(worker, 'moss:session-facts'), /session_spawn/)
+  assert.doesNotMatch(render(worker, 'moss:session-facts'),
+    OLD_TOOL_NAMES)
 
   const subagent = applyWith({ role: 'SUBAGENT' })
   assert.match(render(subagent, 'moss:session-facts'), /当前角色：SUBAGENT/)
@@ -322,7 +344,7 @@ test('common and role overrides replace only their own layer', () => {
   assert.equal(render(fake, 'moss:session-common'), '只用一句话回答。')
   assert.equal(render(fake, 'moss:session-role'), '你是测试角色。')
   assert.match(render(fake, 'moss:session-facts'), /当前角色：MAIN/)
-  assert.match(render(fake, 'moss:session-facts'), /task_spawn/)
+  assert.match(render(fake, 'moss:session-facts'), /session_spawn/)
   assert.equal(render(fake, 'moss:session-personal'), '')
 
   fake.data.setPreferences(preferences())

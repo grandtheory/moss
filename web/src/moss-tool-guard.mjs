@@ -242,7 +242,7 @@ async function dispatched(base, token, root, exec, authorizationId, millis) {
   }
 }
 
-// v14：Worker 只能由 task_spawn 创建。即使部署把 Tool Guard 关掉，也不能
+// v14：Worker 只能由 session_spawn 创建。即使部署把 Tool Guard 关掉，也不能
 // 让模型绕开归属、cwd 与用户审批直接开子会话。
 const RAW_DELEGATION_TOOLS = new Set(['subagent', 'subagent_fork'])
 
@@ -263,7 +263,7 @@ export function apply(ctx) {
 
   ctx.on('tools/execute', async (exec, next) => {
     if (typeof exec?.name === 'string' && RAW_DELEGATION_TOOLS.has(exec.name)) {
-      fail('E_USE_AGENT_SPAWN', '一次性委派请用 agent_spawn；项目会话请用 task_spawn')
+      fail('E_USE_AGENT_SPAWN', '一次性委派请用 subagent_spawn；项目会话请用 session_spawn')
     }
     if (!enabled) {
       return next()

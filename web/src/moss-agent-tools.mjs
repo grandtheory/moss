@@ -1,19 +1,18 @@
-// Moss 会话树的直接子级工具：agent_spawn / list_my_agents / message_agent。
+// Moss 子代理工具：subagent_spawn / subagent_list / subagent_message。
 //
-// 两类直接子级：
-// - 项目会话（WORKER Session）：事实在 Moss Session ledger（parentSessionId =
-//   调用者），v20 起都是 DSH 根会话；消息走 stock sessionController.prompt。
-// - 子代理（Subagent）：事实在 DSH subagent catalog（parentId = 调用者），由
-//   agent_spawn 用 moss-subagent preset 创建；消息走 ctx.subagents.sendMessage。
+// 只操作**子代理**（Subagent）：事实在 DSH subagent catalog（parentId = 调用者），
+// 由 subagent_spawn 用 moss-subagent preset 创建；消息走 ctx.subagents.sendMessage。
 //
-// 只允许直接子级：每个会话只管理自己下一层，不做整树操作。
+// 项目会话（WORKER Session）不在这里：创建走 session_spawn（moss-task-tools），
+// 查看/接续/停止走 session_overview / session_continue / session_stop
+// （moss-session-tools）。子代理只管理自己下一层，不做整树操作。
 // 工具定义不 import @deepseek-ai/dsh-tools：profile 不安装该包。
 
 import { randomUUID } from 'node:crypto'
 
 export const name = 'moss-agent-tools'
 export const inject = [
-  'tools', 'subagents', 'agents', 'workingDirectory',
+  'tools', 'subagents', 'workingDirectory',
 ]
 
 const CONTROL_URL_ENV = 'MOSS_WEB_CONTROL_URL'
@@ -190,49 +189,20 @@ async function subagentChildren(ctx, agent, signal) {
       id: row.id,
       ...row.name === undefined ? {} : { name: row.name },
       label: row.label ?? row.name ?? row.id,
-      kind: 'subagent',
       depth: row.depth,
       activity: row.activity,
       hasChildren: row.hasChildren === true,
     }))
 }
 
-/**
- * 解析一个直接子级。先查 ledger（项目会话只依赖 Control），命中 id 就不再读
- * catalog；只有按 name 或子代理 id 时才需要子代理目录。
- */
-async function findChild(ctx, agent, target, signal) {
-  const projects = await ledgerChildren(agent.session.id, signal)
-  const byId = projects.find(child => child.id === target)
-  if (byId !== undefined) return byId
+/** 在子代理目录里按 name、再按 id 解析一个直接子代理。 */
+async function findSubagent(ctx, agent, target, signal) {
   const subagents = await subagentChildren(ctx, agent, signal)
-  const match = subagents.find(child => child.name === target)
+  return subagents.find(child => child.name === target)
     ?? subagents.find(child => child.id === target)
-  if (match === undefined) return undefined
-  // v19 的旧 worker 同时存在于 ledger 与持久化 catalog；按 id 仍归 project，
-  // 不能把它当子代理重新激活（v20 不提供旧 worker 兼容）。
-  return projects.find(child => child.id === match.id) ?? match
 }
 
-async function collectChildren(ctx, agent, signal) {
-  const callerId = agent.session.id
-  const projects = await ledgerChildren(callerId, signal)
-  for (const child of projects) {
-    try {
-      child.live = ctx.agents.get(child.id) !== undefined
-    } catch {
-      child.live = false
-    }
-  }
-  // v20 的项目会话是 DSH 根会话，不会进 catalog；但 v19 的旧 worker 会同时
-  // 出现在 ledger 和持久化 catalog 里，必须按 id 去重，保留 ledger 的 project
-  // 语义，避免 list 出现重复行、message 按 name 走到子代理恢复路径。
-  const projectIds = new Set(projects.map(child => child.id))
-  const subagents = await subagentChildren(ctx, agent, signal)
-  return [...projects, ...subagents.filter(child => !projectIds.has(child.id))]
-}
-
-const AGENT_OUTPUT = {
+const SUBAGENT_OUTPUT = {
   type: 'object',
   additionalProperties: false,
   properties: {
@@ -244,40 +214,41 @@ const AGENT_OUTPUT = {
           id: { type: 'string' },
           name: { type: 'string' },
           label: { type: 'string' },
-          kind: { type: 'string', enum: ['project', 'subagent'] },
-          taskId: { type: 'string' },
-          live: { type: 'boolean' },
-          lastActiveAt: { type: 'string' },
           depth: { type: 'number' },
           activity: { type: 'string' },
           hasChildren: { type: 'boolean' },
         },
-        required: ['id', 'label', 'kind'],
+        required: ['id', 'label'],
       },
     },
   },
   required: ['agents'],
 }
 
-function listMyAgentsTool(ctx) {
+function subagentListTool(ctx) {
   return {
-    name: 'list_my_agents',
-    description: '列出自己的直接子级：项目会话（含人创建与 task_spawn 创建）和本会话开的子代理。只返回直接下一级；看不到孙级或别人的子级。子代理与项目会话的完成方式不同：项目会话看结果包/完成未读，子代理用 wait_agent 等。',
+    name: 'subagent_list',
+    description: '列出本会话开的直接子代理。只返回直接下一级；看不到孙级或别人的子代理。项目会话用 session_overview / task_get 查看；子代理完成用 wait_agent 等。',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
-    output: { schema: AGENT_OUTPUT, render },
+    output: { schema: SUBAGENT_OUTPUT, render },
     async execute(_args, exec) {
       const { agent } = callerOf(exec)
       if (isSubagent(agent)) {
         fail('E_SUBAGENT_LEAF', '子代理不能再管理下一级')
       }
-      return { agents: await collectChildren(ctx, agent, exec.signal) }
+      // v19 的旧 worker 会同时出现在 ledger 和子代理 catalog 里；按 id 排除，
+      // 避免它被当成子代理列出。
+      const projects = await ledgerChildren(agent.session.id, exec.signal)
+      const projectIds = new Set(projects.map(project => project.id))
+      const subagents = await subagentChildren(ctx, agent, exec.signal)
+      return { agents: subagents.filter(child => !projectIds.has(child.id)) }
     },
   }
 }
 
-function messageAgentTool(ctx) {
+function subagentMessageTool(ctx) {
   return {
-    name: 'message_agent',
+    name: 'subagent_message',
     description: '给一个直接子代理发消息，按 DSH 子代理消息投递。项目会话不走这里，用 session_continue。目标必须是自己直接子级列表里的 id；只有子代理可以用 name。',
     parameters: {
       type: 'object',
@@ -304,12 +275,18 @@ function messageAgentTool(ctx) {
       if (isSubagent(agent)) {
         fail('E_SUBAGENT_LEAF', '子代理不能再管理下一级')
       }
-      const child = await findChild(ctx, agent, target, exec.signal)
-      if (child === undefined) {
-        fail('E_NOT_DIRECT_CHILD', `目标不是直接子级: ${target}`)
+      // 先查 ledger：项目会话 id 直接指向 session_continue，且不依赖 catalog；
+      // 同时把 v19 旧 worker 按 id 排除，避免按 name 命中后被当成子代理激活。
+      const projects = await ledgerChildren(agent.session.id, exec.signal)
+      if (projects.some(project => project.id === target)) {
+        fail('E_USE_SESSION_CONTINUE', '项目会话不走 subagent_message，请用 session_continue')
       }
-      if (child.kind === 'project') {
-        fail('E_USE_SESSION_CONTINUE', '项目会话不走 message_agent，请用 session_continue')
+      const child = await findSubagent(ctx, agent, target, exec.signal)
+      if (child === undefined) {
+        fail('E_NOT_DIRECT_CHILD', `目标不是直接子代理: ${target}`)
+      }
+      if (projects.some(project => project.id === child.id)) {
+        fail('E_USE_SESSION_CONTINUE', '项目会话不走 subagent_message，请用 session_continue')
       }
       const messageId = await ctx.subagents.sendMessage(
         agent, child.id, [{ type: 'text', text: message }], { signal: exec.signal })
@@ -321,9 +298,9 @@ function messageAgentTool(ctx) {
   }
 }
 
-function agentSpawnTool(ctx) {
+function subagentSpawnTool(ctx) {
   return {
-    name: 'agent_spawn',
+    name: 'subagent_spawn',
     description: '开一个子代理（Subagent）：一次性、不绑项目、不进项目列表、不单独出结果包，完成后结果回到本会话。不弹审批。子代理不能再开下一级，也不能管理会话。',
     parameters: {
       type: 'object',
@@ -332,7 +309,7 @@ function agentSpawnTool(ctx) {
         brief: { type: 'string', description: '完整任务说明；子代理只看到这段内容和自己的工作目录' },
         name: {
           type: 'string',
-          description: '可选的小写英文名（字母开头，可含数字和连字符），用于 message_agent 路由与展示',
+          description: '可选的小写英文名（字母开头，可含数字和连字符），用于 subagent_message 路由与展示',
         },
         label: { type: 'string', description: '可选展示标题；默认取 brief 第一行' },
       },
@@ -411,7 +388,7 @@ function agentSpawnTool(ctx) {
 }
 
 export function apply(ctx) {
-  for (const build of [agentSpawnTool, listMyAgentsTool, messageAgentTool]) {
+  for (const build of [subagentSpawnTool, subagentListTool, subagentMessageTool]) {
     ctx.effect(() => ctx.tools.register(build(ctx)))
   }
 }

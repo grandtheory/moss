@@ -312,7 +312,8 @@ web/src/moss-session-prompt.mjs 提示词五层（公共/角色/固定事实/项
 web/src/moss-attention.mjs    待处理服务插件：ctx.provide('mossAttention')
 web/src/moss-attention-hooks.mjs  原生提问适配（ask_user_question → ASK_QUESTION）
 web/src/moss-attention-approvals.mjs 原生工具 / 沙箱审批适配（approval/request → TOOL_APPROVAL）
-web/src/moss-task-tools.mjs   task_* / result_* / attention_list、项目提示词与缓存写回
+web/src/moss-task-tools.mjs   task_* / session_spawn / result_* / attention_list、项目提示词与缓存写回
+web/src/moss-agent-tools.mjs  subagent_spawn / subagent_list / subagent_message（只操作子代理）
 web/src/moss-session-tools.mjs MAIN 的 session_overview / session_continue / session_stop；Control 判定归属，DSH 执行 prompt/cancel
 web/src/moss-skillmaster.mjs  固定事实层 SkillMaster 守则（官方五条，第二句补加载）；pre-step 给 DSH skill catalog 提醒补通道边界；Session 沙箱写权限
 web/src/moss-skillmaster-cards/  按 bash 命令渲染 skmr search / invoke 卡片（client-capable package）

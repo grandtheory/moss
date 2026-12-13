@@ -97,7 +97,7 @@ public final class SessionService {
     }
 
     /**
-     * 采纳 task_spawn 创建的 Worker；task_id 与 parentSessionId 必须同时存在。
+     * 采纳 session_spawn 创建的 Worker；task_id 与 parentSessionId 必须同时存在。
      */
     public Session adoptWorker(SessionScope scope, String sessionId, String taskId,
                                String parentSessionId, String subagentLabel, Instant at) {
@@ -122,7 +122,7 @@ public final class SessionService {
             if (!existing.resumable()) {
                 sessions.revive(sessionId, at);
             }
-            // 人创建路径不传 label；不能把它已经有的 task_spawn 标签抹掉。
+            // 人创建路径不传 label；不能把它已经有的 session_spawn 标签抹掉。
             String label = subagentLabel == null ? existing.subagentLabel() : subagentLabel;
             Session worker = sessions.find(sessionId).orElse(existing)
                     .asWorker(taskId, parentSessionId, label);
