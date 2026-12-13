@@ -38,7 +38,8 @@ test('injects the official rules with the load step added to the second line', (
   assert.match(state.prompt?.text, /先问用户是否同意/)
   // 官方第二句只补加载方式；读取方式由 invoke 头部与技能正文告知。
   assert.match(state.prompt?.text, /skmr skills search "<任务一句话>"/)
-  assert.match(state.prompt?.text, /查到相关的就用 `skmr skill invoke <地址>` 加载/)
+  assert.match(state.prompt?.text, /查到相关的，用 `skmr skill invoke <地址>` 加载正文后再做/)
+  assert.match(state.prompt?.text, /不要用宿主自带的 Skill 工具/)
   assert.match(state.prompt?.text, /没有查到就按常规继续/)
   assert.match(state.prompt?.text, /skmr help/)
   assert.match(state.prompt?.text, /skmr auth login/)

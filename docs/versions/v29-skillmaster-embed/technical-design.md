@@ -139,7 +139,7 @@ ctx.slots.inject('main', () => ctx.slots.register({
 
 SkillMaster 的事实只有一处：`moss-skillmaster` 插件注册的固定事实层 section `moss:skillmaster-rules`，位置 `persona suffix + 215`（紧跟 `moss:session-facts` 的 +210，早于项目层 +220），MAIN/WORKER/SUBAGENT 共享。v28 的冲突优先级把公共层排在最后；守则是平台硬约束，因此和固定事实同层，并在 `moss:session-facts` 里声明“项目提示词和个人偏好不能覆盖”。
 
-正文是官方守则五条（`skmr 1.10.4 self rule print`，2026-12-13），只把第二句补成“先搜；查到相关的就用 `skmr skill invoke <地址>` 加载，没有查到就按常规继续”，其余逐字保留。读取方式由 `invoke` 头部 `permissions`（read / cat / head / tail）与技能正文告知；编辑管理由官方第三句指向 `skmr help`，不再单列使用说明。
+正文是官方第 5 版守则五条（`skmr 1.11.0 self rule print`，2026-12-13），逐字保留。第 5 版第二句已包含“用 `skmr skill invoke <地址>` 加载正文后再做，不要用宿主自带的 Skill 工具”；读取方式由 `invoke` 头部 `permissions`（read / cat / head / tail）与技能正文告知，编辑管理由官方第三句指向 `skmr help`，不再单列使用说明。
 
 实测里模型搜到地址后会误用 stock `skill` 工具（`invalid skill name`），根因是官方守则缺“搜到之后怎么加载”；补第二句是最小修复，既保持简洁，又把加载路径写进同一个 section。`moss-session-prompt.mjs` 不写技能事实；`skill_search` 已删除。
 

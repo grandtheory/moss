@@ -122,7 +122,7 @@
 
 - 前置：`moss-skillmaster` 插件已装；MAIN/WORKER/SUBAGENT 任一 Host。
 - 步骤：单元测试断言 `moss:skillmaster-rules` section 的 name/order/interpolate/text；真实 Host 读一次 system prompt。
-- 期望：section 位于固定事实层（persona suffix + 215，`moss:session-facts` 之后、项目层之前），三种角色都含官方守则；`moss:session-facts` 声明守则不能被项目提示词/个人偏好覆盖；正文含官方五条原文（第二句补“查到相关的就用 `skmr skill invoke <地址>` 加载”）；读取方式由 invoke 头部与技能正文告知；不含 `skill_search`；不单列使用说明；来源注明 `skmr 1.10.4 self rule print`。
+- 期望：section 位于固定事实层（persona suffix + 215，`moss:session-facts` 之后、项目层之前），三种角色都含官方守则；`moss:session-facts` 声明守则不能被项目提示词/个人偏好覆盖；正文含官方第 5 版五条原文（第二句含“用 `skmr skill invoke <地址>` 加载正文后再做，不要用宿主自带的 Skill 工具”）；读取方式由 invoke 头部与技能正文告知；不含 `skill_search`；不单列使用说明；来源注明 `skmr 1.11.0 self rule print`。
 
 ### T16 · skill catalog 提醒的通道边界
 
@@ -143,7 +143,7 @@
 
 ### 真实 Host
 
-- macOS 或 Linux；JDK 25；Maven 3.9+；Node 20+；DSH `0.2.3-alpha.2`；`skmr 1.10.4`。
+- macOS 或 Linux；JDK 25；Maven 3.9+；Node 20+；DSH `0.2.3-alpha.3`；`skmr 1.11.0`。
 - 本地真实 Host：优先直接启动 stock DSH（`--dsh-home <共享目录>`、profile `moss-v29-local`）；需要登录态时用 `MossWeb`（`--file-isolation off`、`--tool-guard off`）。key 注入分两种：跑 `MossWeb`/Moss Host 时设 `MOSS_SKILLMASTER_KEYS`（displayName → `skm_…` 的 JSON，由 Host 翻译成单个 `SKILLMASTER_API_KEY`）；直接启动 stock DSH 时没有这层 Host，直接设 `SKILLMASTER_API_KEY`（并配 `MOSS_PRINCIPAL_HOME`）。没有真实 key 时把 `web/test/fixtures/fake-skmr.mjs` 命名为 `skmr` 放进 PATH。模型 key 从 `~/.config/moss/xiaomi.key` 注入。
 - 浏览器：Chrome；headless Chrome + CDP 或手工。内嵌被拦用本地静态页 `X-Frame-Options: DENY` 复现；staging console 的 403 也可用。
 - 数据：`code-dev-sop@1.3.0`、`博主筛选评估`、一个带 `references/x.md` 的测试技能、`@nagi-ovo/dsh-visualize`。
