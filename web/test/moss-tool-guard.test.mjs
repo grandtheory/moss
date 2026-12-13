@@ -133,11 +133,18 @@ test('normalizes ~/ paths to workspace-relative before authorization', async () 
   await execute('custom', { path: '~/a.txt' })
   await execute('office_convert', { input: '~/doc.docx' })
   await execute('document_render', { input: '~/report.docx' })
+  await execute('visualize', {
+    action: 'update',
+    path: '/Users/moss/.config/moss/dsh-uat/visualize/sessions/s/card.html',
+    title: '流程图',
+    old_str: 'a',
+    new_str: 'b',
+  })
 
   assert.deepEqual(
     control.requests.filter(request => request.path === '/moss/web/tool/authorize')
       .map(request => request.body.path),
-    ['notes/today.md', null, null, '../escape.txt', 'a.txt', 'doc.docx', 'report.docx'])
+    ['notes/today.md', null, null, '../escape.txt', 'a.txt', 'doc.docx', 'report.docx', null])
 })
 
 test('reports no path for ~ when HOME is not the workspace', async () => {

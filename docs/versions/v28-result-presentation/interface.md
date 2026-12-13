@@ -77,7 +77,7 @@
 需要你决定：...
 ```
 
-这是本版换 `@nagi-ovo/dsh-visualize` 的核心原因；用户不需要展开工具调用。
+这是本版换 `@nagi-ovo/dsh-visualize` 的核心原因；用户不需要展开工具调用。预发 T12 验证。
 
 ### 4. page launcher
 
@@ -93,14 +93,14 @@
 ```
 
 - launcher 标题来自 `title`，说明来自 `summary`；
-- 打开后是新标签页；浏览器拦截新标签时，提供“在对话中展开”；
+- 打开后是新标签页；浏览器拦截新标签时，launcher 仍留在会话里可重试，v28 不额外实现降级视图；
 - page 里的内容仍在同样的 sandbox/CSP iframe 中运行。
 
 ### 5. 更新卡片
 
 ```text
 [卡片：流程图]
-   ↓ 模型调用 visualize({ action: "update", path, old_str, new_str })
+   ↓ 模型调用 visualize({ action: "update", path, title, old_str, new_str })
 [卡片：流程图]（局部更新，不重发整段）
 ```
 
@@ -128,7 +128,7 @@
 | 主题 | 用插件注入的主题变量 / `light-dark()`；不自己声明 `color-scheme` |
 | 颜色 | 外部资源只用固定 CDN；颜色走主题变量，避免硬编码 |
 | 字体 | 跟随宿主字体；最小 11px |
-| 图表 | Chart.js 优先；静态图可用手写 SVG；首帧动画只播一次 |
+| 图表 | 默认手写 SVG 静态图；用户明确要交互图表时才用 CDN 版 Chart.js；首帧动画只播一次 |
 | 图片 | `<img data-viz-src="...">` + `alt`；单张 ≤5MB，合计 ≤12MB，最多 16 张 |
 | 交互 | 控件用 `dshViz.bind`；每个控件都要可见地改变输出 |
 

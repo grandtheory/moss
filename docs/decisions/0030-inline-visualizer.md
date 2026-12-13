@@ -14,13 +14,14 @@ Moss 先试了 `dsh-inline-visualizer`。它确实能让 MiMo 调用 `widget_gui
 ## 决定
 
 1. **采用 `@nagi-ovo/dsh-visualize@0.1.11`**（BSD-3-Clause）作为 Moss 对话面的内联可视化插件。
-2. **工具是 `visualize`**：`create` 接收内联 HTML/SVG `fragment`，`mode: "inline" | "wide" | "page"`；`update` 用 `path` + `old_str`/`new_str` 修正，不重发整段。
+2. **工具是 `visualize`**：`create` 接收内联 HTML/SVG `fragment`，`mode: "inline" | "wide" | "page"`；`update` 用 `path` + `title` + `old_str`/`new_str` 修正，不重发整段。
 3. **折叠展示**：工具过程折叠时，卡片再显示在最终回答下方；这是本版选它的首要原因。
 4. **Moss 版 `visualize` skill 覆盖插件自带 skill**：插件在 rank 600 注册 bundled `visualize` skill，默认交互优先、允许静态节点图走 Mermaid，还会要求模型读 `references/design.md`。Moss 用 `moss-visualize-skill` 在 rank 250 注册同名 skill，保留 fragment/主题/图片/update 契约，改成静态优先、去掉 Mermaid 回退、不强制读设计文档。
-5. **“什么时候出图”留给角色与 guidance**：`moss-session-prompt.mjs` 的角色层负责“这个角色怎么交付”（MAIN 用 `present`，WORKER 用 `result_submit`）；`moss-visualize-guidance` 只对 MAIN/WORKER 注入“显式/主动/规格触发”和摆放规则；`moss-role-tools` 把 `visualize` 从 SUBAGENT 工具面移除，卡片权限由工具面决定，不再靠提示词说“不要出卡片”。
+5. **“什么时候出图”留给角色与 guidance**：`moss-session-prompt.mjs` 的角色层负责“这个角色怎么交付”（MAIN 的文件交付工具是工具面里的 `present`，WORKER 用 `result_submit`）；`moss-visualize-guidance` 只对非 SUBAGENT 会话注入“显式/主动/规格触发”、surface 选择和摆放规则；`moss-role-tools` 把 `visualize` 从 SUBAGENT 工具面移除，卡片权限由工具面决定，不再靠提示词说“不要出卡片”。
 6. **文档图文约定进公共层**：Markdown 先把图写成 `files/figs/<name>.svg` 再引用，HTML 内联 SVG；项目或用户明确要纯文字时按他们。聊天正文的 8 行限制不再套到文档文件。
-7. **装配在 `moss-web` profile**：`web/src/install-profile.mjs` 增加依赖与 `moss-visualize-skill` 目录，`web/src/cordis.patch.yml` 增加 `moss-visualize-skill` 与 `dsh-visualize` 行。
+7. **装配在 `moss-web` profile**：`web/src/install-profile.mjs` 增加依赖、`moss-visualize-guidance` 与 `moss-visualize-skill` 目录，`web/src/cordis.patch.yml` 增加 `moss-visualize-guidance`、`moss-visualize-skill` 与 `dsh-visualize` 行。
 8. **对话面与文件面分开**：对话里是卡片；需要保存、分享、归档时再升级为 HTML/飞书/PDF（Word 不作为正式载体）。
+9. **Tool Guard 同步注册**：`tool-catalog.json`、默认 allowlist 与两个部署 workflow 加入 `visualize`；`moss-tool-guard` 不把卡片的 `path` 当作工作区路径（它在 DSH_HOME 下，由插件持有）。卡片仍不写 workspace，文件隔离不变。
 
 ## 备选
 
@@ -39,7 +40,7 @@ Moss 先试了 `dsh-inline-visualizer`。它确实能让 MiMo 调用 `widget_gui
 - 对话里直接看到结论的结构/关系/趋势；折叠工具过程也不会丢卡片。
 - `mode: "page"` 给报告/仪表盘留了路；图片嵌入让 matplotlib PNG 等能进卡片。
 - fragment lint + self-repair 降低“模型说画了但渲染失败”的概率。
-- 无新增 core 端口、数据库表或 Control API；卡片存储按会话隔离在 DSH_HOME。
+- 无新增 core 端口、数据库表或 Control API；卡片存储按会话隔离在 DSH_HOME。Tool Guard 只加目录/允许集，并让卡片的 `path` 跳过工作区路径校验；不新增授权模型。
 
 ### 负面 / 已知限制
 
@@ -60,7 +61,7 @@ Moss 先试了 `dsh-inline-visualizer`。它确实能让 MiMo 调用 `widget_gui
 ### 运维
 
 - `@nagi-ovo/dsh-visualize` 进 `moss-web` profile 依赖；bootstrap 检测依赖集变化并重装。
-- 回滚：移除依赖、`dsh-visualize` 行、`moss-visualize-skill` 行与 `moss-visualize-guidance` 行，重跑 bootstrap；不涉及数据迁移。
+- 回滚：移除依赖、`dsh-visualize` 行、`moss-visualize-skill` 行与 `moss-visualize-guidance` 行，重跑 bootstrap；Tool Guard 目录/允许集里的 `visualize` 可保留（工具不存在时不会命中），也可一并移除；不涉及数据迁移。
 - 卡片存储需要监控占用；v28.1 定保留/清理策略。
 
 ## 不做
@@ -73,4 +74,4 @@ Moss 先试了 `dsh-inline-visualizer`。它确实能让 MiMo 调用 `widget_gui
 
 ## 验证
 
-见 [v28 测试方案](../versions/v28-result-presentation/test-plan.md)：A1–A12，本地跑安装/配置/文档/构建，真实 MiMo 在预发跑 T2/T3/T6/T10/T11/T12，折叠展示是核心用例。
+见 [v28 测试方案](../versions/v28-result-presentation/test-plan.md)：A1–A13，本地跑安装/配置/文档/构建，真实 MiMo 在预发跑 T2/T3/T4/T5/T6/T10/T11/T12/T13，折叠展示是核心用例。

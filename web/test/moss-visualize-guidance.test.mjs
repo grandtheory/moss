@@ -15,6 +15,8 @@ test('the guidance keeps the when and placement rules, not the tool contract', (
     '图放在结论之后',
     '`visualize`',
     '2–3 张卡片',
+    '并排比较用 `wide`',
+    '用 `page`',
     '解释原理',
     '纯事实查询',
     '项目提示词或用户明确要求纯文字',

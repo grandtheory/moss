@@ -24,7 +24,7 @@ Moss Host（DSH Web Host）
   └─ moss-visualize-skill
        └─ rank 250 的 visualize skill（覆盖插件 bundled rank 600）
   └─ moss-visualize-guidance
-       └─ 系统提示词段落 moss:visualize（仅 MAIN/WORKER）
+       └─ 系统提示词段落 moss:visualize（非 SUBAGENT 会话）
 ```
 
 - **不新增 core 端口、不新增 Control API、不新增数据库表**。
@@ -38,7 +38,7 @@ Moss Host（DSH Web Host）
 2. 调 visualize({
      fragment: "内联 HTML/SVG",
      title, mode: "inline" | "wide" | "page",
-     summary?（page 必填）, action: "create"
+     summary?（page 建议给）, action: "create"
    })
 3. Host lint fragment；把卡片写入 per-session store；
    工具结果只返回一行确认、warnings 与 imageReport
@@ -60,8 +60,11 @@ Moss Host（DSH Web Host）
 |---|---|---|
 | `web/src/install-profile.mjs` | `dependencies` 增加 `@nagi-ovo/dsh-visualize: 0.1.11`，插件列表增加 `moss-visualize-guidance` 与 `moss-visualize-skill` | 让 profile 的 `pnpm install` 拉到插件，并复制 Moss 提示词与 skill 插件 |
 | `web/src/cordis.patch.yml` | `insert` 增加 `moss-visualize-guidance`、`moss-visualize-skill` 与 `dsh-visualize` 行 | 让 Host 组合挂载提示词、skill provider 与可视化插件 |
-| `web/src/moss-visualize-guidance.mjs` | 新增 | 只对 MAIN/WORKER 注入“什么时候值得出图、怎么摆”的系统提示词段落 |
+| `web/src/moss-visualize-guidance.mjs` | 新增 | 只对非 SUBAGENT 会话注入“什么时候值得出图、怎么摆”的系统提示词段落 |
 | `web/src/moss-visualize-skill/` | 新增 | rank 250 的 `visualize` skill provider；静态优先、去掉 Mermaid 回退、不强制读设计文档 |
+| `web/src/moss-tool-guard.mjs` | 新增 `visualize` 分支 | 卡片 `path` 属于 DSH_HOME，不按工作区路径送到 Tool Guard |
+| `core/harness/src/main/resources/tool-catalog.json`、`ToolCatalogBaselineTest.java` | 增加 `visualize` | Tool Guard 开启时工具不被判 `E_TOOL_UNKNOWN` |
+| `core/portal/src/main/resources/application.yml`、`.github/workflows/{online,staging}-deploy.yml` | 默认允许集增加 `visualize` | Tool Guard 开启时工具不被判 `E_TOOL_NOT_GRANTED` |
 | `docs/versions/v28-result-presentation/*` | 新增 | 交付文档 |
 | `docs/decisions/0030-inline-visualizer.md` | 新增 | 决策记录 |
 
@@ -78,7 +81,7 @@ Moss Host（DSH Web Host）
   - 去掉“静态图可以改用 Mermaid”的回退；
   - 不强制读 `design.md`/`charts.md`；
   - 保留 fragment 硬规则、主题变量、图片 `data-viz-src`、`update`、1MB 上限。
-- `moss-visualize-guidance` 只负责“什么时候值得出图、怎么摆”，只对 MAIN/WORKER 注册；不再提 `result_submit`/`present`，也不覆盖角色收口。
+- `moss-visualize-guidance` 只负责“什么时候值得出图、怎么摆”，只对非 SUBAGENT 会话注册（MAIN/WORKER 以及尚未分类的会话）；不再提 `result_submit`/`present`，也不覆盖角色收口。
 - 如果 MiMo 仍然优先写交互脚本或退回 Mermaid，调整 Moss skill 的措辞，而不是再加一层优先级。
 
 ## 2. 数据模型
@@ -88,8 +91,8 @@ Moss Host（DSH Web Host）
 | 数据 | 位置 | 生命周期 | 说明 |
 |---|---|---|---|
 | `visualize` 调用 | Session JSONL 的 tool call | 会话 | 参数含 `fragment`、`title`、`mode`、`summary`、`path`、`old_str`、`new_str` |
-| 工具结果 | Session JSONL 的 tool result | 会话 | 一行确认 + `warnings` + `imageReport`；不回显 fragment |
-| 卡片文件 | `$DSH_HOME/visualize/sessions/<session>/<title>-<hash>.<style>.html` | 插件不自动清理 | 按会话隔离；`update` 改写同一个文件 |
+| 工具结果 | Session JSONL 的 tool result | 会话 | 模型可见文本是一行确认 + `warnings` + `imageReport`；完整 fragment 只在持久化/呈现元数据里供回放 |
+| 卡片文件 | `$DSH_HOME/visualize/sessions/<session>/<slug>-<hash>.<style>[.page].html` | 插件不自动清理 | 按会话隔离；`update` 改写同一个文件 |
 | 图片 | `$DSH_HOME/visualize/sessions/<session>/images/` | 随卡片 | 工作区图片或公网图片；单张 ≤5MB，合计 ≤12MB，最多 16 张 |
 | 卡片状态 | 浏览器 localStorage | 浏览器 | 滑块、选项、输入等；按会话与卡片分开，不上传 |
 
@@ -104,13 +107,13 @@ Moss Host（DSH Web Host）
 |---|---|---|
 | `action` | 否 | `create`（默认）或 `update` |
 | `fragment` | create 必填 | 内联 HTML/SVG fragment；不带文档骨架 |
-| `title` | create 建议、update 必填 | 卡片标题 |
+| `title` | update 必填；create 建议 | 卡片标题；create 缺省为 `Visualization`，Moss 约定总是给 |
 | `mode` | 否 | `inline`（默认）、`wide`、`page` |
-| `summary` | page 必填 | 页面 launcher 的一行说明 |
+| `summary` | page 建议 | 页面 launcher 的一行说明；Moss 约定 page 必须给 |
 | `path` | update 必填 | 卡片路径，按工具返回的原样传 |
 | `old_str` / `new_str` | update 必填 | 精确替换；旧文本必须唯一 |
 
-工具结果：一行确认、`path`、`sizeBytes`、`warnings`、`imageReport`；不返回 fragment。
+模型可见的工具结果：一行确认、`path`、`sizeBytes`、`warnings`、`imageReport`；不回显 fragment。完整 fragment 保留在持久化/呈现元数据里供会话回放，不回灌模型上下文。
 
 ### 3.2 Profile 配置
 
@@ -145,8 +148,8 @@ Moss Host（DSH Web Host）
 
 | 期 | 交付 | 验收 |
 |---|---|---|
-| **v28.0** | 换插件、Moss guidance、Moss visualize skill 覆盖、角色/公共提示词收敛、profile 依赖、单元测试、本地 DSH 走查 | A1–A13；真实 MiMo 在预发跑 T2/T3/T6/T10/T11/T12/T13 |
-| **v28.1**（按需） | 如果 MiMo 仍优先写交互脚本或退回 Mermaid，调整 Moss skill 措辞；page/TWA 有阻塞则记录限制 | 静态图卡片化；page 模式可用或记录限制 |
+| **v28.0** | 换插件、Moss guidance、Moss visualize skill 覆盖、角色/公共提示词收敛、profile 依赖、单元测试、本地 DSH 走查 | A1–A13；真实 MiMo 在预发跑 T2/T3/T4/T5/T6/T10/T11/T12/T13 |
+| **v28.1**（按需） | 如果 MiMo 仍优先写交互脚本或退回 Mermaid，调整 Moss skill 措辞 | 静态图卡片化 |
 | **v29** | HTML 报告文件交付 / ResultPack 产物卡 | 依赖 v27 合并 |
 | **v30** | Office 编辑（`dsh-onlyoffice`） | 独立交付单元 |
 | **v31** | 飞书文档渲染（可选适配器） | 先做 Web Component spike |
@@ -157,7 +160,7 @@ Moss Host（DSH Web Host）
 |---|---|---|
 | 1 | Moss skill 覆盖是否稳定：插件以后改 rank 或 skill 名怎么办？ | 安装测试守住 rank 250 < 600；升级插件时跑 T1 + “available_skills 里 visualize 描述是 Moss 版” |
 | 2 | 折叠回合时，卡片是否真的显示在最终回答下方？ | 这是换插件的核心原因；预发 T12 验证 |
-| 3 | page 模式在 TWA/移动端能否打开、缩略图是否正常？ | T6/T13；不行就记录限制，v28 只保证 inline/wide |
+| 3 | page 模式在 TWA/移动端能否打开、缩略图是否正常？ | 桌面 Web 必须通过 T13；TWA/移动端不行就记录限制 |
 | 4 | 卡片存储在 `$DSH_HOME/visualize/sessions/`，何时清理？ | v28 先记录占用；v28.1 定保留策略 |
 | 5 | 图片路由的 SSRF/大小限制是否满足 Moss 安全边界？ | 预发 T5；保留插件的公网地址过滤 |
 | 6 | MiMo 生成 fragment 的质量是否足够？ | 先做简单 SVG/标准图表；复杂交互不在本版 |
@@ -169,8 +172,9 @@ Moss Host（DSH Web Host）
 - fragment 走 lint；iframe 不透明源 + CSP；外部资源白名单；图片走 Host 路由并做 SSRF 防护。
 - 不接触密钥；文件隔离仍是 Principal UID + POSIX 权限。
 - 第三方插件 BSD-3-Clause，pin `0.1.11`；合并前 review `lib/index.js`、`lib/client.js` 与 skill 资源。
+- Tool Guard 开启时：`visualize` 已进目录与默认允许集；卡片的 `path` 是 DSH_HOME 下插件文件，不参与工作区路径校验，避免 `E_PATH_ESCAPE`。
 - 回滚：移除 `@nagi-ovo/dsh-visualize` 依赖、`dsh-visualize` 行、`moss-visualize-skill` 行与 `moss-visualize-guidance` 行，重跑 bootstrap；不涉及数据迁移。
 
 ## 7. 验证
 
-见 [测试方案](test-plan.md)。本地能跑：`node --test web/test/install-profile.test.mjs web/test/moss-visualize-guidance.test.mjs web/test/moss-visualize-skill.test.mjs web/test/moss-session-prompt.test.mjs`、`python3 scripts/check_docs.py`、`mvn -B -f core/pom.xml verify`。真实 MiMo 出图、折叠展示、page 模式与移动端在预发执行，本地记为未执行。
+见 [测试方案](test-plan.md)。本地能跑：`node --test web/test/install-profile.test.mjs web/test/moss-visualize-guidance.test.mjs web/test/moss-visualize-skill.test.mjs web/test/moss-session-prompt.test.mjs web/test/moss-role-tools.test.mjs web/test/moss-tool-guard.test.mjs`、`python3 scripts/check_docs.py`、`mvn -B -f core/pom.xml verify`。真实 MiMo 出图、折叠展示、page 模式与移动端在预发执行，本地记为未执行。

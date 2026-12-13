@@ -108,6 +108,11 @@ function pathOf(tool, args) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
     return null
   }
+  // visualize 的 `path` 是 DSH_HOME 下插件持有的卡片文件，不是工作区路径；
+  // 交给 Tool Guard 会误判为 E_PATH_ESCAPE。
+  if (tool === 'visualize') {
+    return null
+  }
   if (typeof args.file_path === 'string' && args.file_path.trim() !== '') {
     return guardPath(args.file_path)
   }
