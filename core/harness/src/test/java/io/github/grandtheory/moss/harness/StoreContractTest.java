@@ -536,10 +536,13 @@ abstract class StoreContractTest {
                     SessionEventType.TURN_ENDED,
                     "{\"lastAssistantMessage\":\"完成\"}", NOW.plusSeconds(1));
             stores.events().append(later);
+            // jsonb 会规范化空白，内存实现保留原文；只断言字段与值。
             assertThat(stores.events().latestOfType(
                     "s_worker_roles", SessionEventType.TURN_ENDED))
-                    .map(SessionEvent::payload)
-                    .contains("{\"lastAssistantMessage\":\"完成\"}");
+                    .get()
+                    .extracting(SessionEvent::payload)
+                    .asString()
+                    .contains("\"lastAssistantMessage\"", "完成");
             assertThat(stores.events().latestOfType(
                     "s_worker_roles", SessionEventType.TASK_UPDATED)).isEmpty();
         }
