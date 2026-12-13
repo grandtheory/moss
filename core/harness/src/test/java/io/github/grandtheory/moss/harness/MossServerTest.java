@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -408,7 +409,7 @@ class MossServerTest {
                 "t_default", "Default", "cli", null, null,
                 storage, false, dsh, null,
                 idleTimeout, Duration.ofSeconds(1), shutdownGrace, Duration.ofSeconds(1),
-                toolGuard);
+                toolGuard, Map.of());
         return MossAssembly.open(config);
     }
 

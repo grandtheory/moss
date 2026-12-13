@@ -152,6 +152,34 @@ jobs:
           github-token: ${{ github.token }}
           path: dist
 
+      # 旧 build 没有 CLI 产物（回滚场景）；同一条钉住的 tarball 仍在，
+      # 回退到它，不因为缺产物挡住回滚。
+      - name: Download the SkillMaster CLI
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: moss-online-skmr
+          run-id: ${{ steps.gate.outputs.build_run }}
+          github-token: ${{ github.token }}
+          path: dist
+
+      - name: Fall back to the pinned SkillMaster CLI
+        run: |
+          set -euo pipefail
+          if [ ! -f dist/skmr ]; then
+            deploy/skmr-install.sh fetch dist
+            (cd dist && sha256sum skmr > skmr.sha256)
+          fi
+          # GitHub artifacts do not preserve file modes; make the downloaded
+          # binary executable before running it.
+          chmod +x dist/skmr
+          version="$(deploy/skmr-install.sh version)"
+          out="$(dist/skmr --version)"
+          case "$out" in
+            "skmr $version"*) echo "using $out" ;;
+            *) echo "::error::unexpected skmr version: $out" >&2; exit 1 ;;
+          esac
+
       # Every business value reads a `PROD_*` name. An omitted production
       # variable stays empty instead of falling back to a repository-level
       # value meant for another environment.
@@ -170,6 +198,8 @@ jobs:
           MODEL: ${{ vars.PROD_MODEL }}
           PROVIDER: ${{ vars.PROD_PROVIDER }}
           MODEL_API_KEY: ${{ secrets.PROD_MODEL_API_KEY }}
+          SKILLMASTER_KEYS: ${{ secrets.PROD_SKILLMASTER_KEYS }}
+          SKILLMASTER_CONSOLE_URL: ${{ vars.PROD_SKILLMASTER_CONSOLE_URL }}
           TOOL_GUARD_ALLOW: ${{ vars.PROD_TOOL_GUARD_ALLOW }}
           TENANT_ID: ${{ vars.PROD_TENANT_ID }}
           AUDIENCE: ${{ vars.PROD_AUDIENCE }}
@@ -263,6 +293,8 @@ jobs:
              line MOSS_MODEL "$MODEL"
              line MOSS_API_KEY_ENV "XIAOMI_API_KEY"
              line XIAOMI_API_KEY "$MODEL_API_KEY"
+             [ -z "${SKILLMASTER_KEYS:-}" ] || line MOSS_SKILLMASTER_KEYS "$SKILLMASTER_KEYS"
+             [ -z "${SKILLMASTER_CONSOLE_URL:-}" ] || line MOSS_SKILLMASTER_CONSOLE_URL "$SKILLMASTER_CONSOLE_URL"
              line MOSS_DB_URL "$DB_URL"
              line MOSS_DB_USER "$DB_USER"
              line MOSS_DB_PASSWORD "$DB_PASSWORD"
@@ -319,14 +351,28 @@ jobs:
              install -d -o root -g root -m 700 '$incoming'"
           rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/*.jar "$DEPLOY_USER@$DEPLOY_HOST:$incoming/portal.jar"
           rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/web-src.tar.gz "$DEPLOY_USER@$DEPLOY_HOST:$incoming/web-src.tar.gz"
+          rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/skmr "$DEPLOY_USER@$DEPLOY_HOST:$incoming/skmr"
+          rsync -az --chown=root:root -e "ssh $SSH_OPTS" dist/skmr.sha256 "$DEPLOY_USER@$DEPLOY_HOST:$incoming/skmr.sha256"
           rsync -az --chown=root:root -e "ssh $SSH_OPTS" deploy/portal.env "$DEPLOY_USER@$DEPLOY_HOST:$incoming/portal.env"
           ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "chmod 600 '$incoming/portal.env'"
+
+      # 在切 current 之前装好 CLI：装失败就停在旧 release，不产生半套状态。
+      # 二进制先校验再原子换位，服务用户只执行、不拥有它。
+      - name: Install the SkillMaster CLI
+        run: |
+          set -euo pipefail
+          incoming="/srv/moss/prod/incoming/$SHA"
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd '$incoming' && sha256sum -c skmr.sha256 && \
+             install -m 0755 skmr /usr/local/bin/skmr.new && \
+             mv -f /usr/local/bin/skmr.new /usr/local/bin/skmr && \
+             /usr/local/bin/skmr --version"
 
       - name: Deploy the release
         run: |
           set -euo pipefail
           ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-            "MOSS_DSH_PROFILE='$DSH_PROFILE' /usr/local/sbin/moss-online.sh deploy '$SHA'"
+            "MOSS_DSH_PROFILE='$DSH_PROFILE' MOSS_SKILLMASTER_CONSOLE_URL='${{ vars.PROD_SKILLMASTER_CONSOLE_URL }}' /usr/local/sbin/moss-online.sh deploy '$SHA'"
           {
             echo "### Production release"
             echo ""

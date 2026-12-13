@@ -303,7 +303,7 @@ harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly`
 ### `web/`（v9 起，v14 扩展的 Node 运行时资产）
 
 ```text
-web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）
+web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）；从 dsh --dump-default-config 生成 preset-standard override
 web/src/cordis.patch.yml      MiMo provider（Anthropic Messages 端点）、禁用 DeepSeek、插入 Moss 插件
 web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计、偏好/项目 Remote 与提示词缓存写回
 web/src/moss-tool-guard.mjs   tools/execute allow/deny、root session 归并、派发标记
@@ -314,6 +314,9 @@ web/src/moss-attention-hooks.mjs  原生提问适配（ask_user_question → ASK
 web/src/moss-attention-approvals.mjs 原生工具 / 沙箱审批适配（approval/request → TOOL_APPROVAL）
 web/src/moss-task-tools.mjs   task_* / result_* / attention_list、项目提示词与缓存写回
 web/src/moss-session-tools.mjs MAIN 的 session_overview / session_continue / session_stop；Control 判定归属，DSH 执行 prompt/cancel
+web/src/moss-skillmaster.mjs  固定事实层 SkillMaster 守则（官方五条，第二句补加载）；pre-step 给 DSH skill catalog 提醒补通道边界；Session 沙箱写权限
+web/src/moss-skillmaster-cards/  按 bash 命令渲染 skmr search / invoke 卡片（client-capable package）
+web/src/moss-skillmaster-panel/  侧栏 SkillMaster 控制台 iframe（client-capable package）
 web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区（client-capable package）
 web/test/                     插件的 node:test 契约测试（假 Control）
 ```

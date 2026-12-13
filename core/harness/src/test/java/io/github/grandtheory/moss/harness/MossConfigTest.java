@@ -133,6 +133,41 @@ class MossConfigTest {
                 .hasMessageContaining("--tool-guard");
     }
 
+    @Test
+    void parsesPerPrincipalSkillmasterKeys() {
+        MossConfig config = MossConfig.parse(
+                new String[]{"--storage-root", tempDir.toString()},
+                Map.of("MOSS_SKILLMASTER_KEYS",
+                        "{\"李金昭\":\"skm_one\",\"田雨珊\":\"skm_two\"}"));
+
+        assertThat(config.skillmasterKeys())
+                .containsEntry("李金昭", "skm_one")
+                .containsEntry("田雨珊", "skm_two");
+    }
+
+    @Test
+    void missingSkillmasterKeysMeansEmptyMap() {
+        MossConfig config = MossConfig.parse(
+                new String[]{"--storage-root", tempDir.toString()}, Map.of());
+        assertThat(config.skillmasterKeys()).isEmpty();
+    }
+
+    @Test
+    void rejectsMalformedSkillmasterKeys() {
+        assertThatThrownBy(() -> MossConfig.skillmasterKeys(
+                Map.of("MOSS_SKILLMASTER_KEYS", "not-json")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("不是合法 JSON");
+        assertThatThrownBy(() -> MossConfig.skillmasterKeys(
+                Map.of("MOSS_SKILLMASTER_KEYS", "[\"skm_one\"]")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("JSON 对象");
+        assertThatThrownBy(() -> MossConfig.skillmasterKeys(
+                Map.of("MOSS_SKILLMASTER_KEYS", "{\"alice\":\"\"}")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("非空字符串");
+    }
+
     private MossConfig parse(String option, String value) {
         return MossConfig.parse(new String[]{
                 "--storage-root", tempDir.toString(), option, value

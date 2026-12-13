@@ -6,21 +6,30 @@
  * plugins. No DSH controller or client half is replaced; the Host-side
  * additions are `plugins/moss-attention`, `plugins/moss-runtime-plugin`,
  * `plugins/moss-tool-guard`, `plugins/moss-task-tools`, `plugins/moss-agent-tools`,
- * `plugins/moss-role-tools`, `plugins/moss-session-prompt`,
- * `plugins/moss-visualize-guidance`, `plugins/moss-visualize-skill`,
- * `plugins/moss-attention-hooks`, `plugins/moss-attention-approvals` and the
- * workbench client.
+ * `plugins/moss-session-tools`, `plugins/moss-role-tools`,
+ * `plugins/moss-session-prompt`, `plugins/moss-skillmaster`,
+ * `plugins/moss-skillmaster-cards`, `plugins/moss-skillmaster-panel`,
+ * `plugins/moss-visualize-guidance`,
+ * `plugins/moss-visualize-skill`, `plugins/moss-attention-hooks`,
+ * `plugins/moss-attention-approvals` and the workbench client.
  *
  * Usage:
  *   node web/src/install-profile.mjs \
  *     --dsh-root <DSH installation root> \
+ *     --dsh-command-json '["dsh"]' \
  *     --home <DSH_HOME> \
  *     --profile moss-web \
  *     --source <this directory>
+ *
+ * The standard preset override is generated from the installed DSH
+ * (`--dsh-command-json` first, then the bundle under `--dsh-root`); the
+ * install fails closed if neither yields a `preset-standard` row.
  */
+import { execFileSync } from 'node:child_process'
 import {
   cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -36,6 +45,121 @@ function parse(argv) {
     else options[argument] = argv[++i]
   }
   return options
+}
+
+/** Extract a top-level `- id: preset-standard` row from `dsh --dump-default-config`. */
+function presetBlockFromDump(text) {
+  const lines = text.split(/\r?\n/)
+  const start = lines.findIndex(line => /^- id: preset-standard\s*$/.test(line))
+  if (start < 0) return undefined
+  let end = lines.length
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^- id: /.test(lines[i])) {
+      end = i
+      break
+    }
+  }
+  return lines.slice(start, end).join('\n').trimEnd()
+}
+
+/** Extract `- id: preset-standard` from a shipped `standard.patch.yml` insert list. */
+function presetBlockFromPatch(text) {
+  const lines = text.split(/\r?\n/)
+  const start = lines.findIndex(line => /^\s+- id: preset-standard\s*$/.test(line))
+  if (start < 0) return undefined
+  const indent = lines[start].match(/^\s*/)[0].length
+  let end = lines.length
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.trim() === '') continue
+    if (line.match(/^\s*/)[0].length < indent) {
+      end = i
+      break
+    }
+  }
+  return lines.slice(start, end)
+    .map(line => line.startsWith(' '.repeat(indent)) ? line.slice(indent) : line)
+    .join('\n')
+    .trimEnd()
+}
+
+/** Turn the stock preset into the one override Moss needs: no personal/project skill roots. */
+function setIncludeDefaultRoots(block) {
+  const lines = block.split('\n')
+  const skill = lines.findIndex(line => /^\s*- id: skill-filesystem\s*$/.test(line))
+  if (skill < 0) throw new Error('standard preset has no skill-filesystem row')
+  const config = lines.findIndex((line, i) => i > skill && /^\s*config:\s*$/.test(line))
+  if (config < 0) throw new Error('skill-filesystem row has no config block')
+  let next = lines.length
+  for (let i = config + 1; i < lines.length; i++) {
+    if (/^\s*- id: /.test(lines[i]) || /^- id: /.test(lines[i])) {
+      next = i
+      break
+    }
+  }
+  const existing = lines.findIndex((line, i) =>
+    i > config && i < next && /^\s*includeDefaultRoots\s*:/.test(line))
+  if (existing >= 0) {
+    const indent = lines[existing].match(/^\s*/)[0]
+    lines[existing] = `${indent}includeDefaultRoots: false`
+    return lines.join('\n')
+  }
+  const custom = lines.findIndex((line, i) =>
+    i > config && i < next && /^\s*customSkillDirs:\s*$/.test(line))
+  if (custom < 0) throw new Error('skill-filesystem config has no customSkillDirs anchor')
+  const indent = lines[custom].match(/^\s*/)[0]
+  lines.splice(custom, 0, `${indent}includeDefaultRoots: false`)
+  return lines.join('\n')
+}
+
+/**
+ * Read the shipped standard preset from the installed DSH, not from a copy in
+ * this repository. Prefer `dsh --dump-default-config` (bundle layers only), then the
+ * installed package file, then fail closed.
+ */
+function standardPresetOverride(options, home, profile) {
+  const attempts = []
+  if (options['--dsh-command-json']) {
+    try {
+      const command = JSON.parse(options['--dsh-command-json'])
+      if (!Array.isArray(command) || command.length === 0) throw new Error('empty command')
+      const dump = execFileSync(command[0], [...command.slice(1), '--profile', profile, '--dump-default-config'], {
+        env: { ...process.env, DSH_HOME: home },
+        encoding: 'utf8',
+        maxBuffer: 32 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      const block = presetBlockFromDump(dump)
+      if (block !== undefined) return setIncludeDefaultRoots(block)
+      attempts.push('dump had no preset-standard row')
+    } catch (error) {
+      attempts.push(`dsh --dump-default-config failed: ${error.message}`)
+    }
+  }
+  if (options['--dsh-root']) {
+    const root = resolve(options['--dsh-root'])
+    const candidates = [
+      join(root, 'node_modules', '@deepseek-ai', 'dsh-web-app', 'presets', 'standard.patch.yml'),
+      join(root, '..', '@deepseek-ai', 'dsh-web-app', 'presets', 'standard.patch.yml'),
+      join(root, '..', 'dsh-web-app', 'presets', 'standard.patch.yml'),
+    ]
+    try {
+      const require = createRequire(join(root, 'package.json'))
+      candidates.push(join(
+        dirname(require.resolve('@deepseek-ai/dsh-web-app/package.json')),
+        'presets', 'standard.patch.yml'))
+    } catch {
+      // The layout may not expose the bundle through require.
+    }
+    for (const candidate of candidates) {
+      if (!existsSync(candidate)) continue
+      const block = presetBlockFromPatch(readFileSync(candidate, 'utf8'))
+      if (block !== undefined) return setIncludeDefaultRoots(block)
+      attempts.push(`${candidate} had no preset-standard row`)
+    }
+    attempts.push(`no standard preset under ${root}`)
+  }
+  throw new Error(`cannot generate the standard preset override: ${attempts.join('; ')}`)
 }
 
 const options = parse(process.argv.slice(2))
@@ -80,6 +204,13 @@ writeFileSync(join(profileDir, 'pnpm-workspace.yaml'), [
 ].join('\n'))
 writeFileSync(join(profileDir, 'cordis.yml'), '# Composed from bundle patches and cordis.patch.yml; do not edit.\n[]\n')
 
+// 部署值在安装时写进插件副本：客户端 bundle 不能 import Host 的
+// schemastery（profile 的解析路径不保证有它），所以不走 config sync。
+const consoleUrl = process.env.MOSS_SKILLMASTER_CONSOLE_URL || 'https://console.skillmasterai.com/'
+if (/[\r\n]/.test(consoleUrl)) {
+  throw new Error('MOSS_SKILLMASTER_CONSOLE_URL 不能包含换行')
+}
+
 for (const plugin of [
   'moss-attention', 'moss-runtime-plugin', 'moss-tool-guard',
   'moss-task-tools', 'moss-agent-tools', 'moss-session-tools', 'moss-role-tools',
@@ -87,6 +218,7 @@ for (const plugin of [
   'moss-visualize-guidance', 'moss-visualize-skill',
   'moss-attention-hooks',
   'moss-attention-approvals', 'moss-workbench-client', 'moss-mobile-ui',
+  'moss-skillmaster', 'moss-skillmaster-cards', 'moss-skillmaster-panel',
 ]) {
   const pluginDir = join(pluginsDir, plugin)
   // Swap the directory in one rename so a running Host never loads a
@@ -115,7 +247,32 @@ for (const plugin of [
   rmSync(backup, { recursive: true, force: true })
 }
 
-// Read the checked-in template so the rows stay in one place.
+const panelClient = join(pluginsDir, 'moss-skillmaster-panel', 'client.js')
+if (existsSync(panelClient)) {
+  const escaped = consoleUrl.replaceAll('\\', '\\\\').replaceAll("'", "\\'")
+  writeFileSync(panelClient, readFileSync(panelClient, 'utf8')
+    // Function replacement: a URL containing `$&`/`` $` `` must stay literal.
+    .replace(/const DEFAULT_URL = '[^']*'/, () => `const DEFAULT_URL = '${escaped}'`))
+}
+
+// v29: the stock `preset-standard` is generated from the installed DSH at
+// install time and appended as a complete override. Only skill-filesystem's
+// includeDefaultRoots changes; shipping this repo's copy would silently fork
+// the preset every DSH upgrade, and merging into the base patch keeps the
+// override in the same file DSH composes.
+const override = standardPresetOverride(options, home, profile)
+// Read the checked-in template so the rows stay in one place, then swap the
+// complete patch in with one rename. A half-written profile would briefly
+// re-open the personal/project skill roots for any Host that starts meanwhile.
 const template = readFileSync(join(source, 'cordis.patch.yml'), 'utf8')
-writeFileSync(join(profileDir, 'cordis.patch.yml'), template)
+const patchPath = join(profileDir, 'cordis.patch.yml')
+const stagedPatch = `${patchPath}.new-${process.pid}`
+writeFileSync(stagedPatch, [
+  template,
+  '',
+  '# v29: generated from the installed standard preset; only skill-filesystem differs.',
+  override,
+  '',
+].join('\n'))
+renameSync(stagedPatch, patchPath)
 console.log(`moss web: profile ${profile} installed at ${profileDir}`)

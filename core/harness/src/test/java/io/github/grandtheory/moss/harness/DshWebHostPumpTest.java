@@ -22,7 +22,7 @@ class DshWebHostPumpTest {
         Thread stderr;
         try {
             Thread[] pumps = DshWebHost.startPumps(
-                    process, new AtomicReference<>(), new CountDownLatch(1), "p_test");
+                    process, new AtomicReference<>(), new CountDownLatch(1), "p_test", null);
             stdout = pumps[0];
             stderr = pumps[1];
 

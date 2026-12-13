@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -1467,7 +1468,7 @@ class MossWebControlTest {
                 storage, false, dsh, null,
                 Duration.ofMinutes(1), Duration.ofSeconds(1),
                 Duration.ofSeconds(2), Duration.ofSeconds(1),
-                ToolGuardSettings.disabled());
+                ToolGuardSettings.disabled(), Map.of());
         return MossAssembly.open(config);
     }
 

@@ -14,15 +14,19 @@
    sudo bash deploy/staging/bootstrap.sh
    ```
 
+   bootstrap 还会按 `deploy/skmr.env` 安装钉住的 SkillMaster CLI 到 `/usr/local/bin/skmr`（root 属主、0755）；每次 deploy 会用发布产物刷新并校验 SHA-256。Host 侧强制 `SKILLMASTER_AUTO_UPDATE=0`，升级只改 `deploy/skmr.env` 并重跑 bootstrap/部署。
+
 4. 模板 DSH home（每个实例从这里复制，预热后约 107 MB；首次安装下载/缓存可临时到约 1.4G）：
 
    ```bash
    # 把仓库的 web/src 放到主机临时目录，然后预热一次
    sudo -u moss install -d -m 700 /opt/moss/staging/template/dsh-home
-   sudo -u moss node /tmp/moss-web-src/install-profile.mjs \
+   sudo -u moss env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+     node /tmp/moss-web-src/install-profile.mjs \
      --home /opt/moss/staging/template/dsh-home \
      --profile moss-web \
-     --source /tmp/moss-web-src
+     --source /tmp/moss-web-src \
+     --dsh-command-json '["dsh"]'
    # 跑一次 dsh，等它把 profile 依赖装完；能打印入口 URL 后停止
    sudo -u moss env DSH_HOME=/opt/moss/staging/template/dsh-home \
      dsh --profile moss-web --no-open --host 127.0.0.1 --port 0
@@ -43,6 +47,8 @@
 Environment `staging` 的变量/密钥见技术设计 §3.3。用 `gh variable set` / `gh secret set` 填入，**不要把值写进仓库或命令历史**。建议同时设置 `STAGING_KNOWN_HOSTS`（主机公钥），缺省时 SSH 使用 `accept-new`。
 
 TWA（v23）另需可选的 `STAGING_ANDROID_PACKAGE_NAME`、`STAGING_ANDROID_SHA256_FINGERPRINTS`；配置后 `/.well-known/assetlinks.json` 才返回 200。TWA 的 host 不能带端口，只能用于 443 的实例；`:8443` 回退只适合浏览器/curl 验证。
+
+v29 另需可选的 secret `STAGING_SKILLMASTER_KEYS`（Principal displayName → `skm_…` 的 JSON 对象）与 variable `STAGING_SKILLMASTER_CONSOLE_URL`（不设置时用生产控制台）。它们会渲染进实例的 `instance.env`；实例首次启动时 portal 会跑 `install-profile`（继承该环境），把 key 注入 Host、把 console URL 写进面板副本。**模板 `dsh-home` 不要放 `.moss-prewarmed` 标记**，否则启动时会跳过 `install-profile`，`STAGING_SKILLMASTER_CONSOLE_URL` 会静默失效。
 
 分支：
 

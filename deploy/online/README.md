@@ -6,7 +6,7 @@
 
 ## 一次性主机准备（所有者）
 
-1. 安装运行时：Java 25、Node 24.22.3+（或 26.13.1+，DSH 0.2.3 的 `engines`）、`dsh` 与 `pnpm`（确保 `dsh`/`pnpm` 在系统 PATH）、nginx、`curl`、`rsync` ≥ 3.1、`flock`、`iproute2`（`ss`）、`runuser`、`setpriv`、`setsid`、`cmp`、`mktemp`、`tar`、`openssl`（证书域名检查；缺 `-checkhost` 时该项跳过）；切换/回切验证还需要 `dig`（bind-utils，可在操作者机器上）。
+1. 安装运行时：Java 25、Node 24.22.3+（或 26.13.1+，DSH 0.2.3 的 `engines`）、`dsh` 与 `pnpm`（确保 `dsh`/`pnpm` 在系统 PATH）、nginx、`curl`、`rsync` ≥ 3.1、`flock`、`iproute2`（`ss`）、`runuser`、`setpriv`、`setsid`、`cmp`、`mktemp`、`tar`、`openssl`（证书域名检查；缺 `-checkhost` 时该项跳过）；切换/回切验证还需要 `dig`（bind-utils，可在操作者机器上）。SkillMaster CLI（`skmr`）不用手工装：bootstrap 按 `deploy/skmr.env` 钉住的版本下载并校验，装到 `/usr/local/bin`；每次部署再用发布产物刷新（同样校验）。
 2. DNS：主域名与（可选）旧域名的 A 记录都指向 `106.15.67.224`。当前主域名是 `moss.skillmasterai.com`（已备案），旧域名 `moss.grandtheory.cn` 只做 301。
 3. 证书：用 acme.sh 的阿里云 DNS 方式按域名分别签发，主域名装到独立目录，旧域名保留自己的目录（示例：`/etc/moss/tls-skillmaster/` 与 `/etc/moss/tls/`；目录 0700 root）：
 
@@ -41,7 +41,13 @@
 
    `MOSS_PROD_DOMAIN` 是唯一反代到 portal 的主域名；`MOSS_PROD_LEGACY_DOMAINS` 只允许一个旧域名（80 上除 ACME challenge 外 301、443 上 301 到主域名）。每个域名用自己的证书，路径由 `MOSS_TLS_*` / `MOSS_TLS_LEGACY_*` 给出；渲染逻辑在 `deploy/online/render-nginx.sh`，可离线跑 `deploy/online/test-render-nginx.sh` 验证。**裸跑 bootstrap（不带 `MOSS_*`）会拒绝移除当前配置里已有的任何 `server_name`（主或旧）**；必须显式传当前主/旧域名与证书，确实要移除时才设 `MOSS_ALLOW_DROP_LEGACY=1`。
 
-   bootstrap 幂等：建 `moss` 用户、`/srv/moss/prod`（含 `storage/`）、`/opt/moss/prod`、unit、nginx site；用 `dsh plugin install`（pnpm，stdin 关闭）安装共享 DSH profile 的依赖（安装后约 111 MB，首次下载缓存峰值可能到 GB 级），再启动一次 dsh 验证，最后写 `.moss-prewarmed` 与 `.moss-deps` 标记。bootstrap 会在 `install-profile.mjs` 之后补 `strictDepBuilds: false`，所以回滚到旧 SHA 也能安装；安装期间临时给 `moss` 写权限，任何退出路径都会恢复 root 属主与只读位。**依赖集变化**（`install-profile.mjs` 改了依赖）时必须重跑 bootstrap，部署会拒绝而不是静默使用旧 `node_modules`；只改插件文件时部署会自动刷新。安装中断后重跑会因 `.moss-deps` 缺失/不匹配而重新安装。
+   bootstrap 幂等：建 `moss` 用户、`/srv/moss/prod`（含 `storage/`）、`/opt/moss/prod`、unit、nginx site；按 `deploy/skmr.env` 安装钉住的 `skmr` 到 `/usr/local/bin`；用 `dsh plugin install`（pnpm，stdin 关闭）安装共享 DSH profile 的依赖（安装后约 111 MB，首次下载缓存峰值可能到 GB 级），再启动一次 dsh 验证，最后写 `.moss-prewarmed` 与 `.moss-deps` 标记。bootstrap 会在 `install-profile.mjs` 之后补 `strictDepBuilds: false`，所以回滚到旧 SHA 也能安装；安装期间临时给 `moss` 写权限，任何退出路径都会恢复 root 属主与只读位。**依赖集变化**（`install-profile.mjs` 改了依赖）时必须重跑 bootstrap，部署会拒绝而不是静默使用旧 `node_modules`；只改插件文件时部署会自动刷新。安装中断后重跑会因 `.moss-deps` 缺失/不匹配而重新安装。
+
+### SkillMaster CLI（`skmr`）
+
+- 版本与各平台 tarball 的 SHA-256 钉在 `deploy/skmr.env`；构建时下载校验并随发布产物分发，bootstrap 与每次部署用同一份校验后原子装到 `/usr/local/bin/skmr`（root 属主、0755）。
+- Host 给 `skmr` 子进程强制 `SKILLMASTER_AUTO_UPDATE=0`：运行中不会自升级。升级流程：本地/预发 `skmr self update` 验证 → 改 `deploy/skmr.env` 的版本与 checksum（取自 `https://dl.skillmasterai.com/checksums.txt`）→ 跑 CI 与 A3/A5/A12 → 重跑 bootstrap 或正常部署。
+- `host-check.sh` 要求 `skmr` 在 `moss` 的 service PATH 里；没装或路径不可达会直接报 FAIL。
 
 5. 检查主机：
 
@@ -66,9 +72,11 @@
 | variable | `PROD_DB_URL`、`PROD_DB_USER`；secret `PROD_DB_PASSWORD` |
 | variable | `PROD_DSH_PROFILE`（`moss-web`）、`PROD_PROVIDER`、`PROD_MODEL`；secret `PROD_MODEL_API_KEY` |
 | variable | `PROD_TOOL_GUARD_ALLOW`、`PROD_TENANT_ID`（默认 `t_prod`）、`PROD_HOST_MAX_ACTIVE`（未设置时生产默认 10）、`PROD_SESSION_*`（可选） |
+| secret | `PROD_SKILLMASTER_KEYS`（v29；Principal displayName → `skm_…` 的 JSON 对象；不设置时 SkillMaster 技能不可用，插件 skill 不受影响） |
+| variable | `PROD_SKILLMASTER_CONSOLE_URL`（v29 可选；不设置时用 `https://console.skillmasterai.com/`） |
 | variable | `PROD_ANDROID_PACKAGE_NAME`、`PROD_ANDROID_SHA256_FINGERPRINTS`（可选；配置后 `/.well-known/assetlinks.json` 返回 200，供 TWA 使用，见 [`deploy/android-twa/README.md`](../../deploy/android-twa/README.md)） |
 
-用 `gh variable set` / `gh secret set --env production` 填入，不要把值写进仓库或命令历史。建议同时设置 `PROD_KNOWN_HOSTS`；缺省时 SSH 使用 `accept-new`。`PROD_PORT` 渲染进 `portal.env` 的 `MOSS_PORTAL_PORT`；主机 nginx 的 `MOSS_PROD_PORT` 必须与它一致（改端口后要带同一个值重跑 bootstrap），否则部署会被 `require_nginx_matches` 拒绝。
+用 `gh variable set` / `gh secret set --env production` 填入，不要把值写进仓库或命令历史。`PROD_SKILLMASTER_KEYS` 的键是 Moss 里显示的 Principal 名称（OIDC `name`，不是登录用户名）；手工跑 bootstrap 时如需非默认控制台，额外带 `MOSS_SKILLMASTER_CONSOLE_URL=…`（profile 安装时写进面板）。建议同时设置 `PROD_KNOWN_HOSTS`；缺省时 SSH 使用 `accept-new`。`PROD_PORT` 渲染进 `portal.env` 的 `MOSS_PORTAL_PORT`；主机 nginx 的 `MOSS_PROD_PORT` 必须与它一致（改端口后要带同一个值重跑 bootstrap），否则部署会被 `require_nginx_matches` 拒绝。
 
 ## 构建与部署
 
