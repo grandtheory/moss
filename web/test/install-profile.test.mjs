@@ -52,3 +52,30 @@ test('install-profile copies the vendored mobile UI and its patch row', () => {
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('the Moss profile installs the inline visualizer', () => {
+  const home = mkdtempSync(join(tmpdir(), 'moss-visualizer-profile-'))
+  try {
+    execFileSync('node', [
+      join(source, 'install-profile.mjs'),
+      '--home', home,
+      '--profile', 'moss-web',
+      '--source', source,
+    ], { stdio: 'pipe' })
+
+    const profile = join(home, 'profiles/moss-web')
+    const pkg = JSON.parse(readFileSync(join(profile, 'package.json'), 'utf8'))
+    assert.equal(pkg.dependencies['@nagi-ovo/dsh-visualize'], '0.1.11')
+
+    const patch = readFileSync(join(profile, 'cordis.patch.yml'), 'utf8')
+    assert.match(patch, /- id: dsh-visualize\n\s+name: '@nagi-ovo\/dsh-visualize'/)
+    assert.match(
+      patch,
+      /- id: moss-visualize-guidance\n\s+name: \.\/plugins\/moss-visualize-guidance\/index\.mjs/)
+    assert.ok(existsSync(join(profile, 'plugins/moss-visualize-guidance/index.mjs')))
+    assert.ok(
+      patch.indexOf('id: moss-visualize-guidance') < patch.indexOf('id: dsh-visualize'))
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})

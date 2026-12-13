@@ -116,6 +116,14 @@
     # 不复制角色分类，也不覆盖 DSH stock 提示词。
     - id: moss-session-prompt
       name: ./plugins/moss-session-prompt/index.mjs
+    # v28：对话面内联可视化的 Moss 提示词。独立插件，避免改 v27 正在改的
+    # moss-session-prompt.mjs；只注入“结论先行 / 何时出图 / 多图叙事”。
+    - id: moss-visualize-guidance
+      name: ./plugins/moss-visualize-guidance/index.mjs
+    # v28：对话面内联可视化。`visualize` 工具把 HTML fragment 渲染成对话卡片；
+    # DSH 折叠工具过程时，卡片会再显示在最终回答下方。
+    - id: dsh-visualize
+      name: '@nagi-ovo/dsh-visualize'
     - id: moss-attention-hooks
       name: ./plugins/moss-attention-hooks/index.mjs
     - id: moss-attention-approvals
