@@ -24,6 +24,12 @@ test('the guidance keeps the conclusion-first and multi-card rules', () => {
     'result_submit',
     '加载 `visualize` skill',
     '回答前自检',
+    '静态卡片',
+    '40 行',
+    '写文档时',
+    '图片路径代替聊天卡片',
+    'files/figs',
+    '不受聊天',
   ]) {
     assert.ok(GUIDANCE.includes(phrase), `missing: ${phrase}`)
   }
