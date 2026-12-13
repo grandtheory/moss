@@ -82,7 +82,8 @@ writeFileSync(join(profileDir, 'cordis.yml'), '# Composed from bundle patches an
 
 for (const plugin of [
   'moss-attention', 'moss-runtime-plugin', 'moss-tool-guard',
-  'moss-task-tools', 'moss-agent-tools', 'moss-role-tools', 'moss-session-prompt',
+  'moss-task-tools', 'moss-agent-tools', 'moss-session-tools', 'moss-role-tools',
+  'moss-session-prompt',
   'moss-visualize-guidance',
   'moss-attention-hooks',
   'moss-attention-approvals', 'moss-workbench-client', 'moss-mobile-ui',

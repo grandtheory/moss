@@ -192,6 +192,15 @@ function tool(tools, toolName) {
   return found
 }
 
+test('task tools expose only title, description and instructions', async () => {
+  const fake = await configured()
+  const create = tool(fake.tools, 'task_create')
+  assert.deepEqual(Object.keys(create.parameters.properties).sort(),
+    ['description', 'instructions', 'title'])
+  const update = tool(fake.tools, 'task_update')
+  assert.equal(update.parameters.properties.archived.description, 'true 归档，false 恢复')
+})
+
 function exec(signal = new AbortController().signal) {
   return {
     agent: { session: { id: 's_main', header: {} } },
@@ -220,7 +229,7 @@ test('creates and updates tasks through Control', async () => {
   const { control, tools } = await configured()
 
   const created = await tool(tools, 'task_create').execute(
-    { title: '竞品分析', goal: '对比 5 家' }, exec())
+    { title: '竞品分析', description: '对比 5 家' }, exec())
   assert.deepEqual(created, {
     taskId: 't_1', title: '竞品分析', archived: false, relativePath: 'tasks/t_1',
   })
@@ -231,7 +240,7 @@ test('creates and updates tasks through Control', async () => {
       path: '/moss/web/tasks',
       method: 'POST',
       authorization: 'Bearer service-token',
-      body: { title: '竞品分析', goal: '对比 5 家', actorSessionId: 's_main' },
+      body: { title: '竞品分析', description: '对比 5 家', actorSessionId: 's_main' },
     })
 
   const updated = await tool(tools, 'task_update').execute(
@@ -241,10 +250,10 @@ test('creates and updates tasks through Control', async () => {
   assert.equal(patch[0].path, '/moss/web/tasks/t_1')
   assert.deepEqual(patch[0].body, { archived: true, actorSessionId: 's_main' })
 
-  // 显式空串清空目标，而不是当作“未提供”。
-  await tool(tools, 'task_update').execute({ taskId: 't_1', goal: '' }, exec())
+  // 显式空串清空描述，而不是当作“未提供”。
+  await tool(tools, 'task_update').execute({ taskId: 't_1', description: '' }, exec())
   const patches = control.requests.filter(request => request.method === 'PATCH')
-  assert.deepEqual(patches[1].body, { goal: '', actorSessionId: 's_main' })
+  assert.deepEqual(patches[1].body, { description: '', actorSessionId: 's_main' })
 })
 
 test('forwards project instructions and refreshes the prompt cache', async () => {

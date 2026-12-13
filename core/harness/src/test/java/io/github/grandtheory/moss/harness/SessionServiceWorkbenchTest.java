@@ -40,7 +40,7 @@ class SessionServiceWorkbenchTest {
             sessions, tasks, new SequentialIdGenerator(), new FixedClock(NOW));
 
     private void createTask(String taskId, Instant archivedAt) {
-        tasks.create(new Task(taskId, "t_1", "p_1", "ws_1", "Task", null, null, null,
+        tasks.create(new Task(taskId, "t_1", "p_1", "ws_1", "Task", null, null,
                 "tasks/" + taskId, NOW, NOW, archivedAt));
     }
 

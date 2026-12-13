@@ -416,9 +416,9 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
   assert.deepEqual(fake.calls.filter(call => Array.isArray(call))[0],
     ['createTask', { title: '新任务' }])
 
-  await injected.actions.updateTask('t_1', { goal: '把价格摸清', acceptance: '有一句话结论' })
+  await injected.actions.updateTask('t_1', { description: '把价格摸清，有一句话结论' })
   assert.deepEqual(fake.calls.filter(call => Array.isArray(call))[1],
-    ['updateTask', { taskId: 't_1', goal: '把价格摸清', acceptance: '有一句话结论' }])
+    ['updateTask', { taskId: 't_1', description: '把价格摸清，有一句话结论' }])
 
   const css = meta().stylesheets['moss-workbench.css'].text()
   assert.ok(css.includes('.mw-sidebar'))

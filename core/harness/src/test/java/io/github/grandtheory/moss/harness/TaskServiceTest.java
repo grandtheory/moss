@@ -37,10 +37,11 @@ class TaskServiceTest {
                 "p_task_service", Workspace.relativePathFor("t_task_service", "p_task_service"),
                 WorkspaceStatus.ACTIVE);
 
-        Task created = service.create(principal, workspace, "竞品分析", "做对比", "两张表",
+        Task created = service.create(principal, workspace, "竞品分析", "做对比",
                 "先列来源");
         assertThat(created.taskId()).isEqualTo("t_1");
         assertThat(created.archived()).isFalse();
+        assertThat(created.description()).isEqualTo("做对比");
         assertThat(created.instructions()).isEqualTo("先列来源");
         assertThat(created.relativePath()).isEqualTo("tasks/t_1");
         assertThat(locations).singleElement().satisfies(location -> {
@@ -51,8 +52,9 @@ class TaskServiceTest {
         assertThat(service.list("t_task_service", "p_task_service", ArchivedFilter.ALL))
                 .containsExactly(created);
 
-        Task updated = service.update("t_1", "竞品分析（终）", "做对比", "三张表", "换一条");
+        Task updated = service.update("t_1", "竞品分析（终）", "做对比（终）", "换一条");
         assertThat(updated.title()).isEqualTo("竞品分析（终）");
+        assertThat(updated.description()).isEqualTo("做对比（终）");
         assertThat(updated.instructions()).isEqualTo("换一条");
         assertThat(updated.archived()).isFalse();
 
@@ -64,7 +66,7 @@ class TaskServiceTest {
                 .isEmpty();
         assertThat(service.list("t_task_service", "p_task_service", ArchivedFilter.ONLY))
                 .containsExactly(archived);
-        assertThatThrownBy(() -> service.update("t_1", "改不动", null, null, null))
+        assertThatThrownBy(() -> service.update("t_1", "改不动", null, null))
                 .isInstanceOf(IllegalStateException.class);
 
         Task restored = service.unarchive("t_1");
@@ -72,11 +74,11 @@ class TaskServiceTest {
         assertThat(restored.archivedAt()).isNull();
         assertThat(service.list("t_task_service", "p_task_service", ArchivedFilter.HIDE))
                 .containsExactly(restored);
-        assertThat(service.update("t_1", "可以再改", null, null, null).title())
+        assertThat(service.update("t_1", "可以再改", null, null).title())
                 .isEqualTo("可以再改");
 
         assertThatThrownBy(() -> service.update(
-                "t_1", "太长", null, null, "x".repeat(8001)))
+                "t_1", "太长", null, "x".repeat(8001)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("8000");
     }
@@ -90,7 +92,7 @@ class TaskServiceTest {
         Workspace other = new Workspace("ws_other", "t_task_owner", "p_other",
                 Workspace.relativePathFor("t_task_owner", "p_other"), WorkspaceStatus.ACTIVE);
 
-        assertThatThrownBy(() -> service.create(principal, other, "x", null, null, null))
+        assertThatThrownBy(() -> service.create(principal, other, "x", null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -66,10 +66,13 @@ public interface KernelPort {
     /**
      * 用户显式停止：收口在途轮次为 STOPPED，再关闭 Runtime。
      *
-     * <p>默认等同 {@link #shutdown(String)}，给不区分停止原因的测试替身；
-     * DSH 适配器覆写为“先收口 STOPPED，再关闭进程”。
+     * <p>返回是否确有 Runtime 被停止；没有可停的 Runtime 时返回 {@code false}，
+     * 让上层能如实回报停止结果。默认等同 {@link #shutdown(String)} 并返回
+     * {@code true}，给不区分停止原因的测试替身；DSH 适配器覆写为
+     * “先收口 STOPPED，再关闭进程”。
      */
-    default void stop(String sessionId) {
+    default boolean stop(String sessionId) {
         shutdown(sessionId);
+        return true;
     }
 }

@@ -65,7 +65,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     return names;
                 }
             });
-            assertThat(taskColumns).contains("instructions");
+            assertThat(taskColumns).contains("instructions", "description");
 
             List<String> indexes = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -315,6 +315,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(history(first, "4")).isEqualTo(1);
             assertThat(history(first, "5")).isEqualTo(1);
             assertThat(history(first, "6")).isEqualTo(1);
+            assertThat(history(first, "10")).isEqualTo(1);
         }
         try (var second = open()) {
             assertThat(history(second, "1")).isEqualTo(1);
@@ -323,6 +324,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(history(second, "4")).isEqualTo(1);
             assertThat(history(second, "5")).isEqualTo(1);
             assertThat(history(second, "6")).isEqualTo(1);
+            assertThat(history(second, "10")).isEqualTo(1);
         }
     }
 

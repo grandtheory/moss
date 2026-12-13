@@ -146,7 +146,7 @@ test('registers the agent tools', async () => {
   const { tools } = await configured()
   assert.equal(name, 'moss-agent-tools')
   assert.deepEqual(inject, [
-    'tools', 'subagents', 'agents', 'workingDirectory', 'sessionController',
+    'tools', 'subagents', 'agents', 'workingDirectory',
   ])
   assert.deepEqual(tools.map(candidate => candidate.name).sort(),
     ['agent_spawn', 'list_my_agents', 'message_agent'])
@@ -249,19 +249,15 @@ test('list_my_agents from a subagent is refused', async () => {
     error => error.code === 'E_SUBAGENT_LEAF')
 })
 
-test('message_agent routes project children through sessionController.prompt', async () => {
+test('message_agent refuses project children and points to session_continue', async () => {
   const fake = await configured({ children: [LEDGER_CHILD] })
-  const result = await tool(fake.tools, 'message_agent').execute({
-    agent: 's_worker', message: '把结论整理进 files/',
-  }, exec())
+  await assert.rejects(
+    tool(fake.tools, 'message_agent').execute({
+      agent: 's_worker', message: '把结论整理进 files/',
+    }, exec()),
+    error => error.code === 'E_USE_SESSION_CONTINUE')
 
-  assert.equal(fake.prompted.length, 1)
-  assert.equal(fake.prompted[0].request.sessionId, 's_worker')
-  assert.equal(typeof fake.prompted[0].request.requestId, 'string')
-  assert.equal(fake.prompted[0].request.mode, 'queue')
-  assert.deepEqual(fake.prompted[0].request.content,
-    [{ type: 'text', text: '【来自父会话】\n\n把结论整理进 files/' }])
-  assert.equal(result.messageId, fake.prompted[0].request.requestId)
+  assert.equal(fake.prompted.length, 0)
   assert.equal(fake.sent.length, 0)
 })
 
@@ -307,11 +303,11 @@ test('a legacy catalog row is not exposed as a subagent', async () => {
   assert.equal(result.agents[0].name, undefined)
 
   // 按 name 也只能落到 project 语义，不能走 sendMessage 重新激活旧 worker。
-  await tool(fake.tools, 'message_agent').execute(
-    { agent: 'pricing', message: 'x' }, context)
+  await assert.rejects(
+    tool(fake.tools, 'message_agent').execute({ agent: 'pricing', message: 'x' }, context),
+    error => error.code === 'E_USE_SESSION_CONTINUE')
   assert.equal(fake.sent.length, 0)
-  assert.equal(fake.prompted.length, 1)
-  assert.equal(fake.prompted[0].request.sessionId, 's_worker')
+  assert.equal(fake.prompted.length, 0)
 })
 
 test('a catalog failure is reported, not treated as an empty child list', async () => {
@@ -353,15 +349,16 @@ test('agent_spawn falls back to the session cwd when workingDirectory is unavail
   assert.equal(fake.spawned[0].cwd, '/ws/tasks/t_1')
 })
 
-test('a project child by id does not depend on the subagent catalog', async () => {
+test('a project child by id is refused without reading the subagent catalog', async () => {
   const fake = await configured({
     children: [LEDGER_CHILD],
     rootFails: new Error('catalog offline'),
   })
-  const result = await tool(fake.tools, 'message_agent').execute(
-    { agent: 's_worker', message: 'x' }, exec())
-  assert.equal(fake.prompted.length, 1)
-  assert.equal(result.messageId, fake.prompted[0].request.requestId)
+  await assert.rejects(
+    tool(fake.tools, 'message_agent').execute(
+      { agent: 's_worker', message: 'x' }, exec()),
+    error => error.code === 'E_USE_SESSION_CONTINUE')
+  assert.equal(fake.prompted.length, 0)
 })
 
 test('a name lookup still fails honestly when the catalog is down', async () => {
