@@ -12,7 +12,10 @@ afterEach(async () => {
   delete process.env.MOSS_RUNTIME_ID
   delete process.env.MOSS_WEB_PROFILE
   delete process.env.MOSS_WORKSPACE_PATH
-  await Promise.all(servers.splice(0).map(server => new Promise(resolve => server.close(resolve))))
+  await Promise.all(servers.splice(0).map(server => new Promise(resolve => {
+    server.closeAllConnections?.()
+    server.close(resolve)
+  })))
 })
 
 function fakeControl() {
@@ -79,6 +82,7 @@ function fakeContext() {
   const effects = []
   const logs = []
   const sessions = new Map()
+  const agents = new Map()
   const contributions = []
   const services = {}
   const ctx = {
@@ -102,6 +106,7 @@ function fakeContext() {
       error: message => logs.push(['error', message]),
     },
     sessions: { get: id => sessions.get(id) },
+    agents: { get: id => agents.get(id) },
     workspaceRegistry: {
       async create(path) {
         return { id: `w_${path}` }
@@ -116,7 +121,7 @@ function fakeContext() {
       return () => {}
     },
   }
-  return { ctx, handlers, effects, logs, sessions, contributions, services }
+  return { ctx, handlers, effects, logs, sessions, agents, contributions, services }
 }
 
 async function waitFor(predicate, timeout = 2000) {
@@ -504,4 +509,270 @@ test('fails closed when Control is not configured', async () => {
     { agent: { session: { id: 'session-1', header: {} } }, turn: 1 },
     async () => ({ kind: 'enter', messages: [] }))
   assert.deepEqual(result, { kind: 'reject' })
+})
+
+// ---------------------------------------------------------------------------
+// 停止后插话接续
+// ---------------------------------------------------------------------------
+
+function userMessage(id, text = id) {
+  return { id, content: [{ type: 'text', text }], source: { kind: 'user' } }
+}
+
+function contextMessage(id) {
+  return { id, content: [{ type: 'text', text: id }], source: { kind: 'runtime-context' } }
+}
+
+// DSH 在 Session.append 的发布窗口内同步派发 session/event；窗口内再 append
+// 会抛 "session append cannot reenter"。fake inbox 用这个标志复现约束。
+const publishing = { value: false }
+
+function assertAppendAllowed() {
+  if (publishing.value) {
+    throw new Error('session append cannot reenter while another append is being published')
+  }
+}
+
+function fakeAgent(id, {
+  nextStep = [],
+  nextTurn = [],
+  failFollowup = false,
+  failFollowupAfterQueue = false,
+  failAppend = false,
+  claimOnFollowup = false,
+} = {}) {
+  const removed = []
+  const followed = []
+  const claimed = []
+  const agent = {
+    id,
+    inbox: {
+      nextStep,
+      nextTurn,
+      remove(messageId) {
+        assertAppendAllowed()
+        const index = nextStep.findIndex(message => message.id === messageId)
+        if (index < 0) return false
+        removed.push(nextStep.splice(index, 1)[0])
+        return true
+      },
+      append(target, message) {
+        assertAppendAllowed()
+        if (failAppend) throw new Error('append failed')
+        if (target === 'next-step') nextStep.push(message)
+        else nextTurn.push(message)
+      },
+    },
+    followup(message) {
+      assertAppendAllowed()
+      // idle 状态下 driver 会同步 claim 全部 next-step；用来锁住多插话的顺序。
+      if (claimOnFollowup) claimed.push(...nextStep.splice(0))
+      if (failFollowup) throw new Error('followup failed')
+      followed.push(message)
+      nextTurn.push(message)
+      if (failFollowupAfterQueue) throw new Error('followup failed after queue')
+    },
+  }
+  return { agent, nextStep, nextTurn, removed, followed, claimed }
+}
+
+/** 模拟 DSH 的发布窗口：handler 同步执行期间禁止 append，随后让 microtask 跑完。 */
+async function emit(handlers, session, event) {
+  publishing.value = true
+  try {
+    handlers.get('session/event')(session, event)
+  } finally {
+    publishing.value = false
+  }
+  await new Promise(resolve => setTimeout(resolve, 0))
+}
+
+function ending(reason) {
+  return { type: 'turn/end', data: { turn: 1, reason } }
+}
+
+const USER_STOP = { kind: 'aborted', reason: { kind: 'user' } }
+
+test('resumes a pending user steering after a user stop', async () => {
+  const { handlers, agents, logs } = await configured()
+  const steer = userMessage('steer-1', 'steer text')
+  const fake = fakeAgent('s1', { nextStep: [steer] })
+  agents.set('s1', fake.agent)
+
+  await emit(handlers, { id: 's1', header: {} }, ending(USER_STOP))
+
+  assert.deepEqual(fake.removed.map(message => message.id), ['steer-1'])
+  assert.deepEqual(fake.followed.map(message => message.id), ['steer-1'])
+  assert.equal(fake.followed[0], steer)
+  assert.deepEqual(fake.followed[0].content, steer.content)
+  assert.deepEqual(fake.followed[0].source, steer.source)
+  assert.equal(fake.nextStep.length, 0)
+  assert.deepEqual(fake.nextTurn.map(message => message.id), ['steer-1'])
+  assert.equal(logs.filter(([level]) => level === 'warn').length, 0)
+})
+
+test('does not start a turn after a user stop without user steering', async () => {
+  const { handlers, agents } = await configured()
+  const fake = fakeAgent('s2')
+  agents.set('s2', fake.agent)
+
+  await emit(handlers, { id: 's2', header: {} }, ending(USER_STOP))
+
+  assert.equal(fake.removed.length, 0)
+  assert.equal(fake.followed.length, 0)
+})
+
+test('leaves non-user context pending after a user stop', async () => {
+  const { handlers, agents } = await configured()
+  const fake = fakeAgent('s3', { nextStep: [contextMessage('ctx-1')] })
+  agents.set('s3', fake.agent)
+
+  await emit(handlers, { id: 's3', header: {} }, ending(USER_STOP))
+
+  assert.equal(fake.removed.length, 0)
+  assert.equal(fake.followed.length, 0)
+  assert.deepEqual(fake.nextStep.map(message => message.id), ['ctx-1'])
+})
+
+test('resumes multiple user steerings in order', async () => {
+  const { handlers, agents } = await configured()
+  const fake = fakeAgent('s4', {
+    nextStep: [userMessage('u1'), userMessage('u2')],
+  })
+  agents.set('s4', fake.agent)
+
+  await emit(handlers, { id: 's4', header: {} }, ending(USER_STOP))
+
+  assert.deepEqual(fake.removed.map(message => message.id), ['u1', 'u2'])
+  assert.deepEqual(fake.followed.map(message => message.id), ['u1', 'u2'])
+})
+
+test('ignores non-user turn endings', async () => {
+  const { handlers, agents } = await configured()
+  const reasons = [
+    { kind: 'completed' },
+    { kind: 'blocked' },
+    { kind: 'error', error: { message: 'boom', code: 'UNKNOWN' } },
+    { kind: 'max-tokens' },
+    { kind: 'interrupted' },
+    { kind: 'forked' },
+    { kind: 'aborted', reason: { kind: 'parent' } },
+    { kind: 'aborted', reason: { kind: 'disposed' } },
+    { kind: 'aborted', reason: { kind: 'hook', reason: 'blocked' } },
+    { kind: 'aborted', reason: { kind: 'legacy' } },
+  ]
+  for (const [index, reason] of reasons.entries()) {
+    const fake = fakeAgent(`s5-${index}`, { nextStep: [userMessage(`u5-${index}`)] })
+    agents.set(`s5-${index}`, fake.agent)
+    await emit(handlers, { id: `s5-${index}`, header: {} }, ending(reason))
+    assert.equal(fake.followed.length, 0)
+    assert.deepEqual(fake.nextStep.map(message => message.id), [`u5-${index}`])
+  }
+})
+
+test('does not touch steering on unrelated session events', async () => {
+  const { handlers, agents } = await configured()
+  const fake = fakeAgent('s7', { nextStep: [userMessage('u7')] })
+  agents.set('s7', fake.agent)
+  const session = { id: 's7', header: {} }
+
+  await emit(handlers, session, { type: 'turn/start', data: { turn: 1 } })
+  await emit(handlers, session, {
+    type: 'assistant/message',
+    data: { message: { content: [{ type: 'text', text: 'working' }] } },
+  })
+  await emit(handlers, session, ending({ kind: 'completed' }))
+
+  assert.equal(fake.removed.length, 0)
+  assert.equal(fake.followed.length, 0)
+})
+
+test('appends resumed steering after older queued messages', async () => {
+  const { handlers, agents } = await configured()
+  const old = userMessage('old')
+  const steer = userMessage('steer')
+  const fake = fakeAgent('s8', { nextStep: [steer], nextTurn: [old] })
+  agents.set('s8', fake.agent)
+
+  await emit(handlers, { id: 's8', header: {} }, ending(USER_STOP))
+
+  assert.deepEqual(fake.nextTurn.map(message => message.id), ['old', 'steer'])
+  assert.deepEqual(fake.followed.map(message => message.id), ['steer'])
+})
+
+test('restores a steering message when followup fails', async () => {
+  const { handlers, agents, logs } = await configured()
+  const fake = fakeAgent('s10', {
+    nextStep: [userMessage('u10')],
+    failFollowup: true,
+  })
+  agents.set('s10', fake.agent)
+
+  await emit(handlers, { id: 's10', header: {} }, ending(USER_STOP))
+
+  assert.equal(fake.followed.length, 0)
+  assert.deepEqual(fake.nextStep.map(message => message.id), ['u10'])
+  assert.ok(logs.some(([level, message]) => level === 'warn' && message.includes('resume steering u10')))
+})
+
+test('keeps a queued steering when followup fails after queueing', async () => {
+  const { handlers, agents, logs } = await configured()
+  const fake = fakeAgent('s10b', {
+    nextStep: [userMessage('u10b')],
+    failFollowupAfterQueue: true,
+  })
+  agents.set('s10b', fake.agent)
+
+  await emit(handlers, { id: 's10b', header: {} }, ending(USER_STOP))
+
+  assert.deepEqual(fake.nextTurn.map(message => message.id), ['u10b'])
+  assert.equal(fake.nextStep.length, 0)
+  assert.ok(logs.some(([level, message]) => level === 'warn' && message.includes('steering u10b queued without wake')))
+})
+
+test('reports a restore failure when followup and append both fail', async () => {
+  const { handlers, agents, logs } = await configured()
+  const fake = fakeAgent('s10c', {
+    nextStep: [userMessage('u10c')],
+    failFollowup: true,
+    failAppend: true,
+  })
+  agents.set('s10c', fake.agent)
+
+  await emit(handlers, { id: 's10c', header: {} }, ending(USER_STOP))
+
+  assert.equal(fake.followed.length, 0)
+  assert.ok(logs.some(([level, message]) => level === 'warn' && message.includes('restore steering u10c failed')))
+})
+
+test('keeps multiple steerings in order when followup starts a turn synchronously', async () => {
+  const { handlers, agents } = await configured()
+  const fake = fakeAgent('s13', {
+    nextStep: [userMessage('u13a'), userMessage('u13b')],
+    claimOnFollowup: true,
+  })
+  agents.set('s13', fake.agent)
+
+  await emit(handlers, { id: 's13', header: {} }, ending(USER_STOP))
+
+  assert.deepEqual(fake.claimed, [])
+  assert.deepEqual(fake.followed.map(message => message.id), ['u13a', 'u13b'])
+  assert.deepEqual(fake.nextTurn.map(message => message.id), ['u13a', 'u13b'])
+})
+
+test('ignores a stop for an agent that is no longer live', async () => {
+  const { handlers } = await configured()
+
+  await emit(handlers, { id: 's11', header: {} }, ending(USER_STOP))
+})
+
+test('does not resume steering for a subagent session', async () => {
+  const { handlers, agents } = await configured()
+  const fake = fakeAgent('s12', { nextStep: [userMessage('u12')] })
+  agents.set('s12', fake.agent)
+
+  await emit(handlers, { id: 's12', header: { origin: 'subagent' } }, ending(USER_STOP))
+
+  assert.equal(fake.removed.length, 0)
+  assert.equal(fake.followed.length, 0)
 })

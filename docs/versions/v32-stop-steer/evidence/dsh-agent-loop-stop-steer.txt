@@ -1,0 +1,37 @@
+# v32 真实 Session 集成证据（DSH 0.2.3-alpha.3）
+
+## 命令
+
+```bash
+cd /Users/lijinzhao/Developer/dsh-desktop-upstream
+npx vitest run packages/core/agent-loop/tests/tmp-v32-stop-steer.spec.ts --reporter=verbose
+```
+
+临时用例，未提交到 DSH 仓；Moss 仓不依赖 DSH 包，故不作为自动化测试入库。
+
+## 用例要点
+
+1. deferred remove + followup：真实 ReactLoopAgent + MockAdapter
+   ['hang', textResponse('resumed reply')]；turn 中 steer；cancel({kind:'user'},
+   {keepInbox:true})；session/event 的 turn/end aborted/user 观察者只读收集
+   nextStep 用户消息 id，queueMicrotask 后 remove + followup。
+2. 同步变体：在 turn/end 观察者里直接 inbox.remove，预期被 Session 拒绝。
+
+## 输出
+
+```text
+stdout | ... > deferred remove + followup runs the parked steering as a new turn
+{"status":"idle","userTexts":["go","steer text"],"requests":2,"nextStep":0,"nextTurn":0}
+
+ ✓ deferred remove + followup runs the parked steering as a new turn 41ms
+ ✓ mutating the inbox synchronously inside turn/end is rejected by the Session 34ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+```
+
+## 结论
+
+延迟写法在真实 Session 上把插话跑成新一轮（userTexts 为 ["go","steer text"]，
+两次模型请求，最终 idle，两个队列都清空）；同步在 turn/end 观察者里改 inbox
+确实触发 `session append cannot reenter`，证明必须延后到发布窗口之外。

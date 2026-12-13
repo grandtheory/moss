@@ -1,0 +1,53 @@
+# v32 真实 Web 端到端证据（DSH 0.2.3-alpha.3）
+
+## 命令
+
+```bash
+cd /Users/lijinzhao/Developer/dsh-desktop-upstream
+npx vitest run --config vitest.web.config.ts \
+  apps/web/tests/tmp-moss-v32-stop-steer.e2e.ts --reporter=verbose
+```
+
+临时用例，未提交到 DSH 仓。脚手架启动真实 Web Host + 真实 Session + Chromium
+（系统 Chrome），通过 overlay 插入 Moss 的 `web/src/moss-runtime-plugin.mjs`，
+Control 用本地假服务，模型用 replay（先返回 bash `sleep 30` 工具调用，再返回
+`RESUMED_AFTER_STOP`）。流程：发送 prompt → 等 bash 工具行 → 在 composer
+输入插话并按 Cmd/Ctrl+Enter（steer）→ 点「Stop generating」→ 等新回复。
+
+## 正向结果（插入插件）
+
+```text
+ ✓ apps/web/tests/tmp-moss-v32-stop-steer.e2e.ts >
+   moss v32: stop a running tool and resume the pending steering >
+   resumes the steering as a new turn after the stop 447ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+```
+
+断言：会话里恰好 1 条用户插话；存在 `turn/end { kind:'aborted', reason:{kind:'user'} }`；
+随后出现包含 `RESUMED_AFTER_STOP` 的 `assistant/message`。即停止后插话自动成为
+新一轮并被回答。
+
+## 反向对照（同一场景，不插入插件）
+
+```bash
+NEGATIVE_CONTROL=1 npx vitest run --config vitest.web.config.ts \
+  apps/web/tests/tmp-moss-v32-stop-steer.e2e.ts --reporter=verbose
+```
+
+```text
+ FAIL  ... TimeoutError: locator.waitFor: Timeout 60000ms exceeded.
+  - waiting for getByText('RESUMED_AFTER_STOP').last() to be visible
+ Error: llm-replay: fixture not fully consumed — ...
+   consumed 1/2 recorded call(s)
+```
+
+去掉插件后，停止会 abort 工具，但 next-step 的插话没有 driver 再 claim，
+replay 第二次调用没有被消费，`RESUMED_AFTER_STOP` 永远不出现。反向对照失败，
+说明正向通过确实来自本插件，而不是 DSH 自身行为。
+
+## 边界
+
+- 这是真实 Host/Session/浏览器链路，但模型是 replay、Control 是假服务；生产
+  MiMo 模型的走查（T9）仍因 `XIAOMI_API_KEY` 未设置而记为未执行。

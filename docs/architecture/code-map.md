@@ -306,7 +306,7 @@ harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly`
 web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）；依赖对齐 DSH 0.2.3-alpha.3，overrides 写在 pnpm-workspace.yaml 为 visualize 补 peer（pnpm 11+ 不读 package.json#pnpm）；从 dsh --dump-default-config 生成 preset-standard override
 web/src/cordis.patch.yml      MiMo provider（Anthropic Messages 端点）、禁用 DeepSeek、插入 Moss 插件；tool-web 在子代理 preset 显式开 search
 web/src/moss-web-search.mjs   DSH ctx.web 的 search provider（id `moss`，火山引擎）；返回来源，不生成答案；不 import DSH 内部包
-web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计、偏好/项目 Remote 与提示词缓存写回
+web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计、停止后用户插话接续、偏好/项目 Remote 与提示词缓存写回
 web/src/moss-tool-guard.mjs   tools/execute allow/deny、root session 归并、派发标记
 web/src/moss-role-tools.mjs   角色工具面 + ctx.provide('mossRole') 角色信号
 web/src/moss-session-prompt.mjs 提示词五层（公共/角色/固定事实/项目/个人）+ ctx.provide('mossPromptData') 缓存
