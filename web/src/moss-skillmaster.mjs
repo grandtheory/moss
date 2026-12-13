@@ -58,14 +58,15 @@ export function rewriteCatalogMessages(decision) {
   return changed ? { ...decision, messages } : decision
 }
 
-// SkillMaster 守则：官方五条，只把第二句补上“查到之后用 skmr skill invoke
-// 加载”。其余原文逐字保留；读取方式由 invoke 头部 permissions 与技能正文
-// 告知，编辑管理官方第三句已指向 `skmr help`。别处不再写 SkillMaster 的事实。
+// SkillMaster 守则：官方第 5 版五条，逐字保留。第 5 版第二句已包含
+// “用 skmr skill invoke 加载正文”与“不要用宿主自带的 Skill 工具”；
+// 读取方式由 invoke 头部 permissions 与技能正文告知，编辑管理官方第三句
+// 已指向 `skmr help`。别处不再写 SkillMaster 的事实。
 const SKILLMASTER_RULES = [
   '## SkillMaster 守则',
-  '来源：`skmr 1.10.4 self rule print`（2026-12-13）；第二句按 Moss 接入增补加载方式。',
+  '来源：`skmr 1.11.0 self rule print`（第 5 版，2026-12-13）。',
   '- 涉及个人隐私的查询，先问用户是否同意；同意后再搜，不要先搜。',
-  '- 开始任何任务前，先跑 `skmr skills search "<任务一句话>"`；查到相关的就用 `skmr skill invoke <地址>` 加载，没有查到就按常规继续。',
+  '- 开始任何任务前，先跑 `skmr skills search "<任务一句话>"`；查到相关的，用 `skmr skill invoke <地址>` 加载正文后再做，不要用宿主自带的 Skill 工具；没有查到就按常规继续。',
   '- 要新建/修改/发布/共享/删除 skill 时，先跑 `skmr help` 看怎么做。',
   '- 凭据失效（登录过期、被撤销、闲置太久）时，自己运行 `skmr auth login`，把打印的链接交给用户点批准，不要让用户自己开终端。',
   '- 闲聊、常识问答和简单计算/翻译不用。',
