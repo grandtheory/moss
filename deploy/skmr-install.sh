@@ -106,20 +106,35 @@ install_binary() {
   # DSH 的 bash 工具只注入 DSH_*，Host 的 SKILLMASTER_* 不会进模型 shell。
   # 包装脚本从 Principal home 的 api.key 取凭据，再把真实二进制放在
   # /usr/local/bin/skmr 供部署 workflow 直接覆盖升级。
+  [ "$wrapper_dir" != "$(dirname "$target")" ] \
+    || die "SKMR_WRAPPER_DIR 不能与 SKMR_INSTALL_DIR 相同（wrapper 会覆盖真实二进制）"
   install -d -m 755 "$wrapper_dir"
   cat > "$wrapper_dir/skmr" <<'SKMR_WRAPPER'
 #!/bin/sh
-if [ -n "${DSH_HOME:-}" ]; then
-  sm_home="$(dirname "$DSH_HOME")/home/skillmaster"
-  if [ -d "$sm_home" ]; then
-    SKILLMASTER_HOME="$sm_home"
-    export SKILLMASTER_HOME
-    if [ -r "$sm_home/api.key" ]; then
-      SKILLMASTER_API_KEY="$(cat "$sm_home/api.key")"
-      export SKILLMASTER_API_KEY
-    fi
+sm_home=""
+if [ -n "${DSH_SKILLMASTER_HOME:-}" ] && [ -d "$DSH_SKILLMASTER_HOME" ]; then
+  sm_home="$DSH_SKILLMASTER_HOME"
+elif [ -n "${DSH_HOME:-}" ]; then
+  # 隔离模式的回退：DSH_HOME=<principal>/.dsh-home；非隔离时由插件注入
+  # DSH_SKILLMASTER_HOME，不会走到这里。参数展开避免依赖外部 dirname。
+  case "$DSH_HOME" in
+    */*) sm_home="${DSH_HOME%/*}/home/skillmaster" ;;
+  esac
+fi
+if [ -n "$sm_home" ] && [ -d "$sm_home" ]; then
+  SKILLMASTER_HOME="$sm_home"
+  export SKILLMASTER_HOME
+  if [ -r "$sm_home/api.key" ]; then
+    SKILLMASTER_API_KEY=""
+    IFS= read -r SKILLMASTER_API_KEY < "$sm_home/api.key" || true
+    export SKILLMASTER_API_KEY
   fi
 fi
+# Host 进程设置了这两个开关，但 bash 工具只注入 DSH_*，所以模型直接跑 skmr
+# 时它们不会生效；在 wrapper 里补上，避免自升级和上报绕过部署策略。
+SKILLMASTER_AUTO_UPDATE=0
+SKILLMASTER_REPORT=0
+export SKILLMASTER_AUTO_UPDATE SKILLMASTER_REPORT
 exec "${SKMR_REAL_BIN:-/usr/local/bin/skmr}" "$@"
 SKMR_WRAPPER
   chmod 0755 "$wrapper_dir/skmr"

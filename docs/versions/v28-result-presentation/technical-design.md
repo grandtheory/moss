@@ -64,11 +64,11 @@ Moss Host（DSH Web Host）
 | `web/src/moss-visualize-skill/` | 新增 | rank 250 的 `visualize` skill provider；静态优先、去掉 Mermaid 回退、不强制读设计文档 |
 | `web/src/moss-tool-guard.mjs` | 新增 `visualize` 分支 | 卡片 `path` 属于 DSH_HOME，不按工作区路径送到 Tool Guard |
 | `core/harness/src/main/resources/tool-catalog.json`、`ToolCatalogBaselineTest.java` | 增加 `visualize` | Tool Guard 开启时工具不被判 `E_TOOL_UNKNOWN` |
-
-> 2026-12-13 hotfix：生产 DSH 为 0.2.3-alpha.3。profile 的 `dsh-llm-pi-ai` 升到同版本，`pnpm.overrides` 把 visualize 的 peer 包钉在 alpha.3，并开启 `autoInstallPeers`；否则 `@nagi-ovo/dsh-visualize` 因缺 `@deepseek-ai/dsh-tools` 无法 import。
 | `core/portal/src/main/resources/application.yml`、`.github/workflows/{online,staging}-deploy.yml` | 默认允许集增加 `visualize` | Tool Guard 开启时工具不被判 `E_TOOL_NOT_GRANTED` |
 | `docs/versions/v28-result-presentation/*` | 新增 | 交付文档 |
 | `docs/decisions/0030-inline-visualizer.md` | 新增 | 决策记录 |
+
+> 2026-12-13 hotfix：生产 DSH 为 0.2.3-alpha.3。profile 的 `dsh-llm-pi-ai` 升到同版本，`pnpm-workspace.yaml` 的 `overrides` 把 visualize 的 peer 包钉在 alpha.3，并开启 `autoInstallPeers`；否则 `@nagi-ovo/dsh-visualize` 因缺 `@deepseek-ai/dsh-tools` 无法 import。overrides 不能放 `package.json#pnpm`：pnpm 11+ 会忽略它。
 
 `install-profile.mjs` 把 `web/src/cordis.patch.yml` 原样复制到 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`；`@nagi-ovo/dsh-visualize` 由 pnpm 装进 profile 的 `node_modules`。
 
@@ -131,11 +131,24 @@ Moss Host（DSH Web Host）
 ```json
 {
   "dependencies": {
-    "@deepseek-ai/dsh-llm-pi-ai": "0.2.3-alpha.2",
+    "@deepseek-ai/dsh-llm-pi-ai": "0.2.3-alpha.3",
     "@nagi-ovo/dsh-visualize": "0.1.11"
   }
 }
 ```
+
+```yaml
+# pnpm-workspace.yaml（pnpm 11+ 只从这里读 settings，package.json#pnpm 已被忽略）
+overrides:
+  "@deepseek-ai/dsh-fs": 0.2.3-alpha.3
+  "@deepseek-ai/dsh-llm": 0.2.3-alpha.3
+  "@deepseek-ai/dsh-sandbox-policy": 0.2.3-alpha.3
+  "@deepseek-ai/dsh-session": 0.2.3-alpha.3
+  "@deepseek-ai/dsh-skill": 0.2.3-alpha.3
+  "@deepseek-ai/dsh-tools": 0.2.3-alpha.3
+```
+
+2026-12-13 hotfix 起，profile 的 DSH 依赖与生产 DSH 0.2.3-alpha.3 对齐；`overrides` 把 visualize 的 6 个 dsh-* peer 钉在 alpha.3，并开启 `autoInstallPeers`。overrides 必须写在 `pnpm-workspace.yaml`：pnpm 11+ 不再读 `package.json#pnpm`，只发 warning，visualize 的 peer 会解析到 0.3.0 预发布。`cordis`/`schemastery` 不钉：它们由 DSH bundles 的 `~4.2.0-alpha.2`/`~3.20.0-alpha.2` 解析（4.2.0/3.20.0），和 Host 保持一致。只改 `dsh-llm-pi-ai` 版本不够。
 
 ### 3.4 渲染与安全
 

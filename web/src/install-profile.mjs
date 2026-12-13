@@ -26,6 +26,7 @@
  * install fails closed if neither yields a `preset-standard` row.
  */
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs'
@@ -184,29 +185,9 @@ mkdirSync(pluginsDir, { recursive: true })
 // The host runs DSH 0.2.3-alpha.3. Pin the profile's DSH packages to the same
 // version and let pnpm install @nagi-ovo/dsh-visualize's peers; without the
 // explicit overrides pnpm resolves some peers to 0.3.0 prereleases and the
-// plugin cannot import them.
-writeFileSync(join(profileDir, 'package.json'), `${JSON.stringify({
-  name: `dsh-profile-${profile}`,
-  private: true,
-  dependencies: {
-    '@deepseek-ai/dsh-llm-pi-ai': '0.2.3-alpha.3',
-    '@nagi-ovo/dsh-visualize': '0.1.11',
-  },
-  pnpm: {
-    overrides: {
-      '@deepseek-ai/cordis': '4.2.0-alpha.3',
-      '@deepseek-ai/schemastery': '3.20.0-alpha.3',
-      '@deepseek-ai/dsh-fs': '0.2.3-alpha.3',
-      '@deepseek-ai/dsh-llm': '0.2.3-alpha.3',
-      '@deepseek-ai/dsh-sandbox-policy': '0.2.3-alpha.3',
-      '@deepseek-ai/dsh-session': '0.2.3-alpha.3',
-      '@deepseek-ai/dsh-skill': '0.2.3-alpha.3',
-      '@deepseek-ai/dsh-tools': '0.2.3-alpha.3',
-    },
-  },
-  dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
-}, null, 2)}\n`)
-writeFileSync(join(profileDir, 'pnpm-workspace.yaml'), [
+// plugin cannot import them. The overrides must live in pnpm-workspace.yaml:
+// pnpm 11+ no longer reads package.json#pnpm and only warns about the field.
+const workspaceYaml = [
   'packages:',
   '  - .',
   '',
@@ -217,7 +198,32 @@ writeFileSync(join(profileDir, 'pnpm-workspace.yaml'), [
   '# install is non-interactive, so keep ignored builds non-fatal.',
   'strictDepBuilds: false',
   '',
-].join('\n'))
+  'overrides:',
+  // cordis/schemastery 不钉：让 pnpm 按 DSH bundles 的 `~4.2.0-alpha.2` /
+  // `~3.20.0-alpha.2` 解析，和 Host 自己装到的 4.2.0 / 3.20.0 保持一致，
+  // 避免插件拿到第二份 cordis。
+  '  "@deepseek-ai/dsh-fs": 0.2.3-alpha.3',
+  '  "@deepseek-ai/dsh-llm": 0.2.3-alpha.3',
+  '  "@deepseek-ai/dsh-sandbox-policy": 0.2.3-alpha.3',
+  '  "@deepseek-ai/dsh-session": 0.2.3-alpha.3',
+  '  "@deepseek-ai/dsh-skill": 0.2.3-alpha.3',
+  '  "@deepseek-ai/dsh-tools": 0.2.3-alpha.3',
+  '',
+].join('\n')
+writeFileSync(join(profileDir, 'package.json'), `${JSON.stringify({
+  name: `dsh-profile-${profile}`,
+  private: true,
+  // .moss-deps 只哈希 package.json（bootstrap/deploy/host-check/portal 同此
+  // 契约）。把 workspace 文件的内容摘要写进 package.json，任何 overrides
+  // 变化都会改变 marker，bootstrap 才会重装，不需要人工 bump。
+  mossProfileWorkspaceDigest: createHash('sha256').update(workspaceYaml).digest('hex'),
+  dependencies: {
+    '@deepseek-ai/dsh-llm-pi-ai': '0.2.3-alpha.3',
+    '@nagi-ovo/dsh-visualize': '0.1.11',
+  },
+  dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+}, null, 2)}\n`)
+writeFileSync(join(profileDir, 'pnpm-workspace.yaml'), workspaceYaml)
 writeFileSync(join(profileDir, 'cordis.yml'), '# Composed from bundle patches and cordis.patch.yml; do not edit.\n[]\n')
 
 // 部署值在安装时写进插件副本：客户端 bundle 不能 import Host 的

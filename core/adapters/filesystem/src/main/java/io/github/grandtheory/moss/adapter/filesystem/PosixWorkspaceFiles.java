@@ -71,6 +71,8 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
         // open(O_RDONLY) + fsync；0711 只给穿越、不给读，Principal UID 会在
         // open(principals) 处 EACCES。中间层改为 0755 只暴露 tenant/principal
         // 目录名；每个 Principal 的根仍是 0700，文件边界不变。
+        ensureDirectory(principals.getParent().getParent(), DIR_755);
+        ensureDirectory(principals.getParent(), DIR_755);
         ensureDirectory(principals, DIR_755);
         ensureDirectory(root, DIR_700);
         for (String name : PRIVATE_DIRS) {

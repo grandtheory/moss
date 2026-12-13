@@ -136,6 +136,9 @@ chmod 0755 "$ROOT/storage"
 # Migrate the old 0711 intermediate directories: DSH's attachment store fsyncs
 # every ancestor and needs read permission. Principal roots stay 0700.
 if [ -d "$ROOT/storage/tenants" ]; then
+  chmod 0755 "$ROOT/storage/tenants"
+  find "$ROOT/storage/tenants" -mindepth 1 -maxdepth 1 -type d \
+    -exec chmod 0755 {} + 2>/dev/null || true
   find "$ROOT/storage/tenants" -mindepth 2 -maxdepth 2 -type d -name principals \
     -exec chmod 0755 {} + 2>/dev/null || true
 fi

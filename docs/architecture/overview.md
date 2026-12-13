@@ -79,7 +79,7 @@ MossServer / MossHarness（harness 宿主）
 
 ### 存储面
 
-- `tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`storages/`、`tmp/`、`home/`、私有 `.dsh-home/`；v4 创建并修正为 700、owner=`os_uid`（`storage/`、`principals/` 为 755，见下方附件持久化约束），同时修正 v2/v3 遗留目录；
+- `tenants/<t>/principals/<p>/` 下的 `workspace/`、`sessions/`、`storages/`、`tmp/`、`home/`、私有 `.dsh-home/`；v4 创建并修正为 700、owner=`os_uid`（`storage/`、`principals/` 为 755，原因见 [`deploy/online/README.md`](../../deploy/online/README.md) 的附件持久化说明），同时修正 v2/v3 遗留目录；
 - PG：身份、归属与会话绑定（v3 已实现）；Principal 角色/工具授权与工具审计事实（C2a 已实现）；v14 产品事件落 `session_events`；跨入口统一的持久化 Turn 账本后续补；
 - 文件隔离由每 Principal 一个 UID + 目录权限负责；Runtime 通过 `setpriv` 以 `os_uid` 启动。
 
@@ -99,7 +99,7 @@ v10 起，Web 入口的渠道身份是 Grand Theory 的 `sub`：`provider=grandt
 
 ### 4.2 文件隔离（v4 已实现，Linux/required）
 
-- `principals/` 可穿越、不可列；每个 `p_A/` 及其子树只允许 `uid_A`；
+- `storage/` 与 `principals/` 为 0755：可穿越、可列目录名（DSH 附件祖先 fsync 需要读）；每个 `p_A/` 及其子树仍只允许 `uid_A`；
 - DSH 以 `uid_A` 运行，不能继承网关 UID，不能是 root；
 - `bash` 访问 `p_B` 由内核返回 `EACCES`，网关不参与；
 - 具体 mode、owner、私有 `HOME`/`TMPDIR`/`DSH_HOME` 与 NAS 挂载前提见 [ADR 0001](../decisions/0001-security-boundary.md) §3。
@@ -170,7 +170,7 @@ DSH tools/pre-execute / guards / DSH self-consent
 - 模型用 bash 直接跑 `skmr skills search` / `skmr skill invoke`；Moss 不注册 SkillMaster provider、不新增搜索工具、不解析 CLI 输出；
 - 客户端插件 `moss-skillmaster-cards` 只读 `tool/call` 的命令文本，按 `skmr` 子命令渲染“搜索词 / 技能地址”卡片（命令带版本时一并显示）；卡片与 bash 行并存；
 - SkillMaster 官方守则五条写死进固定事实层提示词（第二句补加载方式），由 `moss-skillmaster` 注册 `moss:skillmaster-rules` section，MAIN/WORKER/SUBAGENT 共享；插件还在 pre-step 给 DSH 的 skill catalog 提醒补通道边界；
-- `skmr` 以 Principal 身份运行：portal 按 Principal 把 key 注入 Host 进程；Host 的 `moss-skillmaster` 在 `agent/created` 把 key 写到 Principal home 的 `skillmaster/api.key`（0600），`/usr/local/sbin/skmr` wrapper 读取它并设置 `SKILLMASTER_API_KEY`/`SKILLMASTER_HOME`。DSH 的 bash 工具只注入 `DSH_*`，Host 进程环境不会进模型 shell；全部 Principal 的 key map 不下发到 Host；
+- `skmr` 以 Principal 身份运行：portal 按 Principal 把 key 注入 Host 进程；Host 的 `moss-skillmaster` 在 `agent/created` 把 key 写到 Principal home 的 `skillmaster/api.key`（0600），并通过 shellEnv 注册 `DSH_SKILLMASTER_HOME`；`/usr/local/sbin/skmr` wrapper 优先用它（隔离模式回退 `$DSH_HOME`）读取 key，设置 `SKILLMASTER_API_KEY`/`SKILLMASTER_HOME`。DSH 的 bash 工具只注入 `DSH_*`，Host 进程环境不会进模型 shell；全部 Principal 的 key map 不下发到 Host；
 - 侧栏 `moss-skillmaster-panel` 用 iframe 内嵌 SkillMaster 控制台，登录在 SkillMaster 自己的页面完成。
 
 细节与兼容性取舍见 [ADR 0031](../decisions/0031-skillmaster-personal-skills-with-plugin-compat.md)。

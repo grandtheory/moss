@@ -48,7 +48,7 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
   releases/<sha>/                  root:root 0755（jar + web-src 解包）
   current -> releases/<sha>        root:root
   incoming/<sha>/                  root:root 0700（上传暂存）
-  storage/                         moss:moss 0711（storage.root）
+  storage/                         moss:moss 0755（storage.root；v12 原 0711，2026-12-13 改）
     tenants/<tenant>/              moss 所有（createDirectories 默认）
       principals/<principal>/      uid:uid 0700
         .dsh-home/                 uid:uid 0700；profiles/<name> 是每 Principal 的 overlay

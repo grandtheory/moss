@@ -100,26 +100,28 @@ check_redirect() {
 
 # A release that changes the profile's dependency set needs a real install,
 # which the portal (running as `moss`, against a root-owned tree) cannot do.
-# Compare the would-be package.json in a throwaway home and fail before
-# touching the live profile.
+# Compare the would-be profile dependency files in a throwaway home and fail
+# before touching the live profile. pnpm-workspace.yaml carries the overrides,
+# so it is part of the dependency set.
 require_profile_dependencies() {
-  local source=$1 probe expected actual
+  local source=$1 probe expected actual marker
   probe="$(mktemp -d)"
   G_PROBE="$probe"
   PATH="$SERVICE_PATH" node "$source/install-profile.mjs" \
     --home "$probe" --profile "$PROFILE" --source "$source" \
     --dsh-command-json '["dsh"]' >/dev/null
-  expected="$probe/profiles/$PROFILE/package.json"
-  actual="$DSH_HOME/profiles/$PROFILE/package.json"
-  if [ ! -f "$actual" ]; then
+  expected="$probe/profiles/$PROFILE"
+  actual="$DSH_HOME/profiles/$PROFILE"
+  if [ ! -f "$actual/package.json" ] || [ ! -f "$actual/pnpm-workspace.yaml" ]; then
     die "shared profile is not installed; run deploy/online/bootstrap.sh first"
   fi
-  if ! cmp -s "$expected" "$actual"; then
+  if ! cmp -s "$expected/package.json" "$actual/package.json" \
+      || ! cmp -s "$expected/pnpm-workspace.yaml" "$actual/pnpm-workspace.yaml"; then
     die "profile dependency set changed; run deploy/online/bootstrap.sh on the host before deploying this release"
   fi
-  local marker="$DSH_HOME/profiles/$PROFILE/.moss-deps"
+  marker="$actual/.moss-deps"
   if [ ! -f "$marker" ] \
-      || [ "$(tr -d '\n' < "$marker")" != "$(sha256sum "$expected" | cut -d' ' -f1)" ]; then
+      || [ "$(tr -d '\n' < "$marker")" != "$(sha256sum "$expected/package.json" | cut -d' ' -f1)" ]; then
     die "profile dependencies are missing or incomplete; run deploy/online/bootstrap.sh on the host"
   fi
   rm -rf -- "$probe"

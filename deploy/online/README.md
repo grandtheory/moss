@@ -41,13 +41,13 @@
 
    `MOSS_PROD_DOMAIN` 是唯一反代到 portal 的主域名；`MOSS_PROD_LEGACY_DOMAINS` 只允许一个旧域名（80 上除 ACME challenge 外 301、443 上 301 到主域名）。每个域名用自己的证书，路径由 `MOSS_TLS_*` / `MOSS_TLS_LEGACY_*` 给出；渲染逻辑在 `deploy/online/render-nginx.sh`，可离线跑 `deploy/online/test-render-nginx.sh` 验证。**裸跑 bootstrap（不带 `MOSS_*`）会拒绝移除当前配置里已有的任何 `server_name`（主或旧）**；必须显式传当前主/旧域名与证书，确实要移除时才设 `MOSS_ALLOW_DROP_LEGACY=1`。
 
-   bootstrap 幂等：建 `moss` 用户、`/srv/moss/prod`（含 `storage/`）、`/opt/moss/prod`、unit、nginx site；按 `deploy/skmr.env` 安装钉住的 `skmr` 到 `/usr/local/bin`；用 `dsh plugin install`（pnpm，stdin 关闭）安装共享 DSH profile 的依赖（安装后约 111 MB，首次下载缓存峰值可能到 GB 级），再启动一次 dsh 验证，最后写 `.moss-prewarmed` 与 `.moss-deps` 标记。bootstrap 会在 `install-profile.mjs` 之后补 `strictDepBuilds: false`，所以回滚到旧 SHA 也能安装；安装期间临时给 `moss` 写权限，任何退出路径都会恢复 root 属主与只读位。**依赖集变化**（`install-profile.mjs` 改了依赖）时必须重跑 bootstrap，部署会拒绝而不是静默使用旧 `node_modules`；只改插件文件时部署会自动刷新。安装中断后重跑会因 `.moss-deps` 缺失/不匹配而重新安装。
+   bootstrap 幂等：建 `moss` 用户、`/srv/moss/prod`（含 `storage/`）、`/opt/moss/prod`、unit、nginx site；按 `deploy/skmr.env` 安装钉住的 `skmr` 到 `/usr/local/bin`；用 `dsh plugin install`（pnpm，stdin 关闭）安装共享 DSH profile 的依赖（安装后约 111 MB，首次下载缓存峰值可能到 GB 级），再启动一次 dsh 验证，最后写 `.moss-prewarmed` 与 `.moss-deps` 标记。bootstrap 会在 `install-profile.mjs` 之后补 `strictDepBuilds: false`，所以回滚到旧 SHA 也能安装；安装期间临时给 `moss` 写权限，任何退出路径都会恢复 root 属主与只读位。**依赖集变化**（`install-profile.mjs` 改了依赖或 `pnpm-workspace.yaml` 的 overrides）时必须重跑 bootstrap，部署会拒绝而不是静默使用旧 `node_modules`；`.moss-deps` 只哈希 `package.json`，而 `package.json` 里记录了 workspace 文件的摘要，所以只改 overrides 也会触发重装。只改插件文件时部署会自动刷新。安装中断后重跑会因 `.moss-deps` 缺失/不匹配而重新安装。**已有主机刷新 profile 依赖前先 `systemctl stop moss-portal`**：bootstrap 会重写共享 `node_modules`，旧 Host 可能短时 import 失败；deploy 会重启 unit。**旧 jar 的 provision 会把 `storage/`、`principals/` 改回 0711**，所以 hotfix 的 bootstrap 与 deploy 之间保持 portal 停止，避免旧代码把权限改回去。
 
 ### SkillMaster CLI（`skmr`）
 
 - 版本与各平台 tarball 的 SHA-256 钉在 `deploy/skmr.env`；构建时下载校验并随发布产物分发，bootstrap 与每次部署用同一份校验后原子装到 `/usr/local/bin/skmr`（root 属主、0755）。
-- bootstrap 同时装 `/usr/local/sbin/skmr` wrapper：DSH 的 bash 工具只注入 `DSH_*`，Host 进程里的 `SKILLMASTER_API_KEY` 不会进模型 shell；wrapper 从 `$DSH_HOME` 推导 Principal home，读取 `skillmaster/api.key`（0600，由 `moss-skillmaster` 在 `agent/created` 写入），再转成 `SKILLMASTER_API_KEY`/`SKILLMASTER_HOME` 调真实二进制。没有 key 时 wrapper 仍会设置 `SKILLMASTER_HOME`，`skmr` 按退出码 4 报凭据不可用。
-- Host 给 `skmr` 子进程强制 `SKILLMASTER_AUTO_UPDATE=0`：运行中不会自升级。升级流程：本地/预发 `skmr self update` 验证 → 改 `deploy/skmr.env` 的版本与 checksum（取自 `https://dl.skillmasterai.com/checksums.txt`）→ 跑 CI 与 A3/A5/A12 → 重跑 bootstrap 或正常部署。
+- bootstrap 同时装 `/usr/local/sbin/skmr` wrapper：DSH 的 bash 工具只注入 `DSH_*`，Host 进程里的 `SKILLMASTER_API_KEY` 不会进模型 shell；wrapper 优先用 `moss-skillmaster` 通过 shellEnv 注入的 `DSH_SKILLMASTER_HOME`（隔离模式可回退 `$DSH_HOME`）定位 Principal home，读取 `skillmaster/api.key`（0600，由 `moss-skillmaster` 在 `agent/created` 写入），再转成 `SKILLMASTER_API_KEY`/`SKILLMASTER_HOME` 调真实二进制。没有 key 时 wrapper 仍会设置 `SKILLMASTER_HOME`，`skmr` 按退出码 4 报凭据不可用。
+- Host 给 `skmr` 子进程强制 `SKILLMASTER_AUTO_UPDATE=0`；模型 bash 只拿 `DSH_*`，所以 wrapper 同时 `export SKILLMASTER_AUTO_UPDATE=0 SKILLMASTER_REPORT=0`，保证模型直接跑 `skmr` 时也不自升级/上报。升级流程：本地/预发 `skmr self update` 验证 → 改 `deploy/skmr.env` 的版本与 checksum（取自 `https://dl.skillmasterai.com/checksums.txt`）→ 跑 CI 与 A3/A5/A12 → 已有主机第一次装 wrapper 必须重跑一次 bootstrap；之后的正常部署只覆盖 `/usr/local/bin/skmr` 真实二进制，wrapper 保留。
 - `host-check.sh` 要求 `skmr` 在 `moss` 的 service PATH 里，并要求 `/usr/local/sbin/skmr` wrapper 与 `/usr/local/bin/skmr` 二进制都存在；没装或路径不可达会直接报 FAIL。
 
 5. 检查主机：
@@ -118,6 +118,8 @@ git checkout HEAD -- web/src
 ```
 
 bootstrap 用 main 的脚本与 unit、目标 SHA 的 `web/src` 重装共享 profile（pnpm 的 `strictDepBuilds: false` 由 bootstrap 自己补，不依赖旧 SHA 的脚本）；完成后再 dispatch 那个旧 SHA。
+
+> **2026-12-13 hotfix 后的回滚副作用**：回滚到 `0746e0a` 或更旧 SHA 后，旧 jar 的 provision 会把 `storage/` 与 `principals/` 改回 0711，附件上传再次失败；`/usr/local/sbin/skmr` wrapper 会保留，但旧版 `moss-skillmaster` 不写 `api.key`，SkillMaster 回到修复前状态。下次正向部署前必须再跑一次 bootstrap（并在 bootstrap 与 deploy 之间保持 portal 停止），否则新的 host-check 会失败。
 
 ## 域名切换与回切
 
