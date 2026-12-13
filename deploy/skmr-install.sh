@@ -23,6 +23,10 @@ cleanup() {
   for dir in "${CLEANUP_DIRS[@]:-}"; do
     [ -n "$dir" ] && rm -rf -- "$dir"
   done
+  # 没有待清理目录时，循环最后一条命令返回 1；EXIT trap 会把它带成脚本的
+  # 退出码，让成功的 fetch/version 也被判失败。空数组时显式返回成功；
+  # 有目录且 rm 失败时仍会按 set -e 退出非 0。
+  return 0
 }
 trap cleanup EXIT
 
