@@ -1,0 +1,34 @@
+v33 本地真实服务走查（2026-12-16）
+环境：本地 MossWeb（本工作区 v33 代码，file-isolation off）+ DSH 0.2.3-alpha.3 + MiMo（XIAOMI_API_KEY 来自本地私有 env，未记录/打印任何密钥）
+服务数据：/tmp/v33-local-service（独立 storage/dsh-home；测试后服务与 Chrome 已停止）
+截图：[local-service-main-report.png](local-service-main-report.png)、[local-service-readmodel.png](local-service-readmodel.png)
+
+场景 1：主会话派发 → 项目会话完成 → 自动回传并唤醒主会话（A1/A2/A6/A7）
+1. UI 新建项目「v33回传验证」（任务 id t_ab5b8b6d3426）并新建项目会话（session-54df9ae8-33f1-4de0-a2fc-e8af542fde19）。
+2. 在主会话输入要求：先调用 session_overview，再对上述项目/会话调用 session_continue（reason「用户明确要求验证子会话回传」，basis EXPLICIT，message「请只回复 V33_WORKER_OK，不要调用工具，也不要提问。」）。
+3. 主会话调用工具后回复「已派发」；worker 完成并回复「V33_WORKER_OK」。
+4. 主会话自动出现回传消息并开启新一轮，实际文本：
+   【来自子会话｜项目：v33回传验证｜会话：session-54df9ae8-33f1-4de0-a2fc-e8af542fde19｜状态：已完成】
+   项目 id：t_ab5b8b6d3426；会话 id：session-54df9ae8-33f1-4de0-a2fc-e8af542fde19
+   关联：用户明确要求验证子会话回传
+
+   结论：
+   V33_WORKER_OK
+
+   完整结果可用 task_get 查看项目 t_ab5b8b6d3426。
+5. 主会话自动回复：「子会话已回传，结论是：V33_WORKER_OK —— 回传链路验证通过。」
+   观察：回传后主会话显示 3 轮 5 步，新一轮自动启动并完成。
+
+场景 2：人在项目会话直接触发不回传（A4）
+1. 打开同一 worker 会话，人工发送「请只回复 HUMAN_WORKER_OK，不要调用工具，也不要提问。」；worker 完成并回复「HUMAN_WORKER_OK」。
+2. 切回主会话等待并比较正文中「来自子会话」出现次数：1 -> 1（没有新增回传消息/唤醒）。
+3. worker 对话中可见此前主会话派发消息带【来自主会话｜关联：用户明确要求验证子会话回传】签名。
+
+场景 3：失败态/结果读模型（A8）
+1. 在主会话要求只调用 session_overview（sessions=2）和 task_get（taskId=t_ab5b8b6d3426）。
+2. 返回并展示：
+   lastTurn = {"status":"COMPLETED","reason":"completed","errorCode":null,"errorMessage":null,"turn":2}
+   结果包 resultId rp_973bfcbbcd05 的 summary = HUMAN_WORKER_OK
+3. 观察：turn 2 是随后人工触发的轮次，ResultPack summary 随之更新；lastTurn 字段结构与读模型语义符合设计。
+
+未在本次真实服务覆盖：session_spawn 首轮（由插件/Control 单测覆盖）、失败终态（单测覆盖）、同主会话并发多条排队（单测覆盖）。

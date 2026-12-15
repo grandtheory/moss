@@ -135,7 +135,7 @@
   1. `node --test web/test/*.test.mjs`
   2. `DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock mvn -B -f core/pom.xml verify`（PG Testcontainers 用例需要该环境变量；无 Docker 时如实记为未执行）
   3. `python3 scripts/check_docs.py`
-  4. （可选，需真实环境）真实 Host 走查：在本地 profile 安装本分支插件并起 Host，主会话 `session_spawn`/`session_continue` 派发 → worker 完成 → 断言主会话收到 `【来自子会话｜…】` 并自动生成回复；若缺 `XIAOMI_API_KEY`（当前 shell 未设置）则记为未执行，以单测/Control 测试/DSH 层用例为主证据。
+  4. （可选，需真实环境）真实 Host 走查：在本地 profile 安装本分支插件并起 Host，主会话 `session_spawn`/`session_continue` 派发 → worker 完成 → 断言主会话收到 `【来自子会话｜…】` 并自动生成回复；本地已用私有 env 中的 API key 完成走查（见结果与 `evidence/local-service-2026-12-16.txt`）。
 - 期望：1–3 全部退出 0；既有 `session_spawn` / `session_continue` / `session_stop`、ResultPack 自动派生、审批/收件箱、人工创建会话相关测试无回退；可选用例如实记录通过/未执行。
 
 ## 环境与数据
@@ -153,9 +153,9 @@
 - T7 插件侧（`mode:'queue'` 与按主会话串行顺序）：**通过**；T7 的 DSH `agent-loop` 真实夹具见下方未执行项。
 - T9：**通过**（`mvn -B -f core/pom.xml verify` BUILD SUCCESS；`MossWebControlTest` 覆盖 `lastTurn` 全部映射含 `forked → CANCELLED`、overview/task_get、report-context 鉴权/错误码/截断、下一轮中途 `result_submit` 后 `latestResult:null`、失败轮次不覆盖 ResultPack/不新增 RESULT_READY、`SESSION_REPORTED` 幂等）。
 - T12：**通过**——`node --test web/test/*.test.mjs`（260/260 通过）、`DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock mvn -B -f core/pom.xml verify`（BUILD SUCCESS；Harness 309 运行 0 失败 0 跳过、Portal 118 运行 0 失败 0 跳过；PG Testcontainers 用例实际执行）、`python3 scripts/check_docs.py`（退出 0）、`git diff --check`（退出 0）；code-audit 循环审计完成（见 PR 描述/终报）。
-- 真实 Host 走查（T12 第 4 步）：**未执行**（当前 shell 未设置 `XIAOMI_API_KEY`，且不打印任何密钥）；以插件单测、Control 测试与 DSH 源码事实为主证据，所有者补环境后可补跑。
-- T7 的 DSH 0.2.3-alpha.3 `agent-loop` 真实夹具：**未执行**（本仓不依赖 DSH 包；`mode:'queue'`/`followup`/`next-turn` 与运行中不打断的行为以本地 upstream 源码核实并写在技术设计，插件侧已验证 `mode:'queue'` 与串行顺序）。
-- 证据文件：[`evidence/verification-2026-12-16.txt`](evidence/verification-2026-12-16.txt)。
+- 真实 Host 走查（T12 第 4 步）：**通过**（2026-12-16，本地 MossWeb v33 + DSH 0.2.3-alpha.3 + MiMo，T12 场景）——主会话通过 `session_overview`/`session_continue` 向项目「v33回传验证」会话派发，worker 回复 `V33_WORKER_OK` 后主会话自动收到带来源/项目/会话/关联/结论的 `【来自子会话｜…｜状态：已完成】` 简报并自动回复；随后在 worker 人工发消息 `HUMAN_WORKER_OK`，主会话 `【来自子会话】` 消息数保持 1（不回传）；再调 `session_overview`/`task_get` 读到 `lastTurn={COMPLETED, completed, null, null, turn:2}` 与结果包 `summary=HUMAN_WORKER_OK`。证据见 [`evidence/local-service-2026-12-16.txt`](evidence/local-service-2026-12-16.txt)。
+- T7 的 DSH 0.2.3-alpha.3 `agent-loop` 真实夹具：**未执行**（本仓不依赖 DSH 包；`mode:'queue'`/`followup`/`next-turn` 与运行中不打断的行为以本地 upstream 源码核实并写在技术设计，插件侧已验证 `mode:'queue'` 与串行顺序）；本地真实 Host 走查已覆盖单轮派发→回传→唤醒主会话。
+- 证据文件：[`evidence/verification-2026-12-16.txt`](evidence/verification-2026-12-16.txt)、[`evidence/local-service-2026-12-16.txt`](evidence/local-service-2026-12-16.txt)（截图 `local-service-main-report.png`、`local-service-readmodel.png`）。
 
 ## 已知问题
 
