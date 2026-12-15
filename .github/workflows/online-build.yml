@@ -134,7 +134,7 @@ jobs:
           deploy/egress/fetch.sh "$RUNNER_TEMP/egress"
           ls -lh "$RUNNER_TEMP/egress"
           check="$RUNNER_TEMP/egress-check"
-          RESIDENTIAL_PROXY='https://user:pass@127.0.0.1:12321' \
+          EGRESS_PROXIES_JSON='[{"name":"test-hk","type":"trojan","server":"127.0.0.1","port":443,"password":"test","udp":true,"sni":"example.com"}]' \
             deploy/egress/render.sh "$check"
           cp "$RUNNER_TEMP/egress/geosite.dat" "$check/geosite.dat"
           "$RUNNER_TEMP/egress/mihomo" -t -d "$check" -f "$check/mihomo-config.yaml"
