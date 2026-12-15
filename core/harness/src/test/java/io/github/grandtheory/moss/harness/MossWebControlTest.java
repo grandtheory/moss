@@ -904,6 +904,199 @@ class MossWebControlTest {
         assertThat(get(base + "&archived=all").body()).contains(taskId);
     }
 
+    @Test
+    void reportContextLastTurnAndReportedEvent() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_report\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"回传项目\",\"actorSessionId\":\"s_main_report\"}").body(), "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_report\","
+                        + "\"parentSessionId\":\"s_main_report\",\"label\":\"调研会话\"}")
+                .statusCode()).isEqualTo(200);
+
+        // 还没有 TURN_ENDED：两处会话视图与 report-context 的 lastTurn 为 null。
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"lastTurn\":null");
+        HttpResponse<String> initial = get("/moss/web/session/s_worker_report/report-context"
+                + "?actorSessionId=s_main_report");
+        assertThat(initial.statusCode()).isEqualTo(200);
+        assertThat(initial.body())
+                .contains("\"taskId\":\"" + taskId + "\"")
+                .contains("\"taskTitle\":\"回传项目\"")
+                .contains("\"label\":\"调研会话\"")
+                .contains("\"lastTurn\":null")
+                .contains("\"latestResult\":null");
+        assertThat(get("/moss/web/session/s_worker_report/report-context"
+                + "?actorSessionId=s_worker_report").body())
+                .contains("E_NOT_MAIN_SESSION");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_completed\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"完成结论\"}}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"COMPLETED\"")
+                .contains("\"reason\":\"completed\"")
+                .contains("\"errorCode\":null")
+                .contains("\"errorMessage\":null")
+                .contains("\"turn\":1");
+        assertThat(get("/moss/web/tasks/" + taskId + "?actorSessionId=s_main_report").body())
+                .contains("\"lastTurn\":{")
+                .contains("\"status\":\"COMPLETED\"");
+        HttpResponse<String> completedContext = get(
+                "/moss/web/session/s_worker_report/report-context"
+                        + "?actorSessionId=s_main_report");
+        assertThat(completedContext.body())
+                .contains("\"lastAssistantMessage\":\"完成结论\"")
+                .contains("\"latestResult\":{")
+                .contains("\"summary\":\"完成结论\"");
+        var turn1Pack = assembly.resultPackService()
+                .findBySession("s_worker_report").orElseThrow();
+        long readyAfterTurn1 = assembly.workbenchEventService()
+                .listAfter("s_worker_report", 0, 100).stream()
+                .filter(event -> event.type() == SessionEventType.RESULT_READY)
+                .count();
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_error\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"error\","
+                        + "\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"模型限流\"}}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"FAILED\"")
+                .contains("\"reason\":\"error\"")
+                .contains("\"errorCode\":\"RATE_LIMIT\"")
+                .contains("\"errorMessage\":\"模型限流\"");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_blocked\","
+                        + "\"payload\":{\"turn\":3,\"reason\":{\"kind\":\"blocked\"}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/tasks/" + taskId + "?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"FAILED\"")
+                .contains("\"reason\":\"blocked\"");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_max_tokens\","
+                        + "\"payload\":{\"turn\":4,\"reason\":{\"kind\":\"max-tokens\"}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"FAILED\"")
+                .contains("\"reason\":\"max-tokens\"");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_stopped\","
+                        + "\"payload\":{\"turn\":5,\"reason\":{\"kind\":\"aborted\","
+                        + "\"reason\":{\"kind\":\"user\"}}}}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"STOPPED\"")
+                .contains("\"reason\":\"aborted/user\"");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_cancelled\","
+                        + "\"payload\":{\"turn\":6,\"reason\":{\"kind\":\"aborted\","
+                        + "\"reason\":{\"kind\":\"parent\"}}}}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"CANCELLED\"")
+                .contains("\"reason\":\"aborted/parent\"");
+
+        // 失败轮次不覆盖/不新增 ResultPack，也不新增 RESULT_READY。
+        assertThat(assembly.resultPackService().listByTask(taskId)).hasSize(1);
+        var packAfterFailures = assembly.resultPackService()
+                .findBySession("s_worker_report").orElseThrow();
+        assertThat(packAfterFailures.resultId()).isEqualTo(turn1Pack.resultId());
+        assertThat(packAfterFailures.summary()).isEqualTo(turn1Pack.summary());
+        assertThat(packAfterFailures.createdAt()).isEqualTo(turn1Pack.createdAt());
+        assertThat(assembly.workbenchEventService()
+                .listAfter("s_worker_report", 0, 100).stream()
+                .filter(event -> event.type() == SessionEventType.RESULT_READY)
+                .count()).isEqualTo(readyAfterTurn1);
+        long resultReadyBefore = assembly.workbenchEventService()
+                .listAfter("s_worker_report", 0, 100).stream()
+                .filter(event -> event.type() == SessionEventType.RESULT_READY)
+                .count();
+
+        // SESSION_REPORTED 落库按 eventId 幂等；不写结果包、不产生待处理。
+        String reported = "{\"sessionId\":\"s_worker_report\",\"type\":\"SESSION_REPORTED\","
+                + "\"eventId\":\"evt_report_test_1\",\"payload\":{\"status\":\"completed\","
+                + "\"delivered\":true,\"workerSessionId\":\"s_worker_report\"}}";
+        assertThat(post("/moss/web/events", reported).statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events", reported).statusCode()).isEqualTo(200);
+        assertThat(assembly.workbenchEventService().latestOfType(
+                "s_worker_report", SessionEventType.SESSION_REPORTED)
+                .map(event -> event.payload()).orElse(""))
+                .contains("\"delivered\":true");
+        assertThat(assembly.workbenchEventService().listAfter("s_worker_report", 0, 100)
+                .stream()
+                .filter(event -> event.type() == SessionEventType.SESSION_REPORTED)
+                .count()).isEqualTo(1L);
+        assertThat(assembly.resultPackService().listByTask(taskId)).hasSize(1);
+        long resultReadyAfter = assembly.workbenchEventService()
+                .listAfter("s_worker_report", 0, 100).stream()
+                .filter(event -> event.type() == SessionEventType.RESULT_READY)
+                .count();
+        assertThat(resultReadyAfter).isEqualTo(resultReadyBefore);
+
+        // lastAssistantMessage 在 report-context 截断到 2000 字。
+        String longAssistant = "长".repeat(2500);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_long\","
+                        + "\"payload\":{\"turn\":7,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"" + longAssistant + "\"}}")
+                .statusCode()).isEqualTo(200);
+        String truncatedContext = get("/moss/web/session/s_worker_report/report-context"
+                + "?actorSessionId=s_main_report").body();
+        assertThat(truncatedContext).contains("\"lastAssistantMessage\":\"" + "长".repeat(2000) + "\"");
+        assertThat(truncatedContext).doesNotContain("长".repeat(2001));
+        assertThat(truncatedContext).contains("\"latestResult\":{");
+
+        // 下一轮中途 result_submit 覆盖结果包但尚无新 TURN_ENDED：report-context 不得把
+        // 新包归到仍是最新的 turn 7，latestResult 应为 null（摘要仍取 turn 7 助手文本）。
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_report\","
+                        + "\"actorSessionId\":\"s_worker_report\","
+                        + "\"summary\":\"下一轮中途结论\","
+                        + "\"openQuestions\":[\"下一轮问题\"]}").statusCode()).isEqualTo(200);
+        String afterSubmit = get("/moss/web/session/s_worker_report/report-context"
+                + "?actorSessionId=s_main_report").body();
+        assertThat(afterSubmit)
+                .contains("\"turn\":7")
+                .contains("\"latestResult\":null")
+                .doesNotContain("下一轮中途结论")
+                .doesNotContain("下一轮问题");
+
+        // forked 是合成边界：读模型归入 CANCELLED，不当作失败。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_forked\","
+                        + "\"payload\":{\"turn\":8,\"reason\":{\"kind\":\"forked\"}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"CANCELLED\"")
+                .contains("\"reason\":\"forked\"");
+
+        // 不存在 / 缺 actor / 需要 MAIN 的 actor。
+        assertThat(get("/moss/web/session/s_missing_report/report-context"
+                + "?actorSessionId=s_main_report").body())
+                .contains("E_SESSION_NOT_FOUND");
+        assertThat(get("/moss/web/session/s_worker_report/report-context").body())
+                .contains("E_ACCESS_DENIED");
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"archived\":true,\"actorSessionId\":\"s_main_report\"}").statusCode())
+                .isEqualTo(200);
+        assertThat(get("/moss/web/session/s_worker_report/report-context"
+                + "?actorSessionId=s_main_report").statusCode()).isEqualTo(200);
+    }
+
     private static int count(String text, String needle) {
         int total = 0;
         int index = text.indexOf(needle);

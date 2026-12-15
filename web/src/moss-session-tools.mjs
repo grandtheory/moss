@@ -140,6 +140,10 @@ function actorOf(exec) {
   return actor
 }
 
+function mainDispatchRegistry(ctx) {
+  return typeof ctx.get === 'function' ? ctx.get('mossMainDispatch') : undefined
+}
+
 function withQuery(path, params) {
   const query = params.toString()
   return query === '' ? path : `${path}?${query}`
@@ -259,6 +263,23 @@ function sessionContinueTool(ctx) {
       }
       const requestId = randomUUID()
       const text = `【来自主会话｜关联：${reason}】\n\n${message}`
+      const registry = mainDispatchRegistry(ctx)
+      if (registry === undefined || typeof registry.register !== 'function') {
+        ctx.logger?.warn?.(
+          'moss-session-tools: mossMainDispatch missing; continuation will not report back')
+      } else {
+        registry.register({
+          sessionId,
+          requestId,
+          mainSessionId: actor,
+          tool: 'session_continue',
+          taskId: context.taskId,
+          taskTitle: context.taskTitle,
+          label: context.label,
+          reason,
+          basis,
+        })
+      }
       try {
         await controller.prompt({
           sessionId,
@@ -267,6 +288,7 @@ function sessionContinueTool(ctx) {
           content: [{ type: 'text', text }],
         }, exec.signal)
       } catch (error) {
+        registry?.cancel?.(sessionId, requestId)
         if (exec.signal?.aborted) {
           fail('E_CANCELLED', 'Moss 接续工具调用已取消')
         }

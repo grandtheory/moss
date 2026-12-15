@@ -207,6 +207,19 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.doesNotMatch(text, /(使用|调用|通过)\s*(subagent(_fork)?|workflow)/)
 })
 
+test('MAIN and WORKER layers explain the automatic child-session report', () => {
+  const main = render(applyWith({ role: 'MAIN' }), 'moss:session-role')
+  assert.match(main, /【来自子会话 开头/)
+  assert.match(main, /【来自子会话｜项目：…｜会话：…｜状态：…】/)
+  assert.match(main, /系统自动回传的简报/)
+  assert.match(main, /task_get \/ session_overview/)
+  const worker = render(applyWith({ role: 'WORKER' }), 'moss:session-role')
+  assert.match(worker, /被主会话派发或创建的这一轮完成或失败时/)
+  assert.match(worker, /本轮最终回复作为摘要自动回传主会话并唤醒它/)
+  assert.match(worker, /待决问题、建议下一步和产物通过 result_submit 提供/)
+  assert.match(worker, /被用户或主会话停止时不回传/)
+})
+
 test('WORKER layer requires the result pack and hides project management', () => {
   const fake = applyWith({ role: 'WORKER' })
   const text = render(fake, 'moss:session-role')
