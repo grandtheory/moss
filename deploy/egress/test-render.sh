@@ -8,30 +8,46 @@ trap 'rm -rf -- "$tmp"' EXIT
 
 fail() { echo "test-render: $*" >&2; exit 1; }
 
-# 1. Missing proxy fails closed.
-if RESIDENTIAL_PROXY='' "$HERE/render.sh" "$tmp/missing" >/dev/null 2>&1; then
-  fail "render.sh accepted an empty RESIDENTIAL_PROXY"
+# 1. Missing proxy list fails closed.
+if EGRESS_PROXIES_JSON='' "$HERE/render.sh" "$tmp/missing" >/dev/null 2>&1; then
+  fail "render.sh accepted an empty EGRESS_PROXIES_JSON"
 fi
 
-# 2. Newline in the proxy is rejected.
-if RESIDENTIAL_PROXY=$'https://u:p@127.0.0.1:12321\nINJECT=1' \
-    "$HERE/render.sh" "$tmp/newline" >/dev/null 2>&1; then
-  fail "render.sh accepted a newline"
+# 2. Invalid JSON and empty array are rejected.
+if EGRESS_PROXIES_JSON='not-json' "$HERE/render.sh" "$tmp/badjson" >/dev/null 2>&1; then
+  fail "render.sh accepted invalid JSON"
+fi
+if EGRESS_PROXIES_JSON='[]' "$HERE/render.sh" "$tmp/empty" >/dev/null 2>&1; then
+  fail "render.sh accepted an empty array"
 fi
 
-# 3. Plain http and unencoded delimiters are rejected.
-if RESIDENTIAL_PROXY='http://user:p%40ss@127.0.0.1:12321' \
-    "$HERE/render.sh" "$tmp/http" >/dev/null 2>&1; then
-  fail "render.sh accepted a plain-http proxy"
+# 3. Invalid node entries are rejected.
+if EGRESS_PROXIES_JSON='[{"name":"a","type":"http","server":"h","port":1,"password":"p","sni":"s"}]' \
+    "$HERE/render.sh" "$tmp/type" >/dev/null 2>&1; then
+  fail "render.sh accepted a non-trojan node"
 fi
-if RESIDENTIAL_PROXY='https://user:p#ss@127.0.0.1:12321' \
-    "$HERE/render.sh" "$tmp/fragment" >/dev/null 2>&1; then
-  fail "render.sh accepted an unencoded '#'"
+if EGRESS_PROXIES_JSON='[{"name":"a","type":"trojan","server":"h","port":70000,"password":"p","sni":"s"}]' \
+    "$HERE/render.sh" "$tmp/port" >/dev/null 2>&1; then
+  fail "render.sh accepted an out-of-range port"
+fi
+if EGRESS_PROXIES_JSON='[{"name":"a","type":"trojan","server":"h","port":443,"password":"p"}]' \
+    "$HERE/render.sh" "$tmp/nosni" >/dev/null 2>&1; then
+  fail "render.sh accepted a node without sni"
+fi
+if EGRESS_PROXIES_JSON='[{"name":"a","type":"trojan","server":"h","port":443,"password":"p","sni":"s","injected":"x"}]' \
+    "$HERE/render.sh" "$tmp/extra" >/dev/null 2>&1; then
+  fail "render.sh accepted an unsupported field"
+fi
+if EGRESS_PROXIES_JSON='[{"name":"a","type":"trojan","server":"h","port":443,"password":"p","sni":"s"},{"name":"a","type":"trojan","server":"h2","port":443,"password":"p2","sni":"s2"}]' \
+    "$HERE/render.sh" "$tmp/dup" >/dev/null 2>&1; then
+  fail "render.sh accepted duplicate node names"
 fi
 
-# 4. A normal proxy renders both files, 0600, with decoded credentials.
-RESIDENTIAL_PROXY='https://user:p%40ss@127.0.0.1:12321' \
-  "$HERE/render.sh" "$tmp/ok" >/dev/null
+# 4. A normal node list renders both files, 0600, with all nodes and groups.
+EGRESS_PROXIES_JSON='[
+  {"name":"HK-01","type":"trojan","server":"hk.example","port":443,"password":"p@ss","udp":true,"sni":"hk.sni"},
+  {"name":"JP-01","type":"trojan","server":"jp.example","port":8443,"password":"secret2","udp":false,"sni":"jp.sni"}
+]' "$HERE/render.sh" "$tmp/ok" >/dev/null
 
 mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
 for f in mihomo-config.yaml egress.conf mihomo.service moss-portal-egress.conf; do
@@ -40,16 +56,30 @@ done
 [ "$(mode "$tmp/ok/mihomo-config.yaml")" = "600" ] || fail "config mode"
 [ "$(mode "$tmp/ok/egress.conf")" = "600" ] || fail "egress.conf mode"
 
-grep -q 'server: "127.0.0.1"' "$tmp/ok/mihomo-config.yaml" || fail "server"
-grep -q 'port: 12321' "$tmp/ok/mihomo-config.yaml" || fail "port"
-grep -q 'username: "user"' "$tmp/ok/mihomo-config.yaml" || fail "username"
-grep -q 'password: "p@ss"' "$tmp/ok/mihomo-config.yaml" || fail "password decode"
-grep -q 'tls: true' "$tmp/ok/mihomo-config.yaml" || fail "tls"
+grep -q 'name: "HK-01"' "$tmp/ok/mihomo-config.yaml" || fail "node name"
+grep -q 'name: "JP-01"' "$tmp/ok/mihomo-config.yaml" || fail "second node name"
+grep -q 'server: "hk.example"' "$tmp/ok/mihomo-config.yaml" || fail "server"
+grep -q 'port: 8443' "$tmp/ok/mihomo-config.yaml" || fail "port"
+grep -q 'password: "p@ss"' "$tmp/ok/mihomo-config.yaml" || fail "password"
+grep -q 'udp: true' "$tmp/ok/mihomo-config.yaml" || fail "udp"
+grep -q 'sni: "jp.sni"' "$tmp/ok/mihomo-config.yaml" || fail "sni"
+grep -q 'name: airport' "$tmp/ok/mihomo-config.yaml" || fail "airport group"
+grep -q 'MATCH,egress' "$tmp/ok/mihomo-config.yaml" || fail "match rule"
 grep -q 'GEOSITE,cn,DIRECT' "$tmp/ok/mihomo-config.yaml" || fail "geosite rule"
 grep -q 'DOMAIN-SUFFIX,cn,DIRECT' "$tmp/ok/mihomo-config.yaml" || fail ".cn rule"
 grep -q 'port: 7891' "$tmp/ok/mihomo-config.yaml" || fail "forced listener"
 grep -q '^HTTPS_PROXY=http://127.0.0.1:7890$' "$tmp/ok/egress.conf" || fail "HTTPS_PROXY"
 grep -q 'open.feedcoopapi.com' "$tmp/ok/egress.conf" || fail "NO_PROXY search host"
+
+# 5. HK/TW nodes are preferred via a fallback group; the rest are the backup pool.
+EGRESS_PROXIES_JSON='[
+  {"name":"香港-BGP-01","type":"trojan","server":"hk.example","port":443,"password":"p","sni":"s"},
+  {"name":"日本-01","type":"trojan","server":"jp.example","port":443,"password":"p","sni":"s"}
+]' "$HERE/render.sh" "$tmp/preferred" >/dev/null
+grep -q 'name: airport-hk-tw' "$tmp/preferred/mihomo-config.yaml" || fail "preferred group"
+grep -q 'name: airport-others' "$tmp/preferred/mihomo-config.yaml" || fail "others group"
+grep -q 'type: fallback' "$tmp/preferred/mihomo-config.yaml" || fail "fallback group"
+grep -q 'name: "香港-BGP-01"' "$tmp/preferred/mihomo-config.yaml" || fail "preferred node"
 
 # 渲染结果的真实 mihomo 解析在 Online Build 里用刚下载的二进制跑（见
 # .github/workflows/online-build.yml）；本脚本只在没有 mihomo 的环境跑。

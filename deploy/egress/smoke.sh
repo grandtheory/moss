@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the local egress: foreign sites through the residential upstream,
+# Check the local egress: foreign sites through the airport upstream,
 # domestic services direct. Run on the production host after a deploy.
 #
 #   deploy/egress/smoke.sh [proxy-url]
@@ -19,9 +19,9 @@ check() {
     direct) case "$code" in 2*|3*|4*) ;; *) fail=1 ;; esac ;;
   esac
 }
-check 'google (residential)' https://www.google.com foreign -x "$PROXY"
-check 'x.com (residential)' https://x.com foreign -x "$PROXY"
-check 'anthropic (residential)' https://www.anthropic.com foreign -x "$PROXY"
+check 'google (airport)' https://www.google.com foreign -x "$PROXY"
+check 'x.com (airport)' https://x.com foreign -x "$PROXY"
+check 'anthropic (airport)' https://www.anthropic.com foreign -x "$PROXY"
 check 'mimo api (direct)' https://api.xiaomimimo.com direct -x "$PROXY"
 check 'skillmaster (direct)' https://console.skillmasterai.com direct -x "$PROXY"
 if [ "$fail" -ne 0 ]; then

@@ -229,7 +229,7 @@ jobs:
           MODEL_API_KEY: ${{ secrets.PROD_MODEL_API_KEY }}
           SKILLMASTER_KEYS: ${{ secrets.PROD_SKILLMASTER_KEYS }}
           SKILLMASTER_CONSOLE_URL: ${{ vars.PROD_SKILLMASTER_CONSOLE_URL }}
-          RESIDENTIAL_PROXY: ${{ secrets.PROD_RESIDENTIAL_PROXY }}
+          EGRESS_PROXIES_JSON: ${{ secrets.PROD_EGRESS_PROXIES_JSON }}
           WEB_SEARCH_KEY: ${{ secrets.PROD_WEB_SEARCH_KEY }}
           TOOL_GUARD_ALLOW: ${{ vars.PROD_TOOL_GUARD_ALLOW }}
           TENANT_ID: ${{ vars.PROD_TENANT_ID }}
@@ -247,7 +247,7 @@ jobs:
           missing=""
           for name in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
                       DB_URL DB_USER DB_PASSWORD DSH_PROFILE MODEL \
-                      PROVIDER MODEL_API_KEY RESIDENTIAL_PROXY WEB_SEARCH_KEY; do
+                      PROVIDER MODEL_API_KEY EGRESS_PROXIES_JSON WEB_SEARCH_KEY; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
