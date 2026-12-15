@@ -494,3 +494,61 @@ test('tools refuse a non-loopback Control URL', async () => {
     tool(fake.tools, 'session_overview').execute({}, exec()),
     error => error.code === 'E_CONFIG')
 })
+
+test('session_continue registers main dispatch provenance and cancels on failure', async () => {
+  const fake = await configured()
+  const calls = []
+  fake.services.set('mossMainDispatch', {
+    register(entry) {
+      calls.push(['register', entry])
+      return true
+    },
+    cancel(sessionId, requestId) {
+      calls.push(['cancel', sessionId, requestId])
+      return true
+    },
+  })
+  const prompt = fake.services.get('sessionController').prompt
+  fake.services.get('sessionController').prompt = async (request, signal) => {
+    calls.push(['prompt', request.requestId])
+    return prompt(request, signal)
+  }
+
+  await tool(fake.tools, 'session_continue').execute(ARGS, exec())
+  assert.deepEqual(calls.map(call => call[0]), ['register', 'prompt'])
+  const entry = calls[0][1]
+  assert.equal(entry.sessionId, 's_worker')
+  assert.equal(entry.requestId, fake.prompted[0].request.requestId)
+  assert.equal(entry.mainSessionId, 's_main')
+  assert.equal(entry.tool, 'session_continue')
+  assert.equal(entry.taskId, 't_1')
+  assert.equal(entry.taskTitle, '竞品分析')
+  assert.equal(entry.label, '定价收集')
+  assert.equal(entry.reason, ARGS.reason)
+  assert.equal(entry.basis, 'STRONG')
+
+  const failing = await configured()
+  const cancels = []
+  failing.services.set('mossMainDispatch', {
+    register() {
+      return true
+    },
+    cancel(sessionId, requestId) {
+      cancels.push({ sessionId, requestId })
+      return true
+    },
+  })
+  failing.promptError.value = new Error('prompt failed')
+  await assert.rejects(
+    tool(failing.tools, 'session_continue').execute(ARGS, exec()),
+    error => error.code === 'E_MESSAGE_FAILED')
+  assert.equal(cancels.length, 1)
+  assert.equal(cancels[0].sessionId, 's_worker')
+  assert.equal(cancels[0].requestId, failing.prompted[0].request.requestId)
+
+  const missing = await configured()
+  await tool(missing.tools, 'session_continue').execute(ARGS, exec())
+  assert.equal(missing.prompted.length, 1)
+  assert.ok(missing.logs.some(([level, message]) =>
+    level === 'warn' && message.includes('mossMainDispatch missing')))
+})

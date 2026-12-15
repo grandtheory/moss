@@ -169,7 +169,7 @@ function fakeContext() {
     },
   }
   applyAttention(ctx)
-  return { ctx, tools, approvals, created, prompted, workspaceCalls, logs }
+  return { ctx, tools, approvals, created, prompted, workspaceCalls, logs, services }
 }
 
 let approver = { outcome: 'allowed-once' }
@@ -602,4 +602,63 @@ test('a create response with another session id is rejected', async () => {
     error => error.code === 'E_SPAWN_ID_MISMATCH')
   assert.ok(fake.control.requests.some(request =>
     request.path === '/moss/web/task/spawn-failed'))
+})
+
+test('session_spawn registers main dispatch provenance and cancels on failure', async () => {
+  approver = { outcome: 'allowed-once' }
+  const fake = await configured()
+  const entries = []
+  fake.services.set('mossMainDispatch', {
+    register(entry) {
+      entries.push(entry)
+      return true
+    },
+    cancel() {
+      return true
+    },
+  })
+  const result = await tool(fake.tools, 'session_spawn').execute(
+    { taskId: 't_1', label: '定价收集', brief: '收集三家定价' }, exec())
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].sessionId, result.sessionId)
+  assert.equal(entries[0].requestId, fake.prompted[0].request.requestId)
+  assert.equal(entries[0].mainSessionId, 's_main')
+  assert.equal(entries[0].tool, 'session_spawn')
+  assert.equal(entries[0].taskId, 't_1')
+  assert.equal(entries[0].taskTitle, '竞品分析')
+  assert.equal(entries[0].label, '定价收集')
+
+  approver = { outcome: 'allowed-once' }
+  const failing = await configured()
+  const failEntries = []
+  const cancels = []
+  failing.services.set('mossMainDispatch', {
+    register(entry) {
+      failEntries.push(entry)
+      return true
+    },
+    cancel(sessionId, requestId) {
+      cancels.push({ sessionId, requestId })
+      return true
+    },
+  })
+  failing.services.get('sessionController').prompt = async () => {
+    throw new Error('prompt failed')
+  }
+  await assert.rejects(
+    tool(failing.tools, 'session_spawn').execute(
+      { taskId: 't_1', label: '定价收集', brief: '收集三家定价' }, exec()),
+    error => error.code === 'E_SPAWN_PROMPT_FAILED')
+  assert.equal(failEntries.length, 1)
+  assert.equal(cancels.length, 1)
+  assert.equal(cancels[0].sessionId, failEntries[0].sessionId)
+  assert.equal(cancels[0].requestId, failEntries[0].requestId)
+
+  approver = { outcome: 'allowed-once' }
+  const missing = await configured()
+  await tool(missing.tools, 'session_spawn').execute(
+    { taskId: 't_1', label: '定价收集', brief: '收集三家定价' }, exec())
+  assert.equal(missing.prompted.length, 1)
+  assert.ok(missing.logs.some(([level, message]) =>
+    level === 'warn' && message.includes('mossMainDispatch missing')))
 })

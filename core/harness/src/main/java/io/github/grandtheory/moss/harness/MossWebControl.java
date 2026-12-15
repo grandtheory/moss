@@ -390,6 +390,15 @@ public final class MossWebControl implements AutoCloseable {
                 dispatchContext(exchange, sessionId);
                 return;
             }
+            if (path.startsWith("/moss/web/session/") && path.endsWith("/report-context")) {
+                String sessionId = pathId(path, "/report-context");
+                if (sessionId == null) {
+                    error(exchange, 404, "E_SESSION_NOT_FOUND");
+                    return;
+                }
+                reportContext(exchange, sessionId);
+                return;
+            }
             if (path.startsWith("/moss/web/session/") && path.endsWith("/stop")) {
                 String sessionId = pathId(path, "/stop");
                 if (sessionId == null) {
@@ -1738,7 +1747,8 @@ public final class MossWebControl implements AutoCloseable {
                 recordEvent(sessionId, task.taskId(), SessionEventType.RESULT_READY,
                         JsonNodeFactory.instance.objectNode()
                                 .put("resultId", pack.resultId())
-                                .put("taskId", task.taskId()));
+                                .put("taskId", task.taskId())
+                                .put("turn", turn));
             }
             if (!completed) {
                 emitTurnAttention(task, session, summary, reason, errorCode, errorMessage, turn);
@@ -1916,6 +1926,80 @@ public final class MossWebControl implements AutoCloseable {
         node.put("subagentLabel", session.subagentLabel());
         node.put("status", session.status().name());
         node.put("lastActiveAt", session.lastActiveAt().toString());
+        ObjectNode lastTurn = lastTurnView(session.sessionId());
+        if (lastTurn == null) {
+            node.set("lastTurn", JsonNodeFactory.instance.nullNode());
+        } else {
+            node.set("lastTurn", lastTurn);
+        }
+        return node;
+    }
+
+    /** 由最近一次 TURN_ENDED 派生最近一轮终态；没有事件时返回 null。 */
+    private ObjectNode lastTurnView(String sessionId) {
+        if (events == null) {
+            return null;
+        }
+        return lastTurnView(events.latestOfType(sessionId, SessionEventType.TURN_ENDED)
+                .orElse(null));
+    }
+
+    private ObjectNode lastTurnView(SessionEvent event) {
+        if (event == null) {
+            return null;
+        }
+        JsonNode payload = jsonValue(event.payload());
+        if (payload == null || !payload.isObject()) {
+            return null;
+        }
+        JsonNode reasonNode = payload.path("reason");
+        String kind = reasonNode.path("kind").asText("").trim();
+        boolean completed = kind.isEmpty() || "completed".equals(kind);
+        String status;
+        String reason;
+        if (completed) {
+            status = "COMPLETED";
+            reason = "completed";
+        } else if ("aborted".equals(kind)) {
+            String cause = reasonNode.path("reason").path("kind").asText("").trim();
+            if ("user".equals(cause)) {
+                status = "STOPPED";
+                reason = "aborted/user";
+            } else {
+                status = "CANCELLED";
+                reason = cause.isEmpty() ? "aborted" : "aborted/" + cause;
+            }
+        } else if ("forked".equals(kind)) {
+            status = "CANCELLED";
+            reason = "forked";
+        } else {
+            status = "FAILED";
+            reason = kind;
+        }
+        String errorCode = trimToNull(reasonNode.path("error").path("code").asText(""));
+        String errorMessage = trimToNull(reasonNode.path("error").path("message").asText(""));
+        if (errorMessage == null) {
+            errorMessage = trimToNull(reasonNode.path("message").asText(""));
+        }
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("status", status);
+        node.put("reason", reason);
+        if (errorCode == null) {
+            node.putNull("errorCode");
+        } else {
+            node.put("errorCode", errorCode);
+        }
+        if (errorMessage == null) {
+            node.putNull("errorMessage");
+        } else {
+            node.put("errorMessage", errorMessage);
+        }
+        JsonNode turnNode = payload.path("turn");
+        if (turnNode.isNumber()) {
+            node.put("turn", turnNode.asInt());
+        } else {
+            node.putNull("turn");
+        }
         return node;
     }
 
@@ -2201,6 +2285,74 @@ public final class MossWebControl implements AutoCloseable {
         response.put("status", target.status().name());
         response.put("running", sessionRunning(sessionId));
         response.put("archived", task.archived());
+        json(exchange, 200, response);
+    }
+
+    private void reportContext(HttpExchange exchange, String sessionId) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "GET");
+        String actorSessionId = queryParam(exchange, "actorSessionId");
+        if (!requireMainSession(actorSessionId, exchange)) {
+            return;
+        }
+        Session target = requireDispatchTarget(exchange, sessionId, null, actorSessionId);
+        if (target == null) {
+            return;
+        }
+        Task task = tasks.find(target.taskId()).orElse(null);
+        if (task == null) {
+            error(exchange, 404, "E_TASK_NOT_FOUND");
+            return;
+        }
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("taskId", task.taskId());
+        response.put("taskTitle", task.title());
+        response.put("sessionId", target.sessionId());
+        response.put("label", target.subagentLabel() == null
+                ? target.sessionId() : target.subagentLabel());
+        response.put("status", target.status().name());
+        response.put("running", sessionRunning(sessionId));
+        response.put("archived", task.archived());
+        SessionEvent endEvent = events == null ? null
+                : events.latestOfType(sessionId, SessionEventType.TURN_ENDED).orElse(null);
+        ObjectNode lastTurn = lastTurnView(endEvent);
+        if (lastTurn == null) {
+            response.set("lastTurn", JsonNodeFactory.instance.nullNode());
+        } else {
+            response.set("lastTurn", lastTurn);
+        }
+        String assistant = endEvent == null ? null
+                : payloadText(endEvent.payload(), "lastAssistantMessage");
+        if (assistant == null) {
+            response.putNull("lastAssistantMessage");
+        } else {
+            response.put("lastAssistantMessage",
+                    truncate(assistant, RESULT_SUMMARY_MAX_CHARS));
+        }
+        ResultPack pack = results.findBySession(sessionId).orElse(null);
+        boolean currentResult = false;
+        if (pack != null && endEvent != null && events != null) {
+            SessionEvent readyEvent = events.latestOfType(
+                    sessionId, SessionEventType.RESULT_READY).orElse(null);
+            if (readyEvent != null) {
+                JsonNode readyPayload = jsonValue(readyEvent.payload());
+                String readyResultId = readyPayload == null ? ""
+                        : readyPayload.path("resultId").asText("");
+                String readyTurn = readyPayload == null ? ""
+                        : readyPayload.path("turn").asText("");
+                JsonNode endPayload = jsonValue(endEvent.payload());
+                String currentTurn = endPayload == null ? ""
+                        : endPayload.path("turn").asText("");
+                currentResult = !currentTurn.isEmpty()
+                        && currentTurn.equals(readyTurn)
+                        && pack.resultId().equals(readyResultId);
+            }
+        }
+        if (!currentResult) {
+            response.set("latestResult", JsonNodeFactory.instance.nullNode());
+        } else {
+            response.set("latestResult", resultView(pack));
+        }
         json(exchange, 200, response);
     }
 

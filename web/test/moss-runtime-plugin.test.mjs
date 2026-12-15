@@ -22,6 +22,7 @@ function fakeControl() {
   const requests = []
   const state = {
     fail: false, allow: true, adoptStatus: 200, tasks: [], failPaths: new Set(),
+    reportContext: null, reportContextFails: false, reportContextDelays: {},
   }
   const server = createServer((request, response) => {
     let body = ''
@@ -34,9 +35,25 @@ function fakeControl() {
         authorization: request.headers.authorization,
         body: body === '' ? undefined : JSON.parse(body),
       })
-      if (state.fail || state.failPaths.has(request.url)) {
+      if (state.fail || state.failPaths.has(request.url)
+          || (request.url.includes('/report-context?') && state.reportContextFails)) {
         response.writeHead(500, { 'Content-Type': 'application/json' })
         response.end('{"error":"E_INTERNAL"}')
+        return
+      }
+      if (request.method === 'GET' && request.url.includes('/report-context?')) {
+        const pathname = new URL(request.url, 'http://127.0.0.1').pathname
+        const delay = state.reportContextDelays?.[pathname] ?? 0
+        const respond = () => {
+          response.writeHead(200, { 'Content-Type': 'application/json' })
+          response.end(JSON.stringify(state.reportContext ?? {
+            taskId: 't_1', taskTitle: '竞品分析', sessionId: 's_worker',
+            label: '定价收集', status: 'ACTIVE', running: false, archived: false,
+            lastTurn: null, lastAssistantMessage: null, latestResult: null,
+          }))
+        }
+        if (delay > 0) setTimeout(respond, delay)
+        else respond()
         return
       }
       if (request.url === '/moss/web/session/adopted') {
@@ -156,7 +173,8 @@ test('reports the Host ready and stopped to the fixed Control', async () => {
   })
   assert.equal(name, 'moss-runtime-plugin')
   assert.deepEqual([...handlers.keys()].sort(), [
-    'agent/pre-step', 'agent/status', 'session/created', 'session/disposed', 'session/event',
+    'agent/inbox/claimed', 'agent/pre-step', 'agent/status', 'session/created',
+    'session/disposed', 'session/event',
   ])
 
   assert.equal(effects.length, 1)
@@ -775,4 +793,773 @@ test('does not resume steering for a subagent session', async () => {
 
   assert.equal(fake.removed.length, 0)
   assert.equal(fake.followed.length, 0)
+})
+
+// ---------------------------------------------------------------------------
+// v33: 子会话完成/失败回传主会话
+// ---------------------------------------------------------------------------
+
+function fakeMainController({ fail = false } = {}) {
+  const calls = []
+  const state = { fail }
+  return {
+    calls,
+    state,
+    async prompt(request, signal) {
+      calls.push({ request, signal })
+      if (state.fail) throw new Error('wake failed')
+      return { accepted: true }
+    },
+  }
+}
+
+function rpcMessage(rpcId) {
+  return {
+    id: `msg-${rpcId}`,
+    source: { kind: 'user', rpcId },
+    content: [{ type: 'text', text: 'brief' }],
+  }
+}
+
+async function enterTurn(handlers, session, turn, messages, step = 1) {
+  const claimed = handlers.get('agent/inbox/claimed')
+  if (typeof claimed === 'function') {
+    for (const message of messages) {
+      claimed({ agent: { session }, message, turn })
+    }
+  }
+  return handlers.get('agent/pre-step')(
+    { agent: { session }, turn, step, messages },
+    async () => ({ kind: 'enter', messages: [] }))
+}
+
+async function completeTurn(handlers, session, turn, text, reason = { kind: 'completed' }, { stepStarted = true } = {}) {
+  const base = turn * 10
+  await emit(handlers, session, { type: 'turn/start', seq: base + 1, data: { turn } })
+  if (stepStarted) {
+    await emit(handlers, session, { type: 'step/start', seq: base + 2, data: { turn, step: 1 } })
+  }
+  if (text !== undefined) {
+    await emit(handlers, session, {
+      type: 'assistant/message',
+      seq: stepStarted ? base + 3 : base + 2,
+      data: { message: { content: [{ type: 'text', text }] } },
+    })
+  }
+  await emit(handlers, session, {
+    type: 'turn/end',
+    seq: stepStarted ? base + 4 : base + 3,
+    data: { turn, reason },
+  })
+}
+
+function reportRequests(control) {
+  return control.requests.filter(request =>
+    request.path.includes('/report-context?'))
+}
+
+function reportedEvents(control) {
+  return control.requests.filter(request =>
+    request.path === '/moss/web/events' && request.body?.type === 'SESSION_REPORTED')
+}
+
+async function delay(millis = 40) {
+  await new Promise(resolve => setTimeout(resolve, millis))
+}
+
+const REPORT_CONTEXT = {
+  taskId: 't_1',
+  taskTitle: '竞品分析',
+  sessionId: 's_worker',
+  label: '定价收集',
+  status: 'ACTIVE',
+  running: false,
+  archived: false,
+  lastTurn: {
+    status: 'COMPLETED', reason: 'completed', errorCode: null, errorMessage: null, turn: 1,
+  },
+  lastAssistantMessage: '定价：A 12 元，B 15 元',
+  latestResult: {
+    resultId: 'rp_1',
+    taskId: 't_1',
+    sessionId: 's_worker',
+    summary: '定价：A 12 元，B 15 元',
+    artifacts: [],
+    evidence: [],
+    openQuestions: [],
+    nextSteps: [],
+    createdAt: '2026-12-16T00:00:00Z',
+  },
+}
+
+test('v33: spawn completion reports to MAIN and wakes it', async () => {
+  const fake = await configured()
+  const { control, handlers, services } = fake
+  const controller = fakeMainController()
+  services.sessionController = controller
+  control.state.reportContext = REPORT_CONTEXT
+  assert.equal(services.mossMainDispatch.register({
+    sessionId: 's_worker',
+    requestId: 'req-spawn',
+    mainSessionId: 's_main',
+    tool: 'session_spawn',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+  }), true)
+
+  const worker = { id: 's_worker', header: {} }
+  await enterTurn(handlers, worker, 1, [rpcMessage('req-spawn')])
+  await completeTurn(handlers, worker, 1, '定价：A 12 元，B 15 元')
+  await waitFor(() => controller.calls.length === 1 && reportedEvents(control).length === 1)
+
+  const call = controller.calls[0]
+  assert.equal(call.request.sessionId, 's_main')
+  assert.equal(call.request.mode, 'queue')
+  assert.equal(call.request.requestId, 'main-report-s_worker-1')
+  assert.ok(call.signal instanceof AbortSignal)
+  const text = call.request.content[0].text
+  assert.ok(text.startsWith('【来自子会话｜项目：竞品分析｜会话：定价收集｜状态：已完成】'))
+  assert.ok(text.includes('项目 id：t_1；会话 id：s_worker'))
+  assert.ok(text.includes('结论：\n定价：A 12 元，B 15 元'))
+  assert.ok(text.includes('完整结果可用 task_get 查看项目 t_1。'))
+  assert.equal(text.includes('待决问题：'), false)
+  assert.equal(text.includes('建议下一步：'), false)
+  assert.equal(text.includes('产物：'), false)
+
+  assert.equal(reportRequests(control).length, 1)
+  const reported = reportedEvents(control)[0].body
+  assert.equal(reported.eventId, 'evt_report_s_worker_1')
+  assert.deepEqual(reported.payload, {
+    source: 'CHILD',
+    mainSessionId: 's_main',
+    workerSessionId: 's_worker',
+    taskId: 't_1',
+    turn: 1,
+    status: 'completed',
+    reason: 'completed',
+    triggerTool: 'session_spawn',
+    dispatchRequestId: 'req-spawn',
+    reportRequestId: 'main-report-s_worker-1',
+    delivered: true,
+  })
+  assert.equal(services.mossMainDispatch.match('s_worker', ['req-spawn']), undefined)
+})
+
+test('v33: continue completion carries ResultPack fields', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  control.state.reportContext = {
+    ...REPORT_CONTEXT,
+    latestResult: {
+      ...REPORT_CONTEXT.latestResult,
+      summary: '补齐官方价格页；两部分已完成',
+      openQuestions: ['官方价格页待补', '是否包含汇率'],
+      nextSteps: ['更新价格对比表', '通知用户复核'],
+      artifacts: ['files/price-compare.md'],
+      evidence: ['已核对官网'],
+    },
+  }
+  services.mossMainDispatch.register({
+    sessionId: 's_worker',
+    requestId: 'req-cont',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+    reason: '官方价格页待补',
+    basis: 'STRONG',
+  })
+
+  const worker = { id: 's_worker', header: {} }
+  await enterTurn(handlers, worker, 1, [rpcMessage('req-cont')])
+  await completeTurn(handlers, worker, 1, '补齐官方价格页；两部分已完成')
+  await waitFor(() => controller.calls.length === 1 && reportedEvents(control).length === 1)
+
+  const text = controller.calls[0].request.content[0].text
+  assert.ok(text.includes('关联：官方价格页待补\n'))
+  assert.ok(text.includes('结论：\n补齐官方价格页；两部分已完成'))
+  assert.ok(text.includes('待决问题：\n- 官方价格页待补\n- 是否包含汇率'))
+  assert.ok(text.includes('建议下一步：\n- 更新价格对比表\n- 通知用户复核'))
+  assert.ok(text.includes('产物：\n- files/price-compare.md'))
+  assert.equal(text.includes('已核对官网'), false)
+  assert.equal(reportedEvents(control)[0].body.payload.triggerTool, 'session_continue')
+  assert.equal(reportedEvents(control)[0].body.payload.dispatchRequestId, 'req-cont')
+  assert.equal(reportedEvents(control)[0].body.payload.dispatchReason, '官方价格页待补')
+  assert.equal(reportedEvents(control)[0].body.payload.dispatchBasis, 'STRONG')
+})
+
+test('v33: failed turns report reason, error and last output', async () => {
+  const cases = [
+    [{ kind: 'error', error: { code: 'RATE_LIMIT', message: '模型限流' } }, 'RATE_LIMIT', '模型限流'],
+    [{ kind: 'blocked' }, null, null],
+    [{ kind: 'max-tokens' }, null, null],
+    [{ kind: 'interrupted' }, null, null],
+  ]
+  const fake = await configured()
+  const { control, handlers, services } = fake
+  const controller = fakeMainController()
+  services.sessionController = controller
+  control.state.reportContext = {
+    ...REPORT_CONTEXT,
+    lastAssistantMessage: '已读完两页，下一页限流',
+    latestResult: {
+      ...REPORT_CONTEXT.latestResult,
+      summary: '旧结果',
+      openQuestions: ['旧问题'],
+      nextSteps: ['旧下一步'],
+      artifacts: ['old.md'],
+    },
+  }
+  for (const [index, [reason, code, message]] of cases.entries()) {
+    const sessionId = `s_fail_${index}`
+    const requestId = `req-fail-${index}`
+    services.mossMainDispatch.register({
+      sessionId,
+      requestId,
+      mainSessionId: 's_main',
+      tool: 'session_continue',
+      taskId: 't_1',
+      taskTitle: '竞品分析',
+      label: '定价收集',
+    })
+    const worker = { id: sessionId, header: {} }
+    await enterTurn(handlers, worker, 1, [rpcMessage(requestId)])
+    await completeTurn(handlers, worker, 1, '已读完两页，下一页限流', reason)
+    await waitFor(() => controller.calls.length === index + 1
+      && reportedEvents(control).length === index + 1)
+    const text = controller.calls[index].request.content[0].text
+    assert.ok(text.startsWith(
+      `【来自子会话｜项目：竞品分析｜会话：定价收集｜状态：失败｜原因：${reason.kind}】`))
+    assert.ok(text.includes('失败原因：'))
+    assert.ok(text.includes('最后输出：\n已读完两页，下一页限流'))
+    if (code !== null) {
+      assert.ok(text.includes(`失败原因：[${code}] ${message}`))
+    } else {
+      assert.ok(text.includes(`失败原因：${reason.kind}`))
+    }
+    assert.equal(text.includes('旧问题'), false)
+    assert.equal(text.includes('旧下一步'), false)
+    assert.equal(text.includes('old.md'), false)
+    const reported = reportedEvents(control)[index].body
+    assert.equal(reported.payload.status, 'failed')
+    assert.equal(reported.payload.reason, reason.kind)
+    assert.equal(reported.payload.delivered, true)
+  }
+})
+
+test('v33: human-triggered turns are not reported', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  const worker = { id: 's_worker', header: {} }
+
+  await enterTurn(handlers, worker, 1, [rpcMessage('req-human')])
+  await completeTurn(handlers, worker, 1, '人工对话结果')
+  await delay()
+  assert.equal(controller.calls.length, 0)
+  assert.equal(reportRequests(control).length, 0)
+  assert.equal(reportedEvents(control).length, 0)
+
+  services.mossMainDispatch.register({
+    sessionId: 's_worker',
+    requestId: 'req-main',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+  })
+  await enterTurn(handlers, worker, 2, [rpcMessage('req-human')])
+  await completeTurn(handlers, worker, 2, '人工再次对话')
+  await delay()
+  assert.equal(controller.calls.length, 0)
+  assert.equal(reportedEvents(control).length, 0)
+
+  await enterTurn(handlers, worker, 3, [rpcMessage('req-main')])
+  await completeTurn(handlers, worker, 3, '主会话派发完成')
+  await waitFor(() => controller.calls.length === 1 && reportedEvents(control).length === 1)
+  assert.equal(controller.calls[0].request.sessionId, 's_main')
+})
+
+test('v33: aborted turns are not reported and keep dispatch state', async () => {
+  const reasons = [
+    { kind: 'aborted', reason: { kind: 'user' } },
+    { kind: 'aborted', reason: { kind: 'parent' } },
+    { kind: 'aborted', reason: { kind: 'disposed' } },
+    { kind: 'forked' },
+  ]
+  for (const [index, reason] of reasons.entries()) {
+    const { control, handlers, services } = await configured()
+    const controller = fakeMainController()
+    services.sessionController = controller
+    const sessionId = `s_stop_${index}`
+    const requestId = `req-stop-${index}`
+    services.mossMainDispatch.register({
+      sessionId,
+      requestId,
+      mainSessionId: 's_main',
+      tool: 'session_continue',
+    })
+    const worker = { id: sessionId, header: {} }
+    await enterTurn(handlers, worker, 1, [rpcMessage(requestId)])
+    await completeTurn(handlers, worker, 1, '被停止前输出', reason)
+    await delay()
+    assert.equal(controller.calls.length, 0)
+    assert.equal(reportRequests(control).length, 0)
+    assert.equal(reportedEvents(control).length, 0)
+    assert.ok(services.mossMainDispatch.match(sessionId, [requestId]) !== undefined)
+  }
+})
+
+test('v33: duplicate turn/end reports once and delivery failures are audited', async () => {
+  const duplicate = await configured()
+  const duplicateController = fakeMainController()
+  duplicate.services.sessionController = duplicateController
+  duplicate.control.state.reportContext = REPORT_CONTEXT
+  duplicate.services.mossMainDispatch.register({
+    sessionId: 's_worker',
+    requestId: 'req-dup',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+  })
+  const worker = { id: 's_worker', header: {} }
+  await enterTurn(duplicate.handlers, worker, 1, [rpcMessage('req-dup')])
+  await completeTurn(duplicate.handlers, worker, 1, '完成')
+  await waitFor(() => duplicateController.calls.length === 1
+    && reportedEvents(duplicate.control).length === 1)
+  await emit(duplicate.handlers, worker, {
+    type: 'turn/end', seq: 13, data: { turn: 1, reason: { kind: 'completed' } },
+  })
+  await delay()
+  assert.equal(duplicateController.calls.length, 1)
+  assert.equal(reportedEvents(duplicate.control).length, 1)
+
+  const failedWake = await configured()
+  const failedController = fakeMainController({ fail: true })
+  failedWake.services.sessionController = failedController
+  failedWake.services.mossMainDispatch.register({
+    sessionId: 's_worker',
+    requestId: 'req-fail-wake',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+  })
+  const worker2 = { id: 's_worker', header: {} }
+  await enterTurn(failedWake.handlers, worker2, 1, [rpcMessage('req-fail-wake')])
+  await completeTurn(failedWake.handlers, worker2, 1, '完成')
+  await waitFor(() => reportedEvents(failedWake.control).length === 1)
+  assert.equal(reportedEvents(failedWake.control)[0].body.payload.delivered, false)
+  assert.ok(failedWake.logs.some(([level, message]) =>
+    level === 'warn' && message.includes('wake main s_main')))
+
+  const noController = await configured()
+  noController.services.sessionController = undefined
+  noController.services.mossMainDispatch.register({
+    sessionId: 's_worker',
+    requestId: 'req-no-controller',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+  })
+  const worker3 = { id: 's_worker', header: {} }
+  await enterTurn(noController.handlers, worker3, 1, [rpcMessage('req-no-controller')])
+  await completeTurn(noController.handlers, worker3, 1, '完成')
+  await waitFor(() => reportedEvents(noController.control).length === 1)
+  assert.equal(reportedEvents(noController.control)[0].body.payload.delivered, false)
+  assert.ok(noController.logs.some(([level, message]) =>
+    level === 'warn' && message.includes('sessionController unavailable')))
+})
+
+test('v33: multiple workers report in completion order with queue mode', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  control.state.reportContext = REPORT_CONTEXT
+  for (const [index, sessionId] of ['s_w1', 's_w2'].entries()) {
+    services.mossMainDispatch.register({
+      sessionId,
+      requestId: `req-${index}`,
+      mainSessionId: 's_main',
+      tool: 'session_continue',
+    })
+  }
+  for (const [index, sessionId] of ['s_w1', 's_w2'].entries()) {
+    const worker = { id: sessionId, header: {} }
+    await enterTurn(handlers, worker, 1, [rpcMessage(`req-${index}`)])
+    await completeTurn(handlers, worker, 1, `结果-${sessionId}`)
+  }
+  await waitFor(() => controller.calls.length === 2 && reportedEvents(control).length === 2)
+  assert.deepEqual(controller.calls.map(call => call.request.sessionId), ['s_main', 's_main'])
+  assert.deepEqual(controller.calls.map(call => call.request.mode), ['queue', 'queue'])
+  assert.deepEqual(controller.calls.map(call => call.request.requestId), [
+    'main-report-s_w1-1', 'main-report-s_w2-1',
+  ])
+})
+
+test('v33: report caps long fields and falls back when report-context fails', async () => {
+  const capped = await configured()
+  const cappedController = fakeMainController()
+  capped.services.sessionController = cappedController
+  capped.control.state.reportContext = {
+    ...REPORT_CONTEXT,
+    latestResult: {
+      ...REPORT_CONTEXT.latestResult,
+      summary: '甲'.repeat(2500),
+      openQuestions: ['q1', 'q2', 'q3', 'q4', 'q5'],
+      nextSteps: ['n1', 'n2', 'n3', 'n4'],
+      artifacts: [
+        '选'.repeat(300),
+        'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11',
+      ],
+    },
+  }
+  capped.services.mossMainDispatch.register({
+    sessionId: 's_cap',
+    requestId: 'req-cap',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+  })
+  const capWorker = { id: 's_cap', header: {} }
+  await enterTurn(capped.handlers, capWorker, 1, [rpcMessage('req-cap')])
+  await completeTurn(capped.handlers, capWorker, 1, '短结论')
+  await waitFor(() => cappedController.calls.length === 1)
+  const capText = cappedController.calls[0].request.content[0].text
+  const conclusion = capText.split('结论：\n')[1].split('\n\n待决问题：')[0]
+  assert.equal(conclusion.length, 2000)
+  assert.ok(capText.includes('- q1\n- q2\n- q3'))
+  assert.equal(capText.includes('- q4'), false)
+  assert.ok(capText.includes('- n1\n- n2'))
+  assert.equal(capText.includes('- n3'), false)
+  assert.ok(capText.includes(`- ${'选'.repeat(200)}`))
+  assert.equal(capText.includes('选'.repeat(201)), false)
+  assert.ok(capText.includes('- a10'))
+  assert.equal(capText.includes('- a11'), false)
+
+  const fallback = await configured()
+  const fallbackController = fakeMainController()
+  fallback.services.sessionController = fallbackController
+  fallback.control.state.reportContextFails = true
+  fallback.services.mossMainDispatch.register({
+    sessionId: 's_fallback',
+    requestId: 'req-fallback',
+    mainSessionId: 's_main',
+    tool: 'session_spawn',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+  })
+  const fallbackWorker = { id: 's_fallback', header: {} }
+  await enterTurn(fallback.handlers, fallbackWorker, 1, [rpcMessage('req-fallback')])
+  await completeTurn(fallback.handlers, fallbackWorker, 1, '兜底结论')
+  await waitFor(() => fallbackController.calls.length === 1)
+  const fallbackText = fallbackController.calls[0].request.content[0].text
+  assert.ok(fallbackText.startsWith('【来自子会话｜项目：竞品分析｜会话：定价收集｜状态：已完成】'))
+  assert.ok(fallbackText.includes('结论：\n兜底结论'))
+  assert.ok(fallback.logs.some(([level, message]) =>
+    level === 'warn' && message.includes('report context s_fallback failed')))
+
+  const empty = await configured()
+  const emptyController = fakeMainController()
+  empty.services.sessionController = emptyController
+  empty.control.state.reportContext = {
+    ...REPORT_CONTEXT,
+    latestResult: null,
+    lastAssistantMessage: null,
+  }
+  empty.services.mossMainDispatch.register({
+    sessionId: 's_empty',
+    requestId: 'req-empty',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+  })
+  const emptyWorker = { id: 's_empty', header: {} }
+  await enterTurn(empty.handlers, emptyWorker, 1, [rpcMessage('req-empty')])
+  await completeTurn(empty.handlers, emptyWorker, 1, undefined)
+  await waitFor(() => emptyController.calls.length === 1)
+  assert.ok(emptyController.calls[0].request.content[0].text.includes('（无最终回复）'))
+})
+
+test('v33: subagent completion does not trigger worker reporting', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  services.mossMainDispatch.register({
+    sessionId: 's_sub',
+    requestId: 'req-sub',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+  })
+  const sub = { id: 's_sub', header: { origin: 'subagent', parentSession: 's_worker' } }
+  await enterTurn(handlers, sub, 1, [rpcMessage('req-sub')])
+  await completeTurn(handlers, sub, 1, '子代理结果')
+  await delay()
+  assert.equal(controller.calls.length, 0)
+  assert.equal(reportRequests(control).length, 0)
+  assert.equal(reportedEvents(control).length, 0)
+})
+
+test('v33: claimed dispatch reports failure even when a prior pre-step gate rejects', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  services.mossMainDispatch.register({
+    sessionId: 's_early',
+    requestId: 'req-early',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+  })
+  const worker = { id: 's_early', header: {} }
+  // 模拟 stock archived-session-gate 在 Moss pre-step 之前直接 reject：
+  // 只发 claim 事件，不调用 Moss 的 pre-step。
+  handlers.get('agent/inbox/claimed')({
+    agent: { session: worker },
+    message: rpcMessage('req-early'),
+    turn: 1,
+  })
+  await completeTurn(handlers, worker, 1, undefined, { kind: 'blocked' })
+  await waitFor(() => controller.calls.length === 1 && reportedEvents(control).length === 1)
+  const text = controller.calls[0].request.content[0].text
+  assert.ok(text.startsWith('【来自子会话｜项目：竞品分析｜会话：定价收集｜状态：失败｜原因：blocked】'))
+  assert.ok(text.includes('失败原因：blocked'))
+  assert.ok(text.includes('最后输出：\n（无）'))
+  assert.equal(reportedEvents(control)[0].body.payload.status, 'failed')
+  assert.equal(reportedEvents(control)[0].body.payload.delivered, true)
+})
+
+test('v33: reports stay serialized per main session even with slow earlier context', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  control.state.reportContext = REPORT_CONTEXT
+  control.state.reportContextDelays = {
+    '/moss/web/session/s_w1/report-context': 80,
+  }
+  for (const [index, sessionId] of ['s_w1', 's_w2'].entries()) {
+    services.mossMainDispatch.register({
+      sessionId,
+      requestId: `req-${index}`,
+      mainSessionId: 's_main',
+      tool: 'session_continue',
+    })
+  }
+  for (const [index, sessionId] of ['s_w1', 's_w2'].entries()) {
+    const worker = { id: sessionId, header: {} }
+    await enterTurn(handlers, worker, 1, [rpcMessage(`req-${index}`)])
+    await completeTurn(handlers, worker, 1, `结果-${sessionId}`)
+  }
+  await waitFor(() => controller.calls.length === 2 && reportedEvents(control).length === 2)
+  assert.deepEqual(controller.calls.map(call => call.request.requestId), [
+    'main-report-s_w1-1', 'main-report-s_w2-1',
+  ])
+})
+
+test('v33: stale or later-turn report-context is not trusted', async () => {
+  const later = await configured()
+  const laterController = fakeMainController()
+  later.services.sessionController = laterController
+  later.control.state.reportContext = {
+    ...REPORT_CONTEXT,
+    taskTitle: '后一轮项目',
+    label: '后一轮会话',
+    lastTurn: {
+      ...REPORT_CONTEXT.lastTurn, turn: 99,
+    },
+    lastAssistantMessage: '后一轮输出',
+    latestResult: {
+      ...REPORT_CONTEXT.latestResult,
+      summary: '后一轮结论',
+      openQuestions: ['后一轮问题'],
+    },
+  }
+  later.services.mossMainDispatch.register({
+    sessionId: 's_later',
+    requestId: 'req-later',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+  })
+  const laterWorker = { id: 's_later', header: {} }
+  await enterTurn(later.handlers, laterWorker, 1, [rpcMessage('req-later')])
+  await completeTurn(later.handlers, laterWorker, 1, '本轮结论')
+  await waitFor(() => laterController.calls.length === 1)
+  const laterText = laterController.calls[0].request.content[0].text
+  assert.ok(laterText.includes('结论：\n本轮结论'))
+  assert.equal(laterText.includes('后一轮'), false)
+  assert.ok(laterText.startsWith('【来自子会话｜项目：竞品分析｜会话：定价收集｜状态：已完成】'))
+
+  const stale = await configured()
+  const staleController = fakeMainController()
+  stale.services.sessionController = staleController
+  stale.control.state.reportContext = {
+    ...REPORT_CONTEXT,
+    lastAssistantMessage: null,
+    latestResult: {
+      ...REPORT_CONTEXT.latestResult,
+      summary: '旧结论',
+      openQuestions: ['旧问题'],
+      nextSteps: ['旧下一步'],
+      artifacts: ['old.md'],
+    },
+  }
+  stale.services.mossMainDispatch.register({
+    sessionId: 's_stale',
+    requestId: 'req-stale',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+  })
+  const staleWorker = { id: 's_stale', header: {} }
+  await enterTurn(stale.handlers, staleWorker, 1, [rpcMessage('req-stale')])
+  await completeTurn(stale.handlers, staleWorker, 1, undefined)
+  await waitFor(() => staleController.calls.length === 1)
+  const staleText = staleController.calls[0].request.content[0].text
+  assert.ok(staleText.includes('结论：\n（无最终回复）'))
+  assert.equal(staleText.includes('旧结论'), false)
+  assert.equal(staleText.includes('旧问题'), false)
+  assert.equal(staleText.includes('old.md'), false)
+})
+
+test('v33: disposing a session clears dispatch provenance', async () => {
+  const { control, handlers, services } = await configured()
+  services.mossMainDispatch.register({
+    sessionId: 's_disp',
+    requestId: 'req-disp',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+  })
+  handlers.get('session/disposed')({ id: 's_disp', header: {} })
+  await waitFor(() => control.requests.some(request =>
+    request.path === '/moss/web/session/disposed'
+    && request.body?.sessionId === 's_disp'))
+  assert.equal(services.mossMainDispatch.match('s_disp', ['req-disp']), undefined)
+})
+
+test('v33: pre-step matching fallback works without a claimed event', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  services.mossMainDispatch.register({
+    sessionId: 's_prestep_only',
+    requestId: 'req-prestep',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+  })
+  const worker = { id: 's_prestep_only', header: {} }
+  const decision = await handlers.get('agent/pre-step')(
+    { agent: { session: worker }, turn: 1, step: 1, messages: [rpcMessage('req-prestep')] },
+    async () => ({ kind: 'enter', messages: [] }))
+  assert.equal(decision.kind, 'enter')
+  await completeTurn(handlers, worker, 1, '仅 pre-step 命中')
+  await waitFor(() => controller.calls.length === 1 && reportedEvents(control).length === 1)
+  assert.ok(controller.calls[0].request.content[0].text.includes('结论：\n仅 pre-step 命中'))
+  assert.equal(services.mossMainDispatch.match('s_prestep_only', ['req-prestep']), undefined)
+})
+
+test('v33: pre-step error before step/start keeps dispatch for replay', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  control.state.reportContext = REPORT_CONTEXT
+  services.mossMainDispatch.register({
+    sessionId: 's_replay',
+    requestId: 'req-replay',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+  })
+  const worker = { id: 's_replay', header: {} }
+  await emit(handlers, worker, { type: 'turn/start', seq: 11, data: { turn: 1 } })
+  handlers.get('agent/inbox/claimed')({ agent: { session: worker }, message: rpcMessage('req-replay'), turn: 1 })
+  await emit(handlers, worker, {
+    type: 'turn/end',
+    seq: 12,
+    data: {
+      turn: 1,
+      reason: { kind: 'error', error: { code: 'UNKNOWN', message: 'pre-step assemble failed' } },
+    },
+  })
+  await waitFor(() => controller.calls.length === 1 && reportedEvents(control).length === 1)
+  assert.equal(services.mossMainDispatch.match('s_replay', ['req-replay']) !== undefined, true)
+  assert.ok(controller.calls[0].request.content[0].text.includes('失败原因：[UNKNOWN] pre-step assemble failed'))
+
+  // DSH 把消息退回 inbox 后重放同一 requestId，重放轮仍能匹配并回传。
+  await enterTurn(handlers, worker, 2, [rpcMessage('req-replay')])
+  await completeTurn(handlers, worker, 2, '重放后完成')
+  await waitFor(() => controller.calls.length === 2 && reportedEvents(control).length === 2)
+  assert.equal(controller.calls[1].request.requestId, 'main-report-s_replay-2')
+  assert.ok(controller.calls[1].request.content[0].text.includes('结论：\n重放后完成'))
+  assert.equal(services.mossMainDispatch.match('s_replay', ['req-replay']), undefined)
+})
+
+test('v33: queued report rejection does not stop the main queue', async () => {
+  const { control, handlers, services, logs } = await configured()
+  control.state.reportContext = REPORT_CONTEXT
+  let promptAccess = 0
+  services.sessionController = {
+    get prompt() {
+      promptAccess += 1
+      if (promptAccess === 1) throw new Error('unexpected controller failure')
+      return async () => ({ accepted: true })
+    },
+  }
+  for (const [index, sessionId] of ['s_q1', 's_q2'].entries()) {
+    services.mossMainDispatch.register({
+      sessionId,
+      requestId: `req-q-${index}`,
+      mainSessionId: 's_main',
+      tool: 'session_continue',
+    })
+    const worker = { id: sessionId, header: {} }
+    await enterTurn(handlers, worker, 1, [rpcMessage(`req-q-${index}`)])
+    await completeTurn(handlers, worker, 1, `排队结果-${index}`)
+  }
+  await waitFor(() => reportedEvents(control).length === 1)
+  await waitFor(() => logs.some(([level, message]) =>
+    level === 'warn' && message.includes('report s_q1#1 failed')))
+  assert.equal(reportedEvents(control)[0].body.payload.workerSessionId, 's_q2')
+  assert.ok(logs.some(([level, message]) =>
+    level === 'warn' && message.includes('unexpected controller failure')))
+})
+
+test('v33: failed turn falls back to local output when report-context fails', async () => {
+  const { control, handlers, services, logs } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  control.state.reportContextFails = true
+  services.mossMainDispatch.register({
+    sessionId: 's_fail_fallback',
+    requestId: 'req-fail-fallback',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+  })
+  const worker = { id: 's_fail_fallback', header: {} }
+  await enterTurn(handlers, worker, 1, [rpcMessage('req-fail-fallback')])
+  await completeTurn(handlers, worker, 1, '失败前输出', {
+    kind: 'error', error: { code: 'E_FAIL', message: '炸了' },
+  })
+  await waitFor(() => controller.calls.length === 1 && reportedEvents(control).length === 1)
+  const text = controller.calls[0].request.content[0].text
+  assert.ok(text.includes('【来自子会话｜项目：竞品分析｜会话：定价收集｜状态：失败｜原因：error】'))
+  assert.ok(text.includes('失败原因：[E_FAIL] 炸了'))
+  assert.ok(text.includes('最后输出：\n失败前输出'))
+  assert.equal(reportedEvents(control)[0].body.payload.status, 'failed')
+  assert.equal(reportedEvents(control)[0].body.payload.delivered, true)
+  assert.ok(logs.some(([level, message]) =>
+    level === 'warn' && message.includes('report context s_fail_fallback failed')))
 })

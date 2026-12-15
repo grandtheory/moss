@@ -175,6 +175,10 @@ function actorParams(exec, params = new URLSearchParams()) {
   return params
 }
 
+function mainDispatchRegistry(ctx) {
+  return typeof ctx.get === 'function' ? ctx.get('mossMainDispatch') : undefined
+}
+
 function withQuery(path, params) {
   const query = params.toString()
   return query === '' ? path : `${path}?${query}`
@@ -483,15 +487,32 @@ function sessionSpawnTool(ctx) {
         `项目会话 id 与预留不一致: 预留 ${childId}，实际 ${rootId}`)
     }
 
+    const requestId = randomUUID()
+    const registry = mainDispatchRegistry(ctx)
+    if (registry === undefined || typeof registry.register !== 'function') {
+      ctx.logger?.warn?.(
+        'moss-task-tools: mossMainDispatch missing; spawned session will not report back')
+    } else {
+      registry.register({
+        sessionId: childId,
+        requestId,
+        mainSessionId: parent.id,
+        tool: 'session_spawn',
+        taskId,
+        taskTitle: task.title,
+        label,
+      })
+    }
     try {
       // prompt 的第二个参数是 AbortSignal：stock Remote 包装会直接 throwIfAborted。
       await controller.prompt({
         sessionId: childId,
-        requestId: randomUUID(),
+        requestId,
         mode: 'queue',
         content: [{ type: 'text', text: brief }],
       }, exec.signal)
     } catch (error) {
+      registry?.cancel?.(childId, requestId)
       await request('POST', '/moss/web/task/spawn-failed', { sessionId: childId }, undefined)
         .catch(() => {})
       await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',

@@ -392,6 +392,314 @@ function resumeUserSteering(ctx, sessionId, ids) {
 /** P1 binds the Principal workspace; v14 adds the Remote registry. */
 export const inject = ['workspaceRegistry', 'typert', 'agents']
 
+// ---------------------------------------------------------------------------
+// v33: worker 完成/失败回传主会话
+//
+// 来源登记只活在 Host 进程内：session_continue / session_spawn 在 stock
+// sessionController.prompt 前按 requestId 登记，runtime plugin 在
+// agent/inbox/claimed 用 message.source.rpcId 匹配（worker 首步
+// agent/pre-step 兜底），按轮判定来源。
+// ---------------------------------------------------------------------------
+
+const REPORT_SUMMARY_MAX_CHARS = 2000
+const REPORT_ITEM_MAX_CHARS = 200
+const REPORT_OPEN_QUESTIONS_MAX = 3
+const REPORT_NEXT_STEPS_MAX = 2
+const REPORT_ARTIFACTS_MAX = 10
+
+function createMainDispatchRegistry() {
+  const bySession = new Map()
+
+  function removeEntry(sessionId, requestId) {
+    if (typeof sessionId !== 'string' || typeof requestId !== 'string') return false
+    const entries = bySession.get(sessionId)
+    if (entries === undefined) return false
+    const removed = entries.delete(requestId)
+    if (entries.size === 0) bySession.delete(sessionId)
+    return removed
+  }
+
+  return {
+    register(entry) {
+      if (entry === null || typeof entry !== 'object') return false
+      const { sessionId, requestId } = entry
+      if (typeof sessionId !== 'string' || sessionId === ''
+          || typeof requestId !== 'string' || requestId === '') return false
+      let entries = bySession.get(sessionId)
+      if (entries === undefined) {
+        entries = new Map()
+        bySession.set(sessionId, entries)
+      }
+      entries.set(requestId, { ...entry })
+      return true
+    },
+    cancel(sessionId, requestId) {
+      return removeEntry(sessionId, requestId)
+    },
+    remove(sessionId, requestId) {
+      return removeEntry(sessionId, requestId)
+    },
+    match(sessionId, requestIds) {
+      const entries = bySession.get(sessionId)
+      if (entries === undefined || !Array.isArray(requestIds)) return undefined
+      for (const requestId of requestIds) {
+        if (typeof requestId !== 'string' || requestId === '') continue
+        const entry = entries.get(requestId)
+        if (entry !== undefined) return entry
+      }
+      return undefined
+    },
+    clearSession(sessionId) {
+      bySession.delete(sessionId)
+    },
+  }
+}
+
+function turnKey(sessionId, turn) {
+  return `${sessionId}:${turn}`
+}
+
+function turnEndStatus(reason) {
+  const kind = typeof reason?.kind === 'string' && reason.kind.trim() !== ''
+    ? reason.kind.trim()
+    : 'completed'
+  if (kind === 'completed') return 'completed'
+  if (kind === 'aborted' || kind === 'forked') return undefined
+  return 'failed'
+}
+
+function enqueueReport(queues, mainSessionId, run) {
+  const previous = queues.get(mainSessionId) ?? Promise.resolve()
+  const next = previous.catch(() => {}).then(run)
+  queues.set(mainSessionId, next)
+  const cleanup = () => {
+    if (queues.get(mainSessionId) === next) queues.delete(mainSessionId)
+  }
+  // then(cleanup, cleanup) handles rejection on both branches without creating
+  // a derived rejected promise; the caller still receives `next` for logging.
+  void next.then(cleanup, cleanup)
+  return next
+}
+
+function failureDetail(reason) {
+  const reasonKind = typeof reason?.kind === 'string' && reason.kind.trim() !== ''
+    ? reason.kind.trim()
+    : 'failed'
+  const error = reason?.error
+  const errorCode = typeof error?.code === 'string' && error.code.trim() !== ''
+    ? error.code.trim()
+    : null
+  let errorMessage = typeof error?.message === 'string' && error.message.trim() !== ''
+    ? error.message.trim()
+    : null
+  if (errorMessage === null && typeof reason?.message === 'string'
+      && reason.message.trim() !== '') {
+    errorMessage = reason.message.trim()
+  }
+  return { reasonKind, errorCode, errorMessage }
+}
+
+function clipText(value, max) {
+  const text = typeof value === 'string' ? value : String(value ?? '')
+  if (text.length <= max) return text
+  return Array.from(text).slice(0, max).join('')
+}
+
+function reportListLines(title, values, limit) {
+  if (!Array.isArray(values)) return []
+  const items = values
+    .filter(item => typeof item === 'string' && item.trim() !== '')
+    .map(item => clipText(item.trim(), REPORT_ITEM_MAX_CHARS))
+    .slice(0, limit)
+  if (items.length === 0) return []
+  return [`${title}：`, ...items.map(item => `- ${item}`), '']
+}
+
+function buildReportText({
+  status, reasonKind, errorCode, errorMessage, taskId, taskTitle, sessionId, label,
+  summary, openQuestions, nextSteps, artifacts, lastAssistantMessage, associationReason,
+}) {
+  const statusLabel = status === 'completed' ? '已完成' : `失败｜原因：${reasonKind}`
+  const lines = [
+    `【来自子会话｜项目：${taskTitle}｜会话：${label}｜状态：${statusLabel}】`,
+    `项目 id：${taskId ?? '（未知）'}；会话 id：${sessionId}`,
+  ]
+  if (typeof associationReason === 'string' && associationReason.trim() !== '') {
+    lines.push(`关联：${clipText(associationReason.trim(), REPORT_ITEM_MAX_CHARS)}`)
+  }
+  lines.push('')
+  if (status === 'completed') {
+    const conclusion = clipText(summary, REPORT_SUMMARY_MAX_CHARS).trim() || '（无最终回复）'
+    lines.push('结论：', conclusion, '')
+    lines.push(...reportListLines('待决问题', openQuestions, REPORT_OPEN_QUESTIONS_MAX))
+    lines.push(...reportListLines('建议下一步', nextSteps, REPORT_NEXT_STEPS_MAX))
+    lines.push(...reportListLines('产物', artifacts, REPORT_ARTIFACTS_MAX))
+  } else {
+    const detail = [
+      errorCode === null || errorCode === '' ? '' : `[${errorCode}]`,
+      errorMessage ?? '',
+    ].filter(part => part !== '').join(' ').trim()
+    lines.push(`失败原因：${detail === '' ? reasonKind : detail}`, '')
+    const output = clipText(lastAssistantMessage, REPORT_SUMMARY_MAX_CHARS).trim() || '（无）'
+    lines.push('最后输出：', output, '')
+  }
+  lines.push(`完整结果可用 task_get 查看项目 ${taskId ?? '（未知）'}。`)
+  return lines.join('\n').trimEnd()
+}
+
+function normalizedEventId(raw) {
+  const safe = String(raw ?? '').replace(/[^A-Za-z0-9_.@-]/g, '_')
+  return safe === '' ? `evt_${Date.now()}` : safe
+}
+
+async function deliverTurnReport(ctx, {
+  session, event, origin, lastAssistantMessage, postedEvent, registry, stepStarted,
+}) {
+  const status = turnEndStatus(event.data?.reason)
+  if (status === undefined) return
+  if (origin === undefined || typeof origin !== 'object'
+      || typeof origin.mainSessionId !== 'string' || origin.mainSessionId === '') {
+    ctx.logger?.warn?.(
+      `moss-runtime-plugin: report skipped for ${session.id}#${event.data?.turn}: missing main session`)
+    return
+  }
+  const turn = event.data?.turn
+
+  const failure = status === 'failed'
+    ? failureDetail(event.data?.reason)
+    : { reasonKind: 'completed', errorCode: null, errorMessage: null }
+
+  let postedOk = false
+  try {
+    await postedEvent
+    postedOk = true
+  } catch {
+    // TURN_ENDED 的失败已由 session/event 的监听日志记录；回传仍用本地信息兜底。
+  }
+  let context
+  if (postedOk) {
+    try {
+      const value = await controlRequest('GET',
+        `/moss/web/session/${encodeURIComponent(session.id)}/report-context`
+        + `?actorSessionId=${encodeURIComponent(origin.mainSessionId)}`)
+      if (value !== null && value !== undefined && typeof value === 'object'
+          && !Array.isArray(value)) {
+        context = value
+      } else {
+        ctx.logger?.warn?.(
+          `moss-runtime-plugin: report context ${session.id} returned non-object`)
+      }
+    } catch (error) {
+      ctx.logger?.warn?.(
+        `moss-runtime-plugin: report context ${session.id} failed: ${
+          error instanceof Error ? error.message : error}`)
+    }
+  }
+
+  // report-context 是会话级「最新」；只采信与本轮 turn 对得上的上下文，
+  // 以及确实带本轮助手文本的结果包，避免拿到下一轮或上一轮的残留。
+  const contextTurn = context?.lastTurn
+  const freshContext = context !== undefined && contextTurn !== null
+    && typeof contextTurn === 'object' && contextTurn.turn === turn
+    ? context : undefined
+  const taskTitle = freshContext?.taskTitle ?? origin.taskTitle ?? origin.taskId ?? '未知项目'
+  const label = freshContext?.label ?? origin.label ?? session.id
+  const taskId = freshContext?.taskId ?? origin.taskId ?? null
+  const hasCurrentAssistant = typeof freshContext?.lastAssistantMessage === 'string'
+    && freshContext.lastAssistantMessage !== ''
+  const latestResult = status === 'completed' && freshContext !== undefined
+    && hasCurrentAssistant && freshContext.latestResult !== null
+    && typeof freshContext.latestResult === 'object'
+    ? freshContext.latestResult
+    : undefined
+  const summary = status === 'completed'
+    ? (typeof latestResult?.summary === 'string' && latestResult.summary !== ''
+      ? latestResult.summary : (lastAssistantMessage ?? ''))
+    : ''
+  const contextAssistant = hasCurrentAssistant
+    ? freshContext.lastAssistantMessage : lastAssistantMessage
+  const text = buildReportText({
+    status,
+    reasonKind: failure.reasonKind,
+    errorCode: failure.errorCode,
+    errorMessage: failure.errorMessage,
+    taskId,
+    taskTitle,
+    sessionId: session.id,
+    label,
+    summary,
+    openQuestions: latestResult?.openQuestions,
+    nextSteps: latestResult?.nextSteps,
+    artifacts: latestResult?.artifacts,
+    lastAssistantMessage: contextAssistant,
+    associationReason: origin.reason,
+  })
+
+  const reportRequestId = `main-report-${session.id}-${turn}`
+  let delivered = false
+  const controller = typeof ctx.get === 'function' ? ctx.get('sessionController') : undefined
+  if (controller === undefined || typeof controller.prompt !== 'function') {
+    ctx.logger?.warn?.(
+      `moss-runtime-plugin: sessionController unavailable; cannot wake main ${origin.mainSessionId} for ${session.id}#${turn}`)
+  } else {
+    try {
+      await controller.prompt({
+        sessionId: origin.mainSessionId,
+        requestId: reportRequestId,
+        mode: 'queue',
+        content: [{ type: 'text', text }],
+      }, AbortSignal.timeout(5000))
+      delivered = true
+    } catch (error) {
+      ctx.logger?.warn?.(
+        `moss-runtime-plugin: wake main ${origin.mainSessionId} for ${session.id}#${turn} failed: ${
+          error instanceof Error ? error.message : error}`)
+    }
+  }
+
+  // DSH 在 preStep 里先 claim 再装配/走 waterfall；若在 step/start 之前抛错，
+  // inbox.returnClaims() 会把消息退回 next-turn，之后会重放同一 requestId。
+  // 这种未启动的 error 终态保留登记，供重放轮再次命中；其余终态消息已消费，移除登记。
+  if (stepStarted || failure.reasonKind !== 'error') {
+    try {
+      registry.remove(session.id, origin.requestId)
+    } catch (error) {
+      ctx.logger?.warn?.(
+        `moss-runtime-plugin: clear dispatch ${session.id} failed: ${
+          error instanceof Error ? error.message : error}`)
+    }
+  }
+
+  try {
+    await post('/moss/web/events', {
+      sessionId: session.id,
+      type: 'SESSION_REPORTED',
+      eventId: normalizedEventId(`evt_report_${session.id}_${turn}`),
+      payload: {
+        source: 'CHILD',
+        mainSessionId: origin.mainSessionId,
+        workerSessionId: session.id,
+        taskId,
+        turn,
+        status,
+        reason: status === 'completed' ? 'completed' : failure.reasonKind,
+        triggerTool: origin.tool ?? null,
+        dispatchRequestId: origin.requestId ?? null,
+        ...(typeof origin.reason === 'string' && origin.reason !== ''
+          ? { dispatchReason: origin.reason } : {}),
+        ...(typeof origin.basis === 'string' && origin.basis !== ''
+          ? { dispatchBasis: origin.basis } : {}),
+        reportRequestId,
+        delivered,
+      },
+    })
+  } catch (error) {
+    ctx.logger?.warn?.(
+      `moss-runtime-plugin: SESSION_REPORTED ${session.id}#${turn} failed: ${
+        error instanceof Error ? error.message : error}`)
+  }
+}
+
 export function apply(ctx) {
   if (!configured()) {
     // DSH 会吞掉非 required 插件的 apply 异常并继续提供 UI；因此不能只 throw。
@@ -410,6 +718,7 @@ export function apply(ctx) {
     pid: process.pid,
     profile: process.env.MOSS_WEB_PROFILE ?? null,
   }
+  const dispatchRegistry = createMainDispatchRegistry()
 
   void post('/moss/web/runtime/ready', runtime)
     .then(() => ctx.logger.info(`moss-runtime-plugin: ready ${runtime.runtimeId}`))
@@ -425,6 +734,7 @@ export function apply(ctx) {
       invocations: workbenchDescriptors,
     })
     ctx.provide('mossWorkbench', createWorkbenchService(ctx))
+    ctx.provide('mossMainDispatch', dispatchRegistry)
     ctx.logger.info('moss-runtime-plugin: remote mossWorkbench registered')
   }
 
@@ -463,6 +773,11 @@ export function apply(ctx) {
   const adoptions = new Map()
   const adoptedRoots = new Set()
   const disposedRoots = new Set()
+  const lastAssistant = new Map()
+  const turnOrigins = new Map()
+  const handledTurns = new Set()
+  const startedTurns = new Set()
+  const reportQueues = new Map()
   ctx.on('session/created', (session) => {
     if (isSubagentSession(session)) return
     const adoption = post('/moss/web/session/adopted', {
@@ -483,6 +798,17 @@ export function apply(ctx) {
     disposedRoots.add(session.id)
     adoptions.delete(session.id)
     adoptedRoots.delete(session.id)
+    lastAssistant.delete(session.id)
+    dispatchRegistry.clearSession(session.id)
+    for (const key of [...turnOrigins.keys()]) {
+      if (key.startsWith(`${session.id}:`)) turnOrigins.delete(key)
+    }
+    for (const key of [...handledTurns]) {
+      if (key.startsWith(`${session.id}:`)) handledTurns.delete(key)
+    }
+    for (const key of [...startedTurns]) {
+      if (key.startsWith(`${session.id}:`)) startedTurns.delete(key)
+    }
     void post('/moss/web/session/disposed', { sessionId: session.id })
       .catch(error => ctx.logger.warn(
         `moss-runtime-plugin: dispose ${session.id} failed: ${error.message ?? error}`))
@@ -491,12 +817,48 @@ export function apply(ctx) {
     ctx.logger.debug(`moss-runtime-plugin: agent ${agent.id} ${status}`)
   })
 
+  // 来源匹配的主入口：DSH 在 propose step 之前就已把消息从 inbox claim 掉，
+  // 并在这里同步发 agent/inbox/claimed；早于本插件的 pre-step 门（如
+  // archived-session-gate）直接 reject、或 waterfall 之前装配抛错时，pre-step
+  // 不会再跑，但 claim 事件已经发生，主会话触发的失败轮次才能如实回传。
+  ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
+    const session = agent?.session
+    if (session === undefined || isSubagentSession(session)) return
+    const rpcId = message?.source?.rpcId
+    if (typeof rpcId !== 'string' || rpcId === '') return
+    try {
+      const matched = dispatchRegistry.match(session.id, [rpcId])
+      if (matched !== undefined) {
+        turnOrigins.set(turnKey(session.id, turn), matched)
+      }
+    } catch (error) {
+      ctx.logger.warn(
+        `moss-runtime-plugin: match claimed dispatch ${session.id}#${turn} failed: ${
+          error instanceof Error ? error.message : error}`)
+    }
+  })
+
   // 授权失败必须 fail closed：Control 不可达或拒绝时，不进入模型 step。
   // 子 agent 的 step 直接继承 root turn 的授权，不单独申请。
-  ctx.on('agent/pre-step', async ({ agent, turn }, next) => {
+  // pre-step 的来源匹配保留为兜底（覆盖未发 claimed 的旧路径/测试）。
+  ctx.on('agent/pre-step', async ({ agent, turn, step, messages }, next) => {
+    const session = agent.session
+    if (!isSubagentSession(session) && (step === undefined || step === 1)
+        && typeof session?.id === 'string' && Array.isArray(messages)) {
+      try {
+        const matched = dispatchRegistry.match(
+          session.id, messages.map(message => message?.source?.rpcId))
+        if (matched !== undefined) {
+          turnOrigins.set(turnKey(session.id, turn), matched)
+        }
+      } catch (error) {
+        ctx.logger.warn(
+          `moss-runtime-plugin: match dispatch ${session.id}#${turn} failed: ${
+            error instanceof Error ? error.message : error}`)
+      }
+    }
     const decision = await next()
     if (decision.kind !== 'enter') return decision
-    const session = agent.session
     if (isSubagentSession(session)) return decision
     if (disposedRoots.has(session.id)) return { kind: 'reject' }
 
@@ -533,8 +895,11 @@ export function apply(ctx) {
 
   // Worker 的 ledger 行由 session_spawn 预留；这里只补充工作台事件。
   // 未被预留的子会话会被 Control 403 拒绝，属于正常情况，降到 debug。
-  const lastAssistant = new Map()
   ctx.on('session/event', (session, event) => {
+    if (event.type === 'step/start' && !isSubagentSession(session)) {
+      startedTurns.add(turnKey(session.id, event.data?.turn))
+      return
+    }
     if (event.type === 'assistant/message') {
       const text = assistantText(event.data?.message)
       if (text !== undefined) lastAssistant.set(session.id, text)
@@ -544,9 +909,11 @@ export function apply(ctx) {
 
     const isEnd = event.type === 'turn/end'
     const payload = { ...(event.data ?? {}) }
+    let lastAssistantMessage
     if (isEnd) {
       const text = lastAssistant.get(session.id)
       lastAssistant.delete(session.id)
+      lastAssistantMessage = text
       if (text !== undefined) payload.lastAssistantMessage = text
     }
     const body = {
@@ -556,7 +923,8 @@ export function apply(ctx) {
       payload,
     }
     if (typeof event.time === 'number') body.occurredAt = new Date(event.time).toISOString()
-    void post('/moss/web/events', body).catch(error => {
+    const postedEvent = post('/moss/web/events', body)
+    void postedEvent.catch(error => {
       if (error.statusCode === 403) {
         ctx.logger.debug(
           `moss-runtime-plugin: event ${session.id}/${event.type} not tracked`)
@@ -575,6 +943,28 @@ export function apply(ctx) {
     }).catch(error => ctx.logger.warn(
       `moss-runtime-plugin: turn end ${session.id}#${event.data.turn} failed: ${error.message ?? error}`))
     scheduleUserSteeringResume(ctx, session, event)
+
+    const key = turnKey(session.id, event.data?.turn)
+    const origin = turnOrigins.get(key)
+    turnOrigins.delete(key)
+    const stepStarted = startedTurns.delete(key)
+    if (origin !== undefined && !handledTurns.has(key)) {
+      // 在入队前同步登记，避免排队期间 session/disposed 清理后又由延迟执行补回 key。
+      handledTurns.add(key)
+      // 同一主会话的回传按完成/触发顺序串行投递，避免不同 worker 的
+      // report-context 往返时延把唤醒顺序打乱。
+      void enqueueReport(reportQueues, origin.mainSessionId, () => deliverTurnReport(ctx, {
+        session,
+        event,
+        origin,
+        lastAssistantMessage,
+        postedEvent,
+        registry: dispatchRegistry,
+        stepStarted,
+      })).catch(error => ctx.logger.warn(
+        `moss-runtime-plugin: report ${session.id}#${event.data?.turn} failed: ${
+          error instanceof Error ? error.message : error}`))
+    }
   })
 
   ctx.effect(() => () => {
