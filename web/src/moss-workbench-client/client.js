@@ -44,10 +44,32 @@ window.__ModuleLoader__.load({
       return Array.from(typeof value === 'string' ? value : '').length
     }
 
-    /** 会话是否在跑：状态流是主来源，DSH 会话快照兜底。 */
-    function isSessionRunning(sessionId, statuses, sessions) {
-      return statuses?.get?.(sessionId)?.running === true
-        || sessions?.byId?.[sessionId]?.running === true
+    /**
+     * 运行中的会话集合：自身状态流/快照，加上仍在跑的子代理后代。
+     * DSH 的 running 只覆盖具体 agent；父会话 turn 结束但子代理未结束时，
+     * 父会话仍处于运行中，不能先显示成已结束。
+     */
+    function sessionRunningIds(statuses, sessions) {
+      const byId = sessions?.byId ?? {}
+      const running = new Set()
+      for (const [sessionId, status] of statuses ?? []) {
+        if (status?.running === true) running.add(sessionId)
+      }
+      for (const [sessionId, summary] of Object.entries(byId)) {
+        if (summary?.running === true) running.add(sessionId)
+      }
+      // 只沿 DSH 子代理谱系回流：side 会话与普通 fork 也会带 parentId，但不是子代理。
+      for (const sessionId of [...running]) {
+        let row = byId[sessionId]
+        const seen = new Set([sessionId])
+        while (row?.origin === 'subagent' && typeof row.parentId === 'string'
+            && !seen.has(row.parentId)) {
+          seen.add(row.parentId)
+          running.add(row.parentId)
+          row = byId[row.parentId]
+        }
+      }
+      return running
     }
 
     function codec(typeSymbol) {
@@ -242,6 +264,10 @@ window.__ModuleLoader__.load({
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const sessions = props.useSessions(state => state)
       const statuses = props.useSessionStatus(state => state)
+      const runningSessions = useMemo(
+        () => sessionRunningIds(statuses, sessions), [statuses, sessions])
+      const runningSessionsRef = useRef(runningSessions)
+      runningSessionsRef.current = runningSessions
       const panelInfo = props.usePanelInfo(info => info)
       const [creating, setCreating] = useState(false)
       const [searching, setSearching] = useState(false)
@@ -396,12 +422,8 @@ window.__ModuleLoader__.load({
 
       // 新的一轮开始运行后，上一轮的“已读”就不再适用；完成后应重新亮绿点。
       useEffect(() => {
-        const running = []
-        for (const [sessionId, status] of statuses) {
-          if (status?.running === true) running.push(sessionId)
-        }
-        actions.clearSeen(running)
-      }, [statuses])
+        actions.clearSeen([...runningSessions])
+      }, [runningSessions])
 
       // 橙色提醒有两个来源：Moss 的待处理项，以及 DSH 原生的待审批/提问。
       const needsSessions = useMemo(() => {
@@ -451,7 +473,7 @@ window.__ModuleLoader__.load({
             const status = statuses.get(sessionId)
             let state = null
             if (needsSessions.has(sessionId)) state = 'needs'
-            else if (isSessionRunning(sessionId, statuses, sessions)) state = 'running'
+            else if (runningSessions.has(sessionId)) state = 'running'
             else if (status?.completionUnread === true && !seenDone.has(sessionId)) state = 'done'
             if (state === null) continue
             entries.push({ task, session, state })
@@ -467,8 +489,8 @@ window.__ModuleLoader__.load({
           return String(a.session.sessionId).localeCompare(String(b.session.sessionId))
         })
         return entries
-      }, [shownTasks, sessionArchived, archivedSessionIds, statuses, sessions,
-        needsSessions, seenDone])
+      }, [shownTasks, sessionArchived, archivedSessionIds, statuses,
+        needsSessions, seenDone, runningSessions])
 
       const activeAvailable = activeEntries.length > 0 && !snapshot.loading
         && !snapshot.error && !snapshot.errors?.tasks
@@ -504,7 +526,7 @@ window.__ModuleLoader__.load({
         const status = statuses.get(sessionId)
         return statusDot({
           needs: needsSessions.has(sessionId),
-          running: status?.running === true || sessions.byId?.[sessionId]?.running === true,
+          running: runningSessions.has(sessionId),
           done: status?.completionUnread === true && !seenDone.has(sessionId),
           focused: focusedSession === sessionId,
         })
@@ -1165,7 +1187,7 @@ window.__ModuleLoader__.load({
       /** 项目行归档：运行中直接提示，非空项目走与详情页一致的确认弹窗。 */
       async function archiveTask(target) {
         const running = (target.sessions ?? []).some(session =>
-          isSessionRunning(session.sessionId, statuses, sessions))
+          runningSessions.has(session.sessionId))
         if (running) {
           actions.notify?.('有会话正在运行，先等它结束或停止后再归档。')
           return
@@ -1178,7 +1200,7 @@ window.__ModuleLoader__.load({
           return
         }
         const stillRunning = (detail.sessions ?? []).some(session =>
-          isSessionRunning(session.sessionId, statuses, sessions))
+          runningSessionsRef.current.has(session.sessionId))
         if (stillRunning) {
           actions.notify?.('有会话正在运行，先等它结束或停止后再归档。')
           return
@@ -1815,6 +1837,8 @@ window.__ModuleLoader__.load({
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const sessions = props.useSessions(state => state)
       const statuses = props.useSessionStatus(state => state)
+      const runningSessions = useMemo(
+        () => sessionRunningIds(statuses, sessions), [statuses, sessions])
       const useWorkspaces = props.useWorkspaces ?? (selector => selector({}))
       const workspaces = useWorkspaces(state => state)
       const pinnedSessionIds = useMemo(
@@ -1948,7 +1972,7 @@ window.__ModuleLoader__.load({
         const sessionCount = (task.sessions ?? []).length
         const resultCount = (task.results ?? []).length
         const running = (task.sessions ?? []).some(session =>
-          isSessionRunning(session.sessionId, statuses, sessions))
+          runningSessions.has(session.sessionId))
         if (running) {
           setArchiveOpen(false)
           setArchiveError('有会话正在运行，先等它结束或停止后再归档。')
@@ -2263,7 +2287,7 @@ window.__ModuleLoader__.load({
                       sessionLabel(session, task, sessions)),
                     h('span', { key: 'dot' }, statusDot({
                       needs: needsSessions.has(session.sessionId),
-                      running: status?.running === true,
+                      running: runningSessions.has(session.sessionId),
                       done: status?.completionUnread === true
                         && !seenDone.has(session.sessionId),
                       focused: false,
@@ -2582,6 +2606,8 @@ window.__ModuleLoader__.load({
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const sessions = props.useSessions(state => state)
       const statuses = props.useSessionStatus(state => state)
+      const runningSessions = useMemo(
+        () => sessionRunningIds(statuses, sessions), [statuses, sessions])
       const panelInfo = props.usePanelInfo(info => info)
       const mainSessionId = snapshot.mainSessionId
       const hasMain = mainSessionId !== null && mainSessionId !== undefined
@@ -2590,8 +2616,7 @@ window.__ModuleLoader__.load({
         && panelInfo.activePanelId === null
         && (sessions.byId?.[mainSessionId]?.retainedBy?.mainView ?? 0) > 0
       const seenDone = new Set(snapshot.seenDone)
-      const running = status?.running === true
-        || sessions.byId?.[mainSessionId]?.running === true
+      const running = hasMain && runningSessions.has(mainSessionId)
 
       // DSH 对“主视图仍保留”的 Session 不暴露 completionUnread；主会话
       // 常驻主视图，所以这里用 running 的 true→false 边沿自己记一次完成。
