@@ -105,7 +105,22 @@ public final class TenancyService {
         });
     }
 
-    /** DSH 会话结束时同步 ledger；只允许结束固定身份自己的会话。 */
+    /** DSH 释放会话（Host 回收/停机/重启）：置为休眠可续，不是真正结束。 */
+    public java.util.Optional<Session> disposeAdoptedSession(
+            PrincipalContext identity, String sessionId) {
+        return transactions.run(() -> {
+            Session session = sessions.find(sessionId).orElse(null);
+            if (session == null) {
+                return java.util.Optional.<Session>empty();
+            }
+            if (!session.scope().equals(scopeOf(identity))) {
+                throw new TenancyAccessException("Session 归属不匹配: " + sessionId);
+            }
+            return sessions.markDormant(sessionId);
+        });
+    }
+
+    /** 显式结束会话；只用于真正终态，不用于 Host dispose。 */
     public void endAdoptedSession(PrincipalContext identity, String sessionId) {
         transactions.run(() -> {
             sessions.find(sessionId).ifPresent(session -> {

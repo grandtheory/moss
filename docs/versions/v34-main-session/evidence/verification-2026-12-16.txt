@@ -1,0 +1,56 @@
+v34 验证记录（2026-12-16）
+工作区：/Users/lijinzhao/Developer/moss-v34-main-session（分支 feat/v34-main-session，基于 origin/main 7e127de）
+
+1. 单元/集成测试（审计修复后最终重跑）
+- node --test web/test/*.test.mjs：314 tests，314 pass，0 fail（exit 0）
+  含新增/更新：moss-main-dispatch.test.mjs、moss-pending-interactions.test.mjs、
+  moss-attention-hooks.test.mjs、moss-attention-approvals.test.mjs、
+  moss-session-tools.test.mjs、moss-agent-tools.test.mjs、moss-session-prompt.test.mjs、
+  moss-workbench-client.test.mjs、v34-config-sync.test.mjs、install-profile.test.mjs 等。
+- DOCKER_HOST=unix://$HOME/.colima/default/docker.sock \
+  TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock \
+  mvn -B -f core/pom.xml verify：BUILD SUCCESS（exit 0）
+  - application：3 tests pass（SessionStateProjectorTest）
+  - adapters：17 tests，0 fail/0 error，1 skipped（DshToolGuardContractTest，既有环境跳过）
+  - harness：319 tests，0 fail/0 error/0 skipped（含 MossWebControlTest 38、PG/Testcontainers 用例）
+  - portal：118 tests，0 fail/0 error/0 skipped
+- python3 scripts/check_docs.py：exit 0
+- git diff --check：exit 0
+
+2. 逻辑审计（lijinzhao/code-audit，五路只读：correctness / spec consistency / spec vs code /
+   interface authority / docs facts）
+- 第 1 轮：五路均返回（correctness 首次因 API 额度中断，恢复后补交 1 high/5 medium/3 low）。
+  共确认并修复：
+  - attention_decide 的 approval.request signal 放回请求对象内（DSH 0.2.3-alpha.3 契约；取消可中止确认）；
+  - prompt admission 竞态 session/not-found（was disposed during prompt admission）不再误判不可续，
+    session_continue / dispatch 返回 E_MESSAGE_FAILED 且不标记 unresumable；
+  - hooks payload 支持多选/详情（multi_select/detail）与显式 callId:null；
+  - approvals 审批返回不等待 Control emit，Attention transition 异步收口（恢复 v33 延迟基线）；
+  - session_stop clearQueue 以清队列前 state.running 判定 stopped，冷/空闲恢复不误报停止；
+  - bridge.resolve 检查完成 outcome，原生先完成时返回 E_INTERACTION_CLOSED；审批意图问题拒绝普通 answer；
+  - 审批未获原生确认写 ATTENTION_ROUTE_DENIED 审计后再返回 E_NOT_CONFIRMED；成功路由 eventId 使用 UUID；
+  - attention_answer 对审批 kind 返回 E_APPROVAL_REQUIRES_CONFIRMATION；route 未完成返回 E_ROUTE_FAILED；
+  - dispatch 依赖失败/未触达 Control 前不调用 /task/spawn-failed；plan 审计 payload 上限 200 KiB；
+    create_project 通过 /tasks 把 planId/batchId/index 写入唯一 TASK_CREATED；超限/依赖等单测补齐；
+  - Control /task/spawn-failed 写 SESSION_ENDED(create-failed)；
+  - MAIN 提示词补齐界面 §5 全部方案/取消/忙碌/部分失败/停止/待处理/审批/续发文案并与 prompts.md 同步；
+  - 侧栏活跃按钮 aria-label="活跃会话 N"、状态灯 prefers-reduced-motion 关闭动画、预览 has-warn 对齐；
+  - 文档事实与口径统一（PRD/interface/technical-design/ADR 0035/test-plan/README/code-map/system-diagram；
+    移除 stock DSH 不存在的“显式删除”终态表述；ADR 章节顺序与桥归属；Q9/Q10 开放问题；
+    next_number 命令与证据链接；tokens 60 = 42 DSH + 18 Moss；PRD 共享面表）。
+- 第 2 轮复审（按修复增量只读复审，同一五路审计员）：
+  - correctness：无剩余 finding。
+  - interface authority：2 条 low（仅 interface-preview.html 计数徽标 CSS 优先级/示例与两处示例文案），已修复（计数 has-warn 样式与示例对齐 interface.md）。
+  - docs facts：1 条 low（ADR 0035 “PATCH 迁移”措辞），已修复为 `V11` 迁移。
+  - spec consistency：1 high + 2 medium + 1 low，全部修复：
+    - high：DORMANT MAIN 历史丢失无收口路径 → Control `POST /moss/web/session/{id}/unresumable` 允许 MAIN 自结束（actorSessionId=目标自身；sessions.end + SESSION_ENDED(history-unavailable)，MAIN 目标不允许 taskId），释放唯一打开 MAIN 供新 root 采纳；新增 MossWebControlTest 用例并更新技术设计 §3.4/Q10/PRD 显式结束路径表述；
+    - medium：`session_stop` 只清空排队而没停当前轮（stopped=false, clearedQueue>0）的文案缺失 → interface §2.3/§5、technical-design §3.9、MAIN 提示词与 prompts.md 同步新增 `已清空《{会话}》的 {N} 条排队消息；当前没有运行中的轮次。` 并加入提示词测试；
+    - medium：原生确认文案归属矛盾 → interface §2.3/§5 明确宿主外框文案由宿主生成、Moss 提供 reason 模板（技术设计 §3.8 同文）；
+    - low：test-plan T10 live 夹具补 active:true/running:true。
+  - spec vs code：无剩余 finding。
+  - 第 2 轮结论：无剩余 blocker/high；审计通过。
+
+3. 真实服务走查
+见同目录 local-service-2026-12-16.txt 与 3 张 PNG 截图（方案创建确认/执行、侧栏活跃视图、session_detail、
+attention_answer 转达）。未在真实服务覆盖的分支（attention_decide 原生确认、Host dispose→resume、
+stop clearQueue/subagent_stop）由上面的单测与 Java 测试覆盖，已在走查记录中注明。

@@ -1,0 +1,883 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v34 主会话调度升级 · 界面设计稿</title>
+<style>
+  :root{
+    --bg-base:rgb(21,21,23);
+    --sidebar-fill:rgb(27,27,28);
+    --bubble:rgb(44,44,46);
+    --elevated:rgb(67,69,74);
+    --hover:rgba(255,255,255,.08);
+    --border-l2:rgba(255,255,255,.12);
+    --border-l3:rgba(255,255,255,.16);
+    --label-primary:rgb(249,250,251);
+    --label-secondary:rgb(207,211,214);
+    --label-tertiary:rgb(173,178,184);
+    --label-caption:rgb(129,133,140);
+    --warn:rgb(245,158,11);
+    --business:rgb(122,170,255);
+    --success:rgb(34,197,94);
+    --md:12px;
+    --sm:8px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:#0c0c0e;
+    color:var(--label-primary);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    padding:40px 36px 64px;
+  }
+  .doc{max-width:1260px;margin:0 auto}
+  .doc-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:28px;flex-wrap:wrap}
+  .doc-title{margin:0;font-size:22px;font-weight:600;letter-spacing:.2px}
+  .doc-sub{margin-top:6px;font-size:13px;color:var(--label-caption)}
+  .doc-meta{display:flex;gap:8px;flex-wrap:wrap}
+  .tag{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--border-l2);border-radius:7px;font-size:12px;color:var(--label-tertiary);background:rgba(255,255,255,.03)}
+  .tag .sw{width:7px;height:7px;border-radius:50%}
+  .tag .sw.warn{background:var(--warn)}
+  .tag .sw.run{background:var(--business)}
+  .tag .sw.done{background:var(--success)}
+
+  .block{margin-top:44px}
+  .block:first-of-type{margin-top:0}
+  .block-head{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+  .num{font-size:12px;font-weight:600;color:var(--label-caption);letter-spacing:.6px}
+  .block-title{font-size:15px;font-weight:600}
+  .block-desc{font-size:12.5px;color:var(--label-caption);margin-left:auto;text-align:right}
+  .block-note{margin-top:10px;font-size:12px;line-height:19px;color:var(--label-caption)}
+  .block-note b{color:var(--label-tertiary);font-weight:500}
+  .inline-kbd{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.07);color:var(--label-secondary)}
+
+  /* ---------- App frame: real DSH dark shell ---------- */
+  .app{
+    width:100%;height:750px;display:grid;grid-template-columns:280px 1fr;
+    background:var(--bg-base);border:1px solid rgba(255,255,255,.1);border-radius:14px;overflow:hidden;
+    box-shadow:0 18px 50px rgba(0,0,0,.45);
+  }
+  .sb{
+    width:280px;min-width:0;background:var(--sidebar-fill);padding:6px 8px;
+    display:flex;flex-direction:column;border-right:1px solid rgba(255,255,255,.06);
+    overflow:hidden;
+  }
+  .sb-logo{height:60px;display:flex;align-items:center;gap:5px;padding:0 6px;flex:none}
+  .brand-mark{width:24px;height:24px;display:grid;place-items:center;color:var(--label-primary)}
+  .brand-name{font-size:18px;font-weight:600;letter-spacing:.1px}
+  .collapse-btn{margin-left:auto;width:28px;height:28px;border-radius:var(--sm);display:grid;place-items:center;color:var(--label-secondary)}
+  .new-session-row{padding:0 0 6px;flex:none}
+  .mw-main-session{
+    position:relative;width:100%;height:38px;border:0.5px solid var(--border-l3);border-radius:var(--md);
+    background:var(--elevated);color:var(--label-primary);font-size:14px;font-weight:500;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .mw-main-session-light{position:absolute;top:6px;right:8px;width:8px;height:8px;border-radius:50%}
+  .mw-main-session-light.is-running{background:var(--business);animation:breathe 2s ease-in-out infinite}
+  .mw-main-session-light.is-done{background:var(--success);box-shadow:0 0 0 2px color-mix(in srgb,var(--success) 22%,transparent)}
+  @keyframes breathe{
+    0%,100%{box-shadow:0 0 0 2px color-mix(in srgb,var(--business) 16%,transparent);opacity:.7}
+    50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--business) 8%,transparent);opacity:1}
+  }
+  .panel-row{
+    height:32px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;margin-bottom:4px;
+    border-radius:var(--md);color:var(--label-secondary);font-size:14px;
+  }
+  .panel-row .ico{width:16px;height:16px;display:grid;place-items:center;color:var(--label-secondary)}
+  .trailing-count{margin-left:auto;font-size:11px;line-height:16px;color:var(--label-tertiary);min-width:14px;text-align:right}
+  .sidebar-scroll{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+
+  .mw-sidebar{display:flex;flex-direction:column;gap:1px;padding:4px 0 12px;min-width:0}
+  .mw-group-head{display:flex;align-items:center;gap:4px;min-height:28px;padding:8px 8px 2px;color:var(--label-tertiary);font-size:12px;line-height:18px;font-weight:500;flex:none}
+  .mw-group-label{flex:none;max-width:45%;overflow:hidden;white-space:nowrap;transition:max-width .18s ease-in-out,opacity .12s ease-in-out}
+  .mw-group-actions{display:flex;align-items:center;gap:2px;margin-left:auto}
+  .icon-button{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--sm);color:var(--label-secondary)}
+
+  .mw-view-toggle{
+    display:flex;gap:2px;padding:2px;margin:4px 6px 6px;border:1px solid var(--border-l2);border-radius:var(--sm);
+    background:var(--bg-base);flex:none;
+  }
+  .mw-view-toggle button{
+    appearance:none;border:0;flex:1;height:26px;border-radius:6px;background:transparent;
+    color:var(--label-secondary);font-family:inherit;font-size:13px;line-height:20px;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;gap:6px;
+  }
+  .mw-view-toggle button.is-active{background:var(--business);color:#fff;font-weight:500}
+  .mw-view-toggle .count{font-size:11px;line-height:16px;padding:0 5px;border-radius:8px;background:rgba(255,255,255,.08);color:var(--label-tertiary)}
+  .mw-view-toggle .count.has-warn{background:rgba(245,158,11,.16);color:var(--warn)}
+  .mw-view-toggle button.is-active .count{background:rgba(255,255,255,.2);color:#fff}
+
+  .mw-row{
+    display:flex;align-items:center;gap:6px;width:100%;min-width:0;height:32px;padding:0 8px;
+    border-radius:var(--md);color:var(--label-primary);font-size:14px;line-height:20px;
+  }
+  .mw-row.selected{background:var(--hover)}
+  .mw-row.hovered{background:var(--hover)}
+  .mw-task-row{display:flex;align-items:center;gap:2px;min-width:0;border-radius:var(--md);padding-right:4px}
+  .mw-task-main{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;padding:0 8px;color:var(--label-primary);font-size:14px;line-height:20px}
+  .mw-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:20px;flex:none;color:var(--label-tertiary)}
+  .mw-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mw-session-row{padding-left:30px;color:var(--label-secondary)}
+  .mw-session-row .mw-title{font-size:14px}
+  .mw-dot{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
+  .mw-status-dot{width:6px;height:6px;border-radius:50%;flex:none}
+  .mw-status-dot.is-warning{background:var(--warn)}
+  .mw-status-dot.is-done{background:var(--success)}
+  .mw-status-dot.is-ongoing{background:var(--business);animation:breathe 2s ease-in-out infinite}
+  .mw-flat-session{padding-left:8px}
+  .mw-flat-task{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:18px;color:var(--label-tertiary)}
+  .mw-task-row .mw-task-actions{opacity:0}
+  .mw-task-row.hovered .mw-task-actions{opacity:1}
+  .sb-foot{margin-top:auto;flex:none;padding:6px 4px 2px;display:flex;align-items:center;gap:8px;color:var(--label-tertiary);font-size:13px}
+  .avatar{width:24px;height:24px;border-radius:50%;background:rgb(53,54,56);display:grid;place-items:center;color:var(--label-secondary);font-size:11px;font-weight:600}
+
+  /* ---------- Main chat: real DSH conversation ---------- */
+  .main{min-width:0;display:flex;flex-direction:column;background:var(--bg-base);overflow:hidden}
+  .topbar{height:48px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px 0 12px}
+  .topbar .lead{display:flex;align-items:center;gap:8px;min-width:0}
+  .top-title{font-size:15px;font-weight:500;color:var(--label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mode-chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:6px;background:rgba(255,255,255,.06);color:var(--label-tertiary);font-size:12px;flex:none}
+  .top-actions{margin-left:auto;display:flex;align-items:center;gap:2px;color:var(--label-secondary);flex:none}
+  .top-actions .icon-button{width:28px;height:28px}
+  .tabs{height:38px;flex:none;display:flex;align-items:center;gap:18px;padding:0 20px;border-bottom:1px solid rgba(255,255,255,.08);font-size:14px}
+  .tab{position:relative;height:38px;display:flex;align-items:center;color:var(--label-tertiary);font-size:14px}
+  .tab.active{color:var(--label-primary)}
+  .tab.active::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:1px;background:var(--business)}
+  .tab.more{color:var(--label-tertiary);font-size:16px;letter-spacing:1px}
+
+  .chat{flex:1;min-height:0;overflow:hidden;padding:22px 34px 0;display:flex;flex-direction:column;gap:18px}
+  .msg-user{align-self:flex-end;max-width:78%;display:flex;flex-direction:column;gap:6px}
+  .bubble{background:var(--bubble);border-radius:14px;padding:13px 16px;font-size:15px;line-height:25px;color:var(--label-primary)}
+  .msg-meta{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--label-caption)}
+  .msg-user .msg-meta{justify-content:flex-end;padding-right:2px}
+  .msg-ai{align-self:stretch;display:flex;flex-direction:column;gap:8px}
+  .turn-meta{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--label-caption)}
+  .ai-text{font-size:15px;line-height:26px;color:var(--label-primary);white-space:pre-wrap}
+  .ai-text .dim{color:var(--label-secondary)}
+  .ai-text code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,.08);color:var(--label-primary)}
+  .msg-actions{display:flex;align-items:center;gap:10px;color:var(--label-caption);font-size:12px}
+  .msg-actions .act{display:inline-flex;align-items:center;gap:4px}
+
+  .composer-wrap{flex:none;padding:10px 18px 8px}
+  .composer{
+    background:rgb(33,33,35);border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:12px 12px 10px 16px;
+    box-shadow:0 2px 14px rgba(0,0,0,.25);
+  }
+  .composer-placeholder{font-size:14px;color:var(--label-caption);padding:4px 2px 14px}
+  .composer-row{display:flex;align-items:center;gap:8px}
+  .composer-plus{width:30px;height:30px;border-radius:50%;background:rgb(53,54,56);display:grid;place-items:center;color:var(--label-secondary);flex:none}
+  .composer-chip{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border-radius:9px;background:rgba(255,255,255,.06);color:var(--label-secondary);font-size:13px;flex:none}
+  .composer-model{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--label-secondary);white-space:nowrap}
+  .composer-send{width:30px;height:30px;border-radius:50%;background:rgb(72,104,178);display:grid;place-items:center;color:rgba(255,255,255,.88);flex:none}
+  .stats{height:26px;display:flex;align-items:center;justify-content:center;gap:18px;font-size:12px;color:var(--label-caption)}
+  .stats span{display:inline-flex;align-items:center;gap:5px}
+
+  /* ---------- state panels ---------- */
+  .state-grid{display:grid;grid-template-columns:repeat(4,280px);gap:18px;align-items:start}
+  .state-card{border:1px solid rgba(255,255,255,.1);border-radius:12px;overflow:hidden;background:var(--sidebar-fill);box-shadow:0 10px 26px rgba(0,0,0,.28)}
+  .state-card .sb{width:280px;border-right:0;height:318px;padding:6px 8px}
+  .state-card .sb-logo{height:44px}
+  .state-card .brand-name{font-size:16px}
+  .state-card .mw-main-session{height:34px;font-size:13px}
+  .state-card .mw-sidebar{padding-top:0}
+  .state-card.tall .sb{height:356px}
+  .state-cap{padding:10px 12px 12px;border-top:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.02);font-size:12px;line-height:18px;color:var(--label-caption)}
+  .state-cap b{color:var(--label-secondary);font-weight:500}
+  .ctx-menu{
+    position:absolute;right:10px;top:126px;width:150px;padding:5px;border-radius:10px;
+    background:rgba(48,49,54,.98);border:1px solid var(--border-l2);box-shadow:0 12px 30px rgba(0,0,0,.45);
+    font-size:13px;color:var(--label-primary);
+  }
+  .ctx-menu .mi{height:30px;display:flex;align-items:center;gap:8px;padding:0 9px;border-radius:6px}
+  .ctx-menu .mi.hl{background:rgba(255,255,255,.08)}
+  .ctx-menu .mi.danger{color:rgb(242,90,90)}
+  .ctx-menu .sep{height:1px;margin:4px 6px;background:rgba(255,255,255,.08)}
+  .tooltip{
+    position:absolute;left:20px;top:246px;max-width:236px;padding:7px 10px;border-radius:8px;
+    background:rgba(48,49,54,.98);border:1px solid var(--border-l2);font-size:12px;line-height:18px;color:var(--label-primary);
+    box-shadow:0 10px 26px rgba(0,0,0,.4);
+  }
+  .state-relative{position:relative}
+
+  /* ---------- phone ---------- */
+  .mobile-row{display:flex;gap:26px;align-items:flex-start;flex-wrap:wrap}
+  .phone{
+    width:390px;height:700px;border-radius:34px;padding:10px;background:#050506;border:1px solid rgba(255,255,255,.12);
+    box-shadow:0 18px 45px rgba(0,0,0,.45);flex:none;
+  }
+  .phone-screen{width:100%;height:100%;border-radius:25px;overflow:hidden;background:var(--sidebar-fill);display:flex;flex-direction:column;padding:8px 8px 10px}
+  .phone .sb-logo{height:48px;padding:0 4px}
+  .phone .mw-main-session{height:40px}
+  .phone .panel-row{height:40px;font-size:15px}
+  .phone .mw-group-head{min-height:36px;padding:8px 8px 4px}
+  .phone .mw-view-toggle{margin:4px 4px 8px}
+  .phone .mw-view-toggle button{height:30px;font-size:13px}
+  .phone .mw-row{height:44px;font-size:15px}
+  .phone .mw-flat-task{font-size:12px}
+  .phone-note{flex:1;min-width:280px;max-width:520px;padding-top:8px}
+  .phone-note h3{margin:0 0 8px;font-size:14px;font-weight:600}
+  .phone-note p{margin:0 0 10px;font-size:13px;line-height:21px;color:var(--label-caption)}
+  .phone-note ul{margin:0;padding-left:18px;font-size:13px;line-height:22px;color:var(--label-tertiary)}
+  .phone-note li{margin-bottom:4px}
+
+  /* ---------- chat copy frame ---------- */
+  .chat-only{width:100%;max-width:960px;height:720px;border:1px solid rgba(255,255,255,.1);border-radius:14px;overflow:hidden;background:var(--bg-base);box-shadow:0 18px 45px rgba(0,0,0,.42);display:flex;flex-direction:column}
+  .chat-only .chat{padding:20px 32px 0;gap:14px}
+  .chat-only .ai-text{font-size:14.5px;line-height:24px}
+  .chat-only .bubble{font-size:14.5px;line-height:23px;padding:11px 15px}
+  .chat-only .composer-wrap{padding:8px 16px 6px}
+  .chat-only .composer{padding:10px 12px 9px 15px}
+  .chat-only .composer-placeholder{padding-bottom:10px;font-size:13.5px}
+
+  /* ---------- tokens ---------- */
+  .token-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .token-card{border:1px solid rgba(255,255,255,.1);border-radius:11px;padding:14px 16px;background:rgba(255,255,255,.025)}
+  .token-card h4{margin:0 0 8px;font-size:12.5px;font-weight:600;color:var(--label-secondary)}
+  .token-card ul{margin:0;padding-left:16px;font-size:12.5px;line-height:21px;color:var(--label-caption)}
+  .token-card code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--label-tertiary);background:rgba(255,255,255,.06);padding:1px 4px;border-radius:4px}
+  .swatch-row{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px}
+  .swatch{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--label-caption)}
+  .swatch i{width:12px;height:12px;border-radius:50%;display:block}
+
+  @media (max-width:1100px){
+    .state-grid{grid-template-columns:repeat(2,280px)}
+    .app{grid-template-columns:260px 1fr}
+    .sb{width:260px}
+  }
+  @media (max-width:760px){
+    body{padding:20px 12px 40px}
+    .app{grid-template-columns:1fr;height:auto}
+    .sb{width:100%;border-right:0;border-bottom:1px solid rgba(255,255,255,.08)}
+    .main{min-height:560px}
+    .state-grid{grid-template-columns:1fr}
+    .state-card .sb{width:100%}
+    .token-grid{grid-template-columns:1fr}
+    .doc-meta{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="doc">
+
+  <header class="doc-head">
+    <div>
+      <h1 class="doc-title">v34 主会话调度升级 · 界面设计稿</h1>
+      <div class="doc-sub">方案 A · 侧栏「全部 / 活跃 N」切换 · 对齐 DSH 深色界面与既有 Moss 工作台组件</div>
+    </div>
+    <div class="doc-meta">
+      <span class="tag"><i class="sw warn"></i>待处理</span>
+      <span class="tag"><i class="sw run"></i>进行中</span>
+      <span class="tag"><i class="sw done"></i>本轮完成</span>
+    </div>
+  </header>
+
+  <!-- ============ 01 全部视图 ============ -->
+  <section class="block">
+    <div class="block-head">
+      <span class="num">01</span>
+      <span class="block-title">桌面 · 侧栏「全部」视图（默认）</span>
+      <span class="block-desc">280px 侧栏 · 现有项目树不变 · 新增切换位于「项目」工具条之下</span>
+    </div>
+    <div class="app">
+      <aside class="sb">
+        <div class="sb-logo">
+          <span class="brand-mark"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 19V5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="20" cy="5" r="1.6" fill="currentColor"/></svg></span>
+          <span class="brand-name">Moss</span>
+          <span class="collapse-btn"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M9 4v16" stroke="currentColor" stroke-width="1.6"/></svg></span>
+        </div>
+
+        <div class="new-session-row">
+          <div class="mw-main-session">主会话</div>
+        </div>
+
+        <div class="panel-row">
+          <span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="16" rx="4" stroke="currentColor" stroke-width="1.6"/><path d="M12 8.2v4.4M12 15.8v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+          <span>待处理</span>
+          <span class="trailing-count">1</span>
+        </div>
+
+        <div class="sidebar-scroll">
+          <div class="mw-sidebar">
+            <div class="mw-group-head">
+              <span class="mw-group-label">项目</span>
+              <span class="mw-group-actions">
+                <span class="icon-button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.6"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+                <span class="icon-button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="7" r="2" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="17" r="2" stroke="currentColor" stroke-width="1.6"/></svg></span>
+                <span class="icon-button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+              </span>
+            </div>
+
+            <!-- 新增：视图切换 -->
+            <div class="mw-view-toggle" role="tablist" aria-label="会话视图">
+              <button class="is-active" aria-selected="true">全部</button>
+              <button aria-label="活跃会话 4">活跃 <span class="count has-warn">4</span></button>
+            </div>
+
+            <!-- 现有项目树 -->
+            <div class="mw-task-row">
+              <div class="mw-task-main">
+                <span class="mw-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="16" rx="4" stroke="currentColor" stroke-width="1.5"/><path d="M8 10h8M8 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+                <span class="mw-title">v34 主会话调度</span>
+              </div>
+              <span class="mw-task-actions"><span class="icon-button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg></span></span>
+            </div>
+            <div class="mw-row mw-session-row">
+              <span class="mw-title">整理 v34 变更日志</span>
+              <span class="mw-dot"><i class="mw-status-dot is-ongoing" title="进行中" aria-label="进行中"></i></span>
+            </div>
+            <div class="mw-row mw-session-row"><span class="mw-title">接口说明草稿</span><span class="mw-dot"></span></div>
+            <div class="mw-row mw-session-row"><span class="mw-title">主会话调度调研</span><span class="mw-dot"></span></div>
+
+            <div class="mw-task-row">
+              <div class="mw-task-main">
+                <span class="mw-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="16" rx="4" stroke="currentColor" stroke-width="1.5"/><path d="M8 10h8M8 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+                <span class="mw-title">v33 发布</span>
+              </div>
+            </div>
+            <div class="mw-row mw-session-row">
+              <span class="mw-title">确认生产发布窗口</span>
+              <span class="mw-dot"><i class="mw-status-dot is-warning" title="待处理" aria-label="待处理"></i></span>
+            </div>
+            <div class="mw-row mw-session-row"><span class="mw-title">发布回归检查</span><span class="mw-dot"></span></div>
+
+            <div class="mw-task-row">
+              <div class="mw-task-main">
+                <span class="mw-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="16" rx="4" stroke="currentColor" stroke-width="1.5"/><path d="M8 10h8M8 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+                <span class="mw-title">v23 Android TWA</span>
+              </div>
+            </div>
+            <div class="mw-row mw-session-row">
+              <span class="mw-title">补充移动端回归用例</span>
+              <span class="mw-dot"><i class="mw-status-dot is-ongoing" title="进行中" aria-label="进行中"></i></span>
+            </div>
+            <div class="mw-row mw-session-row"><span class="mw-title">验收记录</span><span class="mw-dot"></span></div>
+
+            <div class="mw-task-row">
+              <div class="mw-task-main">
+                <span class="mw-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="16" rx="4" stroke="currentColor" stroke-width="1.5"/><path d="M8 10h8M8 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+                <span class="mw-title">发布协作</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-foot">
+          <span class="avatar">李</span>
+          <span>设置</span>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div class="lead">
+            <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M9 4v16" stroke="currentColor" stroke-width="1.6"/></svg></span>
+            <span class="top-title">主会话</span>
+            <span class="mode-chip"><svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M5 7h14M5 12h9M5 17h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>标准模式</span>
+          </div>
+          <div class="top-actions">
+            <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M8 6h12M8 12h12M8 18h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/></svg></span>
+            <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></svg></span>
+            <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M15 4v16" stroke="currentColor" stroke-width="1.6"/></svg></span>
+          </div>
+        </div>
+        <div class="tabs">
+          <span class="tab active">对话</span>
+          <span class="tab">轨迹</span>
+          <span class="tab more">···</span>
+        </div>
+
+        <div class="chat">
+          <div class="msg-user">
+            <div class="bubble">帮我把 v34 接口说明、预发回归和 TWA 回归一起安排下去；遇到需要我决定的直接告诉我。</div>
+            <div class="msg-meta">01:29 <svg width="12" height="12" viewBox="0 0 24 24" fill="none"><rect x="8" y="8" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M5 15V6a2 2 0 0 1 2-2h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+          </div>
+
+          <div class="msg-ai">
+            <div class="turn-meta"><svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>已完成，用时 3 秒</div>
+            <div class="ai-text">调度方案
+将执行 3 项：
+
+《v34 主会话调度》/《核对侧栏切换》—— 这一轮按界面说明核对侧栏切换与文案边界；交付：接口确认清单
+《v33 发布》/《预发回归检查》—— 这一轮跑预发冒烟并汇总失败项；交付：回归记录
+《v23 Android TWA》/《真机回归检查》—— 关联：TWA 验收还差一轮真机回归；这一轮按用例逐项验证并产出验收记录
+
+最多并行 3 个目标；忙碌目标排队处理。
+
+确认按这个方案执行吗？
+回复“确认”执行，或告诉我哪一项要改/不执行。</div>
+            <div class="msg-actions">
+              <span class="act"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><rect x="8" y="8" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M5 15V6a2 2 0 0 1 2-2h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+              <span class="act"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M7 11v9H4v-9h3zm0 0l3.6-7.2a1.7 1.7 0 0 1 3.1.9L13 9h4.9a2 2 0 0 1 2 2.4l-1.2 6.2a3 3 0 0 1-2.9 2.4H7" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
+              <span class="act"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M17 13V4h3v9h-3zm0 0l-3.6 7.2a1.7 1.7 0 0 1-3.1-.9L11 15H6.1a2 2 0 0 1-2-2.4l1.2-6.2A3 3 0 0 1 8.2 4H17" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
+              <span class="act"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="6" rx="7" ry="3" stroke="currentColor" stroke-width="1.5"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" stroke="currentColor" stroke-width="1.5"/></svg>用量 18.2K tok</span>
+              <span class="act">01:29</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer">
+            <div class="composer-placeholder">发消息或创建任务, / 调用指令, @ 文件或对话</div>
+            <div class="composer-row">
+              <span class="composer-plus"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+              <span class="composer-chip"><svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M12 3l7 3v5c0 4.5-2.8 8-7 10-4.2-2-7-5.5-7-10V6l7-3z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>工作区内修改 <svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M7 10l5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span class="composer-model">MiMo V2.6 Flash Default <svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M7 10l5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span class="composer-send"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 19V6M6.5 11.5L12 6l5.5 5.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </div>
+          </div>
+          <div class="stats">
+            <span>4 轮 7 步 · 48 tok/s</span>
+            <span>86.9K tok · 缓存命中 84%</span>
+            <span>◔ 1%</span>
+          </div>
+        </div>
+      </main>
+    </div>
+    <div class="block-note"><b>说明：</b>「全部」为默认视图，下方仍是现有项目树；切换条是唯一新增控件，使用现有 <span class="inline-kbd">.mw-segmented</span> 深色样式；状态点继续复用 <span class="inline-kbd">.mw-status-dot</span>（黄静态 / 蓝 2s 呼吸 / 绿静态）。主会话入口不加汇总状态。</div>
+  </section>
+
+  <!-- ============ 02 活跃视图 ============ -->
+  <section class="block">
+    <div class="block-head">
+      <span class="num">02</span>
+      <span class="block-title">桌面 · 侧栏「活跃」视图</span>
+      <span class="block-desc">跨项目平铺，替代项目树（不重复）· 顺序：待处理 → 进行中 → 本轮完成未读</span>
+    </div>
+    <div class="app">
+      <aside class="sb">
+        <div class="sb-logo">
+          <span class="brand-mark"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 19V5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="20" cy="5" r="1.6" fill="currentColor"/></svg></span>
+          <span class="brand-name">Moss</span>
+          <span class="collapse-btn"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M9 4v16" stroke="currentColor" stroke-width="1.6"/></svg></span>
+        </div>
+
+        <div class="new-session-row">
+          <div class="mw-main-session">主会话</div>
+        </div>
+
+        <div class="panel-row">
+          <span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="16" rx="4" stroke="currentColor" stroke-width="1.6"/><path d="M12 8.2v4.4M12 15.8v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+          <span>待处理</span>
+          <span class="trailing-count">1</span>
+        </div>
+
+        <div class="sidebar-scroll">
+          <div class="mw-sidebar">
+            <div class="mw-group-head">
+              <span class="mw-group-label">项目</span>
+              <span class="mw-group-actions">
+                <span class="icon-button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.6"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+                <span class="icon-button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="7" r="2" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="17" r="2" stroke="currentColor" stroke-width="1.6"/></svg></span>
+                <span class="icon-button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+              </span>
+            </div>
+
+            <!-- 新增：视图切换 -->
+            <div class="mw-view-toggle" role="tablist" aria-label="会话视图">
+              <button>全部</button>
+              <button class="is-active" aria-selected="true" aria-label="活跃会话 4">活跃 <span class="count has-warn">4</span></button>
+            </div>
+
+            <!-- 活跃平铺列表（复用 .mw-flat-session） -->
+            <div class="mw-row mw-session-row mw-flat-session">
+              <span class="mw-title">确认生产发布窗口</span>
+              <span class="mw-flat-task" title="v33 发布">v33 发布</span>
+              <span class="mw-dot"><i class="mw-status-dot is-warning" title="待处理" aria-label="待处理"></i></span>
+            </div>
+            <div class="mw-row mw-session-row mw-flat-session">
+              <span class="mw-title">整理 v34 变更日志</span>
+              <span class="mw-flat-task" title="v34 主会话调度">v34 主会话</span>
+              <span class="mw-dot"><i class="mw-status-dot is-ongoing" title="进行中" aria-label="进行中"></i></span>
+            </div>
+            <div class="mw-row mw-session-row mw-flat-session">
+              <span class="mw-title">补充移动端回归用例</span>
+              <span class="mw-flat-task" title="v23 Android TWA">v23 TWA</span>
+              <span class="mw-dot"><i class="mw-status-dot is-ongoing" title="进行中" aria-label="进行中"></i></span>
+            </div>
+            <div class="mw-row mw-session-row mw-flat-session">
+              <span class="mw-title">整理本周发布记录</span>
+              <span class="mw-flat-task" title="发布协作">发布协作</span>
+              <span class="mw-dot"><i class="mw-status-dot is-done" title="本轮完成" aria-label="本轮完成"></i></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-foot">
+          <span class="avatar">李</span>
+          <span>设置</span>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div class="lead">
+            <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M9 4v16" stroke="currentColor" stroke-width="1.6"/></svg></span>
+            <span class="top-title">主会话</span>
+            <span class="mode-chip"><svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M5 7h14M5 12h9M5 17h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>标准模式</span>
+          </div>
+          <div class="top-actions">
+            <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M8 6h12M8 12h12M8 18h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/></svg></span>
+            <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></svg></span>
+            <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M15 4v16" stroke="currentColor" stroke-width="1.6"/></svg></span>
+          </div>
+        </div>
+        <div class="tabs">
+          <span class="tab active">对话</span>
+          <span class="tab">轨迹</span>
+          <span class="tab more">···</span>
+        </div>
+
+        <div class="chat">
+          <div class="msg-user">
+            <div class="bubble">帮我把 v34 接口说明、预发回归和 TWA 回归一起安排下去；遇到需要我决定的直接告诉我。</div>
+            <div class="msg-meta">01:29 <svg width="12" height="12" viewBox="0 0 24 24" fill="none"><rect x="8" y="8" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M5 15V6a2 2 0 0 1 2-2h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+          </div>
+
+          <div class="msg-ai">
+            <div class="turn-meta"><svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>已完成，用时 3 秒</div>
+            <div class="ai-text">调度方案
+将执行 3 项：
+
+《v34 主会话调度》/《核对侧栏切换》—— 这一轮按界面说明核对侧栏切换与文案边界；交付：接口确认清单
+《v33 发布》/《预发回归检查》—— 这一轮跑预发冒烟并汇总失败项；交付：回归记录
+《v23 Android TWA》/《真机回归检查》—— 关联：TWA 验收还差一轮真机回归；这一轮按用例逐项验证并产出验收记录
+
+最多并行 3 个目标；忙碌目标排队处理。
+
+确认按这个方案执行吗？
+回复“确认”执行，或告诉我哪一项要改/不执行。</div>
+            <div class="msg-actions">
+              <span class="act"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><rect x="8" y="8" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M5 15V6a2 2 0 0 1 2-2h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+              <span class="act"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M7 11v9H4v-9h3zm0 0l3.6-7.2a1.7 1.7 0 0 1 3.1.9L13 9h4.9a2 2 0 0 1 2 2.4l-1.2 6.2a3 3 0 0 1-2.9 2.4H7" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
+              <span class="act"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M17 13V4h3v9h-3zm0 0l-3.6 7.2a1.7 1.7 0 0 1-3.1-.9L11 15H6.1a2 2 0 0 1-2-2.4l1.2-6.2A3 3 0 0 1 8.2 4H17" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
+              <span class="act"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="6" rx="7" ry="3" stroke="currentColor" stroke-width="1.5"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" stroke="currentColor" stroke-width="1.5"/></svg>用量 18.2K tok</span>
+              <span class="act">01:29</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer">
+            <div class="composer-placeholder">发消息或创建任务, / 调用指令, @ 文件或对话</div>
+            <div class="composer-row">
+              <span class="composer-plus"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+              <span class="composer-chip"><svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M12 3l7 3v5c0 4.5-2.8 8-7 10-4.2-2-7-5.5-7-10V6l7-3z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>工作区内修改 <svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M7 10l5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span class="composer-model">MiMo V2.6 Flash Default <svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M7 10l5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span class="composer-send"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 19V6M6.5 11.5L12 6l5.5 5.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </div>
+          </div>
+          <div class="stats">
+            <span>4 轮 7 步 · 48 tok/s</span>
+            <span>86.9K tok · 缓存命中 84%</span>
+            <span>◔ 1%</span>
+          </div>
+        </div>
+      </main>
+    </div>
+    <div class="block-note"><b>说明：</b>选「活跃 4」时项目树被平铺列表替代，同一屏不重复；点整行打开会话并保留选中背景，状态灯始终保留；右键沿用现有原生会话菜单；打开绿色「本轮完成」会话后按既有 <span class="inline-kbd">seenDone</span> 逻辑清除并从列表消失，会话仍在「全部」项目树原位。</div>
+  </section>
+
+  <!-- ============ 03 状态与细节 ============ -->
+  <section class="block">
+    <div class="block-head">
+      <span class="num">03</span>
+      <span class="block-title">状态与细节</span>
+      <span class="block-desc">无活跃 / 归零 / 长文本 / 原生右键菜单</span>
+    </div>
+    <div class="state-grid">
+
+      <div class="state-card">
+        <div class="sb">
+          <div class="sb-logo">
+            <span class="brand-mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 19V5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="20" cy="5" r="1.6" fill="currentColor"/></svg></span>
+            <span class="brand-name">Moss</span>
+          </div>
+          <div class="new-session-row"><div class="mw-main-session">主会话</div></div>
+          <div class="panel-row"><span class="ico">◉</span><span>待处理</span></div>
+          <div class="mw-sidebar">
+            <div class="mw-group-head"><span class="mw-group-label">项目</span><span class="mw-group-actions"><span class="icon-button">⌕</span><span class="icon-button">☰</span><span class="icon-button">＋</span></span></div>
+            <!-- no toggle -->
+            <div class="mw-task-row"><div class="mw-task-main"><span class="mw-icon">▤</span><span class="mw-title">v34 主会话调度</span></div></div>
+            <div class="mw-row mw-session-row"><span class="mw-title">接口说明草稿</span><span class="mw-dot"></span></div>
+            <div class="mw-row mw-session-row"><span class="mw-title">主会话调度调研</span><span class="mw-dot"></span></div>
+            <div class="mw-task-row"><div class="mw-task-main"><span class="mw-icon">▤</span><span class="mw-title">v33 发布</span></div></div>
+            <div class="mw-row mw-session-row"><span class="mw-title">发布回归检查</span><span class="mw-dot"></span></div>
+          </div>
+        </div>
+        <div class="state-cap"><b>无活跃会话</b>：整个「全部 / 活跃」切换不显示；侧栏直接是现有项目树；其他元素与间距不变。</div>
+      </div>
+
+      <div class="state-card">
+        <div class="sb">
+          <div class="sb-logo">
+            <span class="brand-mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 19V5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="20" cy="5" r="1.6" fill="currentColor"/></svg></span>
+            <span class="brand-name">Moss</span>
+          </div>
+          <div class="new-session-row"><div class="mw-main-session">主会话</div></div>
+          <div class="panel-row"><span class="ico">◉</span><span>待处理</span></div>
+          <div class="mw-sidebar">
+            <div class="mw-group-head"><span class="mw-group-label">项目</span><span class="mw-group-actions"><span class="icon-button">⌕</span><span class="icon-button">☰</span><span class="icon-button">＋</span></span></div>
+            <!-- auto back to 全部, toggle hidden -->
+            <div class="mw-task-row"><div class="mw-task-main"><span class="mw-icon">▤</span><span class="mw-title">v34 主会话调度</span></div></div>
+            <div class="mw-row mw-session-row"><span class="mw-title">接口说明草稿</span><span class="mw-dot"></span></div>
+            <div class="mw-task-row"><div class="mw-task-main"><span class="mw-icon">▤</span><span class="mw-title">v33 发布</span></div></div>
+            <div class="mw-row mw-session-row"><span class="mw-title">发布回归检查</span><span class="mw-dot"></span></div>
+            <div class="mw-task-row"><div class="mw-task-main"><span class="mw-icon">▤</span><span class="mw-title">发布协作</span></div></div>
+            <div class="mw-row mw-session-row"><span class="mw-title">整理本周发布记录</span><span class="mw-dot"><i class="mw-status-dot is-done"></i></span></div>
+          </div>
+        </div>
+        <div class="state-cap"><b>活跃数归零自动回「全部」</b>：在活跃视图里打开最后一条未读并清除后，自动切回「全部」并隐藏切换；项目树保持原有位置。</div>
+      </div>
+
+      <div class="state-card tall state-relative">
+        <div class="sb">
+          <div class="sb-logo">
+            <span class="brand-mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 19V5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="20" cy="5" r="1.6" fill="currentColor"/></svg></span>
+            <span class="brand-name">Moss</span>
+          </div>
+          <div class="new-session-row"><div class="mw-main-session">主会话</div></div>
+          <div class="panel-row"><span class="ico">◉</span><span>待处理</span><span class="trailing-count">1</span></div>
+          <div class="mw-sidebar">
+            <div class="mw-group-head"><span class="mw-group-label">项目</span><span class="mw-group-actions"><span class="icon-button">⌕</span><span class="icon-button">☰</span><span class="icon-button">＋</span></span></div>
+            <div class="mw-view-toggle"><button>全部</button><button class="is-active">活跃 <span class="count has-warn">2</span></button></div>
+            <div class="mw-row mw-session-row mw-flat-session">
+              <span class="mw-title">核对 v34 主会话调度侧栏切换与移动端抽屉适配的剩余问题</span>
+              <span class="mw-flat-task" title="v34 主会话调度与发布协作">v34 主会话调度与发布协作</span>
+              <span class="mw-dot"><i class="mw-status-dot is-warning"></i></span>
+            </div>
+            <div class="mw-row mw-session-row mw-flat-session">
+              <span class="mw-title">补充移动端回归用例</span>
+              <span class="mw-flat-task" title="v23 Android TWA">v23 TWA</span>
+              <span class="mw-dot"><i class="mw-status-dot is-ongoing"></i></span>
+            </div>
+          </div>
+        </div>
+        <div class="tooltip">核对 v34 主会话调度侧栏切换与移动端抽屉适配的剩余问题</div>
+        <div class="state-cap"><b>长文本</b>：会话名与项目名单行省略，<span class="inline-kbd">title</span> 显示全文（悬停提示）；行高保持 32px，不撑破侧栏。</div>
+      </div>
+
+      <div class="state-card tall state-relative">
+        <div class="sb">
+          <div class="sb-logo">
+            <span class="brand-mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 19V5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="20" cy="5" r="1.6" fill="currentColor"/></svg></span>
+            <span class="brand-name">Moss</span>
+          </div>
+          <div class="new-session-row"><div class="mw-main-session">主会话</div></div>
+          <div class="panel-row"><span class="ico">◉</span><span>待处理</span></div>
+          <div class="mw-sidebar">
+            <div class="mw-group-head"><span class="mw-group-label">项目</span><span class="mw-group-actions"><span class="icon-button">⌕</span><span class="icon-button">☰</span><span class="icon-button">＋</span></span></div>
+            <div class="mw-view-toggle"><button>全部</button><button class="is-active">活跃 <span class="count has-warn">3</span></button></div>
+            <div class="mw-row mw-session-row mw-flat-session hovered">
+              <span class="mw-title">确认生产发布窗口</span>
+              <span class="mw-flat-task">v33 发布</span>
+              <span class="mw-dot"><i class="mw-status-dot is-warning"></i></span>
+            </div>
+            <div class="mw-row mw-session-row mw-flat-session selected">
+              <span class="mw-title">整理 v34 变更日志</span>
+              <span class="mw-flat-task" title="v34 主会话调度">v34 主会话</span>
+              <span class="mw-dot"><i class="mw-status-dot is-ongoing"></i></span>
+            </div>
+            <div class="mw-row mw-session-row mw-flat-session">
+              <span class="mw-title">整理本周发布记录</span>
+              <span class="mw-flat-task">发布协作</span>
+              <span class="mw-dot"><i class="mw-status-dot is-done"></i></span>
+            </div>
+          </div>
+        </div>
+        <div class="ctx-menu">
+          <div class="mi">置顶</div>
+          <div class="mi">重命名</div>
+          <div class="mi">标为已读</div>
+          <div class="sep"></div>
+          <div class="mi">分支</div>
+          <div class="mi danger">归档</div>
+        </div>
+        <div class="state-cap"><b>选中与右键</b>：选中行用既有 <span class="inline-kbd">.selected</span> 背景，状态灯不隐藏；右键弹出与项目树相同的原生会话菜单。</div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ============ 04 主会话对话 ============ -->
+  <section class="block">
+    <div class="block-head">
+      <span class="num">04</span>
+      <span class="block-title">主会话对话 · 停止 / 待处理 / 休眠续发</span>
+      <span class="block-desc">全部走宿主聊天流，不新增气泡样式、卡片或按钮</span>
+    </div>
+    <div class="chat-only">
+      <div class="topbar">
+        <div class="lead">
+          <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M9 4v16" stroke="currentColor" stroke-width="1.6"/></svg></span>
+          <span class="top-title">主会话</span>
+          <span class="mode-chip"><svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M5 7h14M5 12h9M5 17h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>标准模式</span>
+        </div>
+        <div class="top-actions">
+          <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M8 6h12M8 12h12M8 18h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/></svg></span>
+          <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></svg></span>
+          <span class="icon-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M15 4v16" stroke="currentColor" stroke-width="1.6"/></svg></span>
+        </div>
+      </div>
+      <div class="tabs">
+        <span class="tab active">对话</span>
+        <span class="tab">轨迹</span>
+        <span class="tab more">···</span>
+      </div>
+
+      <div class="chat">
+        <div class="msg-user">
+          <div class="bubble">把《发布回归检查》停掉，排队里的也清掉。</div>
+        </div>
+        <div class="msg-ai">
+          <div class="turn-meta"><svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>已完成，用时 1 秒</div>
+          <div class="ai-text">已停止《发布回归检查》的当前轮，并清空了 2 条排队消息。</div>
+        </div>
+
+        <div class="msg-user">
+          <div class="bubble">《v33 发布》那个发布窗口怎么选？</div>
+        </div>
+        <div class="msg-ai">
+          <div class="ai-text">《v33 发布》的《确认生产发布窗口》在等你回答：是否按 12 月 17 日 10:00–11:00 发布？</div>
+        </div>
+
+        <div class="msg-user">
+          <div class="bubble">按 12 月 17 日 10:00 发。</div>
+        </div>
+        <div class="msg-ai">
+          <div class="ai-text">已把你的回答发到《v33 发布》的《确认生产发布窗口》。</div>
+        </div>
+
+        <div class="msg-user">
+          <div class="bubble">继续《v33 发布》的《发布回归检查》。</div>
+        </div>
+        <div class="msg-ai">
+          <div class="ai-text">已继续《v33 发布》的《发布回归检查》。</div>
+        </div>
+      </div>
+
+      <div class="composer-wrap">
+        <div class="composer">
+          <div class="composer-placeholder">发消息或创建任务, / 调用指令, @ 文件或对话</div>
+          <div class="composer-row">
+            <span class="composer-plus"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+            <span class="composer-chip"><svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M12 3l7 3v5c0 4.5-2.8 8-7 10-4.2-2-7-5.5-7-10V6l7-3z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>工作区内修改 <svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M7 10l5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <span class="composer-model">MiMo V2.6 Flash Default <svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M7 10l5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <span class="composer-send"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 19V6M6.5 11.5L12 6l5.5 5.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          </div>
+        </div>
+        <div class="stats">
+          <span>6 轮 11 步 · 46 tok/s</span>
+          <span>92.4K tok · 缓存命中 81%</span>
+          <span>◔ 2%</span>
+        </div>
+      </div>
+    </div>
+    <div class="block-note"><b>说明：</b>休眠（Host 回收/重启）但历史仍在的会话，主会话直接唤醒并回复「已继续…」，不提示“已结束”；只有创建失败、历史不可恢复等真正不可续时才用「《会话》已经结束，不能接续。要在这个项目新开一条吗？」。方案确认、忙碌跳过、部分失败、审批等文案见 <span class="inline-kbd">interface.md §5</span>。</div>
+  </section>
+
+  <!-- ============ 05 移动端 ============ -->
+  <section class="block">
+    <div class="block-head">
+      <span class="num">05</span>
+      <span class="block-title">移动端 / 窄屏</span>
+      <span class="block-desc">抽屉内同结构 · 行高 44px · 行全宽</span>
+    </div>
+    <div class="mobile-row">
+      <div class="phone">
+        <div class="phone-screen">
+          <div class="sb-logo">
+            <span class="brand-mark"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 19V5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="20" cy="5" r="1.6" fill="currentColor"/></svg></span>
+            <span class="brand-name">Moss</span>
+            <span class="collapse-btn">✕</span>
+          </div>
+          <div class="new-session-row"><div class="mw-main-session">主会话</div></div>
+          <div class="panel-row"><span class="ico">◉</span><span>待处理</span><span class="trailing-count">1</span></div>
+          <div class="mw-sidebar">
+            <div class="mw-group-head"><span class="mw-group-label">项目</span><span class="mw-group-actions"><span class="icon-button">⌕</span><span class="icon-button">☰</span><span class="icon-button">＋</span></span></div>
+            <div class="mw-view-toggle"><button>全部</button><button class="is-active">活跃 <span class="count has-warn">4</span></button></div>
+            <div class="mw-row mw-session-row mw-flat-session">
+              <span class="mw-title">确认生产发布窗口</span>
+              <span class="mw-flat-task">v33 发布</span>
+              <span class="mw-dot"><i class="mw-status-dot is-warning"></i></span>
+            </div>
+            <div class="mw-row mw-session-row mw-flat-session">
+              <span class="mw-title">整理 v34 变更日志</span>
+              <span class="mw-flat-task" title="v34 主会话调度">v34 主会话</span>
+              <span class="mw-dot"><i class="mw-status-dot is-ongoing"></i></span>
+            </div>
+            <div class="mw-row mw-session-row mw-flat-session">
+              <span class="mw-title">补充移动端回归用例</span>
+              <span class="mw-flat-task" title="v23 Android TWA">v23 TWA</span>
+              <span class="mw-dot"><i class="mw-status-dot is-ongoing"></i></span>
+            </div>
+            <div class="mw-row mw-session-row mw-flat-session">
+              <span class="mw-title">整理本周发布记录</span>
+              <span class="mw-flat-task">发布协作</span>
+              <span class="mw-dot"><i class="mw-status-dot is-done"></i></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="phone-note">
+        <h3>窄屏交互要点</h3>
+        <p>DSH 在 ≤768px 把侧栏作为抽屉；切换条与活跃平铺列表位于抽屉顶部，结构、顺序、状态灯与桌面一致。</p>
+        <ul>
+          <li>行高沿用现有窄屏规则 44px，字体 15px，整行可点。</li>
+          <li>会话名、项目名单行省略，<span class="inline-kbd">title</span> 保留全文；状态灯固定右侧且始终显示。</li>
+          <li>不依赖悬停：无仅 hover 可用的操作；长按菜单沿用 DSH 原生会话菜单。</li>
+          <li>状态灯在 <span class="inline-kbd">prefers-reduced-motion</span> 下关闭呼吸动画，保留蓝点与 aria-label。</li>
+          <li>主会话对话里的方案、确认、停止与待处理转达与桌面文案完全一致。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 06 实现对照 ============ -->
+  <section class="block">
+    <div class="block-head">
+      <span class="num">06</span>
+      <span class="block-title">实现对照（与现有工作台组件共用）</span>
+      <span class="block-desc">不引入新颜色、新状态或新的侧栏行类型</span>
+    </div>
+    <div class="token-grid">
+      <div class="token-card">
+        <h4>布局与表面</h4>
+        <ul>
+          <li>侧栏 280px（min 264 / max 420，折叠 56）；背景 <code>rgb(27,27,28)</code>，内边距 6px 8px</li>
+          <li>主区背景 <code>rgb(21,21,23)</code>；用户气泡 <code>rgb(44,44,46)</code></li>
+          <li>主会话按钮高 38px，背景 <code>rgb(67,69,74)</code>，圆角 <code>radius-md 12px</code></li>
+          <li>分组头 <code>.mw-group-head</code> 高 28px，字号 12px，次级文字色</li>
+        </ul>
+      </div>
+      <div class="token-card">
+        <h4>新增与复用组件</h4>
+        <ul>
+          <li>切换条：复用 <code>.mw-segmented</code> 风格，置于 <code>.mw-group-head</code> 之下、项目树之前</li>
+          <li>活跃行：复用 <code>.mw-row.mw-session-row.mw-flat-session</code>，项目名 <code>.mw-flat-task</code></li>
+          <li>状态灯：<code>.mw-status-dot</code> → <code>is-warning</code> / <code>is-ongoing</code> / <code>is-done</code></li>
+          <li>选中背景：既有 <code>.selected</code>（<code>rgba(255,255,255,.08)</code>），不清除状态灯</li>
+        </ul>
+      </div>
+      <div class="token-card">
+        <h4>状态色与动效</h4>
+        <ul>
+          <li>待处理：<code>--dsw-alias-state-warn-primary</code> = <code>rgb(245,158,11)</code>，静态</li>
+          <li>进行中：<code>--dsw-alias-state-business-primary</code> = <code>rgb(122,170,255)</code>，2s ease-in-out 呼吸</li>
+          <li>本轮完成：<code>--dsw-alias-state-success-primary</code> = <code>rgb(34,197,94)</code>，静态</li>
+          <li>减少动态效果时关闭呼吸动画</li>
+        </ul>
+        <div class="swatch-row">
+          <span class="swatch"><i style="background:rgb(245,158,11)"></i>warning</span>
+          <span class="swatch"><i style="background:rgb(122,170,255)"></i>ongoing</span>
+          <span class="swatch"><i style="background:rgb(34,197,94)"></i>done</span>
+        </div>
+      </div>
+    </div>
+    <div class="block-note"><b>范围：</b>仅新增侧栏视图切换与活跃平铺列表；主会话入口保持自身运行/完成灯，不加全局汇总；方案确认、停止清排队、待处理转达/审批、休眠续发全部走既有聊天文本，不新增聊天卡片、页面或按钮。</div>
+  </section>
+
+</div>
+</body>
+</html>

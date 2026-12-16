@@ -40,8 +40,9 @@ const ROLE_TIMEOUT_MS = 2000
 /** 只有主会话可用的管理与全局读工具。 */
 const MAIN_ONLY = Object.freeze([
   'task_create', 'task_update', 'session_spawn', 'task_list', 'task_get',
-  'session_overview', 'session_continue', 'session_stop',
-  'attention_list', 'create_goal', 'get_goal', 'update_goal',
+  'session_overview', 'session_detail', 'session_dispatch', 'session_continue', 'session_stop',
+  'attention_list', 'attention_answer', 'attention_decide',
+  'create_goal', 'get_goal', 'update_goal',
   'present',
 ])
 
@@ -50,7 +51,7 @@ const WORKER_ONLY = Object.freeze(['result_submit'])
 
 /** v20 的委派/直接子级管理工具；持久会话可见，PENDING 与 SUBAGENT 由 deny 隐藏。 */
 const MOSS_AGENT_TOOLS = Object.freeze([
-  'subagent_spawn', 'subagent_list', 'subagent_message',
+  'subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop',
 ])
 
 /**

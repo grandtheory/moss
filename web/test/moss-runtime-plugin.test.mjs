@@ -1427,6 +1427,37 @@ test('v33: stale or later-turn report-context is not trusted', async () => {
   assert.equal(staleText.includes('old.md'), false)
 })
 
+test('v34: re-created root session clears the dispose tombstone before pre-step', async () => {
+  const { control, handlers } = await configured()
+  const root = { id: 's_resume_root', header: {} }
+  handlers.get('session/created')(root)
+  await waitFor(() => control.requests.some(request =>
+    request.path === '/moss/web/session/adopted'
+    && request.body?.sessionId === 's_resume_root'))
+  handlers.get('session/disposed')(root)
+  await waitFor(() => control.requests.some(request =>
+    request.path === '/moss/web/session/disposed'
+    && request.body?.sessionId === 's_resume_root'))
+
+  const rejected = await handlers.get('agent/pre-step')(
+    { agent: { session: root }, turn: 2 },
+    async () => ({ kind: 'enter', messages: [] }))
+  assert.equal(rejected.kind, 'reject')
+
+  handlers.get('session/created')(root)
+  await waitFor(() => control.requests.filter(request =>
+    request.path === '/moss/web/session/adopted'
+    && request.body?.sessionId === 's_resume_root').length === 2)
+  const entered = await handlers.get('agent/pre-step')(
+    { agent: { session: root }, turn: 3 },
+    async () => ({ kind: 'enter', messages: [] }))
+  assert.equal(entered.kind, 'enter')
+  const authorize = control.requests.filter(request =>
+    request.path === '/moss/web/turn/authorize'
+    && request.body?.sessionId === 's_resume_root')
+  assert.deepEqual(authorize.map(request => request.body.turn), [3])
+})
+
 test('v33: disposing a session clears dispatch provenance', async () => {
   const { control, handlers, services } = await configured()
   services.mossMainDispatch.register({

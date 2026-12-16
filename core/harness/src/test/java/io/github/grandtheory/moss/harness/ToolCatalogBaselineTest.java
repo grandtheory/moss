@@ -28,9 +28,10 @@ class ToolCatalogBaselineTest {
     /** v14 的 Moss 工作台工具；不属于 DSH 工具面，但必须出现在目录里。 */
     private static final List<String> MOSS_TOOLS = List.of(
             "task_create", "task_update", "session_spawn", "task_list", "task_get",
-            "session_overview", "session_continue", "session_stop",
-            "result_submit", "attention_list",
-            "subagent_spawn", "subagent_list", "subagent_message");
+            "session_overview", "session_detail", "session_dispatch",
+            "session_continue", "session_stop",
+            "result_submit", "attention_list", "attention_answer", "attention_decide",
+            "subagent_spawn", "subagent_list", "subagent_message", "subagent_stop");
 
     private static final List<String> MODEL_VISIBLE = List.of(
             "ask_user_question", "bash", "create_goal", "edit", "get_goal", "glob",
@@ -39,14 +40,16 @@ class ToolCatalogBaselineTest {
             "schedule_edit", "schedule_list", "schedule_view", "send_message", "skill",
             "subagent", "subagent_fork", "todo_write", "update_goal", "visualize", "wait_agent",
             "web_fetch", "web_search", "workflow", "write",
-            "session_overview", "session_continue", "session_stop",
-            "subagent_spawn", "subagent_list", "subagent_message");
+            "session_overview", "session_detail", "session_dispatch",
+            "session_continue", "session_stop",
+            "attention_answer", "attention_decide",
+            "subagent_spawn", "subagent_list", "subagent_message", "subagent_stop");
 
     @Test
     void baselineCoversRegisteredAndModelVisibleTools() {
         StaticToolCatalog catalog = StaticToolCatalog.baseline();
 
-        assertThat(catalog.definitions()).hasSize(55);
+        assertThat(catalog.definitions()).hasSize(60);
         assertThat(catalog.definitions())
                 .extracting(ToolDefinition::tool)
                 .containsExactlyInAnyOrderElementsOf(

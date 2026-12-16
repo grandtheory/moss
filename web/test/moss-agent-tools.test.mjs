@@ -78,9 +78,10 @@ function fakeContext() {
 }
 
 function attachSubagents(fake, {
-  root, descendants = [], sendFails, spawnFails, rootFails, catalogFails,
+  root, descendants = [], sendFails, spawnFails, rootFails, catalogFails, interruptFails,
 } = {}) {
   fake.rootCalls = []
+  fake.interrupts = []
   fake.ctx.subagents = {
     rootOf(agent) {
       fake.rootCalls.push(agent)
@@ -102,17 +103,25 @@ function attachSubagents(fake, {
       fake.sent.push({ sender, targetId, content, options })
       return 'msg_1'
     },
+    interrupt(targetId, options) {
+      if (interruptFails !== undefined) throw interruptFails
+      fake.interrupts.push({ targetId, options })
+      return { accepted: true }
+    },
   }
 }
 
 async function configured({
   children = [], descendants = [], root, spawnFails, rootFails, catalogFails,
+  interruptFails,
 } = {}) {
   const control = await fakeControl(children)
   process.env.MOSS_WEB_CONTROL_URL = control.url
   process.env.MOSS_WEB_CONTROL_TOKEN = 'service-token'
   const fake = fakeContext()
-  attachSubagents(fake, { root, descendants, spawnFails, rootFails, catalogFails })
+  attachSubagents(fake, {
+    root, descendants, spawnFails, rootFails, catalogFails, interruptFails,
+  })
   apply(fake.ctx)
   return { control, ...fake }
 }
@@ -149,7 +158,7 @@ test('registers the subagent tools', async () => {
     'tools', 'subagents', 'workingDirectory',
   ])
   assert.deepEqual(tools.map(candidate => candidate.name).sort(),
-    ['subagent_list', 'subagent_message', 'subagent_spawn'])
+    ['subagent_list', 'subagent_message', 'subagent_spawn', 'subagent_stop'])
 })
 
 test('subagent_spawn starts a moss-subagent child in the caller current directory', async () => {
@@ -231,6 +240,8 @@ test('subagent_list returns only direct subagents', async () => {
   assert.equal(subagent.taskId, undefined)
   assert.equal(subagent.live, undefined)
   assert.equal(subagent.lastActiveAt, undefined)
+  const schema = tool(fake.tools, 'subagent_list').output.schema
+  assert.equal(schema.properties.agents.items.properties.activity.type, 'string')
 
   // 项目会话不再出现在列表里，但 list 仍读 ledger 做旧 worker 去重。
   assert.equal(fake.control.requests.length, 1)
@@ -398,4 +409,43 @@ test('a name lookup still fails honestly when the catalog is down', async () => 
       { agent: 'reader', message: 'x' }, exec()),
     error => error.code === 'E_CATALOG_UNAVAILABLE')
   assert.equal(fake.prompted.length, 0)
+})
+
+
+test('subagent_stop interrupts only a direct child and refuses others', async () => {
+  const fake = await configured({
+    children: [LEDGER_CHILD],
+    descendants: [
+      SUBAGENT_ROW,
+      {
+        kind: 'child', id: 's_grand', name: 'grand', parentId: 's_subagent',
+        depth: 2, activity: 'running', hasChildren: false,
+      },
+    ],
+  })
+  const byName = await tool(fake.tools, 'subagent_stop').execute(
+    { agent: 'reader' }, exec())
+  assert.deepEqual(byName, { agent: 's_subagent', accepted: true })
+  assert.deepEqual(fake.interrupts, [{
+    targetId: 's_subagent', options: { kind: 'ancestor', agent: exec().agent },
+  }])
+
+  for (const target of ['grand', 's_grand', 's_worker', 'missing']) {
+    await assert.rejects(
+      tool(fake.tools, 'subagent_stop').execute({ agent: target }, exec()),
+      error => error.code === 'E_NOT_DIRECT_CHILD', target)
+  }
+  const child = await configured({ descendants: [SUBAGENT_ROW] })
+  await assert.rejects(
+    tool(child.tools, 'subagent_stop').execute({ agent: 'reader' },
+      exec({ sessionId: 's_subagent', header: { origin: 'subagent' } })),
+    error => error.code === 'E_SUBAGENT_LEAF')
+
+  const failing = await configured({
+    descendants: [SUBAGENT_ROW],
+    interruptFails: new Error('interrupt failed'),
+  })
+  await assert.rejects(
+    tool(failing.tools, 'subagent_stop').execute({ agent: 'reader' }, exec()),
+    error => error.code === 'E_STOP_FAILED')
 })

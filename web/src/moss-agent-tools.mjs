@@ -1,4 +1,4 @@
-// Moss 子代理工具：subagent_spawn / subagent_list / subagent_message。
+// Moss 子代理工具：subagent_spawn / subagent_list / subagent_message / subagent_stop。
 //
 // 只操作**子代理**（Subagent）：事实在 DSH subagent catalog（parentId = 调用者），
 // 由 subagent_spawn 用 moss-subagent preset 创建；消息走 ctx.subagents.sendMessage。
@@ -387,8 +387,61 @@ function subagentSpawnTool(ctx) {
   }
 }
 
+function subagentStopTool(ctx) {
+  return {
+    name: 'subagent_stop',
+    description: '停止自己的一个直接子代理的当前工作。只接受直接子代理的 id 或 name；孙级与别人的子代理不可停，项目会话用 session_stop。子代理不能调用。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        agent: { type: 'string', description: '直接子代理的 id 或 name' },
+      },
+      required: ['agent'],
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          agent: { type: 'string' },
+          accepted: { type: 'boolean' },
+        },
+        required: ['agent', 'accepted'],
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `interrupt requested for agent ${value.agent}`,
+      }],
+    },
+    async execute(args, exec) {
+      const target = requireText(args?.agent, 'agent')
+      const { agent } = callerOf(exec)
+      if (isSubagent(agent)) {
+        fail('E_SUBAGENT_LEAF', '子代理不能再管理下一级')
+      }
+      const projects = await ledgerChildren(agent.session.id, exec.signal)
+      if (projects.some(project => project.id === target)) {
+        fail('E_NOT_DIRECT_CHILD', '项目会话不是子代理，请用 session_stop')
+      }
+      const child = await findSubagent(ctx, agent, target, exec.signal)
+      if (child === undefined || projects.some(project => project.id === child.id)) {
+        fail('E_NOT_DIRECT_CHILD', `目标不是直接子代理: ${target}`)
+      }
+      try {
+        ctx.subagents.interrupt(child.id, { kind: 'ancestor', agent })
+      } catch (error) {
+        if (exec.signal?.aborted) fail('E_CANCELLED', 'Moss 会话树工具调用已取消')
+        fail('E_STOP_FAILED',
+          `停止子代理失败: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      return { agent: child.id, accepted: true }
+    },
+  }
+}
+
 export function apply(ctx) {
-  for (const build of [subagentSpawnTool, subagentListTool, subagentMessageTool]) {
+  for (const build of [subagentSpawnTool, subagentListTool, subagentMessageTool, subagentStopTool]) {
     ctx.effect(() => ctx.tools.register(build(ctx)))
   }
 }

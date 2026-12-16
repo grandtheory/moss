@@ -153,10 +153,26 @@ function render(_args, value) {
   return [{ type: 'text', text: JSON.stringify(value) }]
 }
 
+function isDisposedDuringPromptAdmission(error) {
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  return /was disposed during prompt admission/i.test(message)
+}
+
+function isMissingSessionError(error) {
+  // DSH prompt admission 在 Agent 被回收竞态时也抛 session/not-found；历史仍在，不能判终态。
+  if (isDisposedDuringPromptAdmission(error)) return false
+  const code = typeof error?.code === 'string' ? error.code : ''
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  return code === 'session/not-found'
+    || code === 'SESSION_QUERY_SESSION_NOT_FOUND'
+    || code === 'E_SESSION_NOT_FOUND'
+    || /session\/[^ ]*not[- ]?found|session .*not found|会话不存在/i.test(message)
+}
+
 function sessionOverviewTool(_ctx) {
   return {
     name: 'session_overview',
-    description: '读取项目和项目会话的摘要：标题、状态、是否在跑、最后活跃、最新结果包的结论/待决问题/下一步。仅主会话可用，用来选择接续目标。',
+    description: '读取项目和项目会话的摘要：标题、状态、是否在跑、最后活跃、最新结果包的结论/待决问题/下一步；可用 state 与 taskId 筛选，并返回全量状态计数。仅主会话可用，用来选择接续目标。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -172,6 +188,12 @@ function sessionOverviewTool(_ctx) {
           maximum: 10,
           description: '每个项目返回的会话条数，1–10，默认 3',
         },
+        state: {
+          type: 'string',
+          enum: ['RUNNING', 'NEEDS', 'WAITING_INPUT', 'COMPLETED_UNREAD', 'IDLE', 'DORMANT', 'ENDED'],
+          description: '只返回处于该状态的会话',
+        },
+        taskId: { type: 'string', description: '只返回该项目' },
       },
     },
     output: { schema: { type: 'object' }, render },
@@ -188,7 +210,95 @@ function sessionOverviewTool(_ctx) {
         }
         params.set('sessions', String(args.sessions))
       }
+      const states = ['RUNNING', 'NEEDS', 'WAITING_INPUT', 'COMPLETED_UNREAD', 'IDLE', 'DORMANT', 'ENDED']
+      if (args?.state !== undefined) {
+        if (typeof args.state !== 'string' || !states.includes(args.state)) {
+          fail('E_BAD_ARGS', `state 必须是 ${states.join(' / ')} 之一`)
+        }
+        params.set('state', args.state)
+      }
+      const taskId = optionalText(args?.taskId, 'taskId')
+      if (taskId !== undefined) {
+        params.set('taskId', taskId)
+      }
       return request('GET', withQuery('/moss/web/overview', params), undefined, exec.signal)
+    },
+  }
+}
+
+
+function sessionDetailTool(ctx) {
+  return {
+    name: 'session_detail',
+    description: '读取单个会话的详情：状态/可续性、是否在跑、最近一轮、完整结果包、最近助手结论、最后活跃、待处理事项，以及下属子代理的只读列表（含活动状态）。仅主会话可用；全树只读，控制只作用于直接子级。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        sessionId: { type: 'string', description: '要查看的会话 id（项目会话或主会话自己）' },
+      },
+      required: ['sessionId'],
+    },
+    output: { schema: { type: 'object' }, render },
+    async execute(args, exec) {
+      const sessionId = requireText(args?.sessionId, 'sessionId')
+      const actor = actorOf(exec)
+      const params = new URLSearchParams({ actorSessionId: actor })
+      const detail = await request(
+        'GET',
+        withQuery(`/moss/web/session/${encodeURIComponent(sessionId)}/detail`, params),
+        undefined, exec.signal)
+      let subagents = []
+      let subagentsWarnings = []
+      let subagentsUnavailable = false
+      const service = typeof ctx.get === 'function' ? ctx.get('subagents') : undefined
+      if (service === undefined || typeof service.listDescendants !== 'function') {
+        subagentsUnavailable = true
+      } else {
+        try {
+          const rows = await service.listDescendants(sessionId, exec.signal)
+          const children = []
+          const warnings = []
+          for (const row of Array.isArray(rows) ? rows : []) {
+            if (row?.kind === 'child') {
+              const entry = {
+                id: row.id,
+                label: row.label ?? row.name ?? row.id,
+                parentId: row.parentId,
+                depth: row.depth,
+                activity: row.activity,
+                hasChildren: row.hasChildren === true,
+                control: 'READ_ONLY',
+              }
+              if (typeof row.name === 'string' && row.name !== '') entry.name = row.name
+              if (typeof row.path === 'string' && row.path !== '') entry.path = row.path
+              children.push(entry)
+            } else if (row?.kind === 'diagnostic') {
+              warnings.push({
+                id: row.id,
+                reason: row.reason,
+                ...(typeof row.parentId === 'string' ? { parentId: row.parentId } : {}),
+                ...(typeof row.depth === 'number' ? { depth: row.depth } : {}),
+              })
+            }
+          }
+          subagents = children
+          subagentsWarnings = warnings
+        } catch (error) {
+          if (exec.signal?.aborted) fail('E_CANCELLED', 'Moss 接续工具调用已取消')
+          ctx.logger?.warn?.(
+            `moss-session-tools: listDescendants ${sessionId} failed: ${error?.message ?? error}`)
+          subagents = []
+          subagentsWarnings = []
+          subagentsUnavailable = true
+        }
+      }
+      return {
+        ...detail,
+        subagents,
+        ...(subagentsWarnings.length > 0 ? { subagentsWarnings } : {}),
+        ...(subagentsUnavailable ? { subagentsUnavailable: true } : {}),
+      }
     },
   }
 }
@@ -292,6 +402,17 @@ function sessionContinueTool(ctx) {
         if (exec.signal?.aborted) {
           fail('E_CANCELLED', 'Moss 接续工具调用已取消')
         }
+        if (isMissingSessionError(error)) {
+          await request(
+            'POST',
+            `/moss/web/session/${encodeURIComponent(sessionId)}/unresumable`,
+            { actorSessionId: actor, taskId: context.taskId, reason: 'history-unavailable' },
+            undefined).catch(markError => {
+              ctx.logger?.warn?.(
+                `moss-session-tools: mark unresumable ${sessionId} failed: ${markError?.message ?? markError}`)
+            })
+          fail('E_SESSION_ENDED', '目标会话历史已不可恢复，不能接续；建议在这个项目新开一条会话')
+        }
         fail('E_MESSAGE_FAILED',
           `消息投递失败: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -328,16 +449,80 @@ function sessionContinueTool(ctx) {
   }
 }
 
+function queueFromState(state) {
+  if (!state || !Array.isArray(state.queue)) return null
+  return state.queue
+    .filter(item => item && (item.placement === 'queued' || item.placement === 'steering'))
+    .map(item => ({
+      id: item.id,
+      ...(typeof item.rpcId === 'string' && item.rpcId !== '' ? { rpcId: item.rpcId } : {}),
+    }))
+}
+
+function queueFromInbox(inbox) {
+  if (!inbox || typeof inbox !== 'object') return []
+  const result = []
+  const seen = new Set()
+  for (const target of ['next-turn', 'next-step']) {
+    for (const message of Array.isArray(inbox[target]) ? inbox[target] : []) {
+      if (!message || typeof message.id !== 'string' || seen.has(message.id)) continue
+      const kind = message.source?.kind
+      if (kind !== 'user') continue
+      seen.add(message.id)
+      result.push({
+        id: message.id,
+        ...(typeof message.source?.rpcId === 'string' && message.source.rpcId !== ''
+          ? { rpcId: message.source.rpcId } : {}),
+      })
+    }
+  }
+  return result
+}
+
+async function pendingQueueItems(ctx, controller, sessionId, signal, observedState) {
+  let state = observedState
+  if (state === undefined && typeof controller.state === 'function') {
+    try {
+      state = await controller.state({ sessionId }, signal)
+    } catch {
+      state = undefined
+    }
+  }
+  const fromState = queueFromState(state)
+  if (fromState !== null) return fromState
+  const sessionQuery = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
+  if (sessionQuery === undefined || typeof sessionQuery.observeSession !== 'function') {
+    fail('E_QUEUE_UNAVAILABLE', '无法读取目标会话的排队消息，未清空队列')
+  }
+  let observation
+  try {
+    observation = await sessionQuery.observeSession(sessionId, { projectionMode: 'all', signal })
+    return queueFromInbox(observation?.projections?.values?.inbox)
+  } catch (error) {
+    if (signal?.aborted) fail('E_CANCELLED', 'Moss 接续工具调用已取消')
+    fail('E_QUEUE_UNAVAILABLE',
+      `无法读取目标会话的排队消息: ${error instanceof Error ? error.message : String(error)}`)
+  } finally {
+    try {
+      if (typeof observation?.[Symbol.dispose] === 'function') observation[Symbol.dispose]()
+      else if (typeof observation?.dispose === 'function') observation.dispose()
+    } catch {
+      // 释放失败不影响清理结果
+    }
+  }
+}
+
 function sessionStopTool(ctx) {
   return {
     name: 'session_stop',
-    description: '停止一个项目会话的当前轮次，不结束它，也不会撤回已排队的接续消息；用于用户说“不是这个”时纠正误派。仅主会话可用。',
+    description: '停止一个项目会话的当前轮次，不结束它；clearQueue=true 时先清空已排队的接续消息（queued/steering），再停当前轮；不传 clearQueue 行为与旧版一致。仅主会话可用。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         taskId: { type: 'string', description: '目标会话所属项目 id' },
         sessionId: { type: 'string', description: '要停止的项目会话 id' },
+        clearQueue: { type: 'boolean', description: '是否同时清空已排队的接续消息，默认 false' },
       },
       required: ['taskId', 'sessionId'],
     },
@@ -345,6 +530,10 @@ function sessionStopTool(ctx) {
     async execute(args, exec) {
       const taskId = requireText(args?.taskId, 'taskId')
       const sessionId = requireText(args?.sessionId, 'sessionId')
+      if (args?.clearQueue !== undefined && typeof args.clearQueue !== 'boolean') {
+        fail('E_BAD_ARGS', 'clearQueue 必须是布尔值')
+      }
+      const clearQueue = args?.clearQueue === true
       const actor = actorOf(exec)
       // 先由 Control 判定归属与项目一致；再在 Host 进程里真正取消在途轮次。
       const params = new URLSearchParams({ actorSessionId: actor, taskId })
@@ -352,37 +541,101 @@ function sessionStopTool(ctx) {
         'GET',
         withQuery(`/moss/web/session/${encodeURIComponent(sessionId)}/dispatch-context`, params),
         undefined, exec.signal)
-      let stopped = false
       if (context.archived === true) {
         fail('E_TASK_ARCHIVED', '目标项目已归档，没有需要停止的轮次')
       }
+      let stopped = false
+      let clearedQueue = 0
       if (context.status !== 'ENDED') {
         const controller = ctx.get('sessionController')
-        if (controller === undefined || typeof controller.cancel !== 'function') {
-          fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能停止项目会话')
-        }
-        try {
-          const value = await controller.cancel({ sessionId })
-          stopped = value?.accepted === true
-        } catch (error) {
-          if (exec.signal?.aborted) {
-            fail('E_CANCELLED', 'Moss 接续工具调用已取消')
+        if (clearQueue) {
+          if (controller === undefined || typeof controller.cancel !== 'function') {
+            fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能停止项目会话')
           }
-          // 会话已脱离 Host 时没有可取消的在途轮次；如实记录 stopped=false。
-          stopped = false
+          let observedState
+          if (typeof controller.state === 'function') {
+            try {
+              observedState = await controller.state({ sessionId }, exec.signal)
+            } catch {
+              observedState = undefined
+            }
+          }
+          // DSH 的清冷队列会先恢复 Agent；恢复后的空闲 Agent 对 cancel 也会返回
+          // accepted=true。是否真的停了当前轮，要看清队列前是否在跑。
+          const wasRunning = observedState === undefined
+            ? context.running === true
+            : observedState.running === true
+          const items = await pendingQueueItems(
+            ctx, controller, sessionId, exec.signal, observedState)
+          if (items.length > 0 && typeof controller.updateQueue !== 'function') {
+            fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能清空排队消息')
+          }
+          const registry = mainDispatchRegistry(ctx)
+          for (const item of items) {
+            try {
+              await controller.updateQueue({
+                sessionId,
+                itemId: item.id,
+                action: { kind: 'remove' },
+              })
+              clearedQueue += 1
+              if (item.rpcId !== undefined) registry?.cancel?.(sessionId, item.rpcId)
+            } catch (error) {
+              if (exec.signal?.aborted) fail('E_CANCELLED', 'Moss 接续工具调用已取消')
+              const code = typeof error?.code === 'string' ? error.code : ''
+              const message = error instanceof Error ? error.message : String(error)
+              if (code === 'session/queue-item-not-found'
+                  || message.includes('queue-item-not-found')
+                  || message.includes('no longer pending')) {
+                continue
+              }
+              ctx.logger?.warn?.(
+                `moss-session-tools: clear queue ${sessionId}/${item.id} failed: ${message}`)
+            }
+          }
+          if (!wasRunning) {
+            stopped = false
+          } else {
+            try {
+              const value = await controller.cancel({ sessionId })
+              stopped = value?.accepted === true
+            } catch (error) {
+              if (exec.signal?.aborted) {
+                fail('E_CANCELLED', 'Moss 接续工具调用已取消')
+              }
+              stopped = false
+            }
+          }
+        } else {
+          if (controller === undefined || typeof controller.cancel !== 'function') {
+            fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能停止项目会话')
+          }
+          try {
+            const value = await controller.cancel({ sessionId })
+            stopped = value?.accepted === true
+          } catch (error) {
+            if (exec.signal?.aborted) {
+              fail('E_CANCELLED', 'Moss 接续工具调用已取消')
+            }
+            // 会话已脱离 Host（例如休眠）时没有可取消的在途轮次；如实记录 stopped=false。
+            stopped = false
+          }
         }
       }
+      const body = clearQueue
+        ? { actorSessionId: actor, taskId, stopped, clearQueue: true, clearedQueue }
+        : { actorSessionId: actor, taskId, stopped }
       return request(
         'POST',
         `/moss/web/session/${encodeURIComponent(sessionId)}/stop`,
-        { actorSessionId: actor, taskId, stopped },
+        body,
         exec.signal)
     },
   }
 }
 
 export function apply(ctx) {
-  for (const build of [sessionOverviewTool, sessionContinueTool, sessionStopTool]) {
+  for (const build of [sessionOverviewTool, sessionDetailTool, sessionContinueTool, sessionStopTool]) {
     ctx.effect(() => ctx.tools.register(build(ctx)))
   }
 }

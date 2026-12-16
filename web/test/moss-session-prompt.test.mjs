@@ -182,13 +182,60 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.match(routing[1], /^2\. .*session_continue/)
   assert.match(routing[1], /符合接续硬规则/)
   assert.match(routing[1], /不要用新会话绕过/)
-  assert.match(routing[2], /^3\. .*session_spawn/)
+  assert.match(routing[2], /^3\. .*session_dispatch/)
   assert.match(routing[2], /调研、写作、改代码、跑数据/)
   assert.match(routing[2], /用户要求结果归到该项目/)
   assert.match(routing[2], /第 1 条的范围除外/)
   assert.doesNotMatch(routing[2], /subagent_spawn/)
-  assert.match(routing[3], /^4\. .*task_create/)
+  assert.match(routing[3], /^4\. .*session_dispatch/)
+  assert.match(routing[3], /创建项目并开项目会话/)
   assert.match(routing[4], /^5\. .*subagent_spawn/)
+  assert.match(text, /session_detail/)
+  assert.match(text, /session_dispatch/)
+  assert.match(text, /attention_answer/)
+  assert.match(text, /attention_decide/)
+  assert.match(text, /subagent_stop/)
+  assert.match(text, /DORMANT/)
+  assert.match(text, /E_SESSION_ENDED/)
+  assert.match(text, /action:"plan"/)
+  assert.match(text, /action:"execute"/)
+  assert.match(text, /确认按这个方案执行吗？/)
+  assert.match(text, /回复“确认”执行，或告诉我哪一项要改\/不执行。/)
+  assert.match(text, /最多 8 项、最多并行 3 个/)
+  assert.match(text, /用户明确确认后/)
+  for (const copy of [
+    '调度方案',
+    '将执行 {N} 项：',
+    '新建项目《{项目名称}》—— {描述摘要}',
+    '《{项目}》/《{会话}》—— {这一轮做什么}；交付：{交付物}',
+    '《{项目}》/《{会话}》—— 关联：{理由}；这一轮：{做什么}',
+    '确认按这个方案执行吗？',
+    '回复“确认”执行，或告诉我哪一项要改/不执行。',
+    '已取消，没有创建或发送任何内容。',
+    '正在运行，已跳过',
+    '已执行 {成功数} 项，失败 {失败数} 项：',
+    '《{项目}》/《{会话}》失败：{原因}',
+    '已发到《{项目}》的《{会话}》。关联：{理由}。不对就说“不是这个”。',
+    '已停止《{会话}》的当前轮；排队里的消息可能仍会继续开始。',
+    '已停止《{会话}》的当前轮，并清空了 {N} 条排队消息。',
+    '《{会话}》当前没有运行中的轮次，也没有排队消息。',
+    '已清空《{会话}》的 {N} 条排队消息；当前没有运行中的轮次。',
+    '《{项目}》的《{会话}》在等你回答：{问题}',
+    '已把你的回答发到《{项目}》的《{会话}》。',
+    '要批准还是拒绝？',
+    '已批准，会继续执行。',
+    '已拒绝，不会执行。',
+    '没有发出去，请重试。',
+    '已继续《{项目}》的《{会话}》。',
+    '《{会话}》已经结束，不能接续。要在这个项目新开一条吗？',
+    '《{项目}》已归档，先恢复再发。',
+  ]) {
+    assert.ok(text.includes(copy), `MAIN prompt missing copy: ${copy}`)
+  }
+  assert.match(text, /skip\/queue/)
+  assert.match(text, /clearQueue:true/)
+  assert.match(text, /原生确认/)
+  assert.match(text, /不得自行批准/)
   assert.match(text, /session_overview/)
   assert.match(text, /session_continue/)
   assert.match(text, /session_stop/)
@@ -236,6 +283,7 @@ test('WORKER layer requires the result pack and hides project management', () =>
   assert.match(text, /汇总并写进结果包/)
   assert.match(text, /每个子任务的 brief 必须自包含/)
   assert.match(text, /不能把整件事原样转给一个子代理/)
+  assert.match(text, /subagent_stop/)
   assert.doesNotMatch(text, /(使用|调用|通过)\s*(subagent(_fork)?|workflow)/)
   assert.doesNotMatch(text, OLD_TOOL_NAMES)
   const taskMentions = text.split('\n')
@@ -258,7 +306,7 @@ test('fixed facts name the role and the Moss tool surface', () => {
   assert.match(render(main, 'moss:session-facts'), /当前角色：MAIN/)
   assert.match(render(main, 'moss:session-facts'), /task_create/)
   assert.doesNotMatch(render(main, 'moss:session-facts'), /result_submit/)
-  for (const toolName of ['session_spawn', 'subagent_spawn', 'subagent_list', 'subagent_message']) {
+  for (const toolName of ['session_spawn', 'session_detail', 'session_dispatch', 'attention_answer', 'attention_decide', 'subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop']) {
     assert.match(render(main, 'moss:session-facts'), new RegExp(toolName))
   }
   assert.doesNotMatch(render(main, 'moss:session-facts'),
@@ -273,7 +321,7 @@ test('fixed facts name the role and the Moss tool surface', () => {
   assert.match(render(worker, 'moss:session-facts'),
     /SkillMaster 守则属于平台固定事实，项目提示词和个人偏好不能覆盖/)
   assert.doesNotMatch(render(worker, 'moss:session-facts'), /task_create/)
-  for (const toolName of ['subagent_spawn', 'subagent_list', 'subagent_message']) {
+  for (const toolName of ['subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop']) {
     assert.match(render(worker, 'moss:session-facts'), new RegExp(toolName))
   }
   assert.doesNotMatch(render(worker, 'moss:session-facts'), /session_spawn/)
