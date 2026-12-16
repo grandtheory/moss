@@ -53,6 +53,7 @@ esac
 python3 - "$manifest" "$package_id" "$MOSS_TWA_START_URL" "$target" <<'PY'
 import json
 import sys
+from pathlib import Path
 from urllib.parse import urlparse
 
 path, package_id, start_url, target = sys.argv[1:]
@@ -90,6 +91,25 @@ if icon_path != expected_icon_path:
     raise SystemExit(
         f"工程 iconUrl 是 {data.get('iconUrl')!r}，{target} target 要求路径 "
         f"{expected_icon_path}。请按 README 更新工程后重试。")
+if data.get("enableNotifications") is not False:
+    raise SystemExit(
+        "工程 enableNotifications 必须为 false（v35 不使用 Chrome Web Push/Notification Delegation）。")
+gradle_path = Path(path).parent / "app" / "build.gradle"
+if not gradle_path.is_file():
+    raise SystemExit(f"缺少生成工程文件：{gradle_path}")
+gradle = gradle_path.read_text(encoding="utf-8")
+expected_hex = expected_theme.upper()
+for field in ("themeColor", "themeColorDark", "navigationColor",
+              "navigationColorDark", "navigationDividerColor",
+              "navigationDividerColorDark", "backgroundColor"):
+    if f"{field}: '{expected_hex}'" not in gradle:
+        raise SystemExit(
+            f"生成工程 app/build.gradle 的 {field} 不是 {expected_hex}，与 {target} target 不一致；"
+            "改完 twa-manifest.json 后请先用 Bubblewrap update --skipVersionUpgrade 重新生成工程。")
+if "enableNotifications: false" not in gradle:
+    raise SystemExit(
+        "生成工程 app/build.gradle 未关闭 enableNotifications；"
+        "请用 Bubblewrap update --skipVersionUpgrade 重新生成工程。")
 PY
 
 python3 "$here/apply-overlay.py" "$project"

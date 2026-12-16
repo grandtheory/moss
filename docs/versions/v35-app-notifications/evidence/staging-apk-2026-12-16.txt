@@ -1,0 +1,76 @@
+# v35 预发部署与红色预发 APK 验证（2026-12-16）
+
+环境：macOS（arm64），JDK 17，Android SDK build-tools 36.1.0，Bubblewrap CLI 1.28.1，
+keystore 在仓库外（`$HOME/.moss/secrets/moss-twa.keystore`），Android 15（API 35）模拟器
+`skillmaster-pixel`（arm64-v8a，google_apis）。
+
+## 预发部署
+
+- 提交：`ed520978d76a9c4cd0c6fec7e3ae1f47847f6b92`（分支 `feat/v35-app-notifications`）
+- Staging Build：run `49815768120`（success）
+- Staging Deploy：run `49815930133`（success；staging environment 由所有者授权批准）
+- 固定预发实例：`https://moss-preview.staging.skillmasterai.com/`
+
+```text
+$ curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' https://moss-preview.staging.skillmasterai.com/
+302
+$ curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' https://moss-preview.staging.skillmasterai.com/manifest.webmanifest
+200 application/manifest+json
+$ curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' https://moss-preview.staging.skillmasterai.com/.well-known/assetlinks.json
+200 application/json
+$ curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' https://moss-preview.staging.skillmasterai.com/icons/icon-512-staging.png
+200 image/png
+```
+
+assetlinks 包含 `cn.grandtheory.moss.staging` 与指纹
+`71:EE:DC:A2:A4:8E:EA:2E:77:7A:D1:A7:CD:E6:4F:DA:F5:59:C1:87:90:88:3A:06:37:25:DD:CA:26:57:0D:0C`。
+
+## 红色预发 APK
+
+- 工程：`deploy/android-twa/build/staging`（不入库）；`twa-manifest.json` 与
+  `app/build.gradle` 使用 7 个红色壳颜色字段 `#b3261e`、`iconUrl=/icons/icon-512-staging.png`、
+  `enableNotifications=false`、版本 `0.2.0`/`2`；`build.sh` 幂等重跑两次通过。
+- 产物：`deploy/android-twa/build/staging/app-release-signed.apk`
+- SHA-256：`3d3dbf3c18b00b46ba2cc8b48afe5fdd8ea8052d1371b50c8a03f50eafb4ad8e`
+
+```text
+$ aapt dump badging app-release-signed.apk | head -7
+package: name='cn.grandtheory.moss.staging' versionCode='2' versionName='0.2.0' ...
+sdkVersion:'24'
+targetSdkVersion:'36'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_SPECIAL_USE'
+application-label:'Moss 预发'
+
+$ apksigner verify --print-certs app-release-signed.apk
+Signer #1 certificate DN: CN=Moss, O=Grand Theory
+Signer #1 certificate SHA-256 digest: 71eedca2a48eea2e777ad1a7cde64fdaf559c18790883a063725ddca26570d0c
+
+$ aapt dump resources app-release-signed.apk | grep -A1 'color/colorPrimary\|color/backgroundColor\|color/navigationColor'
+resource ...:color/backgroundColor: ... d=0xffb3261e
+resource ...:color/colorPrimary: ... d=0xffb3261e
+resource ...:color/navigationColor: ... d=0xffb3261e
+```
+
+合并后的 Manifest 包含 `MossNotificationApplication`、`NotificationRelayService`
+（`foregroundServiceType="specialUse"`）、`NotificationPairingActivity`（`mossnotify://notifications`）。
+
+## 模拟器安装与启动
+
+```text
+$ adb install -r app-release-signed.apk
+Success
+$ adb shell dumpsys package cn.grandtheory.moss.staging | grep -E 'versionName|versionCode'
+    versionCode=2 minSdk=24 targetSdk=36
+    versionName=0.2.0
+$ adb shell am start -W -n cn.grandtheory.moss.staging/.LauncherActivity
+Status: ok
+$ adb shell am start -a android.intent.action.VIEW -d 'mossnotify://notifications/permission'
+（拉起 com.android.permissioncontroller GrantPermissionsActivity）
+```
+
+- 桌面/启动器显示红底白 M 图标与「Moss 预发」；启动页/状态栏/导航栏为红色（`#b3261e`）。
+- 进入 TWA 后按预期跳转 GT 登录（`accounts.feishu.cn`），未登录账号，未继续配对/SSE/通知链路。
+- 未执行：旧版 APK 覆盖安装、生产 APK 重建、真机权限/常驻通知/锁屏后台/OEM 走查。

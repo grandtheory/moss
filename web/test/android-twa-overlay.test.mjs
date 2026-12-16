@@ -64,6 +64,8 @@ test('build.sh enforces the red staging shell palette and icon', () => {
   assert.ok(buildScript.includes('#b3261e'))
   assert.ok(buildScript.includes('/icons/icon-512-staging.png'))
   assert.ok(buildScript.includes('预发红色与线上区分'))
+  assert.ok(buildScript.includes('app/build.gradle'))
+  assert.ok(buildScript.includes('enableNotifications: false'))
 })
 
 test('overlay script is idempotent and patches manifest, config and sources', () => {
@@ -134,6 +136,17 @@ test('overlay script rejects conflicting application classes and missing anchors
       'python3', [script, conflict.project], { encoding: 'utf8', stdio: 'pipe' }))
   } finally {
     rmSync(conflict.root, { recursive: true, force: true })
+  }
+
+  const bubblewrapDefault = fixture('cn.grandtheory.moss', 'android:name="Application"')
+  try {
+    execFileSync('python3', [script, bubblewrapDefault.project], { encoding: 'utf8' })
+    const patched = readFileSync(
+      join(bubblewrapDefault.project, 'app/src/main/AndroidManifest.xml'), 'utf8')
+    assert.match(patched,
+      /android:name="cn\.grandtheory\.moss\.notifications\.MossNotificationApplication"/)
+  } finally {
+    rmSync(bubblewrapDefault.root, { recursive: true, force: true })
   }
 
   const missing = fixture()

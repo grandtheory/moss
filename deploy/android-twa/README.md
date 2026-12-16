@@ -54,7 +54,7 @@ npx --yes @bubblewrap/cli@1.28.1 init \
   --directory build/production
 ```
 
-回答要点（[`twa-manifest.template.json`](twa-manifest.template.json) 只是答案参考，不被 `build.sh` 消费）：
+回答要点（[`twa-manifest.template.json`](twa-manifest.template.json) 是生产答案参考，[`twa-manifest.staging.template.json`](twa-manifest.staging.template.json) 是预发答案参考；模板不被 `build.sh` 消费）：
 
 - Package ID：预发 `cn.grandtheory.moss.staging`；生产 `cn.grandtheory.moss`
 - App name = Launcher name：预发 `Moss 预发`；生产 `Moss`
@@ -65,7 +65,11 @@ npx --yes @bubblewrap/cli@1.28.1 init \
 - Signing key：选择**已有的 keystore**，填别名；不要让 Bubblewrap 生成新密钥
 - Notifications：关（`enableNotifications` 保持 `false`；v35 的通知由壳内原生前台服务与 Portal SSE 提供，不使用 Chrome Web Push / Notification Delegation）
 
-初始化完成后，`build/<target>/twa-manifest.json` 应能通过 `build.sh` 的包名/host/`startUrl=/`/目标配色与图标校验（预发必须红色 + `/icons/icon-512-staging.png`，生产必须 `#f3f5f1` + `/icons/icon-512.png`）。`build.sh` 会在调用 Bubblewrap 前执行 `apply-overlay.py`，把 `overlay/` 下的 Java/资源与 Manifest 权限/组件注入生成工程；脚本幂等，重复构建不会重复添加，Manifest 锚点缺失或已有其它 Application 类时会失败退出。
+Bubblewrap 交互式 `init` 只询问部分字段；初始化后请按对应模板核对 `build/<target>/twa-manifest.json` 的 `themeColor*`、`navigation*`、`backgroundColor`、`iconUrl`、`enableNotifications` 与版本号；如与模板不一致，修改后用
+`cd build/<target> && npx --yes @bubblewrap/cli@1.28.1 update --skipVersionUpgrade --manifest twa-manifest.json --directory .`
+重新生成工程。
+
+初始化完成后，`build/<target>/twa-manifest.json` 与生成的 `app/build.gradle` 应能通过 `build.sh` 的包名/host/`startUrl=/`/目标配色与图标/`enableNotifications=false` 校验（预发必须红色 + `/icons/icon-512-staging.png`，生产必须 `#f3f5f1` + `/icons/icon-512.png`）。`build.sh` 会在调用 Bubblewrap 前执行 `apply-overlay.py`，把 `overlay/` 下的 Java/资源与 Manifest 权限/组件注入生成工程；脚本幂等，重复构建不会重复添加，Manifest 锚点缺失或已有其它 Application 类时会失败退出。
 
 ## 构建签名 APK
 

@@ -208,9 +208,6 @@ public final class NotificationRelayService extends Service {
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .setContentIntent(NotificationTargets.openPendingIntent(
                         this, null, "ongoing"));
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            builder.setSilent(true);
-        }
         return builder.build();
     }
 

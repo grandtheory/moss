@@ -199,7 +199,11 @@ def patch_manifest(project):
     if application is None:
         fail("AndroidManifest.xml has no <application> anchor")
     existing_name = application.get(android("name"))
-    if existing_name not in (None, "", APPLICATION_CLASS):
+    package_name = (manifest.get("package") or "").strip()
+    bubblewrap_defaults = {"Application"}
+    if package_name:
+        bubblewrap_defaults.add(f"{package_name}.Application")
+    if existing_name not in (None, "", APPLICATION_CLASS, *bubblewrap_defaults):
         fail(
             "AndroidManifest.xml already declares a different application class: "
             f"{existing_name!r}; refusing to overwrite")
