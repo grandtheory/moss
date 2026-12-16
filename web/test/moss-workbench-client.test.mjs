@@ -779,6 +779,304 @@ test('highlights only the focused session row, like DSH', async () => {
   }
 })
 
+function collectElements(tree) {
+  const elements = []
+  const walk = node => {
+    if (node === null || typeof node !== 'object') return
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child)
+      return
+    }
+    if (node.props !== undefined) elements.push(node)
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(tree)
+  return elements
+}
+
+function hasClass(node, name) {
+  return typeof node.props?.className === 'string'
+    && node.props.className.split(/\s+/).includes(name)
+}
+
+async function applyWorkbench(options = {}) {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  fake.ctx.remote.mossWorkbench.getWorkbench = async () => ({
+    ok: true,
+    value: {
+      mainSessionId: 's_main',
+      tasks: [{
+        taskId: 't_1',
+        title: '竞品分析',
+        status: 'ACTIVE',
+        updatedAt: '2026-12-07T00:00:00Z',
+        sessions: [{
+          sessionId: 's_worker',
+          subagentLabel: '定价收集',
+          lastActiveAt: '2026-12-07T00:00:00Z',
+        }],
+        results: [],
+      }],
+      attention: options.attention ?? [],
+    },
+  })
+  await module.apply(fake.ctx)
+  await settle()
+  return fake
+}
+
+test('keeps a session running while its subagent is still running', async () => {
+  const fake = await applyWorkbench()
+  try {
+    const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+    const injected = workspace.options.inject()
+    const tree = workspace.component({
+      workbench: injected.workbench,
+      actions: injected.actions,
+      useSessions: selector => selector({
+        byId: {
+          s_worker: { id: 's_worker', running: false },
+          s_sub: { id: 's_sub', origin: 'subagent', parentId: 's_worker', running: false },
+        },
+      }),
+      useSessionStatus: selector => selector(new Map([
+        ['s_worker', { running: false, completionUnread: true }],
+        ['s_sub', { running: true }],
+      ])),
+      usePanelInfo: selector => selector(null),
+    })
+
+    const row = collectElements(tree)
+      .find(node => node.props?.['data-session-id'] === 's_worker')
+    assert.ok(row, 'session row was not rendered')
+    const dot = collectElements(row).find(node => hasClass(node, 'mw-status-dot'))
+    assert.ok(dot, 'session status dot was not rendered')
+    assert.ok(hasClass(dot, 'is-ongoing'), 'subagent running should keep the parent row ongoing')
+    assert.equal(dot.props.title, '进行中')
+  } finally {
+    await disposeEffects(fake)
+  }
+})
+
+test('a finished subagent returns the parent session to done', async () => {
+  const fake = await applyWorkbench()
+  try {
+    const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+    const injected = workspace.options.inject()
+    const tree = workspace.component({
+      workbench: injected.workbench,
+      actions: injected.actions,
+      useSessions: selector => selector({
+        byId: {
+          s_worker: { id: 's_worker', running: false },
+          s_sub: { id: 's_sub', origin: 'subagent', parentId: 's_worker', running: false },
+        },
+      }),
+      useSessionStatus: selector => selector(new Map([
+        ['s_worker', { running: false, completionUnread: true }],
+        ['s_sub', { running: false }],
+      ])),
+      usePanelInfo: selector => selector(null),
+    })
+
+    const row = collectElements(tree)
+      .find(node => node.props?.['data-session-id'] === 's_worker')
+    const dot = collectElements(row).find(node => hasClass(node, 'mw-status-dot'))
+    assert.ok(dot, 'session status dot was not rendered')
+    assert.ok(hasClass(dot, 'is-done'), 'parent should show completion once subagents finish')
+  } finally {
+    await disposeEffects(fake)
+  }
+})
+
+test('does not treat a running side conversation as a subagent', async () => {
+  const fake = await applyWorkbench()
+  try {
+    const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+    const injected = workspace.options.inject()
+    const tree = workspace.component({
+      workbench: injected.workbench,
+      actions: injected.actions,
+      useSessions: selector => selector({
+        byId: {
+          s_worker: { id: 's_worker', running: false },
+          s_side: { id: 's_side', origin: 'side', parentId: 's_worker', running: true },
+        },
+      }),
+      useSessionStatus: selector => selector(new Map([
+        ['s_worker', { running: false, completionUnread: true }],
+        ['s_side', { running: true }],
+      ])),
+      usePanelInfo: selector => selector(null),
+    })
+
+    const row = collectElements(tree)
+      .find(node => node.props?.['data-session-id'] === 's_worker')
+    const dot = collectElements(row).find(node => hasClass(node, 'mw-status-dot'))
+    assert.ok(dot, 'session status dot was not rendered')
+    assert.ok(!hasClass(dot, 'is-ongoing'), 'non-subagent descendants must not mark the parent running')
+    assert.ok(hasClass(dot, 'is-done'))
+  } finally {
+    await disposeEffects(fake)
+  }
+})
+
+test('keeps the main session light blue while a nested subagent is running', async () => {
+  const fake = await applyWorkbench()
+  try {
+    const entry = fake.registrations.find(registered => registered.options.name === 'sidebar.session.action')
+    const injected = entry.options.inject()
+    const tree = entry.component({
+      workbench: injected.workbench,
+      actions: injected.actions,
+      wide: true,
+      useSessions: selector => selector({
+        byId: {
+          s_main: { id: 's_main', running: false },
+          s_child: { id: 's_child', origin: 'subagent', parentId: 's_main', running: false },
+          s_grandchild: {
+            id: 's_grandchild', origin: 'subagent', parentId: 's_child', running: true,
+          },
+        },
+      }),
+      useSessionStatus: selector => selector(new Map([
+        ['s_main', { running: false }],
+      ])),
+      usePanelInfo: selector => selector(null),
+    })
+
+    const light = collectElements(tree)
+      .find(node => hasClass(node, 'mw-main-session-light'))
+    assert.ok(light, 'main session light was not rendered')
+    assert.ok(hasClass(light, 'is-running'), 'running descendant should keep the main light ongoing')
+
+    const doneTree = entry.component({
+      workbench: injected.workbench,
+      actions: injected.actions,
+      wide: true,
+      useSessions: selector => selector({
+        byId: {
+          s_main: { id: 's_main', running: false },
+          s_child: { id: 's_child', origin: 'subagent', parentId: 's_main', running: false },
+          s_grandchild: {
+            id: 's_grandchild', origin: 'subagent', parentId: 's_child', running: false,
+          },
+        },
+      }),
+      useSessionStatus: selector => selector(new Map([
+        ['s_main', { running: false, completionUnread: true }],
+      ])),
+      usePanelInfo: selector => selector(null),
+    })
+    const doneLight = collectElements(doneTree)
+      .find(node => hasClass(node, 'mw-main-session-light'))
+    assert.ok(doneLight, 'done main session light was not rendered')
+    assert.ok(hasClass(doneLight, 'is-done'), 'main light returns to done once subagents finish')
+  } finally {
+    await disposeEffects(fake)
+  }
+})
+
+test('hides the running dot on a focused session even while its subagent runs', async () => {
+  const fake = await applyWorkbench()
+  try {
+    const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+    const injected = workspace.options.inject()
+    const tree = workspace.component({
+      workbench: injected.workbench,
+      actions: injected.actions,
+      useSessions: selector => selector({
+        byId: {
+          s_worker: { id: 's_worker', running: false, retainedBy: { mainView: 1 } },
+          s_sub: { id: 's_sub', origin: 'subagent', parentId: 's_worker', running: false },
+        },
+      }),
+      useSessionStatus: selector => selector(new Map([
+        ['s_worker', { running: false }],
+        ['s_sub', { running: true }],
+      ])),
+      usePanelInfo: selector => selector(null),
+    })
+
+    const row = collectElements(tree)
+      .find(node => node.props?.['data-session-id'] === 's_worker')
+    assert.ok(row, 'session row was not rendered')
+    const dot = collectElements(row).find(node => hasClass(node, 'mw-status-dot'))
+    assert.equal(dot, undefined, 'focused session must not show a status dot')
+  } finally {
+    await disposeEffects(fake)
+  }
+})
+
+test('blocks archiving a task while its subagent is still running', async () => {
+  const fake = await applyWorkbench()
+  try {
+    const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+    const injected = workspace.options.inject()
+    const tree = workspace.component({
+      workbench: injected.workbench,
+      actions: injected.actions,
+      useSessions: selector => selector({
+        byId: {
+          s_worker: { id: 's_worker', running: false },
+          s_sub: { id: 's_sub', origin: 'subagent', parentId: 's_worker', running: false },
+        },
+      }),
+      useSessionStatus: selector => selector(new Map([
+        ['s_worker', { running: false }],
+        ['s_sub', { running: true }],
+      ])),
+      usePanelInfo: selector => selector(null),
+    })
+
+    const menu = collectElements(tree).find(node =>
+      Array.isArray(node.props?.items)
+      && node.props.items.some(item => item.id === 'archive'))
+    assert.ok(menu, 'task archive menu was not rendered')
+    await menu.props.onSelect('archive')
+    assert.ok(fake.menus.some(entry => entry[0] === 'notify'
+      && entry[1] === '有会话正在运行，先等它结束或停止后再归档。'))
+    assert.ok(!fake.calls.some(call => Array.isArray(call) && call[0] === 'getTask'))
+  } finally {
+    await disposeEffects(fake)
+  }
+})
+
+test('keeps the task detail session row dot blue while its subagent is running', async () => {
+  const fake = await applyWorkbench()
+  try {
+    const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+    const sidebar = workspace.options.inject()
+    sidebar.actions.selectTask('t_1')
+    const detail = fake.registrations.find(entry =>
+      entry.options.name === 'main' && entry.options.key === 'moss-task-detail')
+    const tree = detail.component({
+      workbench: sidebar.workbench,
+      actions: sidebar.actions,
+      useSessions: selector => selector({
+        byId: {
+          s_worker: { id: 's_worker', running: false },
+          s_sub: { id: 's_sub', origin: 'subagent', parentId: 's_worker', running: false },
+        },
+      }),
+      useSessionStatus: selector => selector(new Map([
+        ['s_worker', { running: false, completionUnread: true }],
+        ['s_sub', { running: true }],
+      ])),
+    })
+
+    const card = collectElements(tree)
+      .find(node => hasClass(node, 'mw-card-row'))
+    assert.ok(card, 'task detail session row was not rendered')
+    const dot = collectElements(card).find(node => hasClass(node, 'mw-status-dot'))
+    assert.ok(dot, 'task detail status dot was not rendered')
+    assert.ok(hasClass(dot, 'is-ongoing'), 'task detail row should reflect running subagent')
+  } finally {
+    await disposeEffects(fake)
+  }
+})
+
 test('treats a linked session as success when the link response was lost', async () => {
   const { module } = loadClient()
   const fake = fakeContext()
