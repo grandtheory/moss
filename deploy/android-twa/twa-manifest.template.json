@@ -23,8 +23,8 @@
     "path": "__KEYSTORE_PATH__",
     "alias": "__KEY_ALIAS__"
   },
-  "appVersion": "0.1.0",
-  "appVersionCode": 1,
+  "appVersion": "0.2.0",
+  "appVersionCode": 2,
   "minSdkVersion": 24,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",

@@ -777,6 +777,7 @@ export function apply(ctx) {
   const turnOrigins = new Map()
   const handledTurns = new Set()
   const startedTurns = new Set()
+  const reportTurns = new Set()
   const reportQueues = new Map()
   ctx.on('session/created', (session) => {
     if (isSubagentSession(session)) return
@@ -812,6 +813,9 @@ export function apply(ctx) {
     for (const key of [...startedTurns]) {
       if (key.startsWith(`${session.id}:`)) startedTurns.delete(key)
     }
+    for (const key of [...reportTurns]) {
+      if (key.startsWith(`${session.id}:`)) reportTurns.delete(key)
+    }
     void post('/moss/web/session/disposed', { sessionId: session.id })
       .catch(error => ctx.logger.warn(
         `moss-runtime-plugin: dispose ${session.id} failed: ${error.message ?? error}`))
@@ -829,6 +833,9 @@ export function apply(ctx) {
     if (session === undefined || isSubagentSession(session)) return
     const rpcId = message?.source?.rpcId
     if (typeof rpcId !== 'string' || rpcId === '') return
+    if (rpcId.startsWith('main-report-')) {
+      reportTurns.add(turnKey(session.id, turn))
+    }
     try {
       const matched = dispatchRegistry.match(session.id, [rpcId])
       if (matched !== undefined) {
@@ -849,8 +856,12 @@ export function apply(ctx) {
     if (!isSubagentSession(session) && (step === undefined || step === 1)
         && typeof session?.id === 'string' && Array.isArray(messages)) {
       try {
-        const matched = dispatchRegistry.match(
-          session.id, messages.map(message => message?.source?.rpcId))
+        const rpcIds = messages.map(message => message?.source?.rpcId)
+        if (rpcIds.some(rpcId => typeof rpcId === 'string'
+          && rpcId.startsWith('main-report-'))) {
+          reportTurns.add(turnKey(session.id, turn))
+        }
+        const matched = dispatchRegistry.match(session.id, rpcIds)
         if (matched !== undefined) {
           turnOrigins.set(turnKey(session.id, turn), matched)
         }
@@ -914,6 +925,10 @@ export function apply(ctx) {
     const payload = { ...(event.data ?? {}) }
     let lastAssistantMessage
     if (isEnd) {
+      const endKey = turnKey(session.id, event.data?.turn)
+      if (reportTurns.delete(endKey)) {
+        payload.trigger = 'CHILD_REPORT'
+      }
       const text = lastAssistant.get(session.id)
       lastAssistant.delete(session.id)
       lastAssistantMessage = text

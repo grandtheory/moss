@@ -1,7 +1,10 @@
 package io.github.grandtheory.moss.portal.security;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.regex.Pattern;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,6 +30,8 @@ public final class MossAuthenticationSuccessHandler implements AuthenticationSuc
 
     private static final Logger log = LoggerFactory.getLogger(MossAuthenticationSuccessHandler.class);
 
+    private static final Pattern OPEN_SESSION = Pattern.compile("[A-Za-z0-9_-]{1,128}");
+
     private final MossPortalProperties properties;
     private final PortalAuditService audit;
 
@@ -45,6 +50,9 @@ public final class MossAuthenticationSuccessHandler implements AuthenticationSuc
             return;
         }
         HttpSession session = request.getSession(true);
+        String openSession = stringAttribute(
+                session, MossSessionAttributes.OPEN_SESSION_AFTER_LOGIN);
+        session.removeAttribute(MossSessionAttributes.OPEN_SESSION_AFTER_LOGIN);
         String target = stringAttribute(session, MossSessionAttributes.LOGIN_TARGET);
         boolean silent = Boolean.TRUE.equals(
                 session.getAttribute(MossSessionAttributes.SILENT_LOGIN));
@@ -66,7 +74,11 @@ public final class MossAuthenticationSuccessHandler implements AuthenticationSuc
         } catch (RuntimeException failure) {
             log.error("portal login audit failed", failure);
         }
-        response.sendRedirect(request.getContextPath() + landing(target, silent));
+        String landing = openSession != null && OPEN_SESSION.matcher(openSession).matches()
+                ? "/?moss_open_session="
+                        + URLEncoder.encode(openSession, StandardCharsets.UTF_8)
+                : landing(target, silent);
+        response.sendRedirect(request.getContextPath() + landing);
     }
 
     static String landing(String target, boolean silent) {

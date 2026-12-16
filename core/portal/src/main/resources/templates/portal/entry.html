@@ -27,11 +27,13 @@
       </dl>
 
       <div class="actions">
-        <a th:if="${hostReady}" class="btn primary" th:href="@{/}">
+        <a th:if="${hostReady}" class="btn primary" th:href="${entryHref}">
           进入工作台 <span aria-hidden="true">→</span>
         </a>
         <form th:unless="${hostReady}" th:action="@{/portal/enter}" method="post">
           <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+          <input th:if="${openSession != null}" type="hidden"
+                 name="moss_open_session" th:value="${openSession}">
           <button class="btn primary" type="submit"
                   th:text="${hostState == 'STARTING' ? '正在准备…' : (hostState == 'FAILED' ? '重试进入' : '进入工作台')}">
             进入工作台

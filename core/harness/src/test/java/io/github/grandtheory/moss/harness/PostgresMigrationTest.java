@@ -50,7 +50,9 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "tool_authorizations", "tool_approvals", "tool_dispatches",
                     "web_turns", "portal_events", "flyway_schema_history",
                     "tasks", "attention_items", "attention_policies",
-                    "principal_prompt_preferences", "result_packs", "session_events");
+                    "principal_prompt_preferences", "result_packs", "session_events",
+                    "notification_pairings", "notification_devices",
+                    "notification_events", "notification_deliveries");
 
             List<String> taskColumns = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -85,7 +87,11 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "portal_events_event_idx", "tasks_principal_active_idx",
                     "tasks_principal_archived_idx", "attention_open_idx",
                     "attention_open_dedupe_idx", "attention_policies_pkey",
-                    "result_packs_task_idx", "session_events_principal_idx")
+                    "result_packs_task_idx", "session_events_principal_idx",
+                    "notification_pairings_principal_idx",
+                    "notification_devices_principal_idx",
+                    "notification_events_created_idx",
+                    "notification_deliveries_device_idx")
                     .doesNotContain("sessions_one_open", "sessions_one_open_moss");
 
             List<String> identityKeyColumns = database.connections().with(connection -> {
@@ -334,6 +340,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(history(first, "6")).isEqualTo(1);
             assertThat(history(first, "10")).isEqualTo(1);
             assertThat(history(first, "11")).isEqualTo(1);
+            assertThat(history(first, "12")).isEqualTo(1);
         }
         try (var second = open()) {
             assertThat(history(second, "1")).isEqualTo(1);
@@ -344,6 +351,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(history(second, "6")).isEqualTo(1);
             assertThat(history(second, "10")).isEqualTo(1);
             assertThat(history(second, "11")).isEqualTo(1);
+            assertThat(history(second, "12")).isEqualTo(1);
         }
     }
 

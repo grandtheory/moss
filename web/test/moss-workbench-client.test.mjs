@@ -1734,3 +1734,211 @@ test('ongoing status dots disable animation under reduced motion', () => {
   assert.match(source,
     /@media \(prefers-reduced-motion: reduce\)\{\.mw-status-dot\.is-ongoing\{animation:none\}\}/)
 })
+
+function effectHooks() {
+  const states = []
+  const refs = []
+  const effects = []
+  let stateCursor = 0
+  let refCursor = 0
+  let effectCursor = 0
+  let pending = []
+  const hooks = {
+    reset() {
+      stateCursor = 0
+      refCursor = 0
+      effectCursor = 0
+      pending = []
+    },
+    useState(initial) {
+      const index = stateCursor++
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial
+      return [states[index], next => {
+        states[index] = typeof next === 'function' ? next(states[index]) : next
+      }]
+    },
+    useRef(initial) {
+      const index = refCursor++
+      if (!(index in refs)) refs[index] = { current: initial }
+      return refs[index]
+    },
+    useMemo(factory) {
+      return factory()
+    },
+    useSyncExternalStore(_subscribe, getSnapshot) {
+      return getSnapshot()
+    },
+    useEffect(fn, deps) {
+      const index = effectCursor++
+      const previous = effects[index]
+      const changed = previous === undefined || deps === undefined
+        || previous.deps === undefined
+        || deps.length !== previous.deps.length
+        || deps.some((value, position) => !Object.is(value, previous.deps[position]))
+      if (changed) pending.push({ index, fn, deps })
+    },
+    async render(Component, props) {
+      hooks.reset()
+      const tree = Component(props)
+      const queued = pending
+      pending = []
+      for (const entry of queued) {
+        const previous = effects[entry.index]
+        if (typeof previous?.cleanup === 'function') previous.cleanup()
+        const cleanup = entry.fn()
+        effects[entry.index] = { deps: entry.deps, cleanup }
+      }
+      return tree
+    },
+    async unmount() {
+      for (const entry of effects) {
+        if (typeof entry?.cleanup === 'function') entry.cleanup()
+      }
+      effects.length = 0
+    },
+  }
+  return hooks
+}
+
+async function deepLinkFixture(href, {
+  archivedSessionIds = [],
+  sessionsPhase = 'ready',
+  workbenchValue = undefined,
+} = {}) {
+  const location = { href }
+  const history = {
+    state: null,
+    replacements: [],
+    replaceState(state, _title, url) {
+      this.state = state
+      this.replacements.push(url)
+      location.href = new URL(url, 'http://127.0.0.1:18080').href
+    },
+  }
+  const hooks = effectHooks()
+  const { module } = loadClient({ location, history }, hooks)
+  const listed = ['s_main', 's_worker', 's_created', 's_child']
+  const fake = fakeContext({ listed, workbenchValue })
+  fake.ctx.workspaces.list.getSnapshot = () => ({ archivedSessionIds })
+  await module.apply(fake.ctx)
+  await new Promise(resolve => setImmediate(resolve))
+  const workspace = fake.registrations.find(entry =>
+    entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+  const sessionsById = Object.fromEntries(listed.map(id => [id, { id }]))
+  const render = () => hooks.render(workspace.component, {
+    workbench: injected.workbench,
+    actions: injected.actions,
+    useSessions: selector => selector({ byId: sessionsById, phase: sessionsPhase }),
+    useSessionStatus: selector => selector(new Map()),
+    usePanelInfo: selector => selector(null),
+    contextMenus: fake.ctx.contextMenus,
+    useWorkspaces: selector => selector({ archivedSessionIds }),
+    focusedSessionId: () => null,
+  })
+  async function cleanup() {
+    await hooks.unmount()
+    for (const dispose of fake.effects) {
+      if (typeof dispose === 'function') await dispose()
+    }
+  }
+  return { fake, injected, render, hooks, history, location, cleanup }
+}
+
+test('v35 deep link opens the target project session without default main navigation', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const fixture = await deepLinkFixture(
+      'http://127.0.0.1:18080/?moss_open_session=s_worker&keep=1')
+    await fixture.render()
+    mock.timers.tick(70)
+    assert.deepEqual(fixture.fake.opened, ['s_worker'])
+    assert.equal(fixture.fake.menus.some(entry =>
+      entry[0] === 'notify' && entry[1] === '目标会话不可用，已打开主会话。'), false)
+    assert.equal(fixture.history.replacements.length, 1)
+    assert.equal(fixture.history.replacements[0], '/?keep=1')
+    assert.ok(!fixture.location.href.includes('moss_open_session'))
+    assert.equal(fixture.fake.archived.length, 0)
+    await fixture.cleanup()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('v35 deep link to main opens main and missing or archived targets fall back with toast', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const mainFixture = await deepLinkFixture(
+      'http://127.0.0.1:18080/?moss_open_session=s_main')
+    await mainFixture.render()
+    mock.timers.tick(70)
+    assert.deepEqual(mainFixture.fake.opened, ['s_main'])
+    await mainFixture.cleanup()
+
+    const missing = await deepLinkFixture(
+      'http://127.0.0.1:18080/?moss_open_session=s_missing')
+    await missing.render()
+    mock.timers.tick(70)
+    assert.deepEqual(missing.fake.opened, ['s_main'])
+    assert.ok(missing.fake.menus.some(entry =>
+      entry[0] === 'notify' && entry[1] === '目标会话不可用，已打开主会话。'))
+    assert.ok(!missing.location.href.includes('moss_open_session'))
+    await missing.cleanup()
+
+    const archived = await deepLinkFixture(
+      'http://127.0.0.1:18080/?moss_open_session=s_worker',
+      { archivedSessionIds: ['s_worker'] })
+    await archived.render()
+    mock.timers.tick(70)
+    assert.deepEqual(archived.fake.opened, ['s_main'])
+    assert.ok(archived.fake.menus.some(entry =>
+      entry[0] === 'notify' && entry[1] === '目标会话不可用，已打开主会话。'))
+    await archived.cleanup()
+
+    const archivedTask = await deepLinkFixture(
+      'http://127.0.0.1:18080/?moss_open_session=s_worker',
+      {
+        workbenchValue: {
+          mainSessionId: 's_main',
+          tasks: [{
+            taskId: 't_1',
+            title: '竞品分析',
+            status: 'ACTIVE',
+            archived: true,
+            updatedAt: '2026-12-07T00:00:00Z',
+            sessions: [{ sessionId: 's_worker', subagentLabel: '定价收集' }],
+            results: [],
+          }],
+          attention: [],
+        },
+      })
+    await archivedTask.render()
+    mock.timers.tick(70)
+    assert.deepEqual(archivedTask.fake.opened, ['s_main'])
+    assert.ok(archivedTask.fake.menus.some(entry =>
+      entry[0] === 'notify' && entry[1] === '目标会话不可用，已打开主会话。'))
+    await archivedTask.cleanup()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('v35 deep link waits for sessions then times out with fallback and clears the URL', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const fixture = await deepLinkFixture(
+      'http://127.0.0.1:18080/?moss_open_session=s_worker',
+      { sessionsPhase: 'loading' })
+    await fixture.render()
+    mock.timers.tick(1000)
+    assert.deepEqual(fixture.fake.opened, [])
+    mock.timers.tick(15000)
+    assert.deepEqual(fixture.fake.opened, ['s_main'])
+    assert.ok(fixture.fake.menus.some(entry =>
+      entry[0] === 'notify' && entry[1] === '目标会话不可用，已打开主会话。'))
+    assert.ok(!fixture.location.href.includes('moss_open_session'))
+    await fixture.cleanup()
+  } finally {
+    mock.timers.reset()
+  }
+})

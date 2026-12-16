@@ -116,7 +116,7 @@ class PortalPagesTest {
                 .contains("statusUrl", "workbenchUrl", "entryUrl", "errorUrl",
                         "hostErrorUrl", "slow", "timer");
         org.assertj.core.api.Assertions.assertThat(html)
-                .contains("location.replace(workbenchUrl)")
+                .contains("location.replace(workbenchUrl + location.search)")
                 .contains("const workbenchUrl = \"\\/\";")
                 .contains("const entryUrl = \"\\/portal\";");
     }
@@ -185,6 +185,18 @@ class PortalPagesTest {
         org.assertj.core.api.Assertions.assertThat(html)
                 .contains("工作台暂时不可用")
                 .contains("返回工作台");
+    }
+
+    @Test
+    void proxyErrorPagePreservesOpenSessionTarget() throws Exception {
+        String html = mockMvc.perform(get("/error?from=proxy")
+                        .param("moss_open_session", "s_project_42")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("返回工作台")
+                .contains("/?moss_open_session=s_project_42");
     }
 
     @Test
@@ -262,6 +274,39 @@ class PortalPagesTest {
         mockMvc.perform(get("/").with(authentication(auth(user()))))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/portal/starting"));
+    }
+
+    @Test
+    void rootAndEnterPreserveOpenSessionQuery() throws Exception {
+        when(hosts.ensureStarted(any(), any()))
+                .thenReturn(HostStatus.of(HostState.STARTING));
+
+        mockMvc.perform(get("/")
+                        .param("moss_open_session", "s_project_42")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(
+                        "/portal/starting?moss_open_session=s_project_42"));
+
+        mockMvc.perform(post("/portal/enter")
+                        .param("moss_open_session", "s_project_42")
+                        .with(authentication(auth(user())))
+                        .with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(
+                        "/portal/starting?moss_open_session=s_project_42"));
+    }
+
+    @Test
+    void portalEntryCarriesOpenSessionInHiddenInputAndLink() throws Exception {
+        String html = mockMvc.perform(get("/portal")
+                        .param("moss_open_session", "s_project_42")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("name=\"moss_open_session\"")
+                .contains("value=\"s_project_42\"");
     }
 
     @Test

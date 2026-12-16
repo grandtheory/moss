@@ -1,7 +1,10 @@
 package io.github.grandtheory.moss.portal.web;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.ServletException;
@@ -29,6 +32,8 @@ import io.github.grandtheory.moss.portal.security.MossOidcUser;
 @Controller
 public class PortalController implements ErrorController {
 
+    private static final Pattern OPEN_SESSION = Pattern.compile("[A-Za-z0-9_-]{1,128}");
+
     private final MossAssembly assembly;
     private final HostManager hosts;
 
@@ -48,7 +53,8 @@ public class PortalController implements ErrorController {
         RuntimeLocation location = assembly.provisionWorkspace(user.identity());
         HostStatus status = hosts.ensureStarted(user.identity(), location);
         if (status.state() != HostState.READY) {
-            return "redirect:/portal/starting";
+            return "redirect:" + withOpenSession(
+                    "/portal/starting", request.getParameter("moss_open_session"));
         }
         request.getRequestDispatcher("/workbench/").forward(request, response);
         return null;
@@ -56,10 +62,13 @@ public class PortalController implements ErrorController {
 
     /** Moss 控制页：Host 状态、重试、退出；登录回调后先落这里。 */
     @GetMapping("/portal")
-    public String portal(@AuthenticationPrincipal MossOidcUser user, Model model) {
+    public String portal(@AuthenticationPrincipal MossOidcUser user, Model model,
+                         @RequestParam(name = "moss_open_session", required = false)
+                         String openSession) {
         if (user == null) {
             return "redirect:/oauth2/authorization/grandtheory";
         }
+        addOpenSession(model, openSession);
         return directory(user, model);
     }
 
@@ -101,14 +110,16 @@ public class PortalController implements ErrorController {
     }
 
     @PostMapping("/portal/enter")
-    public String enter(@AuthenticationPrincipal MossOidcUser user) {
+    public String enter(@AuthenticationPrincipal MossOidcUser user,
+                        @RequestParam(name = "moss_open_session", required = false)
+                        String openSession) {
         if (user == null) {
             return "redirect:/oauth2/authorization/grandtheory";
         }
         RuntimeLocation location = assembly.provisionWorkspace(user.identity());
         HostStatus status = hosts.ensureStarted(user.identity(), location);
-        return status.state() == HostState.READY
-                ? "redirect:/" : "redirect:/portal/starting";
+        return "redirect:" + withOpenSession(status.state() == HostState.READY
+                ? "/" : "/portal/starting", openSession);
     }
 
     private String directory(MossOidcUser user, Model model) {
@@ -153,6 +164,7 @@ public class PortalController implements ErrorController {
     @RequestMapping("/error")
     public String error(
             @RequestParam(name = "from", required = false) String from,
+            @RequestParam(name = "moss_open_session", required = false) String openSession,
             HttpServletRequest request,
             Model model) {
         boolean hostFailed = "host".equals(from);
@@ -188,7 +200,27 @@ public class PortalController implements ErrorController {
         model.addAttribute("brandText", brand);
         model.addAttribute("message", message);
         model.addAttribute("code", "login_failed");
+        addOpenSession(model, openSession);
         return "portal/error";
+    }
+
+    private static String withOpenSession(String base, String session) {
+        if (session == null || !OPEN_SESSION.matcher(session).matches()) {
+            return base;
+        }
+        return base + "?moss_open_session="
+                + URLEncoder.encode(session, StandardCharsets.UTF_8);
+    }
+
+    private static void addOpenSession(Model model, String session) {
+        String valid = session != null && OPEN_SESSION.matcher(session).matches()
+                ? session : null;
+        model.addAttribute("openSession", valid);
+        String encoded = valid == null ? null
+                : URLEncoder.encode(valid, StandardCharsets.UTF_8);
+        model.addAttribute("entryHref", valid == null ? "/" : "/?moss_open_session=" + encoded);
+        model.addAttribute("portalHref", valid == null ? "/portal"
+                : "/portal?moss_open_session=" + encoded);
     }
 
     private static void addIdentity(Model model, MossOidcUser user) {

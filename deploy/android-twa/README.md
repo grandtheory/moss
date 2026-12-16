@@ -1,6 +1,6 @@
 # Moss TWA（Android 壳）
 
-把部署在 HTTPS 上的 Moss 移动 Web（v22）包成可侧载的 Android APK。壳只做“安装、图标、全屏、Chrome 内核”，界面与工作流仍由 Web 提供。
+把部署在 HTTPS 上的 Moss 移动 Web（v22）包成可侧载的 Android APK。壳提供“安装、图标、全屏、Chrome 内核”，界面与工作流仍由 Web 提供；v35 起壳内还有原生通知前台服务（`NotificationRelayService`），不依赖 Google Play 服务/FCM 或厂商推送 SDK。
 
 ## 目标
 
@@ -63,9 +63,9 @@ npx --yes @bubblewrap/cli@1.28.1 init \
 - Theme / background / navigation：`#f3f5f1`
 - Icon：`/icons/icon-512.png`
 - Signing key：选择**已有的 keystore**，填别名；不要让 Bubblewrap 生成新密钥
-- Notifications：关（本单元不做推送）
+- Notifications：关（`enableNotifications` 保持 `false`；v35 的通知由壳内原生前台服务与 Portal SSE 提供，不使用 Chrome Web Push / Notification Delegation）
 
-初始化完成后，`build/<target>/twa-manifest.json` 应能通过 `build.sh` 的包名/host/`startUrl=/` 校验。
+初始化完成后，`build/<target>/twa-manifest.json` 应能通过 `build.sh` 的包名/host/`startUrl=/` 校验。`build.sh` 会在调用 Bubblewrap 前执行 `apply-overlay.py`，把 `overlay/` 下的 Java/资源与 Manifest 权限/组件注入生成工程；脚本幂等，重复构建不会重复添加，Manifest 锚点缺失或已有其它 Application 类时会失败退出。
 
 ## 构建签名 APK
 
@@ -80,11 +80,21 @@ export MOSS_TWA_KEY_PASSWORD="$MOSS_TWA_KEYSTORE_PASSWORD"  # 只设 key 密码�
 ./build.sh
 ```
 
-版本号在 `init` 时写入工程；要升版本用
-`cd build/<target> && npx --yes @bubblewrap/cli@1.28.1 update --appVersionName ...`
-（或重新 init），`build.sh` 不改写。
+版本号在 `init` 时写入工程；`build/<target>/twa-manifest.json` 的 `appVersion`/`appVersionCode` 要高于已安装旧版（v35 起建议 `0.2.0` / `2`，模板 `twa-manifest.template.json` 已同步）。升级用
+`cd build/<target> && npx --yes @bubblewrap/cli@1.28.1 update --appVersionName 0.2.0 --appVersionCode 2`
+（或重新 init），`build.sh` 不改写版本号。
 产物：`build/<target>/app-release-signed.apk`（Bubblewrap 同时生成 AAB，本单元不用于上架）。
 `build/` 已被 gitignore。
+
+## 会话完成通知（v35）
+
+- 壳内新增 `cn.grandtheory.moss.notifications` 原生组件：`MossNotificationApplication`、`NotificationPairingActivity`、`NotificationRelayService`、`NotificationStorage`、`NotificationApiClient`、`SseStreamClient`、`NotificationTargets`。
+- 权限与组件：`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`；Service 使用 `foregroundServiceType="specialUse"` 并声明 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`；`NotificationPairingActivity` `exported=true`，接收 `mossnotify://notifications/{pair,permission,settings,resume}`。
+- 通知渠道：`会话完成`（高重要性、顶部弹出、锁屏公开，标题与摘要按 v35 界面文案）与 `后台通知`（低重要性、无声无振动、常驻不可清除）。前台服务存活时保持一条“Moss 后台通知运行中”。
+- 使用：在 Moss Web 设置 →「通知」点「开启本机通知」，按系统提示允许通知权限并绑定设备；状态变「已开启」后切后台/锁屏即可收到主会话或项目会话完成通知，点击回到对应会话。关闭本机通知/解绑设备/退出登录会撤销凭证并停止服务。
+- 凭证：配对码与设备 token 只存服务端 SHA-256；手机端凭证用 Android Keystore AES/GCM 加密保存在私有 SharedPreferences，不写日志。
+- 兼容：同一包名/签名可覆盖安装旧版；`minSdk 24` 不变；不新增 Gradle 依赖。Web 端更新后旧版 APK 仍可用（只是没有通知）。
+- 边界：Android 系统可能限制后台；用户强制停止 App、撤销通知权限、关闭渠道或 OEM 深度清理后不保证必达。Android 14+ 使用 `specialUse` 前台服务避开 `dataSync` 6 小时限制；小米/OPPO/华为需在系统设置里允许自启动/后台运行（设置页「收不到通知？查看省电设置」有路径）。设备重启后首次打开 App 会恢复通知服务（不做开机自启）。
 
 ## 指纹与 assetlinks
 
@@ -130,7 +140,8 @@ adb install -r build/staging/app-release-signed.apk
 | 设备没有 Chrome / Chrome 被禁用 | TWA 依赖 Chrome；安装/启用 Chrome 后重试，或确认 Bubblewrap 的 fallback 设置 |
 | 域名与 APK 不一致 | `build.sh` 会校验 `twa-manifest.json` 的包名、host、`startUrl=/` 与 `MOSS_TWA_START_URL`；不一致就重新 init 对应 target |
 | 无法安装/覆盖 | 两个 target 包名不同，可共存；同包名不同签名不能覆盖，先卸载旧包（会丢应用数据） |
-| 通知不弹 | 本单元没有推送；`enableNotifications=false` 是预期 |
+| 通知不弹 | 先在网页「设置 → 通知」确认状态为「已开启」并权限已授；检查是否已绑定本机设备；在系统设置允许 Moss 通知、自启动/后台运行（见 v35 省电说明）；被强停/深度省电后重新打开 App 或点「重新开启通知服务」；`enableNotifications=false` 仍是预期（通知走原生前台服务，不走 Web Push） |
+| 设置页显示「不支持」或无法拉起配对 | 普通浏览器（非 TWA standalone）或 portal 未配置 `moss.portal.android.package-name` 会显示「不支持」；旧版 APK 无 v35 壳能力（设置页仍显示可开启，但拉起配对会失败），请重装最新 APK 并确认该环境变量已设置 |
 | 构建提示缺 JDK/SDK | 跑一次 `npx --yes @bubblewrap/cli@1.28.1 doctor`，让 Bubblewrap 下载或 `updateConfig` 指向已有路径 |
 
 ## 安全
