@@ -7,9 +7,9 @@
 | target | 包名 | 应用名（name = launcherName） | start_url |
 |---|---|---|---|
 | `production` | `cn.grandtheory.moss` | Moss | `https://moss.skillmasterai.com/` |
-| `staging` | `cn.grandtheory.moss.staging` | Moss 预发 | `https://moss-preview.staging.grandtheory.cn/`（必须 443 可达；TWA host 不能带端口，8443 只适合浏览器/curl） |
+| `staging` | `cn.grandtheory.moss.staging` | Moss 预发 | `https://moss-preview.staging.skillmasterai.com/`（必须 443 可达；TWA host 不能带端口，8443 只适合浏览器/curl） |
 
-两个包可以同时安装、互不覆盖。APK 用同一套代码，只是包名/域名不同。
+两个包可以同时安装、互不覆盖。预发包除包名/域名外，壳的图标与启动/主题/导航色使用**红色**（`#b3261e`）与线上绿色区分；`build.sh` 会校验这一差异。
 
 ## 前置
 
@@ -45,7 +45,7 @@ npx --yes @bubblewrap/cli@1.28.1 doctor
 
 # 预发
 npx --yes @bubblewrap/cli@1.28.1 init \
-  --manifest https://moss-preview.staging.grandtheory.cn/manifest.webmanifest \
+  --manifest https://moss-preview.staging.skillmasterai.com/manifest.webmanifest \
   --directory build/staging
 
 # 生产
@@ -60,18 +60,18 @@ npx --yes @bubblewrap/cli@1.28.1 init \
 - App name = Launcher name：预发 `Moss 预发`；生产 `Moss`
 - Start URL：`/`
 - Display：`standalone`；Orientation：`portrait`
-- Theme / background / navigation：`#f3f5f1`
-- Icon：`/icons/icon-512.png`
+- Theme / background / navigation：预发 `#b3261e`（红色，含 dark/divider）；生产 `#f3f5f1`
+- Icon：预发 `/icons/icon-512-staging.png`（红底白 M）；生产 `/icons/icon-512.png`
 - Signing key：选择**已有的 keystore**，填别名；不要让 Bubblewrap 生成新密钥
 - Notifications：关（`enableNotifications` 保持 `false`；v35 的通知由壳内原生前台服务与 Portal SSE 提供，不使用 Chrome Web Push / Notification Delegation）
 
-初始化完成后，`build/<target>/twa-manifest.json` 应能通过 `build.sh` 的包名/host/`startUrl=/` 校验。`build.sh` 会在调用 Bubblewrap 前执行 `apply-overlay.py`，把 `overlay/` 下的 Java/资源与 Manifest 权限/组件注入生成工程；脚本幂等，重复构建不会重复添加，Manifest 锚点缺失或已有其它 Application 类时会失败退出。
+初始化完成后，`build/<target>/twa-manifest.json` 应能通过 `build.sh` 的包名/host/`startUrl=/`/目标配色与图标校验（预发必须红色 + `/icons/icon-512-staging.png`，生产必须 `#f3f5f1` + `/icons/icon-512.png`）。`build.sh` 会在调用 Bubblewrap 前执行 `apply-overlay.py`，把 `overlay/` 下的 Java/资源与 Manifest 权限/组件注入生成工程；脚本幂等，重复构建不会重复添加，Manifest 锚点缺失或已有其它 Application 类时会失败退出。
 
 ## 构建签名 APK
 
 ```bash
 export MOSS_TWA_TARGET=staging
-export MOSS_TWA_START_URL=https://moss-preview.staging.grandtheory.cn/
+export MOSS_TWA_START_URL=https://moss-preview.staging.skillmasterai.com/
 export MOSS_TWA_KEYSTORE=/absolute/private/path/moss-twa.keystore
 export MOSS_TWA_KEY_ALIAS=moss
 export MOSS_TWA_KEYSTORE_PASSWORD=...   # 两个密码要么都设，要么都不设（Bubblewrap 交互）
@@ -116,7 +116,7 @@ export MOSS_TWA_KEY_PASSWORD="$MOSS_TWA_KEYSTORE_PASSWORD"  # 只设 key 密码�
 重新部署 portal 后确认（浏览器直接打开也应 200）：
 
 ```bash
-curl -i https://moss-preview.staging.grandtheory.cn/.well-known/assetlinks.json
+curl -i https://moss-preview.staging.skillmasterai.com/.well-known/assetlinks.json
 curl -i https://moss.skillmasterai.com/.well-known/assetlinks.json
 ```
 

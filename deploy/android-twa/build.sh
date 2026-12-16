@@ -50,12 +50,12 @@ case "$MOSS_TWA_KEYSTORE" in
     ;;
 esac
 
-python3 - "$manifest" "$package_id" "$MOSS_TWA_START_URL" <<'PY'
+python3 - "$manifest" "$package_id" "$MOSS_TWA_START_URL" "$target" <<'PY'
 import json
 import sys
 from urllib.parse import urlparse
 
-path, package_id, start_url = sys.argv[1:]
+path, package_id, start_url, target = sys.argv[1:]
 with open(path, encoding="utf-8") as handle:
     data = json.load(handle)
 actual = data.get("packageId")
@@ -74,6 +74,22 @@ if data.get("host") != parsed.netloc:
 if data.get("startUrl", "/") != "/":
     raise SystemExit(
         f"工程 startUrl 是 {data.get('startUrl')!r}，v23 只支持根路径 '/'。")
+expected_theme = "#b3261e" if target == "staging" else "#f3f5f1"
+expected_icon_path = (
+    "/icons/icon-512-staging.png" if target == "staging"
+    else "/icons/icon-512.png")
+for field in ("themeColor", "themeColorDark", "navigationColor",
+              "navigationColorDark", "navigationDividerColor",
+              "navigationDividerColorDark", "backgroundColor"):
+    if str(data.get(field, "")).lower() != expected_theme:
+        raise SystemExit(
+            f"工程 {field} 是 {data.get(field)!r}，{target} target 要求 "
+            f"{expected_theme}（预发红色与线上区分）。请按 README 更新工程后重试。")
+icon_path = urlparse(str(data.get("iconUrl", ""))).path
+if icon_path != expected_icon_path:
+    raise SystemExit(
+        f"工程 iconUrl 是 {data.get('iconUrl')!r}，{target} target 要求路径 "
+        f"{expected_icon_path}。请按 README 更新工程后重试。")
 PY
 
 python3 "$here/apply-overlay.py" "$project"

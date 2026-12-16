@@ -171,6 +171,7 @@ Portal
   3. 按 `twa-manifest.json` 的 `host` 生成 `res/values/moss_notification_config.xml`：`moss_notify_base_url = https://<host>/`；target packageId 与 `build.sh` 一致由 `build.sh` 在调用脚本前校验（脚本只要求 `packageId` 非空）；
   4. 解析 `app/src/main/AndroidManifest.xml`：添加权限 `POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、确保 `INTERNET`；设置 `<application android:name="cn.grandtheory.moss.notifications.MossNotificationApplication">`（若已有其他 application name 则失败，不静默覆盖）；添加 `NotificationRelayService`（`exported=false`、`foregroundServiceType="specialUse"`、`PROPERTY_SPECIAL_USE_FGS_SUBTYPE`）与 `NotificationPairingActivity`（`exported=true`，scheme `mossnotify` host `notifications`，透明无标题主题、`excludeFromRecents=true`）。
   - 脚本幂等（重复运行不重复添加）；对 manifest 锚点缺失/冲突 fail loudly。`build.sh` 中 manifest 校验后调用该脚本；`README.md` 更新通知说明与重建步骤。`twa-manifest.template.json` 的 `enableNotifications` 保持 `false`（不使用 Chrome Web Push/Notification Delegation）。
+  - 预发壳与线上区分：预发 `twa-manifest.json` 使用红色主题/启动/导航色 `#b3261e` 与红色图标 `/icons/icon-512-staging.png`（Portal 公开静态路由 `<host>/icons/icon-512-staging.png`）；`build.sh` 按 target 校验配色与图标，生产维持 `#f3f5f1` 与 `/icons/icon-512.png`。
 - 原生类：
   - `MossNotificationApplication`：创建通知渠道；注册 `ActivityLifecycleCallbacks`，任意 Activity resume 时若已存 token 且通知权限可用则确保前台服务运行；已存 token 但权限不可用则后台 `POST /device/status {notificationsEnabled:false}`。
   - `NotificationPairingActivity`：解析 `mossnotify://notifications/...` 路径：

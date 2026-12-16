@@ -118,7 +118,7 @@
 
 - 前置：P3 overlay/构建脚本完成；仓库外 keystore（所有者保管）；JDK 17/Android SDK 与 Bubblewrap 环境；旧版生产 APK 可用。
 - 步骤：
-  1. 用 `deploy/android-twa/build.sh` 重建预发/生产 APK（正常与重复执行两次 overlay，检查幂等）；检查 `aapt dump badging` 的包名/minSdk/targetSdk/versionName（需高于旧版，例如 `0.2.0`/versionCode `2`）、`apksigner verify` 指纹、`assetlinks.json` 仍匹配。
+  1. 用 `deploy/android-twa/build.sh` 重建预发/生产 APK（正常与重复执行两次 overlay，检查幂等）；检查 `aapt dump badging` 的包名/minSdk/targetSdk/versionName（需高于旧版，例如 `0.2.0`/versionCode `2`）、`apksigner verify` 指纹、`assetlinks.json` 仍匹配；预发包图标/启动/主题/导航色应为红色（`#b3261e` + `/icons/icon-512-staging.png`），生产维持绿色（`#f3f5f1` + `/icons/icon-512.png`）。
   2. 在已安装旧版的设备上覆盖安装新版；检查旧版登录态/工作台入口。
   3. 检查生成的 Manifest 含权限、Application、Service（`specialUse`）、PairingActivity（exported；intent-filter），`enableNotifications=false` 未被改成 Web Push。
   4. 不重装 APK 更新一次 Web 静态资源/客户端插件，确认重开 App 看到新版本；安装旧版 APK 验证页面功能可用。

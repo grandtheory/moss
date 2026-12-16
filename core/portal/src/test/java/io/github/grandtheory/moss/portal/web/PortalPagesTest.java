@@ -400,6 +400,9 @@ class PortalPagesTest {
         mockMvc.perform(get("/icons/icon-512.png"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("image/png"));
+        mockMvc.perform(get("/icons/icon-512-staging.png"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("image/png"));
         mockMvc.perform(get("/icons/apple-touch-icon.png"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("image/png"));

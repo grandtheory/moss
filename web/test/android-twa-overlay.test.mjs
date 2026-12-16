@@ -60,6 +60,12 @@ test('build.sh injects the overlay before Bubblewrap builds', () => {
   assert.ok(manifestCheck >= 0 && overlay > manifestCheck && build > overlay)
 })
 
+test('build.sh enforces the red staging shell palette and icon', () => {
+  assert.ok(buildScript.includes('#b3261e'))
+  assert.ok(buildScript.includes('/icons/icon-512-staging.png'))
+  assert.ok(buildScript.includes('预发红色与线上区分'))
+})
+
 test('overlay script is idempotent and patches manifest, config and sources', () => {
   const { root, project } = fixture()
   try {
