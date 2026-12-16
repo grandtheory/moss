@@ -282,7 +282,7 @@ jobs:
           allow="${TOOL_GUARD_ALLOW:-read,glob,grep}"
           allow="$(printf '%s' "$allow" | tr -d '[:space:]')"
           [ -n "$allow" ] || allow="read,glob,grep"
-          for tool in ask_user_question task_create task_update session_spawn task_list task_get result_submit attention_list subagent_spawn subagent_list subagent_message session_overview session_continue session_stop visualize web_search web_fetch; do
+          for tool in ask_user_question task_create task_update session_spawn task_list task_get result_submit attention_list subagent_spawn subagent_list subagent_message session_overview session_detail session_dispatch session_continue session_stop attention_answer attention_decide subagent_stop visualize web_search web_fetch; do
             case ",$allow," in
               *",$tool,"*) ;;
               *) allow="$allow,$tool" ;;
