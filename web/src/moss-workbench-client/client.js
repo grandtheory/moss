@@ -211,9 +211,11 @@ window.__ModuleLoader__.load({
       return display
     }
 
-    function statusDot({ needs, running, done, focused }) {
-      if (focused) return null
-      const state = needs ? 'warning' : running ? 'ongoing' : done ? 'done' : null
+    function statusDotState({ needs, running, done }) {
+      return needs ? 'warning' : running ? 'ongoing' : done ? 'done' : null
+    }
+
+    function statusDotElement(state) {
       if (state === null) return null
       const label = state === 'warning'
         ? '待处理' : state === 'ongoing' ? '进行中' : '本轮完成'
@@ -223,6 +225,16 @@ window.__ModuleLoader__.load({
         title: label,
         'aria-label': label,
       })
+    }
+
+    function statusDot({ needs, running, done, focused }) {
+      if (focused) return null
+      return statusDotElement(statusDotState({ needs, running, done }))
+    }
+
+    function activeStatusDot(state) {
+      return statusDotElement(
+        state === 'needs' ? 'warning' : state === 'running' ? 'ongoing' : 'done')
     }
 
     function WorkbenchSidebar(props) {
@@ -240,6 +252,7 @@ window.__ModuleLoader__.load({
       const [groupBy, setGroupBy] = useState('task')
       const [archivedFilter, setArchivedFilter] = useState('default')
       const [sessionArchived, setSessionArchived] = useState('hide')
+      const [view, setView] = useState('all')
       const [optionsOpen, setOptionsOpen] = useState(false)
       const [rowMenuTaskId, setRowMenuTaskId] = useState(null)
       const [archiveDialog, setArchiveDialog] = useState(null)
@@ -426,46 +439,44 @@ window.__ModuleLoader__.load({
 
       const seenDone = useMemo(() => new Set(snapshot.seenDone), [snapshot.seenDone])
 
-      // 任何会话状态变化都展开父任务；排序只由“需要处理”决定。
-      const statusKeyRef = useRef(null)
-      const statusTaskSessionsRef = useRef(new Map())
-      useEffect(() => {
-        const previous = statusKeyRef.current
-        const next = new Map()
-        const taskSessions = new Map()
-        for (const task of snapshot.tasks) {
-          if (task.detailError) {
-            // 只冻结这个任务的状态键；恢复后按旧键比较，不把手动收起强行展开。
-            const known = statusTaskSessionsRef.current.get(task.taskId)
-            if (known !== undefined) {
-              taskSessions.set(task.taskId, known)
-              if (previous !== null) {
-                for (const sessionId of known) {
-                  if (previous.has(sessionId)) next.set(sessionId, previous.get(sessionId))
-                }
-              }
-            }
-            continue
-          }
-          const ids = []
+      // 活跃视图：完全从既有状态派生（needs > running > done），不新增后端字段。
+      // 排除规则与项目树一致：遵循项目归档筛选与 sessionVisible。
+      const activeEntries = useMemo(() => {
+        const entries = []
+        for (const task of shownTasks) {
           for (const session of task.sessions ?? []) {
-            const status = statuses.get(session.sessionId)
-            const key = needsSessions.has(session.sessionId)
-              ? 'needs'
-              : status?.running === true
-                ? 'running'
-                : status?.completionUnread === true ? 'done' : 'idle'
-            next.set(session.sessionId, key)
-            ids.push(session.sessionId)
-            if (previous !== null && previous.get(session.sessionId) !== key) {
-              actions.expandTask(task.taskId)
-            }
+            if (sessionArchived !== 'show'
+                && archivedSessionIds.has(session.sessionId)) continue
+            const sessionId = session.sessionId
+            const status = statuses.get(sessionId)
+            let state = null
+            if (needsSessions.has(sessionId)) state = 'needs'
+            else if (isSessionRunning(sessionId, statuses, sessions)) state = 'running'
+            else if (status?.completionUnread === true && !seenDone.has(sessionId)) state = 'done'
+            if (state === null) continue
+            entries.push({ task, session, state })
           }
-          taskSessions.set(task.taskId, ids)
         }
-        statusKeyRef.current = next
-        statusTaskSessionsRef.current = taskSessions
-      }, [snapshot.tasks, statuses, needsSessions])
+        const rank = { needs: 0, running: 1, done: 2 }
+        entries.sort((a, b) => {
+          const order = rank[a.state] - rank[b.state]
+          if (order !== 0) return order
+          const active = String(b.session.lastActiveAt ?? '')
+            .localeCompare(String(a.session.lastActiveAt ?? ''))
+          if (active !== 0) return active
+          return String(a.session.sessionId).localeCompare(String(b.session.sessionId))
+        })
+        return entries
+      }, [shownTasks, sessionArchived, archivedSessionIds, statuses, sessions,
+        needsSessions, seenDone])
+
+      const activeAvailable = activeEntries.length > 0 && !snapshot.loading
+        && !snapshot.error && !snapshot.errors?.tasks
+      const effectiveView = view === 'active' && activeAvailable ? 'active' : 'all'
+
+      useEffect(() => {
+        if (view === 'active' && activeEntries.length === 0) setView('all')
+      }, [view, activeEntries.length])
 
       // 蓝/绿不重排：会话首次出现时固定顺序，“需要处理”只在置顶区临时前移。
       useEffect(() => {
@@ -548,6 +559,42 @@ window.__ModuleLoader__.load({
       }
 
       const rows = []
+
+      const hasNeeds = activeEntries.some(entry => entry.state === 'needs')
+      const viewToggle = activeAvailable
+        ? h('div', { key: 'view-toggle', className: 'mw-view-toggle' }, [
+          h('div', {
+            key: 'tabs',
+            className: 'mw-segmented',
+            role: 'tablist',
+            'aria-label': '会话视图',
+          }, [
+            h('button', {
+              key: 'all',
+              type: 'button',
+              role: 'tab',
+              'aria-selected': effectiveView === 'all' ? 'true' : 'false',
+              className: effectiveView === 'all' ? 'is-active' : undefined,
+              onClick: () => setView('all'),
+            }, '全部'),
+            h('button', {
+              key: 'active',
+              type: 'button',
+              role: 'tab',
+              'aria-selected': effectiveView === 'active' ? 'true' : 'false',
+              'aria-label': `活跃会话 ${activeEntries.length}`,
+              className: effectiveView === 'active' ? 'is-active' : undefined,
+              onClick: () => setView('active'),
+            }, [
+              '活跃 ',
+              h('span', {
+                key: 'count',
+                className: `mw-count${hasNeeds ? ' has-warn' : ''}`,
+              }, String(activeEntries.length)),
+            ]),
+          ]),
+        ])
+        : null
 
       // 对齐原生 DSH 工作区搜索：放大镜在标题行内展开输入框，
       // 标题和右侧操作按钮让位；Esc / 清除按钮收起。
@@ -705,6 +752,7 @@ window.__ModuleLoader__.load({
             },
           }, h(IconProjectAddOutlineRegular, { size: 14 })),
       ]))
+      if (viewToggle !== null) rows.push(viewToggle)
 
       if (searching && query.trim() !== '') {
         if (snapshot.error || snapshot.errors?.tasks) {
@@ -871,6 +919,39 @@ window.__ModuleLoader__.load({
           && !snapshot.errors?.main) {
         rows.push(h('div', { key: 'no-main', className: 'mw-hint' },
           '主会话还没有准备好，暂时不能新建项目会话。'))
+      }
+
+      // 活跃视图：跨项目平铺当前需要关注/进行中/完成未读的会话，替代项目树。
+      if (effectiveView === 'active') {
+        for (const entry of activeEntries) {
+          const { task, session, state } = entry
+          const focused = focusedSession === session.sessionId
+          const label = sessionLabel(session, task, sessions)
+          rows.push(h('button', {
+            key: `active-${session.sessionId}`,
+            type: 'button',
+            className: `mw-row mw-session-row mw-flat-session${
+              focused ? ' selected' : ''}${
+              archivedSessionIds.has(session.sessionId) ? ' is-archived' : ''}`,
+            'data-session-id': session.sessionId,
+            'data-active-state': state,
+            onClick: () => openSessionRow(session),
+            onContextMenu: menuHandler(session, task),
+            onKeyDown: menuKeyHandler(session, task),
+          }, [
+            h('span', { key: 'title', className: 'mw-title', title: label }, label),
+            h('span', { key: 'task', className: 'mw-flat-task', title: task.title },
+              task.title),
+            h('span', { key: 'dot', className: 'mw-dot' }, activeStatusDot(state)),
+          ]))
+        }
+        rows.push(h(TaskCreateDialog, {
+          key: 'create-dialog',
+          open: creating,
+          onClose: () => setCreating(false),
+          onCreate: handleCreateTask,
+        }))
+        return h('div', { className: 'mw-sidebar' }, rows)
       }
 
       // 单列表：不显示任务行，把所有项目会话铺成一列。
@@ -3400,6 +3481,7 @@ html[data-moss-no-branch] button[aria-label="Ramifique para uma nova conversa"]{
 .mw-status-dot.is-warning{background:var(--dsw-alias-state-warn-primary)}
 .mw-status-dot.is-done{background:var(--dsw-alias-state-success-primary)}
 .mw-status-dot.is-ongoing{background:var(--dsw-alias-state-business-primary);animation:mw-main-light-breathe 2s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.mw-status-dot.is-ongoing{animation:none}}
 .mw-error{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 .mw-actions{display:flex;align-items:center;gap:1px;flex:none;opacity:0;visibility:hidden}
 .mw-task-row{display:flex;align-items:center;gap:2px;min-width:0;border-radius:var(--dsw-radius-md);padding-right:4px}
@@ -3429,6 +3511,13 @@ html[data-moss-no-branch] button[aria-label="Ramifique para uma nova conversa"]{
 .mw-search-box:not(.expanded):hover{background-color:var(--dsw-alias-interactive-bg-hover)}
 .mw-search-box.expanded{flex:1;min-width:0;margin-left:0;padding:0 4px;background-color:var(--dsw-alias-bg-base);border-color:var(--dsw-alias-border-l2)}
 .mw-group-head .mw-icon-button{width:26px;height:26px}
+.mw-view-toggle{display:flex;padding:0 4px 4px}
+.mw-view-toggle .mw-segmented{width:100%}
+.mw-view-toggle .mw-segmented button{flex:1;padding:4px 10px;font-size:12px;line-height:18px}
+.mw-count{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;margin-left:2px;border-radius:8px;box-sizing:border-box;font-size:11px;line-height:16px;background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);color:var(--dsw-alias-state-business-primary)}
+.mw-count.has-warn{background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 20%, transparent);color:var(--dsw-alias-state-warn-primary)}
+.mw-segmented button.is-active .mw-count{background:rgba(255,255,255,.2);color:#fff}
+.mw-segmented button.is-active .mw-count.has-warn{background:var(--dsw-alias-state-warn-primary);color:#fff}
 .mw-search-button{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;padding:0;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .mw-search-button:hover{color:var(--dsw-alias-label-primary)}
 .mw-search-button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}

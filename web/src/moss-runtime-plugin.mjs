@@ -780,6 +780,9 @@ export function apply(ctx) {
   const reportQueues = new Map()
   ctx.on('session/created', (session) => {
     if (isSubagentSession(session)) return
+    // Host 回收/重启后冷会话 resume 会再次触发 session/created；必须清掉旧 dispose 标记，
+    // 否则恢复后的 pre-step 会被 disposedRoots 拒绝。
+    disposedRoots.delete(session.id)
     const adoption = post('/moss/web/session/adopted', {
       sessionId: session.id,
       parentSessionId: session.header.parentSession ?? null,

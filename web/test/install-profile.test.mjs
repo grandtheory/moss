@@ -44,12 +44,24 @@ test('install-profile copies the vendored mobile UI and its patch row', () => {
 
     const sessionTools = join(profile, 'plugins/moss-session-tools')
     assert.ok(existsSync(join(sessionTools, 'index.mjs')), 'session tools are missing')
+    assert.ok(existsSync(join(profile, 'plugins/moss-main-dispatch/index.mjs')),
+      'main dispatch plugin is missing')
+    assert.ok(existsSync(join(profile, 'plugins/moss-pending-interactions/index.mjs')),
+      'pending interactions plugin is missing')
 
     const patch = readFileSync(join(profile, 'cordis.patch.yml'), 'utf8')
     assert.match(patch, /id: dsh-web-mobile/)
     assert.match(patch, /plugins\/moss-mobile-ui\/index\.mjs/)
     assert.match(patch, /id: moss-session-tools/)
     assert.match(patch, /plugins\/moss-session-tools\/index\.mjs/)
+    assert.match(patch, /- id: moss-main-dispatch\n\s+name: \.\/plugins\/moss-main-dispatch\/index\.mjs/)
+    assert.match(patch,
+      /- id: moss-pending-interactions\n\s+name: \.\/plugins\/moss-pending-interactions\/index\.mjs/)
+    assert.ok(patch.indexOf('id: moss-main-dispatch') > patch.indexOf('id: moss-session-tools'))
+    assert.ok(patch.indexOf('id: moss-pending-interactions')
+      < patch.indexOf('id: moss-attention-hooks'))
+    assert.ok(patch.indexOf('id: moss-pending-interactions')
+      < patch.indexOf('id: moss-attention-approvals'))
     // 上游包里没有宿主半部入口；Moss 的 index.mjs 必须导出 lib/index.js。
     assert.match(
       readFileSync(join(plugin, 'index.mjs'), 'utf8'),

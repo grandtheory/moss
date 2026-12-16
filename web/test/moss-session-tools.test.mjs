@@ -44,6 +44,14 @@ function fakeControl() {
     },
     dispatchStatus: 200,
     dispatchCode: 'E_SESSION_NOT_FOUND',
+    detail: {
+      taskId: 't_1', taskTitle: '竞品分析', archived: false,
+      sessionId: 's_worker', label: '定价收集', role: 'WORKER',
+      status: 'DORMANT', state: 'DORMANT', resumable: true, dormant: true,
+      running: false, lastActiveAt: '2026-12-16T00:00:00Z',
+      lastTurn: { status: 'COMPLETED', reason: 'completed', errorCode: null, errorMessage: null, turn: 2 },
+      latestResult: null, lastAssistantMessage: '还差官方价格页', attention: [],
+    },
     stopStopped: true,
     eventsFails: false,
   }
@@ -62,6 +70,10 @@ function fakeControl() {
       response.setHeader('Content-Type', 'application/json')
       if (request.method === 'GET' && request.url.startsWith('/moss/web/overview')) {
         response.end(JSON.stringify(OVERVIEW))
+      } else if (request.method === 'GET' && /\/detail\?/.test(request.url)) {
+        response.end(JSON.stringify(state.detail))
+      } else if (request.method === 'GET' && /\/children$/.test(request.url)) {
+        response.end(JSON.stringify({ children: [] }))
       } else if (request.method === 'GET' && /\/dispatch-context\?/.test(request.url)) {
         if (state.dispatchStatus !== 200) {
           response.writeHead(state.dispatchStatus, { 'Content-Type': 'application/json' })
@@ -73,7 +85,9 @@ function fakeControl() {
         const stopped = parsed !== undefined && typeof parsed.stopped === 'boolean'
           ? parsed.stopped
           : state.stopStopped
-        response.end(JSON.stringify({ stopped }))
+        response.end(JSON.stringify(parsed?.clearQueue
+          ? { stopped, clearedQueue: parsed.clearedQueue ?? 0 }
+          : { stopped }))
       } else if (request.method === 'POST' && request.url === '/moss/web/events') {
         if (state.eventsFails) {
           response.writeHead(500, { 'Content-Type': 'application/json' })
@@ -102,7 +116,14 @@ function fakeContext() {
   const cancelError = { value: undefined }
   const promptError = { value: undefined }
   const services = new Map()
-  services.set('sessionController', {
+  const controller = {
+    stateValue: { sessionId: 's_worker', active: true, running: true, queue: [] },
+    queueRemoved: [],
+    async state() { return this.stateValue },
+    async updateQueue(request) {
+      this.queueRemoved.push(request)
+      return { accepted: true }
+    },
     async prompt(request, signal) {
       prompted.push({ request, signal })
       if (promptError.value !== undefined) throw promptError.value
@@ -113,7 +134,8 @@ function fakeContext() {
       cancelled.push(request)
       return { accepted: true }
     },
-  })
+  }
+  services.set('sessionController', controller)
   const ctx = {
     provide(serviceName, value) { services.set(serviceName, value) },
     get(serviceName) { return services.get(serviceName) },
@@ -134,7 +156,7 @@ function fakeContext() {
       return typeof disposer === 'function' ? disposer : () => {}
     },
   }
-  return { ctx, tools, prompted, cancelled, cancelError, promptError, logs, services }
+  return { ctx, tools, prompted, cancelled, cancelError, promptError, logs, services, controller }
 }
 
 async function configured() {
@@ -187,7 +209,7 @@ test('registers the session tools', async () => {
   assert.equal(name, 'moss-session-tools')
   assert.deepEqual(inject, ['tools', 'sessionController'])
   assert.deepEqual(tools.map(candidate => candidate.name).sort(),
-    ['session_continue', 'session_overview', 'session_stop'])
+    ['session_continue', 'session_detail', 'session_overview', 'session_stop'])
   assert.deepEqual(tool(tools, 'session_continue').parameters.required,
     ['taskId', 'sessionId', 'reason', 'basis', 'message'])
 })
@@ -551,4 +573,268 @@ test('session_continue registers main dispatch provenance and cancels on failure
   assert.equal(missing.prompted.length, 1)
   assert.ok(missing.logs.some(([level, message]) =>
     level === 'warn' && message.includes('mossMainDispatch missing')))
+})
+
+
+function capturesSubagents(fake, rows) {
+  fake.subagentCalls = []
+  fake.services.set('subagents', {
+    async listDescendants(sessionId, signal) {
+      fake.subagentCalls.push({ sessionId, signal })
+      if (rows instanceof Error) throw rows
+      return rows
+    },
+  })
+}
+
+test('session_detail merges read-only subagents and tolerates catalog failures', async () => {
+  const fake = await configured()
+  capturesSubagents(fake, [
+    {
+      kind: 'child', id: 'c_1', name: 'reader', label: '读资料', parentId: 's_worker',
+      depth: 1, activity: 'running', hasChildren: true, path: 'a/b',
+    },
+    { kind: 'diagnostic', id: 'd_1', parentId: 's_worker', depth: 2, reason: 'missing' },
+  ])
+  const result = await tool(fake.tools, 'session_detail').execute(
+    { sessionId: 's_worker' }, exec())
+  assert.equal(result.state, 'DORMANT')
+  assert.equal(result.latestResult, null)
+  assert.deepEqual(result.subagents, [{
+    id: 'c_1', name: 'reader', label: '读资料', parentId: 's_worker',
+    depth: 1, activity: 'running', hasChildren: true, control: 'READ_ONLY', path: 'a/b',
+  }])
+  assert.deepEqual(result.subagentsWarnings, [{
+    id: 'd_1', reason: 'missing', parentId: 's_worker', depth: 2,
+  }])
+  assert.equal(fake.subagentCalls.length, 1)
+  assert.equal(fake.subagentCalls[0].sessionId, 's_worker')
+  const request = fake.control.requests[0]
+  assert.equal(request.path,
+    '/moss/web/session/s_worker/detail?actorSessionId=s_main')
+
+  const failing = await configured()
+  capturesSubagents(failing, new Error('catalog offline'))
+  const degraded = await tool(failing.tools, 'session_detail').execute(
+    { sessionId: 's_worker' }, exec())
+  assert.deepEqual(degraded.subagents, [])
+  assert.equal(degraded.subagentsUnavailable, true)
+  assert.ok(failing.logs.some(([level]) => level === 'warn'))
+})
+
+test('session_overview passes state and taskId filters', async () => {
+  const fake = await configured()
+  await tool(fake.tools, 'session_overview').execute(
+    { state: 'NEEDS', taskId: 't_1' }, exec())
+  const url = new URL(fake.control.requests[0].path, 'http://127.0.0.1')
+  assert.equal(url.searchParams.get('state'), 'NEEDS')
+  assert.equal(url.searchParams.get('taskId'), 't_1')
+  await assert.rejects(
+    tool(fake.tools, 'session_overview').execute({ state: 'BROKEN' }, exec()),
+    error => error.code === 'E_BAD_ARGS')
+})
+
+test('session_continue accepts DORMANT and maps missing history to unresumable', async () => {
+  const dormant = await configured()
+  dormant.control.state.dispatchContext = {
+    ...dormant.control.state.dispatchContext, status: 'DORMANT', resumable: true, dormant: true,
+  }
+  const result = await tool(dormant.tools, 'session_continue').execute(ARGS, exec())
+  assert.equal(result.target.sessionId, 's_worker')
+  assert.equal(dormant.prompted.length, 1)
+
+  const missing = await configured()
+  missing.promptError.value = Object.assign(new Error('session not found'), {
+    code: 'session/not-found',
+  })
+  await assert.rejects(
+    tool(missing.tools, 'session_continue').execute(ARGS, exec()),
+    error => error.code === 'E_SESSION_ENDED')
+  const unresumable = missing.control.requests.find(request =>
+    request.method === 'POST' && request.path.endsWith('/unresumable'))
+  assert.ok(unresumable)
+  assert.deepEqual(unresumable.body, {
+    actorSessionId: 's_main', taskId: 't_1', reason: 'history-unavailable',
+  })
+})
+
+test('session_continue does not mark a prompt-admission disposal race unresumable', async () => {
+  const fake = await configured()
+  fake.promptError.value = Object.assign(
+    new Error('session "s_worker" was disposed during prompt admission'),
+    { code: 'session/not-found' })
+  await assert.rejects(
+    tool(fake.tools, 'session_continue').execute(ARGS, exec()),
+    error => error.code === 'E_MESSAGE_FAILED')
+  assert.equal(fake.control.requests.some(request =>
+    request.method === 'POST' && request.path.endsWith('/unresumable')), false)
+})
+
+test('session_stop clearQueue removes queued and steering items before cancelling', async () => {
+  const fake = await configured()
+  const calls = []
+  fake.controller.stateValue = {
+    sessionId: 's_worker',
+    active: true,
+    running: true,
+    queue: [
+      { id: 'q1', placement: 'queued', rpcId: 'r1' },
+      { id: 'q2', placement: 'steering' },
+      { id: 'q3', placement: 'context' },
+    ],
+  }
+  const cancel = fake.controller.cancel
+  fake.controller.cancel = async request => {
+    calls.push(['cancel'])
+    return cancel(request)
+  }
+  fake.controller.updateQueue = async request => {
+    calls.push(['remove', request.itemId])
+    return { accepted: true }
+  }
+  const cancels = []
+  fake.services.set('mossMainDispatch', {
+    register() { return true },
+    cancel(sessionId, requestId) { cancels.push({ sessionId, requestId }); return true },
+  })
+  const result = await tool(fake.tools, 'session_stop').execute(
+    { taskId: 't_1', sessionId: 's_worker', clearQueue: true }, exec())
+  assert.deepEqual(result, { stopped: true, clearedQueue: 2 })
+  assert.deepEqual(calls, [['remove', 'q1'], ['remove', 'q2'], ['cancel']])
+  assert.deepEqual(cancels, [{ sessionId: 's_worker', requestId: 'r1' }])
+  const stopRequest = fake.control.requests.find(request =>
+    request.method === 'POST' && request.path.endsWith('/stop'))
+  assert.deepEqual(stopRequest.body, {
+    actorSessionId: 's_main', taskId: 't_1', stopped: true,
+    clearQueue: true, clearedQueue: 2,
+  })
+})
+
+test('session_stop clearQueue on an idle live session clears the queue without claiming a stop', async () => {
+  const fake = await configured()
+  fake.controller.stateValue = {
+    sessionId: 's_worker', active: true, running: false,
+    queue: [{ id: 'q1', placement: 'queued', rpcId: 'r1' }],
+  }
+  const removed = []
+  fake.controller.updateQueue = async request => {
+    removed.push(request.itemId)
+    return { accepted: true }
+  }
+  const result = await tool(fake.tools, 'session_stop').execute(
+    { taskId: 't_1', sessionId: 's_worker', clearQueue: true }, exec())
+  assert.deepEqual(result, { stopped: false, clearedQueue: 1 })
+  assert.deepEqual(removed, ['q1'])
+  assert.equal(fake.cancelled.length, 0)
+})
+
+test('session_stop clearQueue falls back to inbox for dormant sessions', async () => {
+  const fake = await configured()
+  fake.controller.stateValue = { sessionId: 's_worker', active: false, queue: null }
+  fake.controller.cancel = async () => {
+    throw Object.assign(new Error('session not attached'), { code: 'session/not-found' })
+  }
+  let disposed = 0
+  let observeOptions
+  fake.services.set('sessionQuery', {
+    async observeSession(sessionId, options) {
+      observeOptions = { sessionId, options }
+      return {
+        projections: {
+          values: {
+            inbox: {
+              'next-turn': [
+                { id: 'userA', source: { kind: 'user' } },
+                { id: 'contextB', source: { kind: 'context' } },
+              ],
+              'next-step': [
+                { id: 'userC', source: { kind: 'user', rpcId: 'rC' } },
+              ],
+            },
+          },
+        },
+        dispose() { disposed += 1 },
+      }
+    },
+  })
+  const removed = []
+  fake.controller.updateQueue = async request => {
+    removed.push(request.itemId)
+    return { accepted: true }
+  }
+  const result = await tool(fake.tools, 'session_stop').execute(
+    { taskId: 't_1', sessionId: 's_worker', clearQueue: true }, exec())
+  assert.deepEqual(result, { stopped: false, clearedQueue: 2 })
+  assert.deepEqual(removed, ['userA', 'userC'])
+  assert.equal(disposed, 1)
+  assert.equal(observeOptions.options.projectionMode, 'all')
+})
+
+
+test('session_stop rejects clearing when the queue cannot be read', async () => {
+  const fake = await configured()
+  fake.controller.stateValue = { sessionId: 's_worker', active: false, queue: null }
+  await assert.rejects(
+    tool(fake.tools, 'session_stop').execute(
+      { taskId: 't_1', sessionId: 's_worker', clearQueue: true }, exec()),
+    error => error.code === 'E_QUEUE_UNAVAILABLE')
+  assert.equal(fake.control.requests.some(request =>
+    request.method === 'POST' && request.path.endsWith('/stop')), false)
+  assert.equal(fake.cancelled.length, 0)
+})
+
+test('session_stop ignores missing queue items and continues past remove failures', async () => {
+  const fake = await configured()
+  fake.controller.stateValue = {
+    sessionId: 's_worker', active: true, running: true,
+    queue: [
+      { id: 'q_gone', placement: 'queued' },
+      { id: 'q_fail', placement: 'queued' },
+    ],
+  }
+  fake.controller.updateQueue = async request => {
+    if (request.itemId === 'q_gone') {
+      throw Object.assign(new Error('queue item no longer pending'),
+        { code: 'session/queue-item-not-found' })
+    }
+    throw new Error('update failed')
+  }
+  const result = await tool(fake.tools, 'session_stop').execute(
+    { taskId: 't_1', sessionId: 's_worker', clearQueue: true }, exec())
+  assert.deepEqual(result, { stopped: true, clearedQueue: 0 })
+  assert.equal(fake.cancelled.length, 1)
+  assert.ok(fake.logs.some(([level, message]) =>
+    level === 'warn' && message.includes('q_fail')))
+})
+
+test('session_stop without clearQueue does not touch queue state', async () => {
+  const fake = await configured()
+  let stateCalls = 0
+  let observeCalls = 0
+  fake.controller.state = async () => { stateCalls += 1; return fake.controller.stateValue }
+  fake.services.set('sessionQuery', {
+    async observeSession() { observeCalls += 1; return {} },
+  })
+  const result = await tool(fake.tools, 'session_stop').execute(
+    { taskId: 't_1', sessionId: 's_worker' }, exec())
+  assert.deepEqual(result, { stopped: true })
+  assert.equal(stateCalls, 0)
+  assert.equal(observeCalls, 0)
+  const stop = fake.control.requests.find(request => request.path.endsWith('/stop'))
+  assert.deepEqual(stop.body, { actorSessionId: 's_main', taskId: 't_1', stopped: true })
+})
+
+test('session_stop on an ended session never reads or clears the queue', async () => {
+  const fake = await configured()
+  fake.control.state.dispatchContext = {
+    ...fake.control.state.dispatchContext, status: 'ENDED', resumable: false,
+  }
+  let touched = 0
+  fake.controller.state = async () => { touched += 1; return { queue: [] } }
+  fake.controller.updateQueue = async () => { touched += 1; return {} }
+  const result = await tool(fake.tools, 'session_stop').execute(
+    { taskId: 't_1', sessionId: 's_worker', clearQueue: true }, exec())
+  assert.deepEqual(result, { stopped: false, clearedQueue: 0 })
+  assert.equal(touched, 0)
+  assert.equal(fake.cancelled.length, 0)
 })

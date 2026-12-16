@@ -126,7 +126,14 @@ public final class MossServer implements AutoCloseable {
         return tenancy.requireAdoptedSession(identity, sessionId);
     }
 
-    /** DSH 会话结束时同步 ledger；只允许结束固定身份自己的会话。 */
+    /** DSH 释放会话（Host 回收/停机/重启）：置为休眠可续，不是真正结束。 */
+    public java.util.Optional<io.github.grandtheory.moss.domain.Session> disposeAdoptedSession(
+            io.github.grandtheory.moss.application.PrincipalContext identity, String sessionId) {
+        requireOpen();
+        return tenancy.disposeAdoptedSession(identity, sessionId);
+    }
+
+    /** 显式结束会话；只用于真正终态。 */
     public void endAdoptedSession(
             io.github.grandtheory.moss.application.PrincipalContext identity, String sessionId) {
         requireOpen();

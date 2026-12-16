@@ -73,6 +73,7 @@ MossServer / MossHarness（harness 宿主）
 - **v27 主会话调度台（已实现，本地验证）**：Task 收敛为名称/描述/项目提示词；MAIN 通过 `session_overview` / `session_continue` / `session_stop` 管理项目会话，项目会话的唤醒仍走 stock `sessionController.prompt`，停止走 stock `sessionController.cancel`；`subagent_message` 只给子代理。会话摘要由 Task / Session / ResultPack / `TURN_ENDED` 派生，不建表。见 [ADR 0029](../decisions/0029-light-projects-and-session-continuation.md) 与 [v27 技术设计](../versions/v27-main-dispatch/technical-design.md)。
 - **v31 网页出口与搜索（已实现，本地验证；待部署）**：生产出口是 CI/CD 管理的 mihomo 策略代理（`GEOSITE,cn` 与指定国内域名直连，其余走 IPRoyal 住宅；Host 经 `HTTPS_PROXY` 使用）；`moss-web-search` 向 DSH `ctx.web` 注册 `moss` search provider（火山引擎），模型仍只用 `web_search` / `web_fetch`。见 [ADR 0033](../decisions/0033-web-egress-and-search.md) 与 [v31 技术设计](../versions/v31-web-egress-search/technical-design.md)。
 - **v33 子会话回传（已实现，本地验证）**：MAIN 通过 `session_continue` / `session_spawn` 派发或创建的项目会话（WORKER）在完成或失败时，runtime plugin 按轮来源把自包含简报经 stock `sessionController.prompt` 投回主会话并唤醒它；人触发与停止/取消不回传。`sessionView` 派生 `lastTurn`（`overview` / `task_get` 可查失败态），新增 `report-context` 读接口与 `SESSION_REPORTED` 审计事件。见 [ADR 0034](../decisions/0034-child-session-completion-report.md) 与 [v33 技术设计](../versions/v33-session-report/technical-design.md)。
+- **v34 主会话调度升级与生命周期（已实现）**：不修改 DSH 核心，通过独立 Cordis 插件组合能力——`moss-main-dispatch` 提供方案级一次确认的 `session_dispatch`（plan/execute，最多 8 目标、并发 1–3，审计 `DISPATCH_PROPOSED/EXECUTED`）；`moss-pending-interactions` 提供待处理转达桥与 `attention_answer` / `attention_decide`（审批经 DSH 原生确认）；`SessionState` + `SessionStateProjector` 独立承担七态读模型与 counts；`session_detail`、`subagent_stop` 与 `session_stop clearQueue` 补齐主会话观察/控制；Host dispose 改为可续的 `DORMANT`（V11 迁移），`ENDED` 才是终态；侧栏增加「全部 / 活跃 N」视图切换。见 [ADR 0035](../decisions/0035-main-session-dispatch-and-session-lifecycle.md) 与 [v34 技术设计](../versions/v34-main-session/technical-design.md)。
 - `TurnGateway` 负责身份进入、一轮、stop/endSession；`MossServer` 负责在途计数、idle 回收与优雅停机；
 - `SessionKernelRegistry` 做注册、复用、关闭、idle/stop 生命周期；不自己起调度线程；
 - `KernelRuntimeFactory` 决定本机进程、沙箱或远程 Runtime；
@@ -229,7 +230,7 @@ domain ← application ← adapters
 
 ## 8. 目标验收
 
-> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES` 已由 v4 的 Linux/CI 探针覆盖；C2a 已交付 Tool Guard 内核与 turn 绑定，v7 已交付 DSH 执行插件，v28 后工具目录为 55 项（42 个 DSH 工具 + 13 个 Moss 工作台工具；v28 新增 `visualize`，v29 纯 CLI 不新增工具），并用真实 DSH 契约测试 + 真实 DSH headless 假 guard 验证 allow/deny。完整 `moss serve` + PG 审计仍需有 PG 的环境才能验收。
+> v2 已在脚本化 DSH 上覆盖归属链/路由层隔离（内存与路径校验）与崩溃/超时，并在本机真实 DSH 上跑通一轮。文件 `EACCES` 已由 v4 的 Linux/CI 探针覆盖；C2a 已交付 Tool Guard 内核与 turn 绑定，v7 已交付 DSH 执行插件，v34 后工具目录为 60 项（42 个 DSH 工具 + 18 个 Moss 工作台工具；v28 新增 `visualize`，v29 纯 CLI 不新增工具；v34 新增 `session_detail` / `session_dispatch` / `attention_answer` / `attention_decide` / `subagent_stop`），并用真实 DSH 契约测试 + 真实 DSH headless 假 guard 验证 allow/deny。完整 `moss serve` + PG 审计仍需有 PG 的环境才能验收。
 
 - 两个 Principal 的 Workspace / Agent / Session 互不可见；
 - A 的 `bash` 读写 B 的文件返回 `EACCES`；

@@ -150,6 +150,23 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(endedAtChecks.getFirst())
                     .contains("status = 'ENDED'", "ended_at IS NOT NULL");
 
+            List<String> statusChecks = database.connections().with(connection -> {
+                try (var statement = connection.prepareStatement("""
+                        SELECT pg_get_constraintdef(oid) FROM pg_constraint
+                        WHERE conname = 'sessions_status_check'
+                        """)) {
+                    var rows = statement.executeQuery();
+                    List<String> definitions = new ArrayList<>();
+                    while (rows.next()) {
+                        definitions.add(rows.getString(1));
+                    }
+                    return definitions;
+                }
+            });
+            assertThat(statusChecks).hasSize(1);
+            assertThat(statusChecks.getFirst())
+                    .contains("'ACTIVE'", "'IDLE'", "'DORMANT'", "'ENDED'");
+
             int sessionForeignKeys = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
                         SELECT count(*) FROM pg_constraint c
@@ -316,6 +333,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(history(first, "5")).isEqualTo(1);
             assertThat(history(first, "6")).isEqualTo(1);
             assertThat(history(first, "10")).isEqualTo(1);
+            assertThat(history(first, "11")).isEqualTo(1);
         }
         try (var second = open()) {
             assertThat(history(second, "1")).isEqualTo(1);
@@ -325,6 +343,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(history(second, "5")).isEqualTo(1);
             assertThat(history(second, "6")).isEqualTo(1);
             assertThat(history(second, "10")).isEqualTo(1);
+            assertThat(history(second, "11")).isEqualTo(1);
         }
     }
 

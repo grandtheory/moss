@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const source = readFileSync(join(here, '../src/moss-workbench-client/client.js'), 'utf8')
 
-function loadClient(overrides = {}) {
+function loadClient(overrides = {}, reactOverrides = {}) {
   let definition
   const window = {
     __ModuleLoader__: {
@@ -28,6 +28,7 @@ function loadClient(overrides = {}) {
     useMemo: factory => factory(),
     useRef: value => ({ current: value }),
     useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+    ...reactOverrides,
   }
   const noopIcon = () => null
   const primitives = {
@@ -196,7 +197,7 @@ function fakeContext(options = {}) {
   const mounted = []
   const calls = []
   const menus = []
-  const listed = new Set(['s_main', 's_worker', 's_created', 's_child'])
+  const listed = new Set(options.listed ?? ['s_main', 's_worker', 's_created', 's_child'])
   const connection = options.connection ?? { state: stateStore('connected') }
   const ctx = {
     connection,
@@ -215,7 +216,7 @@ function fakeContext(options = {}) {
           calls.push('getWorkbench')
           return {
             ok: true,
-            value: {
+            value: options.workbenchValue ?? {
               mainSessionId: 's_main',
               tasks: [
                 {
@@ -1189,4 +1190,249 @@ test('reloads the current address so the local token survives', async () => {
   } finally {
     mock.timers.reset()
   }
+})
+
+
+function interactiveHooks() {
+  const values = []
+  let cursor = 0
+  return {
+    reset() { cursor = 0 },
+    useState(initial) {
+      const index = cursor
+      cursor += 1
+      if (!(index in values)) {
+        values[index] = typeof initial === 'function' ? initial() : initial
+      }
+      return [values[index], next => {
+        values[index] = typeof next === 'function' ? next(values[index]) : next
+      }]
+    },
+  }
+}
+
+function collectElements(tree, found = []) {
+  if (tree === null || typeof tree !== 'object') return found
+  if (Array.isArray(tree)) {
+    for (const child of tree) collectElements(child, found)
+    return found
+  }
+  if (tree.type !== undefined) found.push(tree)
+  for (const child of tree.children ?? []) collectElements(child, found)
+  return found
+}
+
+function classHas(node, name) {
+  return typeof node?.props?.className === 'string'
+    && node.props.className.split(/\s+/).includes(name)
+}
+
+function textOf(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  return textOf(node.children ?? [])
+}
+
+async function activeSidebarFixture({ workbenchValue, statuses = new Map(), sessions = {} } = {}) {
+  const hooks = interactiveHooks()
+  const { module } = loadClient({}, hooks)
+  const listed = ['s_main', 's_needs', 's_run', 's_done', 's_done2', 's_idle']
+  const fake = fakeContext({
+    listed,
+    workbenchValue: workbenchValue ?? {
+      mainSessionId: 's_main',
+      tasks: [
+        {
+          taskId: 't_1', title: '项目一', updatedAt: '2026-12-16T00:00:00Z',
+          sessions: [
+            { sessionId: 's_needs', subagentLabel: '待处理会话', lastActiveAt: '2026-12-16T03:00:00Z' },
+            { sessionId: 's_run', subagentLabel: '运行中会话', lastActiveAt: '2026-12-16T02:00:00Z' },
+            { sessionId: 's_done', subagentLabel: '完成会话', lastActiveAt: '2026-12-16T01:00:00Z' },
+            { sessionId: 's_idle', subagentLabel: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' },
+          ],
+          results: [],
+        },
+        {
+          taskId: 't_2', title: '项目二', updatedAt: '2026-12-16T00:00:00Z',
+          sessions: [
+            { sessionId: 's_done2', subagentLabel: '完成二', lastActiveAt: '2026-12-16T02:30:00Z' },
+          ],
+          results: [],
+        },
+      ],
+      attention: [
+        { attentionId: 'att_1', refs: { sessionId: 's_needs', taskId: 't_1' } },
+      ],
+    },
+  })
+  await module.apply(fake.ctx)
+  await settle()
+  const workspace = fake.registrations.find(entry =>
+    entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+  const statusMap = statuses.size > 0
+    ? statuses
+    : new Map([
+      ['s_run', { running: true }],
+      ['s_done', { completionUnread: true }],
+      ['s_done2', { completionUnread: true }],
+    ])
+  const sessionsById = Object.fromEntries(listed.map(id => [id, { id }]))
+  if (sessions.byId !== undefined) Object.assign(sessionsById, sessions.byId)
+  function render() {
+    hooks.reset()
+    return workspace.component({
+      workbench: injected.workbench,
+      actions: injected.actions,
+      useSessions: selector => selector({ byId: sessionsById, phase: 'ready' }),
+      useSessionStatus: selector => selector(statusMap),
+      usePanelInfo: selector => selector(null),
+      contextMenus: fake.ctx.contextMenus,
+    })
+  }
+  return { fake, injected, render, statusMap, listed }
+}
+
+test('sidebar shows 全部/活跃 N toggle only when active sessions exist', async () => {
+  const fixed = await activeSidebarFixture()
+  const tree = fixed.render()
+  const elements = collectElements(tree)
+  const head = elements.find(node => classHas(node, 'mw-group-head'))
+  const toggle = elements.find(node => classHas(node, 'mw-view-toggle'))
+  assert.ok(toggle, 'active toggle missing')
+  assert.ok(elements.indexOf(head) < elements.indexOf(toggle),
+    'toggle must render after the project toolbar')
+  const segmented = elements.find(node => classHas(node, 'mw-segmented')
+    && node.props?.['aria-label'] === '会话视图')
+  assert.equal(segmented.props.role, 'tablist')
+  const buttons = collectElements(toggle).filter(node => node.type === 'button')
+  assert.deepEqual(buttons.map(textOf), ['全部', '活跃 4'])
+  assert.equal(buttons[0].props['aria-selected'], 'true')
+  assert.equal(buttons[1].props['aria-selected'], 'false')
+  assert.equal(buttons[1].props['aria-label'], '活跃会话 4')
+  const count = collectElements(toggle).find(node => classHas(node, 'mw-count'))
+  assert.equal(textOf(count), '4')
+  assert.equal(classHas(count, 'has-warn'), true)
+  await disposeEffects(fixed.fake)
+
+  const empty = await activeSidebarFixture({
+    workbenchValue: {
+      mainSessionId: 's_main',
+      tasks: [{
+        taskId: 't_1', title: '项目一', updatedAt: '2026-12-16T00:00:00Z',
+        sessions: [
+          { sessionId: 's_idle', subagentLabel: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' },
+        ],
+        results: [],
+      }],
+      attention: [],
+    },
+    statuses: new Map([['s_idle', {}]]),
+  })
+  const emptyTree = empty.render()
+  assert.equal(collectElements(emptyTree).some(node => classHas(node, 'mw-view-toggle')), false)
+  assert.ok(collectElements(emptyTree).some(node => classHas(node, 'mw-task-row')))
+  await disposeEffects(empty.fake)
+})
+
+test('active view lists sorted flat rows, keeps dots on selected rows and opens sessions', async () => {
+  const fixture = await activeSidebarFixture({
+    sessions: { byId: { s_run: { id: 's_run', retainedBy: { mainView: 1 } } } },
+  })
+  const tree = fixture.render()
+  const activeButton = collectElements(tree).find(node =>
+    node.type === 'button' && textOf(node) === '活跃 4')
+  assert.ok(activeButton)
+  activeButton.props.onClick()
+  const activeTree = fixture.render()
+  const elements = collectElements(activeTree)
+  assert.equal(elements.some(node => classHas(node, 'mw-task-row')), false,
+    'active view replaces the project tree')
+  const rows = elements.filter(node => classHas(node, 'mw-flat-session'))
+  assert.deepEqual(rows.map(row => row.props['data-session-id']),
+    ['s_needs', 's_run', 's_done2', 's_done'])
+  assert.deepEqual(rows.map(row => row.props['data-active-state']),
+    ['needs', 'running', 'done', 'done'])
+  assert.equal(rows[0].props['aria-label'], undefined)
+  assert.equal(rows[0].props.title, undefined)
+  const dots = rows.map(row =>
+    collectElements(row).find(node => classHas(node, 'mw-status-dot')))
+  assert.deepEqual(dots.map(dot => dot.props.className), [
+    'mw-status-dot is-warning',
+    'mw-status-dot is-ongoing',
+    'mw-status-dot is-done',
+    'mw-status-dot is-done',
+  ])
+  assert.deepEqual(dots.map(dot => dot.props['aria-label']), [
+    '待处理', '进行中', '本轮完成', '本轮完成',
+  ])
+  assert.equal(classHas(rows[1], 'selected'), true)
+  assert.ok(dots[1], 'selected active row must keep its status dot')
+  const titles = rows.map(row => collectElements(row).find(node => classHas(node, 'mw-title')))
+  assert.deepEqual(titles.map(node => node.props.title),
+    ['待处理会话', '运行中会话', '完成二', '完成会话'])
+  const taskLabels = rows.map(row => collectElements(row).find(node => classHas(node, 'mw-flat-task')))
+  assert.deepEqual(taskLabels.map(node => node.props.title), ['项目一', '项目一', '项目二', '项目一'])
+
+  rows[0].props.onClick()
+  assert.deepEqual(fixture.fake.opened, ['s_needs'])
+  const menuEvent = { preventDefault() {}, stopPropagation() {}, clientX: 1, clientY: 2 }
+  rows[0].props.onContextMenu(menuEvent)
+  assert.deepEqual(fixture.fake.menus.at(-1), ['open', {
+    kind: 'session', value: { sessionId: 's_needs', displayTitle: '待处理会话' },
+  }, { x: 1, y: 2 }])
+
+  const toggleButton = collectElements(activeTree).find(node =>
+    node.type === 'button' && textOf(node) === '全部')
+  toggleButton.props.onClick()
+  const backTree = fixture.render()
+  assert.ok(collectElements(backTree).some(node => classHas(node, 'mw-task-row')))
+  assert.equal(collectElements(backTree).some(node => classHas(node, 'mw-flat-session')), false)
+  await disposeEffects(fixture.fake)
+})
+
+test('active view falls back to 全部 when the active list empties', async () => {
+  const fixture = await activeSidebarFixture()
+  const tree = fixture.render()
+  const activeButton = collectElements(tree).find(node =>
+    node.type === 'button' && textOf(node) === '活跃 4')
+  activeButton.props.onClick()
+  assert.equal(collectElements(fixture.render())
+    .filter(node => classHas(node, 'mw-flat-session')).length, 4)
+
+  fixture.statusMap.clear()
+  await fixture.injected.actions.refresh()
+  // refresh reloads the same remote fixture; empty attention forces zero active entries.
+  fixture.fake.ctx.remote.mossWorkbench.getWorkbench = async () => ({
+    ok: true,
+    value: {
+      mainSessionId: 's_main',
+      tasks: [{
+        taskId: 't_1', title: '项目一', updatedAt: '2026-12-16T00:00:00Z',
+        sessions: [{ sessionId: 's_idle', subagentLabel: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' }],
+        results: [],
+      }],
+      attention: [],
+    },
+  })
+  await fixture.injected.actions.refresh()
+  const fallback = fixture.render()
+  const elements = collectElements(fallback)
+  assert.equal(elements.some(node => classHas(node, 'mw-view-toggle')), false)
+  assert.equal(elements.some(node => classHas(node, 'mw-flat-session')), false)
+  assert.ok(elements.some(node => classHas(node, 'mw-task-row')))
+  await disposeEffects(fixture.fake)
+})
+
+test('active view leaves the project tree expansion to the user', () => {
+  assert.doesNotMatch(source, /actions\.expandTask\(/)
+  assert.match(source, /\.mw-view-toggle\{/)
+  assert.match(source, /\.mw-count\.has-warn\{/)
+  assert.match(source, /if \(view === 'active' && activeEntries\.length === 0\) setView\('all'\)/)
+})
+
+test('ongoing status dots disable animation under reduced motion', () => {
+  assert.match(source,
+    /@media \(prefers-reduced-motion: reduce\)\{\.mw-status-dot\.is-ongoing\{animation:none\}\}/)
 })
