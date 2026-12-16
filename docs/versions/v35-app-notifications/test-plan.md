@@ -181,6 +181,7 @@
 ## 已知问题
 
 - 真机相关用例（T4 真机部分、T6 真机步骤、T9 覆盖安装/生产 APK、T10 真机完整回归、T11）尚未执行：本地模拟器已验证安装/启动/权限入口，但没有小米/OPPO/华为真机；不得把自动或模拟器结果当作真机通过。
+- 预发真机联调发现 App 后台时 SSE 断连导致事件 `OFFLINE` 排队（重连后才补发）；已加前台服务 wake/Wi-Fi 锁、网络回调重连、35s 读超时与“先展示后记已见”修复，已重建 APK（SHA-256 `7ce91c86…f09e9`），待真机复测；小米/OPPO/华为仍需按设置页加入省电/自启动白名单。
 - 预发 APK 构建于 `/Users/lijinzhao/Developer/moss-v35-app-notifications/deploy/android-twa/build/staging/app-release-signed.apk`（`build/` 不入库）；预发前端登录跳到 GT 登录页，需要可用 Moss 账号继续配对/通知走查。
 - 旧版 APK（v23，无 v35 壳能力）无法通过前端能力探测与新版区分：设置页仍显示可开启，但拉起配对会失败；文档已说明需升级最新 APK，未声称旧版进入「不支持」态。
 - 预发壳已改为红色图标/主题（`#b3261e`），线上保持绿色（`#f3f5f1`）；预发 `build/staging/twa-manifest.json` 与生成工程已按 `build.sh` 校验，线上生产 APK 需按 README 用生产 target 重建。

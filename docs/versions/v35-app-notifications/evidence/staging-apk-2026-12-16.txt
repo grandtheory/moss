@@ -31,7 +31,8 @@ assetlinks 包含 `cn.grandtheory.moss.staging` 与指纹
   `app/build.gradle` 使用 7 个红色壳颜色字段 `#b3261e`、`iconUrl=/icons/icon-512-staging.png`、
   `enableNotifications=false`、版本 `0.2.0`/`2`；`build.sh` 幂等重跑两次通过。
 - 产物：`deploy/android-twa/build/staging/app-release-signed.apk`
-- SHA-256：`3d3dbf3c18b00b46ba2cc8b48afe5fdd8ea8052d1371b50c8a03f50eafb4ad8e`
+- SHA-256：`7ce91c86c9fa44dfb004360c5c6453cd3bbabbfc5dab19abb890cfe7429f09e9`（后台保活加固重建；APK 下载文件 `build/download/moss-staging-0.2.0.apk` 已同步）
+- 后台问题记录：预发日志显示 App 进入后台后设备 SSE 断连（`device disconnected` / `sse deliver failed`），事件按 `OFFLINE` 排队，重连后 replay+ACK；已增加前台服务 wake/Wi-Fi 锁、网络回调重连、35s 读超时与“先展示后记已见”修复，待真机复测。
 
 ```text
 $ aapt dump badging app-release-signed.apk | head -7
@@ -42,6 +43,10 @@ uses-permission: name='android.permission.INTERNET'
 uses-permission: name='android.permission.POST_NOTIFICATIONS'
 uses-permission: name='android.permission.FOREGROUND_SERVICE'
 uses-permission: name='android.permission.FOREGROUND_SERVICE_SPECIAL_USE'
+uses-permission: name='android.permission.WAKE_LOCK'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.ACCESS_WIFI_STATE'
+uses-permission: name='android.permission.CHANGE_WIFI_STATE'
 application-label:'Moss 预发'
 
 $ apksigner verify --print-certs app-release-signed.apk

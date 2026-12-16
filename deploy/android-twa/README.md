@@ -93,7 +93,8 @@ export MOSS_TWA_KEY_PASSWORD="$MOSS_TWA_KEYSTORE_PASSWORD"  # 只设 key 密码�
 ## 会话完成通知（v35）
 
 - 壳内新增 `cn.grandtheory.moss.notifications` 原生组件：`MossNotificationApplication`、`NotificationPairingActivity`、`NotificationRelayService`、`NotificationStorage`、`NotificationApiClient`、`SseStreamClient`、`NotificationTargets`。
-- 权限与组件：`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`；Service 使用 `foregroundServiceType="specialUse"` 并声明 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`；`NotificationPairingActivity` `exported=true`，接收 `mossnotify://notifications/{pair,permission,settings,resume}`。
+- 权限与组件：`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`WAKE_LOCK`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_STATE`；Service 使用 `foregroundServiceType="specialUse"`、`stopWithTask=false` 并声明 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`；`NotificationPairingActivity` `exported=true`，接收 `mossnotify://notifications/{pair,permission,settings,resume}`。
+- 后台保活：前台服务运行期间持有 `PARTIAL_WAKE_LOCK` 与 Wi-Fi 高性能/低延迟锁，注册默认网络回调在可用/丢失时立即重连，SSE 读超时 35s（服务端 15s 心跳）；通知展示成功后才记入已见集合并 ACK，避免展示异常时事件被误确认。
 - 通知渠道：`会话完成`（高重要性、顶部弹出、锁屏公开，标题与摘要按 v35 界面文案）与 `后台通知`（低重要性、无声无振动、常驻不可清除）。前台服务存活时保持一条“Moss 后台通知运行中”。
 - 使用：在 Moss Web 设置 →「通知」点「开启本机通知」，按系统提示允许通知权限并绑定设备；状态变「已开启」后切后台/锁屏即可收到主会话或项目会话完成通知，点击回到对应会话。关闭本机通知/解绑设备/退出登录会撤销凭证并停止服务。
 - 凭证：配对码与设备 token 只存服务端 SHA-256；手机端凭证用 Android Keystore AES/GCM 加密保存在私有 SharedPreferences，不写日志。

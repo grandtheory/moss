@@ -97,6 +97,15 @@ public final class NotificationStorage {
         preferences.edit().remove(KEY_PENDING_CODE).apply();
     }
 
+    /** 已展示过的事件返回 true；避免重连补发时重复弹通知。 */
+    public synchronized boolean hasSeen(String eventId) {
+        if (eventId == null || eventId.isEmpty()) {
+            return false;
+        }
+        String safe = eventId.replace("\n", "").replace("\r", "");
+        return readSeen().contains(safe);
+    }
+
     /** 事件第一次出现返回 true；已见集合按 FIFO 保留最近 200 条。 */
     public synchronized boolean markSeen(String eventId) {
         if (eventId == null || eventId.isEmpty()) {

@@ -6,8 +6,13 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.PowerManager;
+import android.util.Log;
 
 import java.io.IOException;
 import java.util.Random;
@@ -20,17 +25,24 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** 前台常驻服务：维持认证 SSE 长连接，把完成通知发到系统通知栏并 ACK。 */
 public final class NotificationRelayService extends Service {
 
+    private static final String TAG = "MossNotify";
     private static final int ONGOING_NOTIFICATION_ID = 9301;
     private static final int EVENT_NOTIFICATION_ID = 9302;
     private static final long PERMISSION_CHECK_MS = 30000L;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final Random random = new Random();
+    private final Object reconnectLock = new Object();
+    private boolean reconnectRequested;
     private NotificationStorage storage;
     private volatile SseStreamClient currentClient;
     private Thread worker;
     private ExecutorService ackExecutor;
     private ScheduledExecutorService monitor;
+    private PowerManager.WakeLock wakeLock;
+    private WifiManager.WifiLock wifiLock;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
 
     @Override
     public void onCreate() {
@@ -39,6 +51,8 @@ public final class NotificationRelayService extends Service {
         ackExecutor = Executors.newSingleThreadExecutor();
         NotificationTargets.createChannels(this);
         startForegroundCompat(ongoingNotification());
+        acquireKeepAlive();
+        registerNetworkCallback();
     }
 
     @Override
@@ -70,12 +84,17 @@ public final class NotificationRelayService extends Service {
     @Override
     public void onDestroy() {
         running.set(false);
+        synchronized (reconnectLock) {
+            reconnectLock.notifyAll();
+        }
         synchronized (this) {
             SseStreamClient client = currentClient;
             if (client != null) {
                 client.close();
             }
         }
+        unregisterNetworkCallback();
+        releaseKeepAlive();
         if (worker != null) {
             worker.interrupt();
         }
@@ -136,6 +155,7 @@ public final class NotificationRelayService extends Service {
                 if (!running.get()) {
                     return;
                 }
+                Log.w(TAG, "relay stream ended: " + failure.getClass().getSimpleName());
             } finally {
                 synchronized (this) {
                     if (currentClient == client) {
@@ -147,13 +167,123 @@ public final class NotificationRelayService extends Service {
                 return;
             }
             backoff = Math.min(30000L, Math.max(1000L, delay[0] * 2L));
-            try {
-                Thread.sleep(delay[0] + random.nextInt(500));
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
+            if (!waitBeforeReconnect(delay[0] + random.nextInt(500))) {
                 return;
             }
         }
+    }
+
+    private boolean waitBeforeReconnect(long delayMs) {
+        synchronized (reconnectLock) {
+            if (!reconnectRequested) {
+                try {
+                    reconnectLock.wait(delayMs);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+            reconnectRequested = false;
+            return running.get();
+        }
+    }
+
+    private void requestReconnect() {
+        synchronized (reconnectLock) {
+            reconnectRequested = true;
+            reconnectLock.notifyAll();
+        }
+        SseStreamClient client;
+        synchronized (this) {
+            client = currentClient;
+        }
+        if (client != null) {
+            client.close();
+        }
+    }
+
+    private void acquireKeepAlive() {
+        try {
+            PowerManager power = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (power != null) {
+                wakeLock = power.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK, "moss:notifications-sse");
+                wakeLock.setReferenceCounted(false);
+                wakeLock.acquire();
+            }
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "wake lock unavailable: " + failure.getClass().getSimpleName());
+        }
+        try {
+            WifiManager wifi = (WifiManager) getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            if (wifi != null) {
+                int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                wifiLock = wifi.createWifiLock(mode, "moss:notifications-sse");
+                wifiLock.setReferenceCounted(false);
+                wifiLock.acquire();
+            }
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "wifi lock unavailable: " + failure.getClass().getSimpleName());
+        }
+    }
+
+    private void releaseKeepAlive() {
+        if (wakeLock != null && wakeLock.isHeld()) {
+            try {
+                wakeLock.release();
+            } catch (RuntimeException ignored) {
+                // 系统已释放时忽略。
+            }
+        }
+        if (wifiLock != null && wifiLock.isHeld()) {
+            try {
+                wifiLock.release();
+            } catch (RuntimeException ignored) {
+                // 系统已释放时忽略。
+            }
+        }
+    }
+
+    private void registerNetworkCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            return;
+        }
+        try {
+            connectivityManager = (ConnectivityManager) getSystemService(
+                    Context.CONNECTIVITY_SERVICE);
+            if (connectivityManager == null) {
+                return;
+            }
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    requestReconnect();
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    requestReconnect();
+                }
+            };
+            connectivityManager.registerDefaultNetworkCallback(networkCallback);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "network callback unavailable: " + failure.getClass().getSimpleName());
+        }
+    }
+
+    private void unregisterNetworkCallback() {
+        if (connectivityManager != null && networkCallback != null) {
+            try {
+                connectivityManager.unregisterNetworkCallback(networkCallback);
+            } catch (RuntimeException ignored) {
+                // 已注销时忽略。
+            }
+        }
+        connectivityManager = null;
+        networkCallback = null;
     }
 
     private void handleNotification(final String token,
@@ -163,9 +293,9 @@ public final class NotificationRelayService extends Service {
             stopSelf();
             return;
         }
-        boolean fresh = storage.markSeen(payload.eventId);
-        if (fresh) {
+        if (!storage.hasSeen(payload.eventId)) {
             showCompletionNotification(payload);
+            storage.markSeen(payload.eventId);
         }
         scheduleAck(token, payload.eventId);
     }
@@ -174,7 +304,7 @@ public final class NotificationRelayService extends Service {
         NotificationManager manager =
                 (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) {
-            return;
+            throw new IllegalStateException("notification manager unavailable");
         }
         Notification.Builder builder = builder(this, NotificationTargets.CHANNEL_EVENTS);
         builder.setSmallIcon(NotificationTargets.smallIcon(this))

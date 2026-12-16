@@ -83,10 +83,12 @@ public final class SseStreamClient {
         }
         try {
             current.setConnectTimeout(15000);
-            current.setReadTimeout(60000);
+            current.setReadTimeout(35000);
             current.setRequestMethod("GET");
             current.setRequestProperty("Accept", "text/event-stream");
             current.setRequestProperty("Cache-Control", "no-cache");
+            current.setRequestProperty("Connection", "keep-alive");
+            current.setRequestProperty("Accept-Encoding", "identity");
             current.setRequestProperty("Authorization", "Bearer " + token);
             current.setRequestProperty("X-Moss-Notifications-Enabled", "1");
             int status = current.getResponseCode();

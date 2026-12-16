@@ -29,6 +29,10 @@ PERMISSIONS = (
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+    "android.permission.WAKE_LOCK",
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.ACCESS_WIFI_STATE",
+    "android.permission.CHANGE_WIFI_STATE",
 )
 
 
@@ -139,6 +143,7 @@ def ensure_relay_service(application):
     service = matches[0] if matches else ET.SubElement(application, "service")
     service.set(android("name"), RELAY_SERVICE)
     service.set(android("exported"), "false")
+    service.set(android("stopWithTask"), "false")
     service.set(android("foregroundServiceType"), "specialUse")
     ensure_property(service)
 
