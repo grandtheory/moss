@@ -47,6 +47,7 @@ import io.github.grandtheory.moss.application.AttentionNotFoundException;
 import io.github.grandtheory.moss.application.AttentionPolicyException;
 import io.github.grandtheory.moss.application.AttentionPolicyService;
 import io.github.grandtheory.moss.application.AttentionService;
+import io.github.grandtheory.moss.application.NotificationService;
 import io.github.grandtheory.moss.application.AttentionTransitionException;
 import io.github.grandtheory.moss.application.PrincipalContext;
 import io.github.grandtheory.moss.application.PromptPreferencesDraft;
@@ -127,6 +128,8 @@ public final class MossWebControl implements AutoCloseable {
     private final WorkbenchEventService events;
     private final SessionService sessions;
     private final PromptPreferencesService promptPreferences;
+    private final NotificationService notifications;
+    private final java.util.Map<String, Boolean> turnWaitingInput = new ConcurrentHashMap<>();
     private final ObjectMapper mapper = JsonMapper.builder().build();
 
     private final AtomicReference<TenancyContext> context = new AtomicReference<>();
@@ -200,6 +203,20 @@ public final class MossWebControl implements AutoCloseable {
                           WorkbenchEventService events, SessionService sessions,
                           AttentionPolicyService attentionPolicies,
                           PromptPreferencesService promptPreferences) {
+        this(server, tenantId, provider, accountId, displayName, serviceToken,
+                toolGuard, turnLedger, webTurns, tasks, attention, results,
+                events, sessions, attentionPolicies, promptPreferences, null);
+    }
+
+    public MossWebControl(MossServer server, String tenantId, String provider,
+                          String accountId, String displayName, String serviceToken,
+                          ToolGuardService toolGuard, TurnLedger turnLedger,
+                          WebTurnStore webTurns, TaskService tasks,
+                          AttentionService attention, ResultPackService results,
+                          WorkbenchEventService events, SessionService sessions,
+                          AttentionPolicyService attentionPolicies,
+                          PromptPreferencesService promptPreferences,
+                          NotificationService notifications) {
         this.server = server;
         this.tenantId = tenantId;
         this.provider = provider;
@@ -216,6 +233,7 @@ public final class MossWebControl implements AutoCloseable {
         this.events = events;
         this.sessions = sessions;
         this.promptPreferences = promptPreferences;
+        this.notifications = notifications;
     }
 
     /** {@code moss web} 启动时把解析好的固定身份交给 Control。 */
@@ -1471,11 +1489,16 @@ public final class MossWebControl implements AutoCloseable {
             return;
         }
         try {
+            JsonNode openQuestionsNode = request.get("openQuestions");
+            String openQuestionsJson = jsonArrayText(openQuestionsNode);
             ResultPack pack = results.record(who.principal(), task, session, summary,
                     jsonArrayText(request.get("artifacts")),
                     jsonArrayText(request.get("evidence")),
-                    jsonArrayText(request.get("openQuestions")),
+                    openQuestionsJson,
                     jsonArrayText(request.get("nextSteps")));
+            turnWaitingInput.put(sessionId,
+                    openQuestionsNode != null && openQuestionsNode.isArray()
+                            && openQuestionsNode.size() > 0);
             recordEvent(sessionId, taskId, SessionEventType.RESULT_READY,
                     JsonNodeFactory.instance.objectNode()
                             .put("resultId", pack.resultId())
@@ -1814,9 +1837,67 @@ public final class MossWebControl implements AutoCloseable {
                 sessionId, eventType,
                 jsonText(payload), at));
         deriveWorkerOutcome(eventType, sessionId, payload);
+        notifyTurnCompletion(who, sessionId, eventId, eventType, payload);
         ObjectNode response = JsonNodeFactory.instance.objectNode();
         response.put("accepted", true);
         json(exchange, 200, response);
+    }
+
+    /**
+     * 正常完成的 TURN_ENDED 生成手机通知；任何失败只记日志，不影响事件已接受。
+     * 被 deliverTurnReport 唤醒的主会话轮次（trigger=CHILD_REPORT）不重复通知。
+     */
+    private void notifyTurnCompletion(PrincipalContext who, String sessionId,
+                                      String eventId, SessionEventType eventType,
+                                      JsonNode payload) {
+        if (notifications == null || eventType != SessionEventType.TURN_ENDED
+                || payload == null || !payload.isObject()) {
+            return;
+        }
+        try {
+            Boolean submittedWaitingInput = turnWaitingInput.remove(sessionId);
+            if ("CHILD_REPORT".equals(payload.path("trigger").asText(""))) {
+                return;
+            }
+            JsonNode reasonNode = payload.path("reason");
+            String reason = reasonNode.path("kind").asText("completed").trim();
+            if (!reason.isEmpty() && !"completed".equals(reason)) {
+                return;
+            }
+            Session session = sessions.find(sessionId).orElse(null);
+            if (session == null) {
+                return;
+            }
+            Task task = null;
+            if (session.role() != SessionRole.MAIN) {
+                if (session.taskId() == null) {
+                    return;
+                }
+                task = tasks.find(session.taskId()).orElse(null);
+                if (task == null || task.archived()) {
+                    return;
+                }
+            }
+            // 等待输入（ResultPack 待决问题）或等待处理（未关闭 Attention）不算完成。
+            if (attention != null && !attention.list(who.principal(),
+                    new AttentionQuery(AttentionState.OPEN, null, null, null,
+                            sessionId, 1)).isEmpty()) {
+                return;
+            }
+            boolean waitingInput = session.role() == SessionRole.WORKER
+                    ? Boolean.TRUE.equals(submittedWaitingInput)
+                    : results.findBySession(sessionId)
+                            .map(pack -> hasItems(pack.openQuestions()))
+                            .orElse(false);
+            if (waitingInput) {
+                return;
+            }
+            String summary = optionalText(payload, "lastAssistantMessage");
+            notifications.recordCompletion(who.principal(), session, task,
+                    summary, eventId);
+        } catch (RuntimeException failure) {
+            log.warn("moss web notify turn completion failed: session={}", sessionId, failure);
+        }
     }
 
     private static SessionEventType sessionEventType(String type) {

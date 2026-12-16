@@ -2014,6 +2014,149 @@ class MossWebControlTest {
         assertThat(events).anyMatch(event -> event.payload().contains("\"planId\":\"dp_test\""));
     }
 
+    @Test
+    void turnCompletionCreatesNotificationsAndSkipsChildReportsFailuresAndArchived() throws Exception {
+        startWorkbench();
+        PrincipalContext identity = assembly.server().resolve(
+                "t_default", "cli", "owner", "Owner");
+        var pairing = assembly.notificationService().startPairing(identity.principal());
+        String deviceId = assembly.notificationService()
+                .pairDevice(pairing.code(), "测试手机").deviceId();
+
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_notify\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"本地服务验证\",\"actorSessionId\":\"s_main_notify\"}").body(),
+                "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_notify\","
+                        + "\"parentSessionId\":\"s_main_notify\",\"label\":\"本地验证会话\"}")
+                .statusCode()).isEqualTo(200);
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_notify\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_notify_worker_1\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"结论：LOCAL_V34_OK。\"}}")
+                .statusCode()).isEqualTo(200);
+        var pending = assembly.notificationService().pendingForDevice(deviceId);
+        assertThat(pending).hasSize(1);
+        assertThat(pending.getFirst().title())
+                .isEqualTo("《本地服务验证》/《本地验证会话》已完成");
+        assertThat(pending.getFirst().body()).isEqualTo("结论：LOCAL_V34_OK。");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_notify\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_notify_worker_aborted\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"aborted\"}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).hasSize(1);
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_main_notify\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_notify_child_report\","
+                        + "\"payload\":{\"turn\":1,\"trigger\":\"CHILD_REPORT\","
+                        + "\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"自动回执\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).hasSize(1);
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_main_notify\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_notify_main_1\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"  第一行\\n\\n 第二行  \"}}")
+                .statusCode()).isEqualTo(200);
+        var withMain = assembly.notificationService().pendingForDevice(deviceId);
+        assertThat(withMain).hasSize(2);
+        assertThat(withMain.get(1).title()).isEqualTo("主会话已完成");
+        assertThat(withMain.get(1).body()).isEqualTo("第一行 第二行");
+
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"archived\":true,\"actorSessionId\":\"s_main_notify\"}").statusCode())
+                .isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_notify\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_notify_worker_archived\","
+                        + "\"payload\":{\"turn\":3,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"归档后完成\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).hasSize(2);
+    }
+
+    @Test
+    void turnCompletionSkipsWaitingInputAndOpenAttention() throws Exception {
+        startWorkbench();
+        PrincipalContext identity = assembly.server().resolve(
+                "t_default", "cli", "owner", "Owner");
+        var pairing = assembly.notificationService().startPairing(identity.principal());
+        String deviceId = assembly.notificationService()
+                .pairDevice(pairing.code(), "测试手机").deviceId();
+
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_wait\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"等待输入验证\",\"actorSessionId\":\"s_main_wait\"}")
+                .body(), "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_wait\","
+                        + "\"parentSessionId\":\"s_main_wait\",\"label\":\"待输入会话\"}")
+                .statusCode()).isEqualTo(200);
+
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_wait\","
+                        + "\"actorSessionId\":\"s_worker_wait\","
+                        + "\"summary\":\"等待补充官方价格\","
+                        + "\"openQuestions\":[\"官方价格页待补\"]}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_wait\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_wait_input\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"还差官方价格页\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).isEmpty();
+
+        String attentionId = field(post("/moss/web/attention",
+                "{\"producer\":\"moss.approval\",\"kind\":\"APPROVAL\","
+                        + "\"title\":\"等审批\",\"refs\":{\"taskId\":\"" + taskId
+                        + "\",\"sessionId\":\"s_main_wait\"},"
+                        + "\"dedupeKey\":\"approval:notify:" + taskId + "\"}")
+                .body(), "attentionId");
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_main_wait\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_wait_attention\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"等待审批\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).isEmpty();
+
+        assertThat(post("/moss/web/attention/" + attentionId + "/transition",
+                "{\"to\":\"RESOLVED\",\"by\":\"user\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_main_wait\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_wait_attention_resolved\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"审批后完成\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).hasSize(1);
+
+        // 下一轮没有新的待决问题（result_submit 省略 openQuestions）应恢复完成通知，
+        // 不被上一轮遗留的 ResultPack.openQuestions 永久抑制。
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_wait\","
+                        + "\"actorSessionId\":\"s_worker_wait\","
+                        + "\"summary\":\"已按答复补充\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_wait\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_wait_worker_resolved\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"已按答复补充\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).hasSize(2);
+    }
+
     private void startWorkbench() throws IOException {
         startWorkbench(true);
     }
@@ -2026,7 +2169,8 @@ class MossWebControlTest {
                 assembly.webTurns(), assembly.taskService(),
                 assembly.attentionService(), assembly.resultPackService(),
                 assembly.workbenchEventService(), assembly.sessionService(),
-                assembly.attentionPolicyService(), assembly.promptPreferencesService());
+                assembly.attentionPolicyService(), assembly.promptPreferencesService(),
+                assembly.notificationService());
         PrincipalContext identity = assembly.server().resolve(
                 "t_default", "cli", "owner", "Owner");
         workbenchWorkspace = assembly.provisionWorkspace(identity).workspaceRoot();

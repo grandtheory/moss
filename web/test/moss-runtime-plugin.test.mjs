@@ -1594,3 +1594,75 @@ test('v33: failed turn falls back to local output when report-context fails', as
   assert.ok(logs.some(([level, message]) =>
     level === 'warn' && message.includes('report context s_fail_fallback failed')))
 })
+
+test('v35: main turn woken by a child report is marked CHILD_REPORT and normal turns are not', async () => {
+  const { control, handlers } = await configured()
+  const main = { id: 's_main_notify', header: {} }
+
+  await enterTurn(handlers, main, 1, [rpcMessage('main-report-s_child_notify-1')])
+  await completeTurn(handlers, main, 1, '收到回执')
+  await waitFor(() => control.requests.some(request =>
+    request.path === '/moss/web/events'
+    && request.body?.sessionId === 's_main_notify'
+    && request.body?.type === 'TURN_ENDED'
+    && request.body?.payload?.trigger === 'CHILD_REPORT'))
+  const reportEvent = control.requests.find(request =>
+    request.path === '/moss/web/events'
+    && request.body?.sessionId === 's_main_notify'
+    && request.body?.type === 'TURN_ENDED'
+    && request.body?.payload?.trigger === 'CHILD_REPORT')
+  assert.equal(reportEvent.body.payload.lastAssistantMessage, '收到回执')
+
+  await enterTurn(handlers, main, 2, [rpcMessage('user-normal-turn')])
+  await completeTurn(handlers, main, 2, '普通回答')
+  await waitFor(() => control.requests.some(request =>
+    request.path === '/moss/web/events'
+    && request.body?.sessionId === 's_main_notify'
+    && request.body?.type === 'TURN_ENDED'
+    && request.body?.payload?.turn === 2))
+  const normal = control.requests.find(request =>
+    request.path === '/moss/web/events'
+    && request.body?.sessionId === 's_main_notify'
+    && request.body?.type === 'TURN_ENDED'
+    && request.body?.payload?.turn === 2)
+  assert.equal(normal.body.payload.trigger, undefined)
+})
+
+test('v35: pre-step fallback marks CHILD_REPORT and dispose clears pending marked turns', async () => {
+  const { control, handlers } = await configured()
+  const main = { id: 's_main_notify_pre', header: {} }
+  // 不走 claimed，只靠 pre-step 兜底识别 main-report-*。
+  await handlers.get('agent/pre-step')(
+    { agent: { session: main }, turn: 1, step: 1,
+      messages: [rpcMessage('main-report-s_child_notify-2')] },
+    async () => ({ kind: 'enter', messages: [] }))
+  await completeTurn(handlers, main, 1, '兜底回执')
+  await waitFor(() => control.requests.some(request =>
+    request.path === '/moss/web/events'
+    && request.body?.sessionId === 's_main_notify_pre'
+    && request.body?.type === 'TURN_ENDED'
+    && request.body?.payload?.trigger === 'CHILD_REPORT'))
+
+  handlers.get('agent/inbox/claimed')({
+    agent: { session: main },
+    message: rpcMessage('main-report-s_child_notify-3'),
+    turn: 4,
+  })
+  handlers.get('session/disposed')(main)
+  await waitFor(() => control.requests.some(request =>
+    request.path === '/moss/web/session/disposed'
+    && request.body?.sessionId === 's_main_notify_pre'))
+  await enterTurn(handlers, main, 4, [rpcMessage('user-normal-after-dispose')])
+  await completeTurn(handlers, main, 4, '清理后的普通回答')
+  await waitFor(() => control.requests.some(request =>
+    request.path === '/moss/web/events'
+    && request.body?.sessionId === 's_main_notify_pre'
+    && request.body?.type === 'TURN_ENDED'
+    && request.body?.payload?.turn === 4))
+  const normal = control.requests.find(request =>
+    request.path === '/moss/web/events'
+    && request.body?.sessionId === 's_main_notify_pre'
+    && request.body?.type === 'TURN_ENDED'
+    && request.body?.payload?.turn === 4)
+  assert.equal(normal.body.payload.trigger, undefined)
+})

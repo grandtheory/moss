@@ -95,14 +95,20 @@ class MossAuthenticationFailureHandlerTest {
     @Test
     void serverErrorGoesToTheErrorPageAndClearsRoutingState() throws Exception {
         MockHttpServletRequest request = requestWith(false, null);
+        request.getSession(true).setAttribute(
+                MossSessionAttributes.OPEN_SESSION_AFTER_LOGIN, "s_project_42");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         handler.onAuthenticationFailure(request, response, error("server_error"));
 
-        assertThat(response.getRedirectedUrl()).isEqualTo("/error?code=server_error");
+        assertThat(response.getRedirectedUrl())
+                .isEqualTo("/error?code=server_error&moss_open_session=s_project_42");
         assertThat(request.getSession(false).getAttribute(MossSessionAttributes.SILENT_LOGIN))
                 .isNull();
         assertThat(request.getSession(false).getAttribute(MossSessionAttributes.LOGIN_TARGET))
+                .isNull();
+        assertThat(request.getSession(false).getAttribute(
+                        MossSessionAttributes.OPEN_SESSION_AFTER_LOGIN))
                 .isNull();
     }
 

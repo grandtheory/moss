@@ -1,7 +1,10 @@
 package io.github.grandtheory.moss.portal.web;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -24,6 +27,7 @@ import io.github.grandtheory.moss.portal.security.MossOidcUser;
 public class ProxyController {
 
     private static final Logger log = LoggerFactory.getLogger(ProxyController.class);
+    private static final Pattern OPEN_SESSION = Pattern.compile("[A-Za-z0-9_-]{1,128}");
 
     private final ProxyService proxy;
     private final MossPortalProperties properties;
@@ -52,7 +56,7 @@ public class ProxyController {
             proxy.forward(principalId, request, response);
         } catch (HostNotReadyException notReady) {
             if (isPage(request)) {
-                response.sendRedirect(request.getContextPath() + "/");
+                response.sendRedirect(request.getContextPath() + pageTarget(request, "/"));
             } else {
                 response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
                 response.setContentType("application/json;charset=UTF-8");
@@ -65,8 +69,8 @@ public class ProxyController {
                     principalId, request.getMethod(), request.getRequestURI(), failure);
             if (!response.isCommitted()) {
                 if (isPage(request)) {
-                    response.sendRedirect(
-                            request.getContextPath() + "/error?from=proxy");
+                    response.sendRedirect(request.getContextPath()
+                            + pageTarget(request, "/error?from=proxy"));
                 } else {
                     response.setStatus(HttpServletResponse.SC_BAD_GATEWAY);
                     response.setContentType("application/json;charset=UTF-8");
@@ -88,6 +92,16 @@ public class ProxyController {
             base = base.substring(0, base.length() - 1);
         }
         return origin != null && origin.equals(base);
+    }
+
+    private static String pageTarget(HttpServletRequest request, String base) {
+        String openSession = request.getParameter("moss_open_session");
+        if (openSession == null || !OPEN_SESSION.matcher(openSession).matches()) {
+            return base;
+        }
+        String separator = base.contains("?") ? "&" : "?";
+        return base + separator + "moss_open_session="
+                + URLEncoder.encode(openSession, StandardCharsets.UTF_8);
     }
 
     private static boolean isPage(HttpServletRequest request) {

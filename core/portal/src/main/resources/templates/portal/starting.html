@@ -32,20 +32,21 @@
           // 会话失效时回到受保护的根入口，让入口统一写入静默标记与目标页；
           // 直接访问授权端点会绕过这套逻辑，落回 /portal。
           clearInterval(timer);
-          location.replace(workbenchUrl);
+          location.replace(workbenchUrl + location.search);
           return;
         }
         const status = await response.json();
         if (status.state === 'READY') {
           clearInterval(timer);
-          location.replace(workbenchUrl);
+          location.replace(workbenchUrl + location.search);
         } else if (status.state === 'FAILED') {
           clearInterval(timer);
-          location.replace(hostErrorUrl);
+          location.replace(hostErrorUrl
+            + (location.search ? '&' + location.search.slice(1) : ''));
         } else if (status.state === 'NEW') {
           // Host 在进入过程中被空闲回收：回入口页重新点“进入工作台”，避免无限转圈。
           clearInterval(timer);
-          location.replace(entryUrl);
+          location.replace(entryUrl + location.search);
         }
       } catch (ignored) {
         // 网络抖动时继续轮询；会话失效由下一次响应处理。

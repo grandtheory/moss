@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v35 · Android App 会话完成通知（高保真交互稿）</title>
+<style>
+  :root{
+    --page-bg:#edf0ec;
+    --page-ink:#1a201b;
+    --page-muted:#5f6a62;
+    --page-faint:#8a948c;
+    --page-line:#d8dfd7;
+    --page-card:#ffffff;
+    --accent:#2f6b4f;
+    --accent-soft:#e6f1ea;
+    --blue:#7aaaff;
+    --blue-deep:#4b7fe0;
+    --green:#22c55e;
+    --warn:#f59e0b;
+    --red:#f87171;
+    --phone-w:390px;
+    --font:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--page-bg);color:var(--page-ink);font-family:var(--font);-webkit-font-smoothing:antialiased;padding:28px 20px 48px}
+  button{font-family:inherit}
+  .page{max-width:1120px;margin:0 auto}
+  .head{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:20px}
+  .head h1{margin:0;font-size:22px;line-height:30px;font-weight:650;letter-spacing:.1px}
+  .head p{margin:4px 0 0;font-size:13px;line-height:20px;color:var(--page-muted);max-width:72ch}
+  .live-tag{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border:1px solid var(--page-line);border-radius:999px;background:#fff;font-size:11px;color:var(--page-muted);margin-left:auto}
+  .live-tag i{width:6px;height:6px;border-radius:50%;background:#39a86b;display:block}
+
+  .stage{display:flex;gap:34px;align-items:flex-start}
+  .phone-col{flex:none;display:flex;flex-direction:column;align-items:center;gap:10px}
+  .phone-caption{font-size:11.5px;color:var(--page-faint);line-height:17px;text-align:center}
+
+  /* device frame */
+  .device{
+    width:calc(var(--phone-w) + 22px);height:876px;padding:11px;border-radius:48px;
+    background:linear-gradient(145deg,#26292c,#0c0d0f 58%,#1d2023);
+    box-shadow:0 28px 70px rgba(20,30,24,.28),0 2px 0 rgba(255,255,255,.35) inset,0 -2px 0 rgba(0,0,0,.6) inset;
+    position:relative;flex:none;
+  }
+  .device::after{content:"";position:absolute;right:-2px;top:150px;width:2px;height:64px;border-radius:2px;background:#3a3e42}
+  .device::before{content:"";position:absolute;left:-2px;top:118px;width:2px;height:36px;border-radius:2px;background:#3a3e42}
+  .screen{
+    width:var(--phone-w);height:854px;border-radius:38px;overflow:hidden;position:relative;
+    background:#151517;color:#f9fafb;display:flex;flex-direction:column;
+  }
+  .punch{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:15px;height:15px;border-radius:50%;background:#050506;z-index:30;box-shadow:0 0 0 1px rgba(255,255,255,.05)}
+  .statusbar{height:36px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 20px;font-size:11.5px;color:rgba(255,255,255,.9);z-index:20;position:relative}
+  .status-left{display:flex;align-items:center;gap:6px;min-width:0}
+  .status-notif{width:14px;height:14px;border-radius:4px;background:var(--blue-deep);display:inline-flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:#fff}
+  .status-right{display:flex;align-items:center;gap:6px;color:rgba(255,255,255,.82)}
+  .bars{display:inline-flex;align-items:flex-end;gap:1.5px;height:10px}
+  .bars i{width:2px;background:currentColor;border-radius:1px;display:block}
+  .bars i:nth-child(1){height:4px}.bars i:nth-child(2){height:6px}.bars i:nth-child(3){height:8px}.bars i:nth-child(4){height:10px}
+  .wifi{width:12px;height:9px;border:2px solid currentColor;border-bottom:0;border-radius:8px 8px 0 0;clip-path:polygon(50% 100%,0 20%,100% 20%);opacity:.9}
+  .battery{width:18px;height:9px;border:1px solid currentColor;border-radius:2px;position:relative;opacity:.85}
+  .battery::after{content:"";position:absolute;left:1px;top:1px;bottom:1px;width:11px;background:currentColor;border-radius:1px}
+
+  /* app settings */
+  .app-view{flex:1;min-height:0;display:flex;flex-direction:column;background:#151517;overflow:hidden}
+  .appbar{height:48px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid rgba(255,255,255,.07)}
+  .iconbtn{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:#cfd3d6;font-size:19px;background:transparent;border:0;cursor:pointer}
+  .iconbtn:hover{background:rgba(255,255,255,.08)}
+  .appbar-title{font-size:15px;font-weight:600;color:#f9fafb;flex:1;text-align:center;padding-right:32px}
+  .tabs{flex:none;height:42px;display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid rgba(255,255,255,.07);overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{flex:none;height:28px;padding:0 10px;border-radius:8px;display:inline-flex;align-items:center;font-size:12px;line-height:18px;color:#adb2b8;white-space:nowrap}
+  .tab.active{background:rgba(122,170,255,.16);color:#dfeaff;font-weight:600}
+  .content{flex:1;min-height:0;overflow-y:auto;padding:16px 14px 24px;scrollbar-width:thin}
+  .content::-webkit-scrollbar{width:4px}
+  .content::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:2px}
+  .nt-head h2{margin:0;font-size:19px;line-height:27px;font-weight:650;color:#f9fafb}
+  .nt-head p{margin:4px 0 0;font-size:12px;line-height:18px;color:#adb2b8}
+  .nt{display:flex;flex-direction:column;gap:14px;margin-top:14px}
+  .nt-card{border:1px solid rgba(255,255,255,.12);border-radius:14px;background:#1e1e21;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .nt-card-head{display:flex;align-items:center;gap:10px}
+  .nt-card-title{font-size:14px;font-weight:600;color:#f9fafb}
+  .pill{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11.5px;line-height:18px;color:#adb2b8;white-space:nowrap}
+  .pill i{width:7px;height:7px;border-radius:50%;background:#8b9096;display:block;flex:none}
+  .pill.ok{color:#86efac}.pill.ok i{background:#22c55e}
+  .pill.warn{color:#fbbf24}.pill.warn i{background:#f59e0b}
+  .pill.run{color:#9cc0ff}.pill.run i{background:#7aaaff;animation:breathe 1.6s ease-in-out infinite}
+  .pill.err{color:#fca5a5}.pill.err i{background:#f87171}
+  @keyframes breathe{0%,100%{box-shadow:0 0 0 2px rgba(122,170,255,.2);opacity:.65}50%{box-shadow:0 0 0 5px rgba(122,170,255,.08);opacity:1}}
+  .nt-desc{margin:0;font-size:12.5px;line-height:19px;color:#adb2b8}
+  .nt-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .btn{appearance:none;border:1px solid rgba(255,255,255,.16);background:transparent;color:#e5e7eb;font-size:12.5px;line-height:18px;height:34px;padding:0 14px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;white-space:nowrap}
+  .btn.primary{background:var(--blue-deep);border-color:var(--blue-deep);color:#fff;font-weight:600}
+  .btn.primary:hover{filter:brightness(1.06)}
+  .btn.tonal{background:rgba(122,170,255,.15);border-color:rgba(122,170,255,.28);color:#cfe0ff;font-weight:500}
+  .btn.ghost{border-color:transparent;color:#adb2b8;padding:0 9px}
+  .btn.ghost:hover{background:rgba(255,255,255,.07);color:#fff}
+  .btn.danger{color:#fca5a5;border-color:transparent}
+  .btn.danger:hover{background:rgba(248,113,113,.1)}
+  .btn:disabled{opacity:.48;cursor:default;filter:none}
+  .btn.pulse{animation:ring 1.8s ease-out infinite}
+  @keyframes ring{0%{box-shadow:0 0 0 0 rgba(122,170,255,.42)}70%{box-shadow:0 0 0 9px rgba(122,170,255,0)}100%{box-shadow:0 0 0 0 rgba(122,170,255,0)}}
+  .nt-note{font-size:11px;line-height:17px;color:#81858c}
+  .error{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid rgba(248,113,113,.55);background:rgba(248,113,113,.07);color:#fca5a5;border-radius:9px;padding:8px 10px;font-size:12px;line-height:18px}
+  .success{border:1px solid rgba(122,170,255,.28);background:rgba(122,170,255,.08);color:#bfd6ff;border-radius:9px;padding:8px 10px;font-size:12px;line-height:18px}
+  .confirm{border:1px solid rgba(255,255,255,.12);background:#27272b;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:7px}
+  .confirm-title{font-size:13px;font-weight:500;color:#f9fafb}
+  .confirm-body{font-size:12px;line-height:18px;color:#adb2b8}
+  .confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
+  .nt-help{border-top:1px solid rgba(255,255,255,.1);padding-top:10px}
+  .nt-help summary{cursor:pointer;list-style:none;font-size:12px;line-height:18px;color:#cfd3d6;display:flex;align-items:center;gap:6px}
+  .nt-help summary::-webkit-details-marker{display:none}
+  .nt-help summary::before{content:"›";color:#81858c;font-size:14px}
+  .nt-help[open] summary::before{transform:rotate(90deg)}
+  .nt-help-body{margin-top:8px;display:flex;flex-direction:column;gap:5px;font-size:11.5px;line-height:17px;color:#9da2a9}
+  .devices{display:flex;flex-direction:column;gap:8px}
+  .devices-title{font-size:13px;font-weight:600;color:#e5e7eb}
+  .devices-hint{font-size:11.5px;line-height:17px;color:#81858c;margin-top:-3px}
+  .device-row{border:1px solid rgba(255,255,255,.1);border-radius:11px;background:#1e1e21;padding:10px 11px;display:flex;flex-direction:column;gap:7px}
+  .device-main{display:flex;align-items:center;gap:7px}
+  .device-name{font-size:13px;color:#f3f4f6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .device-tag{font-size:10px;line-height:16px;padding:0 5px;border-radius:5px;border:1px solid rgba(255,255,255,.16);color:#adb2b8;flex:none}
+  .device-status{margin-left:auto;font-size:11px;color:#86efac;white-space:nowrap}
+  .device-status.gray{color:#8b9096}
+  .device-actions{display:flex;justify-content:flex-end}
+  .empty{border:1px dashed rgba(255,255,255,.16);border-radius:10px;padding:12px;text-align:center;font-size:12px;color:#81858c}
+  .spinner{width:13px;height:13px;border-radius:50%;border:2px solid rgba(122,170,255,.25);border-top-color:#7aaaff;display:inline-block;animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* overlays inside phone */
+  .overlay{position:absolute;inset:0;z-index:25;display:flex;align-items:center;justify-content:center;padding:22px;background:rgba(0,0,0,.58)}
+  .android-dialog{width:100%;max-width:322px;border-radius:24px;background:#2b2b2e;border:1px solid rgba(255,255,255,.08);padding:22px 20px 14px;box-shadow:0 20px 50px rgba(0,0,0,.5)}
+  .android-dialog h3{margin:0 0 8px;font-size:16px;line-height:23px;font-weight:600;color:#fff}
+  .android-dialog p{margin:0;font-size:12.5px;line-height:19px;color:#b8bdc4}
+  .android-dialog-actions{display:flex;justify-content:flex-end;gap:18px;margin-top:20px}
+  .dialog-link{background:transparent;border:0;padding:6px 4px;font-size:13px;color:#9cc0ff;cursor:pointer;font-weight:500}
+  .dialog-link.no{color:#adb2b8}
+
+  /* feedback toast inside settings */
+  .inline-toast{position:absolute;left:14px;right:14px;bottom:18px;z-index:22;background:#2f2f33;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px 12px;font-size:12px;line-height:18px;color:#f3f4f6;box-shadow:0 10px 30px rgba(0,0,0,.45);display:flex;align-items:center;gap:8px;animation:rise .22s ease-out}
+  @keyframes rise{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+
+  /* heads-up notification */
+  .heads-up{position:absolute;left:10px;right:10px;top:38px;z-index:28;border-radius:18px;background:rgba(32,33,37,.97);border:1px solid rgba(255,255,255,.16);box-shadow:0 12px 34px rgba(0,0,0,.45);padding:10px 12px;display:flex;flex-direction:column;gap:4px;cursor:pointer;animation:drop .28s cubic-bezier(.2,.8,.2,1)}
+  @keyframes drop{from{transform:translateY(-16px);opacity:0}to{transform:none;opacity:1}}
+  .heads-up-top{display:flex;align-items:center;gap:6px;font-size:10.5px;color:#adb2b8}
+  .moss-badge{width:16px;height:16px;border-radius:5px;background:var(--blue-deep);color:#fff;display:grid;place-items:center;font-size:9px;font-weight:800;flex:none}
+  .heads-up-time{margin-left:auto;color:#7f858c}
+  .heads-up-title{font-size:13px;line-height:18px;font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .heads-up-body{font-size:12px;line-height:18px;color:#b8bdc4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+  /* notification shade */
+  .shade{position:absolute;inset:0;z-index:24;background:rgba(0,0,0,.45);display:flex;flex-direction:column}
+  .shade-panel{margin:36px 8px 0;border-radius:22px;background:rgba(27,28,32,.97);border:1px solid rgba(255,255,255,.09);box-shadow:0 18px 44px rgba(0,0,0,.45);padding:12px 12px 14px;display:flex;flex-direction:column;gap:9px;max-height:760px;overflow:auto;animation:shadeIn .22s ease-out}
+  @keyframes shadeIn{from{transform:translateY(-12px);opacity:.5}to{transform:none;opacity:1}}
+  .shade-head{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 4px;font-size:11px;color:#adb2b8}
+  .shade-head b{font-size:12.5px;color:#fff;font-weight:500}
+  .notif-card{border-radius:15px;background:#242429;border:1px solid rgba(255,255,255,.07);padding:10px 11px;display:flex;flex-direction:column;gap:5px;cursor:pointer}
+  .notif-card:active{filter:brightness(1.05)}
+  .notif-top{display:flex;align-items:center;gap:6px;font-size:10px;color:#9da2a9}
+  .notif-time{margin-left:auto;color:#7f858c}
+  .notif-title{font-size:12.5px;line-height:18px;font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .notif-body{font-size:11.5px;line-height:17px;color:#b8bdc4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .notif-ongoing{border-style:dashed;border-color:rgba(122,170,255,.25);background:rgba(37,40,49,.96)}
+  .shade-foot{padding:10px 4px 2px;display:flex;justify-content:center}
+  .shade-close{border:0;background:rgba(255,255,255,.08);color:#e5e7eb;font-size:11.5px;padding:7px 14px;border-radius:999px;cursor:pointer}
+  .shade-empty{text-align:center;font-size:12px;color:#81858c;padding:20px 8px}
+
+  /* lockscreen */
+  .lock{position:absolute;inset:0;z-index:21;display:flex;flex-direction:column;background:linear-gradient(165deg,#1c2637 0%,#131720 48%,#0a0b0e 100%);overflow:hidden}
+  .lock::before{content:"";position:absolute;inset:-60px -40px auto auto;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(122,170,255,.28),transparent 68%);pointer-events:none}
+  .lock::after{content:"";position:absolute;inset:auto auto -90px -60px;width:280px;height:280px;border-radius:50%;background:radial-gradient(circle,rgba(34,197,94,.17),transparent 68%);pointer-events:none}
+  .lock-status{height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;font-size:11.5px;color:rgba(255,255,255,.85);position:relative;z-index:2}
+  .lock-body{flex:1;min-height:0;overflow-y:auto;padding:16px 14px 18px;display:flex;flex-direction:column;gap:14px;position:relative;z-index:2}
+  .lock-clock{text-align:center;color:#fff;padding:4px 0 4px}
+  .lock-clock .time{font-size:50px;line-height:1.05;font-weight:300;letter-spacing:.5px}
+  .lock-clock .date{font-size:12px;color:rgba(255,255,255,.72);margin-top:3px}
+  .lock-clock .lock-hint{font-size:10.5px;color:rgba(255,255,255,.42);margin-top:9px}
+  .lock-notifs{display:flex;flex-direction:column;gap:8px}
+  .lock-empty{border:1px dashed rgba(255,255,255,.16);border-radius:14px;padding:16px 12px;text-align:center;color:rgba(255,255,255,.5);font-size:12px;line-height:18px}
+  .lock-foot{text-align:center;font-size:10.5px;color:rgba(255,255,255,.38);padding-bottom:4px}
+  .lock-back{margin:0 auto;border:0;background:rgba(255,255,255,.09);color:#e5e7eb;font-size:11px;padding:7px 13px;border-radius:999px;cursor:pointer}
+
+  /* session screen */
+  .session-view{flex:1;min-height:0;display:flex;flex-direction:column;background:#151517;overflow:hidden}
+  .session-top{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid rgba(255,255,255,.07)}
+  .session-titlewrap{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .session-title{font-size:14px;font-weight:600;color:#f9fafb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .session-sub{font-size:10.5px;color:#8f959c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .session-tabs{height:36px;flex:none;display:flex;align-items:center;gap:18px;padding:0 16px;border-bottom:1px solid rgba(255,255,255,.07);font-size:12.5px;color:#adb2b8}
+  .session-tabs .on{color:#f9fafb;position:relative;height:36px;display:flex;align-items:center}
+  .session-tabs .on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--blue);border-radius:1px}
+  .chat{flex:1;min-height:0;overflow-y:auto;padding:14px 14px 8px;display:flex;flex-direction:column;gap:13px}
+  .bubble-user{align-self:flex-end;max-width:84%;background:#2c2c2e;border-radius:14px;padding:10px 12px;font-size:12.5px;line-height:20px;color:#f3f4f6}
+  .ai-turn{display:flex;flex-direction:column;gap:6px}
+  .ai-meta{font-size:10.5px;color:#81858c}
+  .ai-text{font-size:12.5px;line-height:21px;color:#f3f4f6;white-space:pre-wrap}
+  .result-box{border:1px solid rgba(255,255,255,.1);border-radius:12px;background:#1e1e21;padding:11px 12px;display:flex;flex-direction:column;gap:5px}
+  .result-label{font-size:10.5px;color:#8f959c}
+  .result-value{font-size:12.5px;line-height:19px;color:#f3f4f6}
+  .composer{flex:none;padding:8px 10px 12px}
+  .composer-box{border:1px solid rgba(255,255,255,.08);border-radius:16px;background:#212124;padding:10px 10px 9px 13px}
+  .composer-ph{font-size:12px;color:#81858c;padding-bottom:12px}
+  .composer-row{display:flex;align-items:center;gap:8px}
+  .round-btn{width:26px;height:26px;border-radius:50%;background:#353638;display:grid;place-items:center;color:#cfd3d6;font-size:14px;flex:none}
+  .composer-model{margin-left:auto;font-size:11px;color:#adb2b8}
+  .send-btn{width:26px;height:26px;border-radius:50%;background:#4868b2;color:#fff;display:grid;place-items:center;font-size:13px;flex:none}
+
+  /* system settings mock */
+  .sys-view{flex:1;min-height:0;display:flex;flex-direction:column;background:#111214}
+  .sys-bar{height:50px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid rgba(255,255,255,.08);font-size:16px;font-weight:600;color:#f9fafb}
+  .sys-content{padding:16px 14px;display:flex;flex-direction:column;gap:12px}
+  .sys-row{border:1px solid rgba(255,255,255,.09);border-radius:12px;background:#1d1e21;padding:12px;display:flex;align-items:center;gap:10px}
+  .sys-row-text{flex:1;font-size:13px;color:#f3f4f6}
+  .sys-row-sub{display:block;font-size:11px;color:#8f959c;margin-top:2px;line-height:16px}
+  .switch{width:40px;height:24px;border-radius:99px;background:#4c5057;position:relative;border:0;cursor:pointer;flex:none;transition:background .15s}
+  .switch::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
+  .switch.on{background:#3b7be0}
+  .switch.on::after{transform:translateX(16px)}
+
+  /* right control panel */
+  .panel{flex:1;min-width:280px;max-width:430px;display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--page-card);border:1px solid var(--page-line);border-radius:16px;padding:16px;box-shadow:0 8px 26px rgba(24,36,28,.07)}
+  .card h2{margin:0 0 4px;font-size:14px;font-weight:650;letter-spacing:.1px}
+  .card p{margin:0;font-size:12.5px;line-height:19px;color:var(--page-muted)}
+  .state-line{display:flex;align-items:center;gap:8px;margin-top:12px;padding:10px 11px;border:1px solid var(--page-line);border-radius:10px;background:#f7f9f7;font-size:12px;color:var(--page-muted)}
+  .state-dot{width:8px;height:8px;border-radius:50%;background:#b8c0b9;flex:none}
+  .state-dot.ok{background:#36a56a}.state-dot.warn{background:#e0a134}.state-dot.run{background:#5c8fe6}
+  .state-line b{color:var(--page-ink);font-weight:600}
+  .steps{display:flex;flex-direction:column;gap:10px;margin-top:12px;counter-reset:step}
+  .step{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border-radius:10px;border:1px solid transparent;font-size:12.5px;line-height:19px;color:var(--page-muted)}
+  .step.current{background:var(--accent-soft);border-color:#cfe2d4;color:var(--page-ink)}
+  .step .num{flex:none;width:20px;height:20px;border-radius:50%;background:#e3e8e3;color:var(--page-muted);display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:0}
+  .step.current .num{background:var(--accent);color:#fff}
+  .step b{color:inherit;font-weight:600}
+  .btn-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  .ctl{appearance:none;border:1px solid var(--page-line);background:#fff;color:var(--page-ink);font-size:12.5px;line-height:18px;min-height:38px;padding:7px 10px;border-radius:10px;cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;gap:6px}
+  .ctl:hover:not(:disabled){background:#f4f7f4}
+  .ctl.blue{border-color:#c7daf7;background:#eef4ff;color:#2e5ea9;font-weight:600}
+  .ctl.blue:hover:not(:disabled){background:#e4efff}
+  .ctl:disabled{opacity:.45;cursor:default}
+  .ctl.wide{grid-column:1/-1}
+  .ctl-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .linkbtn{border:0;background:transparent;color:var(--page-muted);font-size:11.5px;padding:4px 0;cursor:pointer;text-decoration:underline;text-decoration-color:#c5cec7;text-underline-offset:3px}
+  .linkbtn:hover{color:var(--page-ink)}
+  .fine{font-size:11.5px;line-height:18px;color:var(--page-faint);margin-top:10px}
+  .badge-tip{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:999px;background:#f1f5f1;border:1px solid var(--page-line);font-size:10.5px;color:var(--page-muted)}
+
+  @media (max-width: 1000px){
+    .stage{flex-direction:column;align-items:center}
+    .panel{max-width:520px;width:100%}
+  }
+  @media (max-width: 440px){
+    body{padding:16px 8px 34px}
+    :root{--phone-w:calc(100vw - 52px)}
+    .device{width:calc(var(--phone-w) + 22px);height:auto;padding:9px;border-radius:38px}
+    .screen{width:var(--phone-w);height:760px;border-radius:30px}
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{animation:none !important;transition:none !important}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="head">
+    <div>
+      <h1>Moss Android App · 会话完成通知</h1>
+      <p>高保真交互稿：在手机里点「开启本机通知」完成权限与配对，再用右侧按钮模拟主会话/项目会话完成，查看锁屏通知并点通知直达会话。</p>
+    </div>
+    <span class="live-tag"><i></i>可点击体验</span>
+  </header>
+
+  <div class="stage">
+    <div class="phone-col">
+      <div class="device">
+        <div class="punch"></div>
+        <div class="screen" id="screen"></div>
+      </div>
+      <div class="phone-caption">Moss Android App · 390 × 854（深色界面按现有工作台样式）</div>
+    </div>
+
+    <aside class="panel">
+      <div class="card">
+        <h2>体验步骤</h2>
+        <div class="state-line"><span class="state-dot" id="stateDot"></span><span>当前：<b id="stateText">设置 · 通知未开启</b></span></div>
+        <div class="steps" id="steps">
+          <div class="step current" data-step="1"><span class="num">1</span><span><b>开启本机通知</b><br>在手机里点「开启本机通知」，选择 Android 系统弹窗的「允许」，等待绑定完成。</span></div>
+          <div class="step" data-step="2"><span class="num">2</span><span><b>接收完成通知</b><br>用下面按钮模拟主会话/项目会话完成，或发送测试通知；通知会从顶部弹出。</span></div>
+          <div class="step" data-step="3"><span class="num">3</span><span><b>点击通知进入会话</b><br>点顶部通知、通知栏里的通知或锁屏通知，直接进入对应的主会话/项目会话。</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>模拟操作</h2>
+        <p>未开启时，先点手机里的按钮或右侧「直接进入已开启」；开启后可随时模拟通知。</p>
+        <div class="btn-grid">
+          <button type="button" class="ctl blue" id="btnQuickEnable">直接进入已开启</button>
+          <button type="button" class="ctl" id="btnReset">重置演示</button>
+          <button type="button" class="ctl" id="btnMainDone">模拟主会话完成</button>
+          <button type="button" class="ctl" id="btnProjectDone">模拟项目会话完成</button>
+          <button type="button" class="ctl" id="btnTest">发送测试通知</button>
+          <button type="button" class="ctl" id="btnShade">查看通知栏</button>
+          <button type="button" class="ctl" id="btnLock">锁屏预览</button>
+          <button type="button" class="ctl" id="btnBackSettings">返回设置</button>
+        </div>
+        <div class="ctl-row">
+          <span class="badge-tip">系统权限弹窗与锁屏为 Android 原生样式示意</span>
+        </div>
+        <p class="fine">开启后，状态栏会出现 Moss 通知图标；通知栏底部固定显示低优先级常驻通知「Moss 后台通知运行中」。点「关闭本机通知」可看内联确认与停止服务。</p>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(function(){
+  const state = {
+    enabled: false,
+    permissionFlow: 'none', // none | dialog | pairing | denied | system-settings
+    scene: 'settings', // settings | shade | lockscreen | session-main | session-project | system-settings
+    confirmClose: false,
+    closing: false,
+    testState: 'idle', // idle | sending | sent | failed
+    error: null,
+    notifications: [],
+    banner: null,
+    nextId: 1,
+    lastViewed: null
+  }
+  let bannerTimer = null
+  let pairingTimer = null
+  let toastTimer = null
+
+  const $screen = document.getElementById('screen')
+  const $stateDot = document.getElementById('stateDot')
+  const $stateText = document.getElementById('stateText')
+  const $steps = document.getElementById('steps')
+  const $quick = document.getElementById('btnQuickEnable')
+  const $reset = document.getElementById('btnReset')
+  const $main = document.getElementById('btnMainDone')
+  const $project = document.getElementById('btnProjectDone')
+  const $test = document.getElementById('btnTest')
+  const $shade = document.getElementById('btnShade')
+  const $lock = document.getElementById('btnLock')
+  const $back = document.getElementById('btnBackSettings')
+
+  function el(id){ return document.getElementById(id) }
+  function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])) }
+
+  function statusBar(extra){
+    return `
+      <div class="statusbar">
+        <div class="status-left">
+          <span>10:42</span>
+          ${state.enabled ? '<span class="status-notif" aria-label="Moss 后台通知运行中">M</span>' : ''}
+        </div>
+        <div class="status-right">
+          <span class="bars"><i></i><i></i><i></i><i></i></span>
+          <span class="wifi"></span>
+          <span class="battery"></span>
+        </div>
+      </div>`
+  }
+
+  function notificationsHtml(clickable){
+    const list = [...state.notifications].reverse()
+    if(list.length === 0) return ''
+    return list.map(n => `
+      <div class="notif-card" data-open="${esc(n.target)}" data-id="${esc(n.id)}">
+        <div class="notif-top">
+          <span class="moss-badge">M</span>
+          <span>Moss</span>
+          <span class="notif-time">${esc(n.time)}</span>
+        </div>
+        <div class="notif-title">${esc(n.title)}</div>
+        <div class="notif-body">${esc(n.body)}</div>
+      </div>`).join('')
+  }
+
+  function ongoingHtml(){
+    return `
+      <div class="notif-card notif-ongoing" data-open="main" data-ongoing="1">
+        <div class="notif-top">
+          <span class="moss-badge">M</span>
+          <span>Moss</span>
+          <span class="notif-time">常驻 · 后台通知</span>
+        </div>
+        <div class="notif-title">Moss 后台通知运行中</div>
+        <div class="notif-body">主会话或项目会话完成后会提醒你。</div>
+      </div>`
+  }
+
+  function settingsHtml(){
+    const denied = state.permissionFlow === 'denied'
+    const pairing = state.permissionFlow === 'pairing'
+    let cardInner = ''
+    if(state.enabled){
+      if(state.confirmClose){
+        cardInner = `
+          <div class="nt-card-head"><span class="nt-card-title">本机通知</span><span class="pill ok"><i></i>已开启</span></div>
+          <p class="nt-desc">后台通知服务运行中。锁屏或切到后台时，主会话或项目会话完成会提醒你。</p>
+          <div class="confirm">
+            <div class="confirm-title">关闭本机通知？</div>
+            <div class="confirm-body">关闭后，这台手机不再收到完成通知，后台通知服务也会停止。</div>
+            <div class="confirm-actions">
+              <button type="button" class="btn ghost" data-act="cancel-close">取消</button>
+              <button type="button" class="btn primary" data-act="confirm-close" ${state.closing?'disabled':''}>${state.closing?'关闭中…':'确认关闭'}</button>
+            </div>
+          </div>`
+      } else {
+        cardInner = `
+          <div class="nt-card-head"><span class="nt-card-title">本机通知</span><span class="pill ok"><i></i>已开启</span></div>
+          <p class="nt-desc">后台通知服务运行中。锁屏或切到后台时，主会话或项目会话完成会提醒你。</p>
+          <div class="nt-actions">
+            <button type="button" class="btn tonal" data-act="test" ${state.testState==='sending'?'disabled':''}>${state.testState==='sending'?'发送中…':'发送测试通知'}</button>
+            <button type="button" class="btn ghost" data-act="ask-close">关闭本机通知</button>
+          </div>
+          ${state.testState==='sent' ? '<div class="success">测试通知已发送，请查看通知栏。</div>' : ''}
+          ${state.testState==='failed' ? '<div class="error">测试通知发送失败，请重试。</div>' : ''}
+          ${state.error ? `<div class="error"><span>${esc(state.error)}</span></div>` : ''}`
+      }
+    } else if(denied){
+      cardInner = `
+        <div class="nt-card-head"><span class="nt-card-title">本机通知</span><span class="pill warn"><i></i>权限未授权</span></div>
+        <p class="nt-desc">通知权限未授权，无法弹出完成通知。请在系统设置中允许 Moss 通知后重试。</p>
+        <div class="nt-actions">
+          <button type="button" class="btn primary" data-act="re-ask">重新授权</button>
+          <button type="button" class="btn ghost" data-act="open-system-settings">打开系统设置</button>
+        </div>`
+    } else if(pairing){
+      cardInner = `
+        <div class="nt-card-head"><span class="nt-card-title">本机通知</span><span class="pill run"><i></i>开启中…</span></div>
+        <p class="nt-desc">正在请求通知权限并绑定本机。如系统弹出提示，请选择“允许”或“打开”。</p>
+        <div class="nt-actions"><button type="button" class="btn primary" disabled><span class="spinner"></span>正在开启…</button></div>`
+    } else {
+      cardInner = `
+        <div class="nt-card-head"><span class="nt-card-title">本机通知</span><span class="pill"><i></i>未开启</span></div>
+        <p class="nt-desc">开启后，锁屏或切到后台时，主会话或项目会话完成会提醒你。</p>
+        <div class="nt-actions"><button type="button" class="btn primary${state.permissionFlow==='none'?' pulse':''}" data-act="enable">开启本机通知</button></div>
+        ${state.error ? `<div class="error"><span>${esc(state.error)}</span></div>` : ''}`
+    }
+
+    return `
+      <div class="app-view">
+        ${statusBar()}
+        <div class="appbar">
+          <button type="button" class="iconbtn" data-act="noop">‹</button>
+          <span class="appbar-title" style="padding-left:32px">设置</span>
+          <button type="button" class="iconbtn" data-act="noop">×</button>
+        </div>
+        <div class="tabs">
+          <span class="tab">通用设置</span><span class="tab">模型</span><span class="tab">偏好</span><span class="tab active">通知</span><span class="tab">账户</span>
+        </div>
+        <div class="content">
+          <div class="nt-head">
+            <h2>通知</h2>
+            <p>主会话或项目会话完成时，在 Moss Android App 中提醒你。</p>
+          </div>
+          <div class="nt">
+            <div class="nt-card">
+              ${cardInner}
+              <div class="nt-note">通知只发送给当前登录账号绑定的设备；退出登录或切换账号后，本机需要重新开启。</div>
+              <details class="nt-help">
+                <summary>收不到通知？查看省电设置</summary>
+                <div class="nt-help-body">
+                  <span>部分系统会限制后台应用。将 Moss 设为允许后台运行，有助于锁屏后及时收到通知。</span>
+                  <span>小米：设置 → 应用设置 → 应用管理 → Moss → 自启动（允许），省电策略（无限制）</span>
+                  <span>OPPO：设置 → 电池 → 应用耗电管理 → Moss → 允许后台运行</span>
+                  <span>华为：设置 → 应用 → 应用启动管理 → Moss → 关闭自动管理，允许自启动、关联启动和后台活动</span>
+                  <span>不同系统版本的菜单名称可能略有差异。</span>
+                </div>
+              </details>
+            </div>
+
+            <div class="devices">
+              <div class="devices-title">已绑定设备</div>
+              <div class="devices-hint">这些设备会收到主会话和项目会话完成通知。</div>
+              ${state.enabled ? `
+                <div class="device-row">
+                  <div class="device-main">
+                    <span class="device-name">Android 手机</span>
+                    <span class="device-tag">本机</span>
+                    <span class="device-status">${state.permissionFlow==='pairing'?'重新连接中…':'已连接'}</span>
+                  </div>
+                  <div class="device-actions"><button type="button" class="btn danger" data-act="unbind">解绑</button></div>
+                </div>` : '<div class="empty">还没有绑定设备。</div>'}
+            </div>
+          </div>
+        </div>
+        ${state.permissionFlow === 'dialog' ? `
+          <div class="overlay">
+            <div class="android-dialog" role="dialog" aria-label="通知权限">
+              <h3>允许“Moss”发送通知吗？</h3>
+              <p>系统对话框（Android 13+）；选择“允许”后，应用会绑定本机并启动后台通知。</p>
+              <div class="android-dialog-actions">
+                <button type="button" class="dialog-link no" data-act="deny">不允许</button>
+                <button type="button" class="dialog-link" data-act="allow">允许</button>
+              </div>
+            </div>
+          </div>` : ''}
+        ${state.permissionFlow === 'system-settings' ? systemSettingsOverlay() : ''}
+        ${state.testState==='sent' && !state.enabled ? '' : ''}
+        ${state.banner && state.banner.show ? headsUpHtml() : ''}
+      </div>`
+  }
+
+  function systemSettingsOverlay(){
+    return `
+      <div class="sys-view" style="position:absolute;inset:0;z-index:26">
+        ${statusBar()}
+        <div class="sys-bar"><button type="button" class="iconbtn" data-act="close-system-settings">‹</button><span>应用通知</span></div>
+        <div class="sys-content">
+          <div class="sys-row">
+            <div class="sys-row-text">Moss<span class="sys-row-sub">允许通知</span></div>
+            <button type="button" class="switch" aria-label="允许通知" data-act="toggle-system-notif"></button>
+          </div>
+          <div class="devices-hint" style="color:#8f959c;font-size:11.5px;line-height:17px">这里是 Android 系统设置示意；打开后返回 Moss 设置即可继续开启通知。</div>
+        </div>
+      </div>`
+  }
+
+  function shadeHtml(){
+    return `
+      <div class="app-view">
+        ${statusBar()}
+        <div class="shade">
+          <div class="shade-panel">
+            <div class="shade-head"><b>通知</b><span>10:42 · 12 月 16 日</span></div>
+            ${notificationsHtml() || '<div class="shade-empty">暂时没有完成通知。<br>点右侧按钮模拟一次完成。</div>'}
+            ${state.enabled ? ongoingHtml() : ''}
+            <div class="shade-foot"><button type="button" class="shade-close" data-act="close-shade">收起通知栏</button></div>
+          </div>
+        </div>
+        ${state.banner && state.banner.show ? headsUpHtml() : ''}
+      </div>`
+  }
+
+  function lockscreenHtml(){
+    const list = [...state.notifications].reverse()
+    return `
+      <div class="lock">
+        <div class="lock-status">
+          <span>10:42</span>
+          <span class="status-right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span>
+        </div>
+        <div class="lock-body">
+          <div class="lock-clock">
+            <div class="time">10:42</div>
+            <div class="date">12 月 16 日 星期三</div>
+            <div class="lock-hint">向上滑动解锁</div>
+          </div>
+          <div class="lock-notifs">
+            ${list.length ? list.map(n => `
+              <div class="notif-card" data-open="${esc(n.target)}" data-id="${esc(n.id)}">
+                <div class="notif-top"><span class="moss-badge">M</span><span>Moss</span><span class="notif-time">${esc(n.time)}</span></div>
+                <div class="notif-title">${esc(n.title)}</div>
+                <div class="notif-body">${esc(n.body)}</div>
+              </div>`).join('') : '<div class="lock-empty">还没有完成通知。<br>切到后台或等会话完成，通知会出现在这里。</div>'}
+          </div>
+          <button type="button" class="lock-back" data-act="back-settings">返回 Moss 设置</button>
+        </div>
+      </div>`
+  }
+
+  function sessionHtml(kind){
+    if(kind === 'main'){
+      return `
+        <div class="session-view">
+          ${statusBar()}
+          <div class="session-top">
+            <button type="button" class="iconbtn" data-act="back-settings">‹</button>
+            <div class="session-titlewrap"><span class="session-title">主会话</span><span class="session-sub">Moss</span></div>
+          </div>
+          <div class="session-tabs"><span class="on">对话</span><span>轨迹</span><span>环境</span></div>
+          <div class="chat">
+            <div class="bubble-user">把今天的验证整理成结论。</div>
+            <div class="ai-turn">
+              <div class="ai-meta">已完成 · 刚刚</div>
+              <div class="ai-text">本轮已完成，结论：官网改版的素材清单已整理完毕，下一步等你确认。</div>
+            </div>
+          </div>
+          <div class="composer">
+            <div class="composer-box">
+              <div class="composer-ph">发消息或创建任务, / 调用指令, @ 文件或对话</div>
+              <div class="composer-row"><span class="round-btn">+</span><span class="composer-model">MiMo V2.6 Flash</span><span class="send-btn">↑</span></div>
+            </div>
+          </div>
+        </div>`
+    }
+    return `
+      <div class="session-view">
+        ${statusBar()}
+        <div class="session-top">
+          <button type="button" class="iconbtn" data-act="back-settings">‹</button>
+          <div class="session-titlewrap"><span class="session-title">本地验证会话</span><span class="session-sub">项目：本地服务验证</span></div>
+        </div>
+        <div class="session-tabs"><span class="on">对话</span><span>轨迹</span><span>环境</span></div>
+        <div class="chat">
+          <div class="bubble-user">只回复 LOCAL_V34_OK，不要调用任何工具。</div>
+          <div class="ai-turn">
+            <div class="ai-meta">已完成 · 刚刚</div>
+            <div class="ai-text">LOCAL_V34_OK</div>
+            <div class="result-box">
+              <div class="result-label">结果包 · 结论</div>
+              <div class="result-value">LOCAL_V34_OK。已生成验收结果和 2 个产物，可点开查看。</div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="composer-box">
+            <div class="composer-ph">给这个项目会话发消息…</div>
+            <div class="composer-row"><span class="round-btn">+</span><span class="composer-model">MiMo V2.6 Flash</span><span class="send-btn">↑</span></div>
+          </div>
+        </div>
+      </div>`
+  }
+
+  function headsUpHtml(){
+    const b = state.banner
+    return `
+      <div class="heads-up" data-open="${esc(b.target)}" data-id="${esc(b.id)}" role="button" aria-label="打开通知">
+        <div class="heads-up-top">
+          <span class="moss-badge">M</span>
+          <span>Moss</span>
+          <span class="heads-up-time">${esc(b.time)}</span>
+        </div>
+        <div class="heads-up-title">${esc(b.title)}</div>
+        <div class="heads-up-body">${esc(b.body)}</div>
+      </div>`
+  }
+
+  function render(){
+    let html = ''
+    if(state.scene === 'settings') html = settingsHtml()
+    else if(state.scene === 'shade') html = shadeHtml()
+    else if(state.scene === 'lockscreen') html = lockscreenHtml()
+    else if(state.scene === 'session-main') html = sessionHtml('main')
+    else if(state.scene === 'session-project') html = sessionHtml('project')
+    else html = settingsHtml()
+    const hadFocus = document.activeElement && document.activeElement.getAttribute('data-act')
+    $screen.innerHTML = html
+    updatePanel()
+    bindScreen()
+  }
+
+  function updatePanel(){
+    const names = {
+      'settings': state.enabled
+        ? (state.confirmClose ? '设置 · 关闭本机通知' : '设置 · 通知已开启')
+        : (state.permissionFlow === 'denied' ? '设置 · 权限未授权' : state.permissionFlow === 'pairing' ? '设置 · 开启中…' : '设置 · 通知未开启'),
+      'shade': '通知栏',
+      'lockscreen': '锁屏通知',
+      'session-main': '主会话（通知点击目标）',
+      'session-project': '项目会话（通知点击目标）',
+      'system-settings': '系统设置 · 应用通知'
+    }
+    $stateText.textContent = names[state.scene] || '设置'
+    $stateDot.className = 'state-dot ' + (state.enabled ? 'ok' : (state.permissionFlow === 'denied' ? 'warn' : (state.permissionFlow === 'pairing' ? 'run' : '')))
+    const step = state.scene === 'main' || state.scene === 'project' ? 3 : (state.scene === 'lockscreen' || state.scene === 'shade' || state.notifications.length > 0 ? 2 : (state.enabled ? 2 : 1))
+    $steps.querySelectorAll('.step').forEach(node => {
+      node.classList.toggle('current', Number(node.dataset.step) === step)
+    })
+    const enabled = state.enabled
+    $main.disabled = !enabled
+    $project.disabled = !enabled
+    $test.disabled = !enabled
+    $shade.disabled = !enabled
+    $lock.disabled = !enabled
+    $back.disabled = state.scene === 'settings' && !state.enabled
+    $quick.disabled = state.enabled
+    $quick.textContent = state.enabled ? '已开启' : '直接进入已开启'
+    $reset.disabled = false
+  }
+
+  function bindScreen(){
+    $screen.querySelectorAll('[data-act]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation()
+        handleAct(btn.getAttribute('data-act'))
+      })
+    })
+    $screen.querySelectorAll('[data-open]').forEach(card => {
+      card.addEventListener('click', e => {
+        e.stopPropagation()
+        openTarget(card.getAttribute('data-open'), card.getAttribute('data-id'), card.hasAttribute('data-ongoing'))
+      })
+    })
+  }
+
+  function handleAct(act){
+    if(act === 'enable'){
+      state.error = null
+      state.permissionFlow = 'dialog'
+      render()
+    } else if(act === 'deny'){
+      state.permissionFlow = 'denied'
+      state.testState = 'idle'
+      render()
+    } else if(act === 'allow'){
+      state.permissionFlow = 'pairing'
+      render()
+      clearTimeout(pairingTimer)
+      pairingTimer = setTimeout(() => {
+        state.enabled = true
+        state.permissionFlow = 'none'
+        state.testState = 'idle'
+        state.error = null
+        render()
+      }, 1050)
+    } else if(act === 're-ask'){
+      state.permissionFlow = 'dialog'
+      render()
+    } else if(act === 'open-system-settings'){
+      state.permissionFlow = 'system-settings'
+      state.scene = 'system-settings'
+      render()
+    } else if(act === 'close-system-settings'){
+      state.scene = 'settings'
+      state.permissionFlow = state.enabled ? 'none' : 'denied'
+      render()
+    } else if(act === 'toggle-system-notif'){
+      state.permissionFlow = 'none'
+      state.scene = 'settings'
+      render()
+    } else if(act === 'ask-close'){
+      state.confirmClose = true
+      state.error = null
+      render()
+    } else if(act === 'cancel-close'){
+      state.confirmClose = false
+      render()
+    } else if(act === 'confirm-close'){
+      state.closing = true
+      state.error = null
+      render()
+      setTimeout(() => {
+        state.closing = false
+        state.confirmClose = false
+        state.enabled = false
+        state.permissionFlow = 'none'
+        state.notifications = []
+        state.banner = null
+        state.testState = 'idle'
+        state.scene = 'settings'
+        render()
+      }, 650)
+    } else if(act === 'test'){
+      sendTest()
+    } else if(act === 'unbind'){
+      state.enabled = false
+      state.permissionFlow = 'none'
+      state.notifications = []
+      state.banner = null
+      state.scene = 'settings'
+      render()
+    } else if(act === 'close-shade'){
+      state.scene = 'settings'
+      render()
+    } else if(act === 'back-settings'){
+      state.scene = 'settings'
+      render()
+    } else if(act === 'noop'){
+      // no-op decorative back/close
+    }
+  }
+
+  function pushNotification(kind){
+    if(!state.enabled) return
+    let item
+    if(kind === 'main') item = {
+      kind, title: '主会话已完成',
+      body: '本轮已完成，结论：官网改版的素材清单已整理完毕，下一步等你确认。',
+      target: 'main', time: '刚刚'
+    }
+    else if(kind === 'project') item = {
+      kind, title: '《本地服务验证》/《本地验证会话》已完成',
+      body: '结论：LOCAL_V34_OK。已生成验收结果和 2 个产物，可点开查看。',
+      target: 'project', time: '刚刚'
+    }
+    else item = {
+      kind: 'test', title: '测试通知',
+      body: 'Moss 完成通知已开启，主会话或项目会话完成后会在这里提醒你。',
+      target: 'main', time: '刚刚'
+    }
+    // avoid stacking same event kind in demo (replace prior same kind)
+    state.notifications = state.notifications.filter(n => n.kind !== kind)
+    item.id = 'n' + (state.nextId++)
+    state.notifications.push(item)
+    state.banner = { ...item, show: true }
+    clearTimeout(bannerTimer)
+    bannerTimer = setTimeout(() => {
+      if(state.banner && state.banner.id === item.id){
+        state.banner.show = false
+        render()
+      }
+    }, 6500)
+    if(state.scene === 'settings' || state.scene === 'shade' || state.scene === 'lockscreen' || state.scene.startsWith('session')){
+      render()
+    }
+  }
+
+  function sendTest(){
+    if(!state.enabled) return
+    state.testState = 'sending'
+    render()
+    setTimeout(() => {
+      if(!state.enabled) return
+      state.testState = 'sent'
+      pushNotification('test')
+      setTimeout(() => {
+        if(state.testState === 'sent'){
+          state.testState = 'idle'
+          if(state.scene === 'settings') render()
+        }
+      }, 4200)
+    }, 420)
+  }
+
+  function openTarget(target, id, ongoing){
+    if(!ongoing && id){
+      state.notifications = state.notifications.filter(n => n.id !== id)
+    }
+    state.banner = null
+    state.scene = target === 'project' ? 'session-project' : 'session-main'
+    state.lastViewed = target
+    render()
+  }
+
+  $quick.addEventListener('click', () => {
+    clearTimeout(pairingTimer)
+    state.enabled = true
+    state.permissionFlow = 'none'
+    state.scene = 'settings'
+    state.confirmClose = false
+    state.error = null
+    render()
+  })
+  $reset.addEventListener('click', () => {
+    clearTimeout(pairingTimer); clearTimeout(bannerTimer); clearTimeout(toastTimer)
+    state.enabled = false
+    state.permissionFlow = 'none'
+    state.scene = 'settings'
+    state.confirmClose = false
+    state.closing = false
+    state.testState = 'idle'
+    state.error = null
+    state.notifications = []
+    state.banner = null
+    state.lastViewed = null
+    render()
+  })
+  $main.addEventListener('click', () => pushNotification('main'))
+  $project.addEventListener('click', () => pushNotification('project'))
+  $test.addEventListener('click', () => sendTest())
+  $shade.addEventListener('click', () => { state.scene = 'shade'; state.banner = null; render() })
+  $lock.addEventListener('click', () => { state.scene = 'lockscreen'; state.banner = null; render() })
+  $back.addEventListener('click', () => { state.scene = 'settings'; state.banner = null; render() })
+
+  render()
+})()
+</script>
+</body>
+</html>
