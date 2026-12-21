@@ -277,6 +277,97 @@ if command -v systemctl >/dev/null 2>&1; then
   else
     bad "moss-portal.service is missing ambient caps:$missing_caps (re-run bootstrap.sh)"
   fi
+
+  # Host memory limits (ADR 0037) need a delegated, process-free unit root
+  # cgroup plus OOMPolicy=continue; a unit installed without them would either
+  # fail every Host start (fail-closed) or restart the portal on a child OOM.
+  delegate="$(systemctl show -p Delegate --value moss-portal.service 2>/dev/null || true)"
+  subgroup="$(systemctl show -p DelegateSubgroup --value moss-portal.service 2>/dev/null || true)"
+  oom_policy="$(systemctl show -p OOMPolicy --value moss-portal.service 2>/dev/null || true)"
+  protect_cg="$(systemctl show -p ProtectControlGroups --value moss-portal.service 2>/dev/null || true)"
+  mem_high="$(systemctl show -p MemoryHigh --value moss-portal.service 2>/dev/null || true)"
+  mem_max="$(systemctl show -p MemoryMax --value moss-portal.service 2>/dev/null || true)"
+  mem_swap_max="$(systemctl show -p MemorySwapMax --value moss-portal.service 2>/dev/null || true)"
+  unit_env="$(systemctl show -p Environment --value moss-portal.service 2>/dev/null || true)"
+  cgroup_problems=""
+  [ "$delegate" = "yes" ] || cgroup_problems="$cgroup_problems Delegate=$delegate"
+  [ "$subgroup" = "init.scope" ] || cgroup_problems="$cgroup_problems DelegateSubgroup=$subgroup"
+  [ "$oom_policy" = "continue" ] || cgroup_problems="$cgroup_problems OOMPolicy=$oom_policy"
+  [ "$protect_cg" = "no" ] || cgroup_problems="$cgroup_problems ProtectControlGroups=$protect_cg"
+  for pair in "MemoryHigh:$mem_high" "MemoryMax:$mem_max" "MemorySwapMax:$mem_swap_max"; do
+    key="${pair%%:*}"
+    val="${pair#*:}"
+    if ! [[ "$val" =~ ^[0-9]+$ ]] || [ "$val" -le 0 ]; then
+      cgroup_problems="$cgroup_problems $key=${val:-<empty>}"
+    fi
+  done
+  if [[ "$mem_high" =~ ^[0-9]+$ ]] && [[ "$mem_max" =~ ^[0-9]+$ ]] \
+      && [ "$mem_high" -gt "$mem_max" ]; then
+    cgroup_problems="$cgroup_problems MemoryHigh>MemoryMax"
+  fi
+  env_value() {
+    local key="$1" value
+    if [ -f "$ENV_FILE" ] && grep -q "^$key=" "$ENV_FILE"; then
+      value="$(sed -n "s/^$key=//p" "$ENV_FILE" | tail -1 | sed -e 's/^"//' -e 's/"$//')"
+    else
+      value="$(printf '%s\n' "$unit_env" | tr ' ' '\n' \
+        | sed -n "s/^$key=//p" | head -1 | sed -e 's/^"//' -e 's/"$//')"
+    fi
+    printf '%s' "$value"
+  }
+  size_bytes() {
+    local value="$1" digits unit factor number max
+    [[ "$value" =~ ^([0-9]+)([KkMmGg]?)$ ]] || return 1
+    digits="${BASH_REMATCH[1]}"
+    unit="${BASH_REMATCH[2]}"
+    while [ "${digits#0}" != "$digits" ]; do
+      digits="${digits#0}"
+    done
+    [ -n "$digits" ] || return 1
+    if [ "${#digits}" -gt 19 ]; then
+      return 1
+    fi
+    if [ "${#digits}" -eq 19 ] && [[ "$digits" > "9223372036854775807" ]]; then
+      return 1
+    fi
+    number=$((10#$digits))
+    case "$unit" in
+      K|k) factor=1024 ;;
+      M|m) factor=$((1024 * 1024)) ;;
+      G|g) factor=$((1024 * 1024 * 1024)) ;;
+      *) factor=1 ;;
+    esac
+    max=9223372036854775807
+    if [ "$number" -gt $((max / factor)) ]; then
+      return 1
+    fi
+    printf '%s' $((number * factor))
+  }
+  cg_root="$(env_value MOSS_HOST_CGROUP_ROOT)"
+  if [ "$cg_root" != "/sys/fs/cgroup/system.slice/moss-portal.service" ]; then
+    cgroup_problems="$cgroup_problems MOSS_HOST_CGROUP_ROOT=${cg_root:-<empty>}"
+  fi
+  for key in MOSS_HOST_MEMORY_HIGH MOSS_HOST_MEMORY_MAX MOSS_HOST_MEMORY_SWAP_MAX; do
+    val="$(env_value "$key")"
+    if ! size_bytes "$val" >/dev/null 2>&1; then
+      cgroup_problems="$cgroup_problems invalid-$key=${val:-<empty>}"
+    fi
+  done
+  env_high="$(size_bytes "$(env_value MOSS_HOST_MEMORY_HIGH)" 2>/dev/null || true)"
+  env_max="$(size_bytes "$(env_value MOSS_HOST_MEMORY_MAX)" 2>/dev/null || true)"
+  if [ -n "$env_high" ] && [ -n "$env_max" ] && [ "$env_high" -gt "$env_max" ]; then
+    cgroup_problems="$cgroup_problems MOSS_HOST_MEMORY_HIGH>MAX"
+  fi
+  if [ -z "$cgroup_problems" ] \
+      && [ -r /sys/fs/cgroup/cgroup.controllers ] \
+      && grep -qw memory /sys/fs/cgroup/cgroup.controllers; then
+    ok "moss-portal.service has Host cgroup memory limits"
+  else
+    if ! grep -qw memory /sys/fs/cgroup/cgroup.controllers 2>/dev/null; then
+      cgroup_problems="$cgroup_problems cgroup-v2-memory-controller-missing"
+    fi
+    bad "moss-portal.service memory-limit settings incomplete:$cgroup_problems (re-run bootstrap.sh)"
+  fi
 fi
 
 # nginx and portal.env are rendered from different places; a port mismatch
