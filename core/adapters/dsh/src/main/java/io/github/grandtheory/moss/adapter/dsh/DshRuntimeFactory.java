@@ -98,7 +98,8 @@ public final class DshRuntimeFactory implements KernelRuntimeFactory {
         } catch (IOException failure) {
             revoke(issued);
             String message = failure.getMessage() != null
-                    && failure.getMessage().contains("无法建立文件隔离")
+                    && (failure.getMessage().contains("无法建立文件隔离")
+                            || failure.getMessage().contains("无法建立内存限额"))
                     ? failure.getMessage()
                     : "启动 DSH 失败: " + sessionId;
             throw new IllegalStateException(message, failure);

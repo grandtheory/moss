@@ -5,7 +5,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
-/** ProcessBuilder 的公共装配；参数逐项传入，不经过 shell。 */
+/** ProcessBuilder 的公共装配；参数逐项传入，command 的形状由调用方决定。 */
 final class Launchers {
 
     private Launchers() {

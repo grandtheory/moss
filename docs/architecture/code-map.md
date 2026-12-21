@@ -141,7 +141,8 @@ resources/dsh/moss-tool-guard.mjs  DSH tools/execute 适配器：authorize + dis
 DshSessionPatch.java          per-principal patch：Provider 目录、默认模型、persona
 DshSessionPatchTest.java      同一模块的 patch 渲染与 YAML 转义单测
 DshProcessLauncher.java       启动身份接口
-SetprivLauncher.java          setpriv --reuid/--regid 切到 Principal UID
+SetprivLauncher.java          setpriv --reuid/--regid 切到 Principal UID；可选包一层 Host cgroup
+HostCgroup.java               每 Principal UID 的 cgroup v2 内存限额（委派子树内 host-<uid>，按租约清理，fail-closed）
 SameUserLauncher.java         显式 off 时保持当前 UID
 Launchers.java                ProcessBuilder 的公共装配
 ```
@@ -288,6 +289,7 @@ PostgresSettingsTest.java      连接串凭据拒绝与 toString 脱敏
 PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env
 PosixTaskFilesTest.java        Task 目录层级、700、符号链接与未 provision
 SetprivLauncherTest.java       UID 切换命令形状
+HostCgroupTest.java            环境解析、fail-closed、限额写入、按 UID 租约清理、sh 入组
 IsolationProbe.java            Linux root 隔离探针（跨 UID EACCES）
 StoreContractTest.java         内存与 PG 共用的 store 契约
 MemoryStoreContractTest.java   内存实现跑契约

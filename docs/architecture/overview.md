@@ -108,7 +108,7 @@ v10 起，Web 入口的渠道身份是 Grand Theory 的 `sub`：`provider=grandt
 - 具体 mode、owner、私有 `HOME`/`TMPDIR`/`DSH_HOME` 与 NAS 挂载前提见 [ADR 0001](../decisions/0001-security-boundary.md) §3。
 - **v10 M1 staging 例外**：Host 与 portal 同 UID（`MOSS_PORTAL_FILE_ISOLATION=off`），只用于预发测试；不能当隔离验收。v12 生产门户已恢复 per-Principal UID/`DSH_HOME`（portal 以 `moss` + ambient caps 运行，`setpriv` 切 UID 时清 inheritable/ambient caps）。
 
-目标口径：这层保证文件层隔离，不保证网络、进程或资源隔离。v4 默认 `--file-isolation=required`，无法 `chown`/`setpriv` 时拒绝启动；显式 `off` 只用于本地开发并打印警告。真实 DSH 在生产已按每 Principal 的私有 `DSH_HOME` 与 profile overlay 启动（DSH 每次启动重写 `cordis.yml`，整目录只读链接不可用）；隔离模式下 `HOME` 指向该 Principal 的 workspace，`~` 即其自己的空间。见 [ADR 0012](../decisions/0012-principal-profile-overlay-and-home.md)。
+目标口径：这层保证文件层隔离，不保证网络、进程或 CPU 隔离；生产门户另按 Principal UID 加 cgroup v2 内存上限（同一 UID 的 Host、会话 runtime 与工具子进程共享；阈值与整组兜底见 [ADR 0037](../decisions/0037-host-memory-cgroup.md) 与 unit 模板），由生产 unit 的环境变量启用，未设置时不启用。v4 默认 `--file-isolation=required`，无法 `chown`/`setpriv` 时拒绝启动；显式 `off` 只用于本地开发并打印警告。真实 DSH 在生产已按每 Principal 的私有 `DSH_HOME` 与 profile overlay 启动（DSH 每次启动重写 `cordis.yml`，整目录只读链接不可用）；隔离模式下 `HOME` 指向该 Principal 的 workspace，`~` 即其自己的空间。见 [ADR 0012](../decisions/0012-principal-profile-overlay-and-home.md)。
 
 ### 4.3 Tool Guard（C2a 内核 + v7 执行面已实现）
 
@@ -145,7 +145,7 @@ DSH tools/pre-execute / guards / DSH self-consent
 
 ### 4.4 运行沙箱
 
-后续按需引入，可共用。沙箱内每个 Runtime 仍必须以自己的 `uid_A` 运行；否则文件隔离退化。沙箱只增加网络、资源、进程与挂载隔离，不替代文件权限。
+后续按需引入，可共用。沙箱内每个 Runtime 仍必须以自己的 `uid_A` 运行；否则文件隔离退化。沙箱只增加网络、资源、进程与挂载隔离，不替代文件权限。生产门户已按 Principal UID 落地一层 cgroup v2 内存上限（见 [ADR 0037](../decisions/0037-host-memory-cgroup.md)）；其余资源、网络与进程隔离仍待运行沙箱。
 
 ### 4.5 Agent 配置与模型选择（v5 已实现）
 
