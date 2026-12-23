@@ -21,7 +21,7 @@ v10 的 T9 需要真实 Grand Theory/飞书登录 + 真实 DSH 才能判定，�
 
 - 没有“稳定的 staging URL”；每次部署是一个具名实例，验证完销毁。需要长期地址时再开“稳定 staging”单元。
 - 所有实例共用 `moss_staging` 数据库；deploy 用全局锁串行启动，避免并发迁移；实例间靠独立 tenant 分开 Principal/Workspace/Session 与审计。`destroy` 只清主机文件，不删数据库里该 tenant 的行；同一个 id 重建会复用旧 tenant 的数据。
-- 多实例依赖通配 DNS/证书 `*.staging.grandtheory.cn`（Q4）；Q4 不满足时 T5/T6 标记 blocked，退化为单实例固定主机名。Grand Theory 的 `moss-web` client 要支持通配 redirect 或逐实例登记（Q7）；Q7 不满足时 T5 只用本地 fake OIDC 验证 host 链路（部分执行），真实登录不执行，T6 的多实例部分不受影响。
+- 多实例依赖通配 DNS/证书 `*.staging.skillmasterai.com`（2026-12-12 域名切换后；原为 `*.staging.grandtheory.cn`）（Q4）；Q4 不满足时 T5/T6 标记 blocked，退化为单实例固定主机名。Grand Theory 的 `moss-web` client 要支持通配 redirect 或逐实例登记（Q7）；Q7 不满足时 T5 只用本地 fake OIDC 验证 host 链路（部分执行），真实登录不执行，T6 的多实例部分不受影响。
 - 每实例复制约 107 MB 的 DSH 模板 home；模板首次安装的下载/缓存可临时到约 1.4G。4 个实例约 428 MB，主机磁盘与内存需实测。
 - 预发机是大陆节点；未备案时 443 可能被拦，8443 是回退，不是豁免。
 - SkillMaster 的预发与 Moss 实例共享主机资源；Moss 侧以 `MemoryMax` 与实例上限约束，不影响对方服务。

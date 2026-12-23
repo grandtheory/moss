@@ -4,7 +4,7 @@
 （`com.microsoft.emmx`）。安装包：预发 `cn.grandtheory.moss.staging` 0.2.0（versionCode 2），
 SHA-256 `7ce91c86c9fa44dfb004360c5c6453cd3bbabbfc5dab19abb890cfe7429f09e9`
 （真机走查包；与 `staging-apk-2026-12-16.txt` 一致；2026-12-23 增量审计修复
-`NotificationRelayService.requestReconnect` 竞态后重建为 `b8d0233c…ceff`，未重复完整真机走查）。
+`NotificationRelayService.requestReconnect` 竞态与重连等待时钟后重建为 `c27da008…4d4e`，未重复完整真机走查）。
 预发地址：
 `https://moss-preview.staging.skillmasterai.com/`（Staging Deploy run `49815930133`，
 提交 `ed52097`；APK 后台保活加固提交 `da7a53e`）。

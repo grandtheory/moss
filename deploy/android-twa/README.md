@@ -142,7 +142,7 @@ adb install -r build/staging/app-release-signed.apk
 |---|---|
 | 启动后有地址栏 | assetlinks 是否 200（浏览器直接打开也应 200）；包名/指纹是否与当前 APK 一致；host 是否与 start_url 同域；证书是否被重新签名 |
 | 打开是白屏/登录失败 | 目标域名是否部署了 v22；GT OIDC redirect URI 是否允许该域名；手机是否能访问该域名 |
-| 设备没有 Chrome / Chrome 被禁用 | TWA 依赖 Chrome；安装/启用 Chrome 后重试，或确认 Bubblewrap 的 fallback 设置 |
+| 设备没有可用的 Chromium TWA 宿主（Chrome / Edge）/ 被禁用 | TWA 需要 Chromium 内核宿主（本机真机使用 Microsoft Edge）；安装/启用 Chrome 或 Edge 后重试，或确认 Bubblewrap 的 fallback 设置 |
 | 域名与 APK 不一致 | `build.sh` 会校验 `twa-manifest.json` 的包名、host、`startUrl=/` 与 `MOSS_TWA_START_URL`；不一致就重新 init 对应 target |
 | 无法安装/覆盖 | 两个 target 包名不同，可共存；同包名不同签名不能覆盖，先卸载旧包（会丢应用数据） |
 | 通知不弹 | 先在网页「设置 → 通知」确认状态为「已开启」并权限已授；检查是否已绑定本机设备；在系统设置允许 Moss 通知、自启动/后台运行（见 v35 省电说明）；被强停/深度省电后重新打开 App 或点「重新开启通知服务」；`enableNotifications=false` 仍是预期（通知走原生前台服务，不走 Web Push） |

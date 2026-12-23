@@ -380,7 +380,7 @@ data:{"eventId":"ntf_<uuid>","kind":"PROJECT_COMPLETED","title":"《本地服务
 
 ### P3 · Android 原生壳、真机走查与文档
 
-- 交付（overlay 与脚本已实现；预发红色 APK 已重建并在 Android 15 模拟器与 vivo V2337A / Android 17 真机完成主会话前后台/锁屏/点击部分走查；生产 APK 重建与小米/OPPO/华为等其余走查待执行）：`deploy/android-twa/apply-overlay.py` + `overlay/**` Java/资源/Manifest patch、`build.sh`/README 更新、ADR 0036/架构文档更新；预发/生产 APK 重建（keystore 所有者执行），按测试方案做真机走查与证据。
+- 交付（overlay 与脚本已实现；预发红色 APK 已重建并在 Android 15 模拟器与 vivo V2337A / Android 17 真机完成主会话前后台/锁屏/点击部分走查，真机走查包 `7ce91c86…`；2026-12-23 审计修复后重建包 `c27da008…` 仅通过构建/签名校验；生产 APK 重建与小米/OPPO/华为等其余走查待执行）：`deploy/android-twa/apply-overlay.py` + `overlay/**` Java/资源/Manifest patch、`build.sh`/README 更新、ADR 0036/架构文档更新；预发/生产 APK 重建（keystore 所有者执行），按测试方案做真机走查与证据。
 - 验收：A4 权限/常驻通知、A7 APK 覆盖安装/回归、A8 小米/OPPO/华为/vivo 真机，A9 全量验证。
 
 ## 开放问题

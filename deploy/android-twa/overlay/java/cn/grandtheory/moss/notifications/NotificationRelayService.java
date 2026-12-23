@@ -175,14 +175,15 @@ public final class NotificationRelayService extends Service {
 
     private boolean waitBeforeReconnect(long delayMs) {
         synchronized (reconnectLock) {
-            long deadline = System.currentTimeMillis() + Math.max(0L, delayMs);
-            while (!reconnectRequested) {
-                long remaining = deadline - System.currentTimeMillis();
-                if (remaining <= 0L) {
+            long deadlineNanos = System.nanoTime() + Math.max(0L, delayMs) * 1_000_000L;
+            while (!reconnectRequested && running.get()) {
+                long remainingNanos = deadlineNanos - System.nanoTime();
+                if (remainingNanos <= 0L) {
                     break;
                 }
+                long waitMs = Math.max(1L, remainingNanos / 1_000_000L);
                 try {
-                    reconnectLock.wait(remaining);
+                    reconnectLock.wait(waitMs);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     return false;
