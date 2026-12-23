@@ -4,7 +4,7 @@
 >
 > 关联：[v35 需求](prd.md)、[v35 技术设计](technical-design.md)、[v35 界面](interface.md)。
 >
-> 结果见文末「结果」表（2026-12-16 本地验证；真机/APK 未执行项如实标注）。
+> 结果见文末「结果」表（2026-12-16 本地/模拟器验证；2026-12-23 vivo 真机预发验证；未执行项如实标注）。
 
 ## 验收映射
 
@@ -161,27 +161,28 @@
 
 ## 结果
 
-> 验证时间：2026-12-16（本地工作区 + 预发部署 + 预发红色 APK 构建与 Android 15 模拟器安装/启动；真机/OEM 未执行项如实标注）。
+> 验证时间：2026-12-16（本地工作区 + 预发部署 + 预发红色 APK 构建与 Android 15 模拟器安装/启动）；2026-12-23（vivo V2337A / Android 17 真机 + 预发 APK 安装、配对、前后台/锁屏通知与点击验证；证据 `evidence/staging-real-device-2026-12-23.txt`）。真机/OEM 未执行项如实标注。
 
 | 用例 | 结果 | 证据 |
 |---|---|---|
 | T1 | 通过（自动） | `mvn -B -f core/pom.xml verify`：`NotificationServiceTest` 6 项、`MossWebControlTest.turnCompletionCreatesNotificationsAndSkipsChildReportsFailuresAndArchived` 通过；摘要/标题/截断与投递行断言通过 |
 | T2 | 通过（自动） | `MossWebControlTest.turnCompletionSkipsWaitingInputAndOpenAttention`、`turnCompletionCreatesNotificationsAndSkipsChildReportsFailuresAndArchived` 与 `NotificationServiceTest` 通过；`mvn verify` 全绿 |
 | T3 | 通过（自动） | `node --test web/test/*.test.mjs`（345 pass）含 `moss-runtime-plugin.test.mjs` CHILD_REPORT/dispose 用例；`NotificationServiceTest` 幂等/去重、`NotificationApiTest.pendingNotificationsReplayOnStreamAndAckClearsThem` 通过 |
-| T4 | 部分通过 | 服务端自动契约：`NotificationServiceTest`（前台 `SKIPPED/FOREGROUND`、测试通知不受抑制、离线 `E_DEVICE_OFFLINE`）与 `NotificationApiTest.testNotificationRequiresOnlineDeviceAndPresenceUpdatesForegroundState` 通过；真机前后台/锁屏步骤未执行（无真机） |
+| T4 | 部分通过（自动 + vivo 真机主会话） | 服务端自动契约：`NotificationServiceTest`（前台 `SKIPPED/FOREGROUND`、测试通知不受抑制、离线 `E_DEVICE_OFFLINE`）与 `NotificationApiTest.testNotificationRequiresOnlineDeviceAndPresenceUpdatesForegroundState` 通过；2026-12-23 vivo V2337A / Android 17 + 预发 0.2.0 真机（配置后台耗电管理→允许后台耗电、通知设置→熄屏/锁屏/悬浮通知与声音/振动）：配置后切后台进程不冻结（`cgroup.freeze=0`）、SSE 保持连接；真实主会话前台完成 `ntf_ae5343bce26b` 投递 `SKIPPED/FOREGROUND` 且不弹通知；后台完成 `ntf_d540da71f81e`、`ntf_37c166e4e9f3` 1 秒内送达并 ACK、桌面顶部弹出横幅；锁屏完成 `ntf_34fa4ab96dbe` 送达并 ACK、锁屏显示通知卡片；证据 `evidence/staging-real-device-2026-12-23.txt`。未执行：项目会话真机通知、主/项目各重复 3 次、锁屏界面直接点击 |
 | T5 | 通过（自动） | `NotificationServiceTest` 24h 保留/重连/跨 Principal；`StoreContractTest`（`MemoryStoreContractTest` 15、`PostgresStoreContractTest` 15，含 `PostgresMigrationTest` 6）通过；`NotificationApiTest` SSE 补发/ACK 通过 |
-| T6 | 部分通过（模拟器） | 自动：`moss-notifications-client.test.mjs` 15 项（状态/文案/设备独立加载/关闭确认/解绑行内错误）与 `android-twa-overlay.test.mjs` 4 项通过；Android 15 模拟器安装预发 APK 后 `mossnotify://notifications/permission` 成功拉起系统权限对话框（`GrantPermissionsActivity`）；未登录账号，常驻通知/测试通知/关闭/解绑与真机步骤未执行 |
+| T6 | 部分通过（模拟器 + vivo 真机） | 自动：`moss-notifications-client.test.mjs` 15 项（状态/文案/设备独立加载/关闭确认/解绑行内错误）与 `android-twa-overlay.test.mjs` 4 项通过；Android 15 模拟器安装预发 APK 后 `mossnotify://notifications/permission` 成功拉起系统权限对话框（`GrantPermissionsActivity`）；vivo 真机完成配对（`dev_d5aa5dfa4bdf`）、通知权限授予、常驻通知「Moss 后台通知运行中」可见、`发送测试通知` 成功送达并 ACK（16:49:45，`ntf_3ce14432ef82`）；系统通知设置开启悬浮/锁屏/熄屏与声音振动。未执行：关闭本机通知、解绑设备、撤销通知权限后重授、设备重启恢复 |
 | T7 | 通过（自动） | `NotificationApiTest` 6 项（鉴权、Origin、cookie `Path=/` 登出解绑、跨 Principal、DENIED 重试、`X-Moss-Pairing-Code` 校验 403/Set-Cookie、设备 Bearer/ACK/解绑）、`NotificationApiControllerTest` 1 项、`NotificationServiceTest.pairingRejectsExpiredAndReusedCodesAndAllowsDeniedRetry` 内 claim 校验断言、`moss-notifications-client.test.mjs` 独立 claim/第二浏览器不可冒领用例与 `StoreContractTest.notificationPairingIsAtomicUnderConcurrency`（内存+PG 各通过）通过；日志无 token/code/正文断言按代码审查 |
-| T8 | 部分通过 | 自动：`moss-workbench-client.test.mjs` 46 项（含 v35 主/项目/缺失/归档会话/归档项目/15s 回退）、`PortalPagesTest` 39 项、`NotificationApiTest.openRoutePreservesSessionThroughLoginAndLogoutUnbindsDevice`（含未登录 `/?moss_open_session=` 经 `MossLoginRedirects.beginLogin` 保存目标）、`PortalPagesTest`（root/enter 保留查询、entry 隐藏字段、proxy error 保留目标）、`ProxyControllerErrorRedirectTest`、`MossAuthenticationFailureHandlerTest` 与 `MossAuthenticationSuccessHandlerTest` 8 项通过；真机冷启动/后台点击未执行 |
+| T8 | 部分通过（自动 + vivo 真机主会话通知中心点击） | 自动：`moss-workbench-client.test.mjs` 46 项（含 v35 主/项目/缺失/归档会话/归档项目/15s 回退）、`PortalPagesTest` 39 项、`NotificationApiTest.openRoutePreservesSessionThroughLoginAndLogoutUnbindsDevice`（含未登录 `/?moss_open_session=` 经 `MossLoginRedirects.beginLogin` 保存目标）、`PortalPagesTest`（root/enter 保留查询、entry 隐藏字段、proxy error 保留目标）、`ProxyControllerErrorRedirectTest`、`MossAuthenticationFailureHandlerTest` 与 `MossAuthenticationSuccessHandlerTest` 8 项通过；vivo 真机在通知中心点击 `主会话已完成` 后 `topResumedActivity` 为 Edge TWA（`TranslucentCustomTabActivity`）并显示主会话页面；未执行：项目会话通知点击、冷启动点击、锁屏直接点击（vivo 先进入解锁流程，待人工复测）、登录过期后目标保留、不存在/归档会话回退 |
 | T9 | 部分通过（预发 APK + 模拟器） | 预发已部署（run `49815930133`）；`android-twa-overlay.test.mjs` 4 项通过；`build.sh` 两次幂等构建通过，APK `0.2.0`/`2`、minSdk 24/targetSdk 36、签名指纹与 assetlinks 匹配、红色 `#b3261e` 配色与红底白 M 图标；Android 15 模拟器安装/启动并跳到 GT 登录；证据 `evidence/staging-apk-2026-12-16.txt`。未执行：旧版 APK 覆盖安装、生产 APK 重建、真机 TWA 回归 |
-| T10 | 部分通过（自动 + 模拟器启动） | 自动回归：`mvn -B -f core/pom.xml verify` BUILD SUCCESS（Portal 131 项、Harness PG/内存契约/迁移全绿）与 Node 345 项全绿；模拟器 TWA 启动到登录页；完整 TWA 主工作流真机回归未执行 |
-| T11 | 未执行 | 设备暂缺（小米/OPPO/华为真机均不在本环境）；重启恢复步骤已写入用例，不冒充通过 |
+| T10 | 部分通过（自动 + 模拟器 + vivo 真机冒烟） | 自动回归：`mvn -B -f core/pom.xml verify` BUILD SUCCESS（Portal 131 项、Harness PG/内存契约/迁移全绿）与 Node 345 项全绿；模拟器 TWA 启动到登录页；vivo 真机预发 TWA 打开主会话、发送消息接收回复、通知中心点击返回主会话通过；完整 TWA 主工作流回归（文件/审批/活跃视图/切换账号等）未执行 |
+| T11 | 未执行（小米/OPPO/华为）；vivo 附加走查通过 | 小米/OPPO/华为真机暂缺，重启恢复步骤已写入用例，不冒充通过；vivo V2337A / Android 17 附加走查完成后台耗电白名单、锁屏/后台通知与点击，见 T4 与 `evidence/staging-real-device-2026-12-23.txt` |
 | T12 | 通过 | `python3 scripts/check_docs.py` 通过；`git diff --check` 通过；`node --test web/test/*.test.mjs` 345 pass；`mvn -B -f core/pom.xml verify` BUILD SUCCESS（Portal 131 项、Harness 331 项含 PG Testcontainers 契约/迁移）；code-audit 五路第 1–3 轮复核无剩余 blocker/high，发现项已修复并回归（claim/登录目标保留/刷新竞态/等待输入作用域、overlay 默认 Application 与 Builder 编译等） |
 
 ## 已知问题
 
-- 真机相关用例（T4 真机部分、T6 真机步骤、T9 覆盖安装/生产 APK、T10 真机完整回归、T11）尚未执行：本地模拟器已验证安装/启动/权限入口，但没有小米/OPPO/华为真机；不得把自动或模拟器结果当作真机通过。
-- 预发真机联调发现 App 后台时 SSE 断连导致事件 `OFFLINE` 排队（重连后才补发）；已加前台服务 wake/Wi-Fi 锁、网络回调重连、35s 读超时与“先展示后记已见”修复，已重建 APK（SHA-256 `7ce91c86…f09e9`），待真机复测；小米/OPPO/华为仍需按设置页加入省电/自启动白名单。
+- 真机验证已完成 vivo V2337A / Android 17 主会话链路（前后台/锁屏/点击），但仍未执行：项目会话真机通知、主/项目各重复 3 次、锁屏直接点击、关闭本机通知/解绑/撤销权限、设备重启恢复、旧版 APK 覆盖安装、生产 APK 重建、完整 TWA 回归与小米/OPPO/华为真机走查；不得把自动或模拟器结果当作真机通过。
+- vivo 后台断连根因已定位：系统默认「后台耗电管理 → 智能控制」在切后台数秒后冻结 App 进程并断开 SSE；前台服务 wake/Wi-Fi 锁与网络回调重连已加固，但真机必须设为「允许后台耗电」，并在系统通知设置开启「熄屏/锁屏/悬浮通知」与声音/振动，否则后台不弹或只静默展示。APK SHA-256 `7ce91c86…f09e9` 已在该配置下真机复测通过（主会话）。
+- 同一 Principal 下存在旧的离线设备记录 `dev_6d77cce3f736`（同名 vivo V2337A），会持续排队 `OFFLINE` 事件；可在设置页解绑或后续清理。
 - 预发 APK 构建于 `/Users/lijinzhao/Developer/moss-v35-app-notifications/deploy/android-twa/build/staging/app-release-signed.apk`（`build/` 不入库）；预发前端登录跳到 GT 登录页，需要可用 Moss 账号继续配对/通知走查。
 - 旧版 APK（v23，无 v35 壳能力）无法通过前端能力探测与新版区分：设置页仍显示可开启，但拉起配对会失败；文档已说明需升级最新 APK，未声称旧版进入「不支持」态。
 - 预发壳已改为红色图标/主题（`#b3261e`），线上保持绿色（`#f3f5f1`）；预发 `build/staging/twa-manifest.json` 与生成工程已按 `build.sh` 校验，线上生产 APK 需按 README 用生产 target 重建。

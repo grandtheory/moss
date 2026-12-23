@@ -278,6 +278,8 @@ test('connected state renders local status, account note, power tips and device 
   const openedText = fullText(opened)
   assert.ok(openedText.includes('小米：设置 → 应用设置 → 应用管理 → Moss'))
   assert.ok(openedText.includes('OPPO：设置 → 电池 → 应用耗电管理 → Moss'))
+  assert.ok(openedText.includes('vivo / iQOO：设置 → 电池 → 后台耗电管理 → Moss → 允许后台耗电'))
+  assert.ok(openedText.includes('开启熄屏通知、锁屏通知、悬浮通知'))
   assert.ok(openedText.includes('华为：设置 → 应用 → 应用启动管理 → Moss'))
 
   const testButton = collectElements(opened).find(node =>
