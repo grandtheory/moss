@@ -308,7 +308,7 @@ harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly`
 ### `web/`（v9 起，v14 扩展的 Node 运行时资产）
 
 ```text
-web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）；依赖对齐 DSH 0.2.3-alpha.3，overrides 写在 pnpm-workspace.yaml 为 visualize 补 peer（pnpm 11+ 不读 package.json#pnpm）；从 dsh --dump-default-config 生成 preset-standard override
+web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）；依赖对齐 DSH 0.2.3-alpha.3，overrides 写在 pnpm-workspace.yaml 为 visualize 补 peer（pnpm 11+ 不读 package.json#pnpm）；从 dsh --dump-default-config 生成 preset-standard override：关 skill-filesystem 默认根，并给 compaction-basic 注入 xiaomi/mimo-v2.6-flash 的 modelPolicies（保留预算与摘要上限见脚本内 COMPACTION_POLICY）；缺源/缺行/该行已有 config 时 fail-closed
 web/src/cordis.patch.yml      MiMo provider（Anthropic Messages 端点）、禁用 DeepSeek、插入 Moss 插件；tool-web 在子代理 preset 显式开 search
 web/src/moss-web-search.mjs   DSH ctx.web 的 search provider（id `moss`，火山引擎）；返回来源，不生成答案；不 import DSH 内部包
 web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计、停止后用户插话接续、v33 mossMainDispatch 来源登记与子会话完成/失败回传唤醒、偏好/项目 Remote 与提示词缓存写回

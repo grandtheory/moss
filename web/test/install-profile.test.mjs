@@ -159,14 +159,25 @@ test('install-profile installs SkillMaster and generates the standard preset ove
     assert.match(readFileSync(join(source, 'moss-skillmaster-panel/client.js'), 'utf8'),
       /const DEFAULT_URL = 'https:\/\/console\.skillmasterai\.com\/'/)
 
-    // 完整 override 只出现一次，且只改 skill-filesystem 的默认根。
+    // 完整 override 只出现一次，且只改 skill-filesystem 默认根与 compaction-basic 策略。
     assert.equal((patch.match(/^- id: preset-standard$/gm) ?? []).length, 1)
     const override = patch.slice(patch.indexOf('- id: preset-standard'))
     assert.match(override, /- id: skill-filesystem[\s\S]*?includeDefaultRoots: false/)
     assert.match(override, /customSkillDirs:\n\s+- \/opt\/dsh\/node_modules\/@deepseek-ai\/dsh-agent-preset\/skills/)
     assert.doesNotMatch(override, /includeDefaultRoots: true/)
+    assert.ok(override.includes([
+      "          - id: compaction-basic",
+      "            name: '@deepseek-ai/dsh-compaction-basic'",
+      "            config:",
+      "              modelPolicies:",
+      "                - provider: xiaomi",
+      "                  model: mimo-v2.6-flash",
+      "                  retainTokens: 86016",
+      "                  maxTokens: 16384",
+      "          - id: command-compact",
+    ].join('\n')))
     // 源 preset 的插件行一个都不能在生成时丢掉。
-    for (const plugin of ['persona', 'tool-bash', 'skill-filesystem', 'tool-skill']) {
+    for (const plugin of ['persona', 'tool-bash', 'compaction-basic', 'skill-filesystem', 'tool-skill']) {
       assert.match(override, new RegExp(`- id: ${plugin}\\b`))
     }
   } finally {
@@ -198,6 +209,11 @@ test('a reinstall derives the override from the stock preset, not the previous p
       '  "        config:",',
       '  "          customSkillDirs:",',
       '  "            - /tmp/skills",',
+      '  "      - id: compaction",',
+      '  "        name: cordis:group",',
+      '  "        config:",',
+      '  "          - id: compaction-basic",',
+      '  "            name: \'@deepseek-ai/dsh-compaction-basic\'",',
       '].join("\\n"))',
     ].join('\n'))
     const command = JSON.stringify([process.execPath, fake])
@@ -214,12 +230,113 @@ test('a reinstall derives the override from the stock preset, not the previous p
     assert.match(patch, /- id: fresh-plugin/)
     assert.doesNotMatch(patch, /- id: stale-plugin/)
     assert.match(patch, /- id: skill-filesystem[\s\S]*?includeDefaultRoots: false/)
+    assert.ok(patch.includes([
+      "          - id: compaction-basic",
+      "            name: '@deepseek-ai/dsh-compaction-basic'",
+      "            config:",
+      "              modelPolicies:",
+      "                - provider: xiaomi",
+      "                  model: mimo-v2.6-flash",
+      "                  retainTokens: 86016",
+      "                  maxTokens: 16384",
+    ].join('\n')))
     const calls = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line))
     assert.equal(calls.length, 2)
     for (const args of calls) {
       assert.ok(args.includes('--dump-default-config'), args.join(' '))
       assert.ok(!args.includes('--dump-config'), args.join(' '))
     }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('install-profile fails closed when the standard preset has no compaction-basic row', () => {
+  const home = mkdtempSync(join(tmpdir(), 'moss-preset-no-compaction-'))
+  try {
+    const fake = join(home, 'fake-dsh.mjs')
+    writeFileSync(fake, [
+      'console.log([',
+      '  "- id: preset-standard",',
+      '  "  name: \'@deepseek-ai/dsh-agent-preset\'",',
+      '  "  config:",',
+      '  "    plugins:",',
+      '  "      - id: skill-filesystem",',
+      '  "        name: \'@deepseek-ai/dsh-skill-filesystem\'",',
+      '  "        config:",',
+      '  "          customSkillDirs:",',
+      '  "            - /tmp/skills",',
+      '].join("\\n"))',
+    ].join('\n'))
+    assert.throws(() => execFileSync('node', [
+      join(source, 'install-profile.mjs'),
+      '--home', home,
+      '--profile', 'moss-web',
+      '--source', source,
+      '--dsh-command-json', JSON.stringify([process.execPath, fake]),
+    ], { stdio: 'pipe' }), /compaction-basic/)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('install-profile fails closed when compaction-basic already has any config form', () => {
+  const home = mkdtempSync(join(tmpdir(), 'moss-preset-compaction-config-'))
+  try {
+    const fake = join(home, 'fake-dsh.mjs')
+    writeFileSync(fake, [
+      'console.log([',
+      '  "- id: preset-standard",',
+      '  "  name: \'@deepseek-ai/dsh-agent-preset\'",',
+      '  "  config:",',
+      '  "    plugins:",',
+      '  "      - id: skill-filesystem",',
+      '  "        name: \'@deepseek-ai/dsh-skill-filesystem\'",',
+      '  "        config:",',
+      '  "          customSkillDirs:",',
+      '  "            - /tmp/skills",',
+      '  "      - id: compaction-basic",',
+      '  "        name: \'@deepseek-ai/dsh-compaction-basic\'",',
+      '  "        config: {}",',
+      '].join("\\n"))',
+    ].join('\n'))
+    assert.throws(() => execFileSync('node', [
+      join(source, 'install-profile.mjs'),
+      '--home', home,
+      '--profile', 'moss-web',
+      '--source', source,
+      '--dsh-command-json', JSON.stringify([process.execPath, fake]),
+    ], { stdio: 'pipe' }), /already has config/)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('a dump preset transform failure does not fall back to --dsh-root', () => {
+  const home = mkdtempSync(join(tmpdir(), 'moss-preset-no-fallback-'))
+  try {
+    const fake = join(home, 'fake-dsh.mjs')
+    writeFileSync(fake, [
+      'console.log([',
+      '  "- id: preset-standard",',
+      '  "  name: \'@deepseek-ai/dsh-agent-preset\'",',
+      '  "  config:",',
+      '  "    plugins:",',
+      '  "      - id: skill-filesystem",',
+      '  "        name: \'@deepseek-ai/dsh-skill-filesystem\'",',
+      '  "        config:",',
+      '  "          customSkillDirs:",',
+      '  "            - /tmp/skills",',
+      '].join("\\n"))',
+    ].join('\n'))
+    assert.throws(() => execFileSync('node', [
+      join(source, 'install-profile.mjs'),
+      '--dsh-root', dshRoot,
+      '--dsh-command-json', JSON.stringify([process.execPath, fake]),
+      '--home', home,
+      '--profile', 'moss-web',
+      '--source', source,
+    ], { stdio: 'pipe' }), /compaction-basic/)
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

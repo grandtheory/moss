@@ -22,8 +22,10 @@
  *     --source <this directory>
  *
  * The standard preset override is generated from the installed DSH
- * (`--dsh-command-json` first, then the bundle under `--dsh-root`); the
- * install fails closed if neither yields a `preset-standard` row.
+ * (`--dsh-command-json` first, then the bundle under `--dsh-root`); it closes
+ * the skill roots and adds the MiMo compaction policy. Install fails closed
+ * when the source lacks `preset-standard`, `skill-filesystem`, or
+ * `compaction-basic`, or when `compaction-basic` already has a config block.
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -84,7 +86,54 @@ function presetBlockFromPatch(text) {
     .trimEnd()
 }
 
-/** Turn the stock preset into the one override Moss needs: no personal/project skill roots. */
+// Token-meter prices messages with a fixed chars/4 heuristic while MiMo's
+// real tokenizer measured about 1.94x denser on a production Moss session
+// (mixed Chinese, JSON tool calls and retained reasoning). The default
+// retainRatio 0.16 therefore kept ~32% of the real window; the absolute
+// retainTokens below lands near 16% real tokens. maxTokens also caps the
+// summary output below DSH's default so a checkpoint cannot grow unbounded.
+const COMPACTION_POLICY = {
+  provider: 'xiaomi',
+  model: 'mimo-v2.6-flash',
+  retainTokens: 86016,
+  maxTokens: 16384,
+}
+
+/** Add the model-scoped compaction policy to the stock compaction-basic row. */
+function setCompactionPolicy(block) {
+  const lines = block.split('\n')
+  const row = lines.findIndex(line => /^\s*- id: compaction-basic\s*$/.test(line))
+  if (row < 0) throw new Error('standard preset has no compaction-basic row')
+  const indent = lines[row].match(/^\s*/)[0]
+  let next = lines.length
+  for (let i = row + 1; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.trim() === '') continue
+    if (line.match(/^\s*/)[0].length <= indent.length) {
+      next = i
+      break
+    }
+  }
+  if (lines.slice(row + 1, next).some(line => /^\s*config\s*:/.test(line))) {
+    throw new Error('standard preset compaction-basic already has config; review before overriding')
+  }
+  const child = `${indent}  `
+  lines.splice(next, 0,
+    `${child}config:`,
+    `${child}  modelPolicies:`,
+    `${child}    - provider: ${COMPACTION_POLICY.provider}`,
+    `${child}      model: ${COMPACTION_POLICY.model}`,
+    `${child}      retainTokens: ${COMPACTION_POLICY.retainTokens}`,
+    `${child}      maxTokens: ${COMPACTION_POLICY.maxTokens}`)
+  return lines.join('\n')
+}
+
+/** Turn the stock preset into the one override Moss needs. */
+function customizeStandardPreset(block) {
+  return setCompactionPolicy(setIncludeDefaultRoots(block))
+}
+
+/** Close personal/project skill roots on the stock skill-filesystem row. */
 function setIncludeDefaultRoots(block) {
   const lines = block.split('\n')
   const skill = lines.findIndex(line => /^\s*- id: skill-filesystem\s*$/.test(line))
@@ -121,6 +170,7 @@ function setIncludeDefaultRoots(block) {
 function standardPresetOverride(options, home, profile) {
   const attempts = []
   if (options['--dsh-command-json']) {
+    let block
     try {
       const command = JSON.parse(options['--dsh-command-json'])
       if (!Array.isArray(command) || command.length === 0) throw new Error('empty command')
@@ -130,12 +180,12 @@ function standardPresetOverride(options, home, profile) {
         maxBuffer: 32 * 1024 * 1024,
         stdio: ['ignore', 'pipe', 'pipe'],
       })
-      const block = presetBlockFromDump(dump)
-      if (block !== undefined) return setIncludeDefaultRoots(block)
-      attempts.push('dump had no preset-standard row')
+      block = presetBlockFromDump(dump)
+      if (block === undefined) attempts.push('dump had no preset-standard row')
     } catch (error) {
       attempts.push(`dsh --dump-default-config failed: ${error.message}`)
     }
+    if (block !== undefined) return customizeStandardPreset(block)
   }
   if (options['--dsh-root']) {
     const root = resolve(options['--dsh-root'])
@@ -155,7 +205,7 @@ function standardPresetOverride(options, home, profile) {
     for (const candidate of candidates) {
       if (!existsSync(candidate)) continue
       const block = presetBlockFromPatch(readFileSync(candidate, 'utf8'))
-      if (block !== undefined) return setIncludeDefaultRoots(block)
+      if (block !== undefined) return customizeStandardPreset(block)
       attempts.push(`${candidate} had no preset-standard row`)
     }
     attempts.push(`no standard preset under ${root}`)
@@ -278,11 +328,11 @@ if (existsSync(panelClient)) {
     .replace(/const DEFAULT_URL = '[^']*'/, () => `const DEFAULT_URL = '${escaped}'`))
 }
 
-// v29: the stock `preset-standard` is generated from the installed DSH at
-// install time and appended as a complete override. Only skill-filesystem's
-// includeDefaultRoots changes; shipping this repo's copy would silently fork
-// the preset every DSH upgrade, and merging into the base patch keeps the
-// override in the same file DSH composes.
+// The stock `preset-standard` is generated from the installed DSH at install
+// time and appended as a complete override. Only skill-filesystem's
+// includeDefaultRoots and compaction-basic's model policy change; shipping
+// this repo's copy would silently fork the preset every DSH upgrade, and
+// merging into the base patch keeps the override in the same file DSH composes.
 const override = standardPresetOverride(options, home, profile)
 // Read the checked-in template so the rows stay in one place, then swap the
 // complete patch in with one rename. A half-written profile would briefly
@@ -293,7 +343,7 @@ const stagedPatch = `${patchPath}.new-${process.pid}`
 writeFileSync(stagedPatch, [
   template,
   '',
-  '# v29: generated from the installed standard preset; only skill-filesystem differs.',
+  '# generated from the installed standard preset; only skill-filesystem and compaction-basic differ.',
   override,
   '',
 ].join('\n'))
