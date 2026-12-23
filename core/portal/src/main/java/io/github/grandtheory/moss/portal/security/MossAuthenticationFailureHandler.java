@@ -1,7 +1,10 @@
 package io.github.grandtheory.moss.portal.security;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,6 +25,8 @@ import io.github.grandtheory.moss.portal.config.MossPortalProperties;
 public final class MossAuthenticationFailureHandler implements AuthenticationFailureHandler {
 
     private static final Logger log = LoggerFactory.getLogger(MossAuthenticationFailureHandler.class);
+
+    private static final Pattern OPEN_SESSION = Pattern.compile("[A-Za-z0-9_-]{1,128}");
 
     private final MossPortalProperties properties;
     private final PortalAuditService audit;
@@ -57,8 +62,12 @@ public final class MossAuthenticationFailureHandler implements AuthenticationFai
                     request.getContextPath() + "/oauth2/authorization/grandtheory");
             return;
         }
+        String openSession = session == null ? null
+                : session.getAttribute(MossSessionAttributes.OPEN_SESSION_AFTER_LOGIN)
+                        instanceof String value ? value : null;
         if (session != null) {
             session.removeAttribute(MossSessionAttributes.LOGIN_TARGET);
+            session.removeAttribute(MossSessionAttributes.OPEN_SESSION_AFTER_LOGIN);
             session.removeAttribute(MossSessionAttributes.SILENT_LOGIN);
             session.removeAttribute(MossSessionAttributes.SILENT_ATTEMPTED);
         }
@@ -72,7 +81,12 @@ public final class MossAuthenticationFailureHandler implements AuthenticationFai
         if ("access_denied".equals(code) || "invalid_grant".equals(code)) {
             response.sendRedirect(request.getContextPath() + "/403");
         } else {
-            response.sendRedirect(request.getContextPath() + "/error?code=" + sanitize(code));
+            String location = "/error?code=" + sanitize(code);
+            if (openSession != null && OPEN_SESSION.matcher(openSession).matches()) {
+                location += "&moss_open_session="
+                        + URLEncoder.encode(openSession, StandardCharsets.UTF_8);
+            }
+            response.sendRedirect(request.getContextPath() + location);
         }
     }
 

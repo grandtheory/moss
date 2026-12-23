@@ -6,11 +6,14 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import io.github.grandtheory.moss.application.NotificationService;
+import io.github.grandtheory.moss.application.SessionService;
 import io.github.grandtheory.moss.harness.MossAssembly;
 import io.github.grandtheory.moss.harness.MossConfig;
 import io.github.grandtheory.moss.portal.host.DshHostLauncher;
 import io.github.grandtheory.moss.portal.host.HostLauncher;
 import io.github.grandtheory.moss.portal.host.HostManager;
+import io.github.grandtheory.moss.portal.web.PortalNotificationDelivery;
 
 /** 打开一次 MossAssembly；portal 与 Control/Host 管理器共用它。 */
 @Configuration
@@ -20,7 +23,8 @@ public class MossRuntimeConfig {
     private static final Logger log = LoggerFactory.getLogger(MossRuntimeConfig.class);
 
     @Bean(destroyMethod = "close")
-    public MossAssembly mossAssembly(MossPortalProperties properties) {
+    public MossAssembly mossAssembly(MossPortalProperties properties,
+                                     PortalNotificationDelivery delivery) {
         MossConfig config = properties.toMossConfig();
         if (properties.singlePrincipalOnly()) {
             log.warn("moss portal admission is narrowed to allowed-sub={}",
@@ -38,7 +42,7 @@ public class MossRuntimeConfig {
         if (properties.db().url() == null || properties.db().url().isBlank()) {
             log.warn("moss portal 未配置数据库：portal_events 使用内存存储，重启即丢");
         }
-        MossAssembly assembly = MossAssembly.open(config);
+        MossAssembly assembly = MossAssembly.open(config, delivery);
         try {
             assembly.server().start();
             return assembly;
@@ -46,6 +50,16 @@ public class MossRuntimeConfig {
             assembly.close();
             throw failure;
         }
+    }
+
+    @Bean
+    public NotificationService notificationService(MossAssembly assembly) {
+        return assembly.notificationService();
+    }
+
+    @Bean
+    public SessionService portalSessionService(MossAssembly assembly) {
+        return assembly.sessionService();
     }
 
     @Bean

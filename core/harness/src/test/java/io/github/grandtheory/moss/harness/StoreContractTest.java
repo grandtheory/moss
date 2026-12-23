@@ -4,6 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +18,7 @@ import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.ArchivedFilter;
 import io.github.grandtheory.moss.application.port.AttentionQuery;
 import io.github.grandtheory.moss.application.port.AttentionStore;
+import io.github.grandtheory.moss.application.port.NotificationStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
 import io.github.grandtheory.moss.application.port.PromptPreferencesStore;
 import io.github.grandtheory.moss.application.port.ResultPackStore;
@@ -29,6 +36,13 @@ import io.github.grandtheory.moss.domain.AgentStatus;
 import io.github.grandtheory.moss.domain.AttentionItem;
 import io.github.grandtheory.moss.domain.AttentionState;
 import io.github.grandtheory.moss.domain.ModelSelection;
+import io.github.grandtheory.moss.domain.NotificationDelivery;
+import io.github.grandtheory.moss.domain.NotificationDevice;
+import io.github.grandtheory.moss.domain.NotificationEvent;
+import io.github.grandtheory.moss.domain.NotificationEventKind;
+import io.github.grandtheory.moss.domain.NotificationPairing;
+import io.github.grandtheory.moss.domain.NotificationPairingStatus;
+import io.github.grandtheory.moss.domain.NotificationTargetType;
 import io.github.grandtheory.moss.domain.Principal;
 import io.github.grandtheory.moss.domain.PrincipalIdentity;
 import io.github.grandtheory.moss.domain.PrincipalKind;
@@ -83,6 +97,8 @@ abstract class StoreContractTest {
 
         ResultPackStore results();
 
+        NotificationStore notifications();
+
         SessionEventStore events();
 
         UidAllocator uids();
@@ -112,6 +128,147 @@ abstract class StoreContractTest {
                     stores.tenantId(), principal.principalId()))
                     .extracting(PrincipalIdentity::provider)
                     .containsExactly("cli", "feishu");
+        }
+    }
+
+    @Test
+    void notificationStorePersistsPairingsDevicesEventsAndDeliveries() {
+        try (var stores = fixture()) {
+            NotificationPairing pairing = new NotificationPairing(
+                    "pr_contract", stores.tenantId(), "p_contract",
+                    "a".repeat(64), NotificationPairingStatus.PENDING, null,
+                    NOW, NOW.plusSeconds(300), null);
+            stores.notifications().savePairing(pairing);
+            assertThat(stores.notifications().findPairing("pr_contract")).contains(pairing);
+            assertThat(stores.notifications().findPairingByCodeHash("a".repeat(64)))
+                    .contains(pairing);
+
+            NotificationDevice device = new NotificationDevice(
+                    "dev_contract", stores.tenantId(), "p_contract", "Android 手机",
+                    "b".repeat(64), true, null, null, NOW);
+            NotificationPairing paired = pairing.withStatus(
+                    NotificationPairingStatus.PAIRED, "dev_contract", NOW.plusSeconds(1));
+            assertThat(stores.notifications().pairDevice(
+                    device, paired, NOW.plusSeconds(1)))
+                    .isEqualTo(NotificationStore.PairOutcome.PAIRED);
+            assertThat(stores.notifications().pairDevice(
+                    device, paired, NOW.plusSeconds(1)))
+                    .isEqualTo(NotificationStore.PairOutcome.NOT_PENDING);
+            // 迟到的配对状态写入不能把 PAIRED 回退成 PENDING。
+            stores.notifications().savePairing(pairing);
+            assertThat(stores.notifications().findDevice("dev_contract")).contains(device);
+            assertThat(stores.notifications().findDeviceByTokenHash("b".repeat(64)))
+                    .contains(device);
+            assertThat(stores.notifications().findPairing("pr_contract")).contains(paired);
+            assertThat(stores.notifications().findLatestPairing(
+                    stores.tenantId(), "p_contract")).contains(paired);
+            assertThat(stores.notifications().listDevices(stores.tenantId(), "p_contract"))
+                    .containsExactly(device);
+
+            NotificationEvent event = new NotificationEvent(
+                    "ntf_contract", stores.tenantId(), "p_contract", "evt_source_1",
+                    NotificationEventKind.MAIN_COMPLETED, "主会话已完成", "本轮已完成。",
+                    NotificationTargetType.MAIN, "s_main", null, NOW.plusSeconds(2));
+            NotificationDelivery row = NotificationDelivery.pending(
+                    "ntf_contract", "dev_contract", NOW.plusSeconds(2));
+            assertThat(stores.notifications().createEvent(event, List.of(row))).isTrue();
+            assertThat(stores.notifications().createEvent(event, List.of(row))).isFalse();
+            assertThat(stores.notifications().pendingForDevice(
+                    "dev_contract", NOW.minusSeconds(60)))
+                    .extracting(message -> message.eventId(), message -> message.kind())
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple(
+                            "ntf_contract", NotificationEventKind.MAIN_COMPLETED));
+
+            stores.notifications().markSent(
+                    "dev_contract", List.of("ntf_contract"), NOW.plusSeconds(3));
+            assertThat(stores.notifications().pendingForDevice(
+                    "dev_contract", NOW.minusSeconds(60))).hasSize(1);
+            stores.notifications().markAcked(
+                    "dev_contract", List.of("ntf_contract"), NOW.plusSeconds(4));
+            assertThat(stores.notifications().pendingForDevice(
+                    "dev_contract", NOW.minusSeconds(60))).isEmpty();
+            assertThat(stores.notifications().pendingForDevice(
+                    "dev_contract", NOW.plusSeconds(60))).isEmpty();
+
+            NotificationEvent skipped = new NotificationEvent(
+                    "ntf_skipped", stores.tenantId(), "p_contract", "evt_source_2",
+                    NotificationEventKind.PROJECT_COMPLETED, "《项目》/《会话》已完成",
+                    "摘要", NotificationTargetType.PROJECT, "s_worker", "t_1",
+                    NOW.plusSeconds(5));
+            assertThat(stores.notifications().createEvent(skipped,
+                    List.of(NotificationDelivery.pending(
+                            "ntf_skipped", "dev_contract", NOW.plusSeconds(5))))).isTrue();
+            assertThat(stores.notifications().pendingForDevice(
+                    "dev_contract", NOW.minusSeconds(60)))
+                    .extracting(message -> message.eventId())
+                    .containsExactly("ntf_skipped");
+            stores.notifications().markSkipped(
+                    "ntf_skipped", "dev_contract", "OFFLINE", NOW.plusSeconds(6));
+            assertThat(stores.notifications().pendingForDevice(
+                    "dev_contract", NOW.minusSeconds(60))).isEmpty();
+
+            stores.notifications().prune(
+                    NOW.plusSeconds(1000), NOW.plusSeconds(1000));
+            assertThat(stores.notifications().pendingForDevice(
+                    "dev_contract", NOW.minusSeconds(60))).isEmpty();
+            assertThat(stores.notifications().findPairing("pr_contract")).isEmpty();
+
+            assertThat(stores.notifications().deleteDevice(
+                    stores.tenantId(), "p_contract", "dev_contract")).isTrue();
+            assertThat(stores.notifications().findDevice("dev_contract")).isEmpty();
+            assertThat(stores.notifications().deleteDevice(
+                    stores.tenantId(), "p_contract", "dev_contract")).isFalse();
+        }
+    }
+
+    @Test
+    void notificationPairingIsAtomicUnderConcurrency() throws Exception {
+        try (var stores = fixture()) {
+            NotificationPairing pairing = new NotificationPairing(
+                    "pr_race", stores.tenantId(), "p_race",
+                    "e".repeat(64), NotificationPairingStatus.PENDING, null,
+                    NOW, NOW.plusSeconds(300), null);
+            stores.notifications().savePairing(pairing);
+            NotificationDevice deviceA = new NotificationDevice(
+                    "dev_race_a", stores.tenantId(), "p_race", "手机 A",
+                    "c".repeat(64), true, null, null, NOW);
+            NotificationDevice deviceB = new NotificationDevice(
+                    "dev_race_b", stores.tenantId(), "p_race", "手机 B",
+                    "d".repeat(64), true, null, null, NOW);
+            NotificationPairing pairedA = pairing.withStatus(
+                    NotificationPairingStatus.PAIRED, "dev_race_a", NOW.plusSeconds(1));
+            NotificationPairing pairedB = pairing.withStatus(
+                    NotificationPairingStatus.PAIRED, "dev_race_b", NOW.plusSeconds(1));
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch go = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try {
+                Future<NotificationStore.PairOutcome> first = pool.submit(() -> {
+                    ready.countDown();
+                    go.await(5, TimeUnit.SECONDS);
+                    return stores.notifications().pairDevice(
+                            deviceA, pairedA, NOW.plusSeconds(1));
+                });
+                Future<NotificationStore.PairOutcome> second = pool.submit(() -> {
+                    ready.countDown();
+                    go.await(5, TimeUnit.SECONDS);
+                    return stores.notifications().pairDevice(
+                            deviceB, pairedB, NOW.plusSeconds(1));
+                });
+                assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+                go.countDown();
+                assertThat(List.of(first.get(5, TimeUnit.SECONDS),
+                        second.get(5, TimeUnit.SECONDS)))
+                        .containsExactlyInAnyOrder(
+                                NotificationStore.PairOutcome.PAIRED,
+                                NotificationStore.PairOutcome.NOT_PENDING);
+            } finally {
+                pool.shutdownNow();
+            }
+            assertThat(stores.notifications().listDevices(
+                    stores.tenantId(), "p_race")).hasSize(1);
+            assertThat(stores.notifications().findPairing("pr_race").orElseThrow().status())
+                    .isEqualTo(NotificationPairingStatus.PAIRED);
         }
     }
 

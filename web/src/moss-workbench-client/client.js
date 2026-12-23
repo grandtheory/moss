@@ -39,6 +39,31 @@ window.__ModuleLoader__.load({
     const TASK_PANEL = 'moss-task-detail'
     const ATTENTION_PANEL = 'moss-attention'
 
+    /** 通知点击带来的目标会话查询参数；读取后由首次导航决定打开还是回退。 */
+    function readOpenSessionParam() {
+      if (typeof window === 'undefined' || !window.location) return null
+      try {
+        const url = new URL(window.location.href)
+        const value = url.searchParams.get('moss_open_session')
+        return typeof value === 'string' && value !== '' ? value : null
+      } catch {
+        return null
+      }
+    }
+
+    function clearOpenSessionParam() {
+      if (typeof window === 'undefined' || !window.location) return
+      try {
+        if (typeof window.history?.replaceState !== 'function') return
+        const url = new URL(window.location.href)
+        if (!url.searchParams.has('moss_open_session')) return
+        url.searchParams.delete('moss_open_session')
+        const search = url.searchParams.toString()
+        const next = `${url.pathname}${search === '' ? '' : `?${search}`}${url.hash}`
+        window.history.replaceState(window.history.state ?? null, '', next)
+      } catch { /* 无历史 API 的宿主里保持原 URL */ }
+    }
+
     /** 与服务端一致：8000 上限按 Unicode code point 计数，不按 UTF-16 单元。 */
     function charCount(value) {
       return Array.from(typeof value === 'string' ? value : '').length
@@ -361,8 +386,14 @@ window.__ModuleLoader__.load({
         snapshot.mainSessionId, snapshot.tasks])
 
       // 打开根地址 / 新标签页时，DSH 会恢复上次选中的会话；Moss 的默认页永远是主会话。
-      // 首次加载只导航一次：空白 root 先归档，项目会话直接回主会话；之后用户怎么点都保留。
+      // 首次加载只导航一次：通知深链优先；否则空白 root 先归档，项目会话直接回主会话。
       const initialNavDone = useRef(false)
+      const pendingOpenSession = useRef(undefined)
+      const sessionsRef = useRef(sessions)
+      sessionsRef.current = sessions
+      if (pendingOpenSession.current === undefined) {
+        pendingOpenSession.current = readOpenSessionParam()
+      }
       useEffect(() => {
         if (initialNavDone.current || snapshot.loading) return
         const mainId = snapshot.mainSessionId
@@ -375,6 +406,37 @@ window.__ModuleLoader__.load({
           if (initialNavDone.current) return
           const current = workbench.getSnapshot()
           if (current.loading || current.internalActivity > 0) return
+          const target = pendingOpenSession.current
+          if (target !== null) {
+            const targetTask = target === current.mainSessionId
+              ? undefined
+              : current.tasks.find(task =>
+                (task.sessions ?? []).some(session => session.sessionId === target))
+            if (target !== current.mainSessionId
+                && (current.errors?.tasks === true
+                    || (targetTask !== undefined && targetTask.detailError === true)
+                    || (targetTask === undefined
+                        && current.tasks.some(task => task.detailError === true)))) {
+              // 任务列表暂时读取失败时先继续等待，避免把可用项目会话误判为不可用。
+              return
+            }
+            initialNavDone.current = true
+            pendingOpenSession.current = null
+            clearOpenSessionParam()
+            const targetTaskVisible = targetTask !== undefined
+              && targetTask.archived !== true
+            if (target === current.mainSessionId) {
+              actions.openMain()
+            } else if (sessions.byId?.[target] !== undefined
+                && !archivedSessionIds.has(target)
+                && targetTaskVisible) {
+              actions.openSession(target)
+            } else {
+              actions.openMain()
+              actions.notify?.('目标会话不可用，已打开主会话。')
+            }
+            return
+          }
           const focused = typeof props.focusedSessionId === 'function'
             ? props.focusedSessionId() : focusedSession
           const row = sessions.byId?.[focused]
@@ -394,11 +456,33 @@ window.__ModuleLoader__.load({
         }, 60)
         return () => clearTimeout(timer)
       }, [snapshot.loading, snapshot.mainSessionId, snapshot.internalActivity,
-        snapshot.tasks, snapshot.errors, sessions, panelInfo, focusedSession])
+        snapshot.tasks, snapshot.errors, sessions, panelInfo, focusedSession,
+        archivedSessionIds])
+
+      // 深链等待会话目录就绪最多 15s；超时清理参数并回退主会话提示。
+      useEffect(() => {
+        if (pendingOpenSession.current === null) return undefined
+        const timer = setTimeout(() => {
+          if (initialNavDone.current) return
+          initialNavDone.current = true
+          pendingOpenSession.current = null
+          clearOpenSessionParam()
+          const current = workbench.getSnapshot()
+          const liveSessions = sessionsRef.current
+          if (current.mainSessionId !== null
+              && liveSessions?.byId?.[current.mainSessionId] !== undefined) {
+            actions.openMain()
+          }
+          actions.notify?.('目标会话不可用，已打开主会话。')
+        }, 15000)
+        return () => clearTimeout(timer)
+      }, [])
 
       // 归档当前会话后 DSH 会停在“选择工作区”；Moss 的默认页永远是主会话。
-      // 仅在没有打开任何面板、也不在新建 / 分支期间时补一次导航。
+      // 仅在没有打开任何面板、不在新建 / 分支期间、且首次导航完成后补一次导航。
       useEffect(() => {
+        if (!initialNavDone.current) return
+        if (pendingOpenSession.current !== null) return
         if (snapshot.loading || snapshot.mainSessionId === null) return
         // DSH catalog 还没加载完时 retain 会抛 unknown session，进而打崩整个 slot。
         if (sessions.byId?.[snapshot.mainSessionId] === undefined) return

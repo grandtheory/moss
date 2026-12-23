@@ -102,6 +102,33 @@ class MossAuthenticationSuccessHandlerTest {
     }
 
     @Test
+    void openSessionAfterLoginTakesPriorityAndIsCleared() throws Exception {
+        MockHttpServletRequest request = requestWith("/", true, null);
+        request.getSession(false).setAttribute(
+                MossSessionAttributes.OPEN_SESSION_AFTER_LOGIN, "s_project_42");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        handler.onAuthenticationSuccess(request, response, authentication());
+
+        assertThat(response.getRedirectedUrl())
+                .isEqualTo("/?moss_open_session=s_project_42");
+        assertThat(request.getSession(false)
+                .getAttribute(MossSessionAttributes.OPEN_SESSION_AFTER_LOGIN)).isNull();
+    }
+
+    @Test
+    void invalidOpenSessionFallsBackToOrdinaryLanding() throws Exception {
+        MockHttpServletRequest request = requestWith("/", true, null);
+        request.getSession(false).setAttribute(
+                MossSessionAttributes.OPEN_SESSION_AFTER_LOGIN, "bad/session");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        handler.onAuthenticationSuccess(request, response, authentication());
+
+        assertThat(response.getRedirectedUrl()).isEqualTo("/");
+    }
+
+    @Test
     void explicitPortalWinsOverSilentLanding() {
         assertThat(MossAuthenticationSuccessHandler.landing("/portal", true))
                 .isEqualTo("/portal");

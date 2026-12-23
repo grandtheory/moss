@@ -107,6 +107,11 @@ public class PortalAssetsController {
         return icon("static/icons/icon-512.png");
     }
 
+    @GetMapping(value = "/icons/icon-512-staging.png", produces = "image/png")
+    public ResponseEntity<Resource> icon512Staging() {
+        return icon("static/icons/icon-512-staging.png");
+    }
+
     @GetMapping(value = "/icons/apple-touch-icon.png", produces = "image/png")
     public ResponseEntity<Resource> appleTouchIcon() {
         return icon("static/icons/apple-touch-icon.png");

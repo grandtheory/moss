@@ -39,6 +39,9 @@ Task.java  SessionRole.java
 PromptPreferences.java  ResponseStyle.java  PromptLanguage.java  FormattingStyle.java
 AttentionItem.java  AttentionPolicy.java  AttentionKinds.java  AttentionState.java
 ResultPack.java  SessionEvent.java  SessionEventType.java
+NotificationDevice.java  NotificationPairing.java  NotificationEvent.java  NotificationDelivery.java
+NotificationDeviceStatus.java  NotificationPairingStatus.java  NotificationEventKind.java
+NotificationDeliveryState.java  NotificationTargetType.java
 TenancyRules.java  TenancyAccessException.java  DomainChecks.java
 ```
 
@@ -78,6 +81,7 @@ AttentionService.java         待处理 inbox：投递、去重、列表、迁�
 AttentionPolicyService.java   默认策略 + Principal 覆盖；producer 注册
 ResultPackService.java        Worker 结果包（按 session 覆盖）
 WorkbenchEventService.java    session_events 追加与去重
+NotificationService.java      v35 设备配对/设备状态/完成事件入库、投递与 24h 清理
 SessionStateProjector.java    独立读模型：七态状态判定与 counts（纯函数）
 
 port/
@@ -90,6 +94,7 @@ port/
   PromptPreferencesStore.java  偏好按 Principal 读取/保存
   AttentionQuery.java  ArchivedFilter.java
   ResultPackStore.java  SessionEventStore.java
+  NotificationStore.java  NotificationDeliveryPort.java  v35 设备/事件/投递存储与在线投递端口
   TaskFiles.java                Task 目录与 files/
   AgentRuntimeConfig.java  AgentRuntimeLookup.java  启动 Runtime 的已解析配置
   KernelInvalidation.java       下一次 prompt 换新 Runtime
@@ -168,6 +173,7 @@ JdbcAgentDefinitionCatalog.java / JdbcSessionModelSelectionStore.java
 JdbcTaskStore.java / JdbcAttentionStore.java / JdbcAttentionPolicyStore.java
 JdbcPromptPreferencesStore.java  principal_prompt_preferences 读写
 JdbcResultPackStore.java / JdbcSessionEventStore.java
+JdbcNotificationStore.java    v35 notification_* 四表 JDBC 实现
 JdbcToolPermissionStore.java  principal_roles / principal_tool_grants 读取
 JdbcToolGuardStore.java       授权 + 审批同事务写入、单次派发
 db/migration/V1__init.sql     六张表、约束、索引与 UID sequence
@@ -181,6 +187,7 @@ db/migration/V8__attention_inbox_and_task_metadata.sql  Task 去状态、Attenti
 db/migration/V9__prompt_preferences_and_task_instructions.sql  Principal 偏好表 + tasks.instructions
 db/migration/V10__task_description.sql  tasks.description + goal/acceptance 回填 + 长度约束
 db/migration/V11__session_dormant.sql   sessions.status CHECK 扩到 DORMANT
+db/migration/V12__android_notifications.sql  notification_pairings/devices/events/deliveries
 ```
 
 ### 当前已实现（v10 门户）
@@ -208,7 +215,7 @@ portal/                        v10 Web 入口（Spring Boot，一个 JVM）
   config/                      moss.portal.* 配置、MossAssembly 生命周期
   security/                    OAuth2 client、PKCE、token 校验、会话/刷新/登出
   host/                        HostManager、HostRuntime、ProxyTarget、HostLauncher、DshHostLauncher、DshCookieJar
-  web/                         PortalController（含 host-status）、ProxyController/Service、WS 桥
+  web/                         PortalController（含 host-status）、ProxyController/Service、WS 桥；PortalOpenController、NotificationApiController、NotificationDeviceController、NotificationExceptionHandler、PortalNotificationDelivery（v35）
   templates/portal/            Thymeleaf 页面与 fragments
   static/portal.css            设计源 token
 ```
@@ -237,7 +244,7 @@ harness/
 MossHarness.java               一次性 CLI：账号 → 归属链 → 一轮 DSH
 MossServe.java                 长驻宿主：装配、信号、health 日志
 MossWeb.java                   v9 Web 入口：Control + profile + stock DSH Host 生命周期
-MossWebControl.java            回环 Control：runtime/session/turn/tool 授权与审计；v33 report-context 与 lastTurn 派生；v34 DORMANT 生命周期、session detail/overview state+counts、unresumable、stop clearQueue、派发/待处理审计事件
+MossWebControl.java            回环 Control：runtime/session/turn/tool 授权与审计；v33 report-context 与 lastTurn 派生；v34 DORMANT 生命周期、session detail/overview state+counts、unresumable、stop clearQueue、派发/待处理审计事件；v35 完成事件通知钩子
 MossWebConfig.java             Web 入口参数（--web-* / --file-isolation）
 MossAssembly.java              唯一组合根（CLI/serve/web 共用）
 MossServer.java                在途计数、idle reaper、stop/end、优雅停机、health
@@ -253,7 +260,7 @@ UuidIdGenerator.java           生产 id
 AtomicUidAllocator.java        进程内 UID 分配（无数据库时用；v4 用于文件隔离）
 StaticModelProviderCatalog.java 构建期内置只读 Provider 目录（K1 只有 Xiaomi）
 logback.xml                    生命周期日志输出到 stderr
-memory/                        内存 stores（含 InMemoryPromptPreferencesStore）与 ImmediateTransactions（开发/回退）
+memory/                        内存 stores（含 InMemoryPromptPreferencesStore / InMemoryNotificationStore）与 ImmediateTransactions（开发/回退）
 
 ArchitectureTest.java          依赖方向守门
 HeadlessWalkingSkeletonTest.java
@@ -326,7 +333,8 @@ web/src/moss-session-tools.mjs MAIN 的 session_overview / session_detail / sess
 web/src/moss-skillmaster.mjs  固定事实层 SkillMaster 守则（官方五条，第二句补加载）；pre-step 给 DSH skill catalog 提醒补通道边界；Session 沙箱写权限；把 Principal key 写到 skillmaster/api.key 供 skmr wrapper
 web/src/moss-skillmaster-cards/  按 bash 命令渲染 skmr search / invoke 卡片（client-capable package）
 web/src/moss-skillmaster-panel/  侧栏 SkillMaster 控制台 iframe（client-capable package）
-web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区 / v34 侧栏「全部 / 活跃 N」切换与活跃列表（client-capable package）
+web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区 / v34 侧栏「全部 / 活跃 N」切换与活跃列表 / v35 通知深链打开（client-capable package）
+web/src/moss-notifications-client/ v35 设置“通知”分区、配对/测试/解绑与 standalone presence 上报（client-capable package）
 web/test/                     插件的 node:test 契约测试（假 Control）
 ```
 

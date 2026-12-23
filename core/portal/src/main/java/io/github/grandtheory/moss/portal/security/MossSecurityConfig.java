@@ -107,7 +107,7 @@ public class MossSecurityConfig {
         MossAuthenticationFailureHandler failure =
                 new MossAuthenticationFailureHandler(properties, audit);
         MossLogoutSuccessHandler logoutSuccess =
-                new MossLogoutSuccessHandler(properties, audit);
+                new MossLogoutSuccessHandler(properties, audit, assembly.notificationService());
 
         http
                 .authorizeHttpRequests(requests -> requests
@@ -116,7 +116,8 @@ public class MossSecurityConfig {
                                 "/manifest.webmanifest", "/icons/**",
                                 "/.well-known/assetlinks.json",
                                 "/oauth2/**", "/login/**",
-                                "/403", "/error", "/logged-out", "/app", "/app/**")
+                                "/403", "/error", "/logged-out", "/app", "/app/**",
+                                "/portal/notifications/device/**", "/portal/open")
                         .permitAll()
                         .requestMatchers("/", "/portal", "/portal/**", "/logout")
                         .authenticated()
@@ -136,7 +137,9 @@ public class MossSecurityConfig {
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(new MossAuthenticationEntryPoint())
                         .accessDeniedHandler(new MossAccessDeniedHandler()))
-                .csrf(csrf -> csrf.ignoringRequestMatchers(MossSecurityConfig::isDshRequest))
+                .csrf(csrf -> csrf
+                        .ignoringRequestMatchers(MossSecurityConfig::isDshRequest)
+                        .ignoringRequestMatchers("/portal/notifications/**"))
                 .sessionManagement(session -> session
                         .sessionFixation(fixation -> fixation.changeSessionId()))
                 .headers(headers -> headers

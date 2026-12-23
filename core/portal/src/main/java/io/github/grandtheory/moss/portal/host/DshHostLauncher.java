@@ -42,7 +42,7 @@ public final class DshHostLauncher implements HostLauncher {
                 assembly.webTurns(), assembly.taskService(), assembly.attentionService(),
                 assembly.resultPackService(), assembly.workbenchEventService(),
                 assembly.sessionService(), assembly.attentionPolicyService(),
-                assembly.promptPreferencesService());
+                assembly.promptPreferencesService(), assembly.notificationService());
         try {
             control.start();
             control.bind(identity, location.workspaceRoot());

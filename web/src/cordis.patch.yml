@@ -163,6 +163,9 @@
       name: ./plugins/moss-attention-approvals/index.mjs
     - id: moss-workbench-client
       name: ./plugins/moss-workbench-client/index.mjs
+    # v35：设置「通知」分区与 standalone presence 上报（独立客户端模块）。
+    - id: moss-notifications-client
+      name: ./plugins/moss-notifications-client/index.mjs
     # v29：侧栏内嵌 SkillMaster 控制台；会话登录在 SkillMaster 自己的页面里完成。
     # consoleUrl 在安装时写进插件副本的 client.js（不走 Host config sync）。
     - id: moss-skillmaster-panel

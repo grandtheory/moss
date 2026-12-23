@@ -11,7 +11,8 @@
  * `plugins/moss-skillmaster-cards`, `plugins/moss-skillmaster-panel`,
  * `plugins/moss-visualize-guidance`, `plugins/moss-pending-interactions`,
  * `plugins/moss-visualize-skill`, `plugins/moss-attention-hooks`,
- * `plugins/moss-attention-approvals` and the workbench client.
+ * `plugins/moss-attention-approvals`, the workbench client, and the Android
+ * notifications client.
  *
  * Usage:
  *   node web/src/install-profile.mjs \
@@ -289,9 +290,9 @@ for (const plugin of [
   'moss-role-tools', 'moss-session-prompt',
   'moss-visualize-guidance', 'moss-visualize-skill',
   'moss-pending-interactions', 'moss-attention-hooks',
-  'moss-attention-approvals', 'moss-workbench-client', 'moss-mobile-ui',
-  'moss-skillmaster', 'moss-skillmaster-cards', 'moss-skillmaster-panel',
-  'moss-web-search',
+  'moss-attention-approvals', 'moss-workbench-client', 'moss-notifications-client',
+  'moss-mobile-ui', 'moss-skillmaster', 'moss-skillmaster-cards',
+  'moss-skillmaster-panel', 'moss-web-search',
 ]) {
   const pluginDir = join(pluginsDir, plugin)
   // Swap the directory in one rename so a running Host never loads a
