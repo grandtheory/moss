@@ -3,9 +3,33 @@
 设备：vivo V2337A（X Fold3 Pro），Android 17 / API 37；TWA host 为 Microsoft Edge
 （`com.microsoft.emmx`）。安装包：预发 `cn.grandtheory.moss.staging` 0.2.0（versionCode 2），
 SHA-256 `7ce91c86c9fa44dfb004360c5c6453cd3bbabbfc5dab19abb890cfe7429f09e9`
-（与 `staging-apk-2026-12-16.txt` 一致）。预发地址：
+（真机走查包；与 `staging-apk-2026-12-16.txt` 一致；2026-12-23 增量审计修复
+`NotificationRelayService.requestReconnect` 竞态后重建为 `b8d0233c…ceff`，未重复完整真机走查）。
+预发地址：
 `https://moss-preview.staging.skillmasterai.com/`（Staging Deploy run `49815930133`，
 提交 `ed52097`；APK 后台保活加固提交 `da7a53e`）。
+
+## 配对、权限、常驻通知与测试通知（16:44–16:49）
+
+- 配对完成：设备 `dev_d5aa5dfa4bdf`（vivo V2337A）于 16:46:07 绑定（服务端设备记录
+  `last_seen_at=2026-12-23 16:46:07.939121+08`），`notifications_enabled=true`。
+- 权限：`POST_NOTIFICATIONS: granted=true`；系统通知「允许通知」开启。
+- 常驻通知：`dumpsys notification --noredact` 可见 `pkg=cn.grandtheory.moss.staging id=9301`，
+  channel=`moss_background`，flags=`ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE`（标题
+  `Moss 后台通知运行中`，正文 `主会话或项目会话完成后会提醒你。`）。
+- 测试通知：16:49:45 服务端发送 `ntf_3ce14432ef82`（`TEST`，标题 `测试通知`）：
+
+```text
+Dec 23 16:49:45.195 ... PortalNotificationDelivery - moss notifications sse delivered
+  device=dev_d5aa5dfa4bdf event=ntf_3ce14432ef82
+Dec 23 16:49:45.196 ... NotificationService - moss notifications test sent
+  event=ntf_3ce14432ef82 device=dev_d5aa5dfa4bdf
+Dec 23 16:49:45.196 ... NotificationApiController - moss notifications test requested
+  device=dev_d5aa5dfa4bdf
+```
+
+  随后 `dumpsys notification` 出现 `id=9302 tag=ntf_3ce14432ef82`；staging 数据库投递记录为
+  `ACKED`（`ntf_3ce14432ef82 | dev_d5aa5dfa4bdf | ACKED`）。
 
 ## 后台断连根因与设备配置
 
@@ -42,7 +66,7 @@ $ adb shell dumpsys power | grep moss:notifications-sse
 
 ## 前台不弹通知（真实主会话完成）
 
-17:02:09 在 Moss 前台主会话发送 `ping`，等待正常完成（约 12 秒）：
+17:01:57 在 Moss 前台主会话发送 `ping`；17:02:09 正常完成并入队（约 12 秒）：
 
 ```text
 Dec 23 17:02:09 staging ... NotificationService - moss notifications event enqueued

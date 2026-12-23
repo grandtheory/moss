@@ -63,7 +63,7 @@ Portal
 | `core/harness/.../MossWeb.java`、`core/portal/.../host/DshHostLauncher.java` | `run`、`launch` | 把 `assembly.notificationService()` 传给 `MossWebControl` |
 | `web/src/moss-workbench-client/client.js` | `apply(ctx)`、`actions.openMain`、`actions.openSession`、`actions.notify`、`initialNavDone` 效果 | 新增 `?moss_open_session=` 首次加载跳转（与默认主会话导航互斥；不可用回退主会话并提示） |
 | `web/src/install-profile.mjs`、`web/src/cordis.patch.yml` | 插件复制列表、`moss-workbench-client` 之后 | 登记新的独立客户端包 `moss-notifications-client` |
-| `deploy/android-twa/build.sh`、`README.md`、`twa-manifest.template.json` | 现有构建/初始化说明 | 构建前执行 overlay 注入；说明原生壳与通知权限；`enableNotifications` 保持 `false`（不走 Chrome Web Push/Delegation） |
+| `deploy/android-twa/build.sh`、`README.md`、`twa-manifest.template.json`、`twa-manifest.staging.template.json` | 现有构建/初始化说明 | 构建前执行 overlay 注入；说明原生壳与通知权限；`enableNotifications` 保持 `false`（不走 Chrome Web Push/Delegation）；预发模板固定红色壳与预发域名 |
 
 新增文件（实现时创建）：
 
@@ -116,7 +116,7 @@ Portal
 1. `NotificationRelayService` 前台服务启动后：
    - 检查 `NotificationManager.areNotificationsEnabled()`；不可用则 `POST /device/status {notificationsEnabled:false}` 并停服务；
    - 创建常驻通知（渠道 `后台通知`）并 `startForeground`，type `specialUse`；
-   - 在独立线程用 `HttpURLConnection` 打开 `GET /portal/notifications/device/stream`，携带 `Authorization: Bearer <token>`、`Accept: text/event-stream`、`X-Moss-Notifications-Enabled: 1`；读超时 60s（服务端 15s 心跳）；先 `POST /device/status {notificationsEnabled:true}`（或在连接成功时由 controller 记录）。
+   - 在独立线程用 `HttpURLConnection` 打开 `GET /portal/notifications/device/stream`，携带 `Authorization: Bearer <token>`、`Accept: text/event-stream`、`X-Moss-Notifications-Enabled: 1`；读超时 35s（服务端 15s 心跳）；先 `POST /device/status {notificationsEnabled:true}`（或在连接成功时由 controller 记录）。
 2. `NotificationDeviceController.stream`：
    - 解析 Bearer token → 设备；无效返回 401 JSON `{"error":"E_DEVICE_UNAUTHORIZED"}`；
    - header `X-Moss-Notifications-Enabled` 必须为 `1`（否则 403 `E_NOTIFICATIONS_DISABLED`）；
@@ -169,7 +169,7 @@ Portal
   1. 复制 `overlay/java/cn/grandtheory/moss/notifications/*.java` 到生成工程 `app/src/main/java/cn/grandtheory/moss/notifications/`；
   2. 复制 `overlay/res/drawable/ic_moss_notification.xml` 等资源；
   3. 按 `twa-manifest.json` 的 `host` 生成 `res/values/moss_notification_config.xml`：`moss_notify_base_url = https://<host>/`；target packageId 与 `build.sh` 一致由 `build.sh` 在调用脚本前校验（脚本只要求 `packageId` 非空）；
-  4. 解析 `app/src/main/AndroidManifest.xml`：添加权限 `POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、确保 `INTERNET`；设置 `<application android:name="cn.grandtheory.moss.notifications.MossNotificationApplication">`（若已有其他 application name 则失败，不静默覆盖）；添加 `NotificationRelayService`（`exported=false`、`foregroundServiceType="specialUse"`、`PROPERTY_SPECIAL_USE_FGS_SUBTYPE`）与 `NotificationPairingActivity`（`exported=true`，scheme `mossnotify` host `notifications`，透明无标题主题、`excludeFromRecents=true`）。
+  4. 解析 `app/src/main/AndroidManifest.xml`：添加权限 `POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`WAKE_LOCK`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_STATE`，确保 `INTERNET`；设置 `<application android:name="cn.grandtheory.moss.notifications.MossNotificationApplication">`（接收 Bubblewrap 默认 `Application` / `<packageId>.Application` 并替换；若已有其它自定义 application name 则失败，不静默覆盖；自定义 `Application.java` 不受支持）；添加 `NotificationRelayService`（`exported=false`、`foregroundServiceType="specialUse"`、`PROPERTY_SPECIAL_USE_FGS_SUBTYPE`、`stopWithTask=false`）与 `NotificationPairingActivity`（`exported=true`，scheme `mossnotify` host `notifications`，透明无标题主题、`excludeFromRecents=true`）。
   - 脚本幂等（重复运行不重复添加）；对 manifest 锚点缺失/冲突 fail loudly。`build.sh` 中 manifest 校验后调用该脚本；`README.md` 更新通知说明与重建步骤。`twa-manifest.template.json` 的 `enableNotifications` 保持 `false`（不使用 Chrome Web Push/Notification Delegation）。
   - 预发壳与线上区分：预发 `twa-manifest.json` 使用红色主题/启动/导航色 `#b3261e` 与红色图标 `/icons/icon-512-staging.png`（Portal 公开静态路由 `<host>/icons/icon-512-staging.png`）；`build.sh` 按 target 校验配色与图标，生产维持 `#f3f5f1` 与 `/icons/icon-512.png`。
   - 后台可靠性：`NotificationRelayService` 在前台服务存活期间持有 `PARTIAL_WAKE_LOCK` 与 `WifiLock`（API 29+ 低延迟模式），注册 `ConnectivityManager.NetworkCallback` 在网络可用/丢失时关闭当前 SSE 并立即重连；`SseStreamClient` 读超时 35s（服务端 15s 心跳）；客户端先展示通知再标记已见并 ACK，展示异常时保持未确认等待重连补发。Manifest 增加 `WAKE_LOCK`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_STATE` 权限与 Service `stopWithTask=false`。OEM 白名单仍是保活前置：vivo / iQOO 须在「设置 → 电池 → 后台耗电管理 → Moss → 允许后台耗电」（默认「智能控制」会在切后台数秒后冻结进程），并在系统通知设置开启「熄屏通知 / 锁屏通知 / 悬浮通知」及声音/振动（否则系统只静默展示，不顶部弹出）；2026-12-23 真机验证记录见 test-plan T4 与证据文件。
@@ -380,8 +380,8 @@ data:{"eventId":"ntf_<uuid>","kind":"PROJECT_COMPLETED","title":"《本地服务
 
 ### P3 · Android 原生壳、真机走查与文档
 
-- 交付（overlay 与脚本已实现；APK 重建与真机走查待执行）：`deploy/android-twa/apply-overlay.py` + `overlay/**` Java/资源/Manifest patch、`build.sh`/README 更新、ADR 0036/架构文档更新；预发/生产 APK 重建（keystore 所有者执行），按测试方案做真机走查与证据。
-- 验收：A4 权限/常驻通知、A7 APK 覆盖安装/回归、A8 小米/OPPO/华为真机，A9 全量验证。
+- 交付（overlay 与脚本已实现；预发红色 APK 已重建并在 Android 15 模拟器与 vivo V2337A / Android 17 真机完成主会话前后台/锁屏/点击部分走查；生产 APK 重建与小米/OPPO/华为等其余走查待执行）：`deploy/android-twa/apply-overlay.py` + `overlay/**` Java/资源/Manifest patch、`build.sh`/README 更新、ADR 0036/架构文档更新；预发/生产 APK 重建（keystore 所有者执行），按测试方案做真机走查与证据。
+- 验收：A4 权限/常驻通知、A7 APK 覆盖安装/回归、A8 小米/OPPO/华为/vivo 真机，A9 全量验证。
 
 ## 开放问题
 

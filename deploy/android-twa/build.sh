@@ -91,6 +91,12 @@ if icon_path != expected_icon_path:
     raise SystemExit(
         f"工程 iconUrl 是 {data.get('iconUrl')!r}，{target} target 要求路径 "
         f"{expected_icon_path}。请按 README 更新工程后重试。")
+for field in ("iconUrl", "webManifestUrl"):
+    value = urlparse(str(data.get(field, "")))
+    if value.scheme != "https" or value.netloc != parsed.netloc:
+        raise SystemExit(
+            f"工程 {field} 是 {data.get(field)!r}，host 必须与 MOSS_TWA_START_URL 的 "
+            f"{parsed.netloc!r} 一致。请按 README 更新工程后重试。")
 if data.get("enableNotifications") is not False:
     raise SystemExit(
         "工程 enableNotifications 必须为 false（v35 不使用 Chrome Web Push/Notification Delegation）。")
@@ -105,6 +111,15 @@ for field in ("themeColor", "themeColorDark", "navigationColor",
     if f"{field}: '{expected_hex}'" not in gradle:
         raise SystemExit(
             f"生成工程 app/build.gradle 的 {field} 不是 {expected_hex}，与 {target} target 不一致；"
+            "改完 twa-manifest.json 后请先用 Bubblewrap update --skipVersionUpgrade 重新生成工程。")
+for needle, field in (
+        (f"applicationId: '{package_id}'", "applicationId"),
+        (f"hostName: '{parsed.netloc}'", "hostName"),
+        ("launchUrl: '/'", "launchUrl"),
+        (f"https://{parsed.netloc}/manifest.webmanifest", "webManifestUrl")):
+    if needle not in gradle:
+        raise SystemExit(
+            f"生成工程 app/build.gradle 的 {field} 与 twa-manifest.json/MOSS_TWA_START_URL 不一致；"
             "改完 twa-manifest.json 后请先用 Bubblewrap update --skipVersionUpgrade 重新生成工程。")
 if "enableNotifications: false" not in gradle:
     raise SystemExit(

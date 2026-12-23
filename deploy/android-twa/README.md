@@ -69,7 +69,7 @@ Bubblewrap 交互式 `init` 只询问部分字段；初始化后请按对应模�
 `cd build/<target> && npx --yes @bubblewrap/cli@1.28.1 update --skipVersionUpgrade --manifest twa-manifest.json --directory .`
 重新生成工程。
 
-初始化完成后，`build/<target>/twa-manifest.json` 与生成的 `app/build.gradle` 应能通过 `build.sh` 的包名/host/`startUrl=/`/目标配色与图标/`enableNotifications=false` 校验（预发必须红色 + `/icons/icon-512-staging.png`，生产必须 `#f3f5f1` + `/icons/icon-512.png`）。`build.sh` 会在调用 Bubblewrap 前执行 `apply-overlay.py`，把 `overlay/` 下的 Java/资源与 Manifest 权限/组件注入生成工程；脚本幂等，重复构建不会重复添加，Manifest 锚点缺失或已有其它 Application 类时会失败退出。
+初始化完成后，`build/<target>/twa-manifest.json` 与生成的 `app/build.gradle` 应能通过 `build.sh` 的包名/host/`startUrl=/`/目标配色与图标/`enableNotifications=false` 及生成工程 `applicationId`/`hostName`/`launchUrl`/`webManifestUrl` 校验（预发必须红色 + `/icons/icon-512-staging.png`，生产必须 `#f3f5f1` + `/icons/icon-512.png`）。`build.sh` 会在调用 Bubblewrap 前执行 `apply-overlay.py`，把 `overlay/` 下的 Java/资源与 Manifest 权限/组件注入生成工程；脚本幂等，重复构建不会重复添加，Manifest 锚点缺失或已有其它自定义 Application 类时会失败退出（Bubblewrap 默认的 `Application` / `<packageId>.Application` 会被接受并替换为 `MossNotificationApplication`；不支持在生成工程里自定义 `Application.java`）。
 
 ## 构建签名 APK
 

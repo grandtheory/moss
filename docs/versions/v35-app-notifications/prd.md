@@ -109,7 +109,7 @@
 | A5 | 配对与账号安全：只有已登录当前 Moss Principal 的页面能完成配对；设备 token 只存 App 安全存储且日志不输出；未配对/已解绑/已撤销 token 不能读取通知流；跨 Principal 请求被拒；退出登录/切换账号后旧账号事件不再送达设备 | Portal/Control 单测 + 真机走查 | T7 |
 | A6 | 点击主会话完成通知打开 App 主会话；点击项目会话完成通知打开该项目会话；App 冷启动/在后台均能落到目标会话；登录过期时完成登录后回到目标会话；目标不可访问时有可理解的回退页面 | 真机走查（含 Android 12+ 弹窗/后台启动约束） | T8 |
 | A7 | 新 APK 使用与旧版相同的包名、签名指纹、assetlinks 与 `minSdk 24`，可覆盖安装旧版；安装后登录、工作台、文件上传/预览、审批/提问、主会话调度等既有功能不回归；Web 更新仍无需重装 APK；旧版 APK 仍可正常使用 | 构建产物检查 + 真机覆盖安装走查 + 回归用例 | T9、T10 |
-| A8 | 在小米、OPPO、华为真机上按设置/文档引导完成通知开启与电池/自启动白名单配置后，锁屏与切后台时可收到完成通知，设备重启后首次打开 App 恢复通知服务；设备暂缺时如实记为未执行，不冒充通过 | 真机走查记录（设备型号/系统版本/配置） | T11 |
+| A8 | 在小米、OPPO、华为、vivo/iQOO 真机上按设置/文档引导完成通知开启与电池/自启动白名单配置（vivo/iQOO 另需在后台耗电管理选择「允许后台耗电」，并开启系统通知的熄屏/锁屏/悬浮通知与声音/振动）后，锁屏与切后台时可收到完成通知，设备重启后首次打开 App 恢复通知服务；设备暂缺时如实记为未执行，不冒充通过 | 真机走查记录（设备型号/系统版本/配置） | T11 |
 | A9 | 文档与自动检查：ADR、架构/构建/部署文档与行为一致；仓库无 keystore/密钥/token；`python3 scripts/check_docs.py`、`mvn -B -f core/pom.xml verify`、Web 测试全绿，迁移在 PG 用例通过 | 命令结果 + 文档审查 | T12 |
 
 观测手段（结构化日志，只看可追踪，不设数字门槛/不新增看板）：配对创建/配对/解绑、长连接建立/断开/重连、完成事件入队（devices/pending/skipped 计数）/发送/排队/补发/断开、ACK 与测试通知；按设备保留最后连接时间。日志不记录完整会话正文、文件内容、配对码或设备 token。
@@ -119,6 +119,6 @@
 - 基于 `origin/main` `f746175`（v34 已合并）：需要 `TURN_ENDED` 完成事件与 `lastAssistantMessage`、ResultPack `summary`/`openQuestions`、OPEN Attention、主会话/项目会话归属与任务标题、v33 子会话回传唤醒的区分依据；需要 portal 与 Host 同 JVM 的装配（`DshHostLauncher`）或等价的事件 fanout 接入点。
 - 依赖 v23 TWA 壳、现有生产 assetlinks（`cn.grandtheory.moss` 指纹 200）、v22 移动 Web 工作台设置面；沿用现有 OIDC 登录态与 Principal 身份，不引入第二套账号。
 - Android 构建前置：Bubblewrap 生成工程、JDK 17、Android SDK/build-tools、仓库外签名 keystore 与密码（由所有者保管，不进仓库）；需要重建并重装预发/生产 APK。
-- 真机前置：Android 7+ 且至少一台小米、一台 OPPO、一台华为设备（不同系统版本/Android 13+ 权限场景）用于锁屏、后台、覆盖安装与 OEM 电池策略走查；设备缺失的项按 `profile.md` 如实记为未执行。
+- 真机前置：Android 7+ 且至少一台小米、一台 OPPO、一台华为、一台 vivo/iQOO 设备（不同系统版本/Android 13+ 权限场景）用于锁屏、后台、覆盖安装与 OEM 电池策略走查；设备缺失的项按 `profile.md` 如实记为未执行。
 - 新增 ADR `0036` 与 PG 迁移 `V12`（已创建；后续新增前用 `python3 scripts/next_number.py` 复核编号）。
 - 共享面窗口：本分支预计占用 `core/domain`、`core/application` 端口、`core/adapters/postgres` 迁移、`core/portal` 安全/配置/接口、`core/harness/MossWebControl`、`web/src` 工作台客户端、`deploy/android-twa` 壳构建面；并行分支不得同时修改这些面，技术设计阶段会给出精确文件清单。

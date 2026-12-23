@@ -175,9 +175,14 @@ public final class NotificationRelayService extends Service {
 
     private boolean waitBeforeReconnect(long delayMs) {
         synchronized (reconnectLock) {
-            if (!reconnectRequested) {
+            long deadline = System.currentTimeMillis() + Math.max(0L, delayMs);
+            while (!reconnectRequested) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0L) {
+                    break;
+                }
                 try {
-                    reconnectLock.wait(delayMs);
+                    reconnectLock.wait(remaining);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     return false;
@@ -189,16 +194,16 @@ public final class NotificationRelayService extends Service {
     }
 
     private void requestReconnect() {
-        synchronized (reconnectLock) {
-            reconnectRequested = true;
-            reconnectLock.notifyAll();
-        }
         SseStreamClient client;
         synchronized (this) {
             client = currentClient;
         }
         if (client != null) {
             client.close();
+        }
+        synchronized (reconnectLock) {
+            reconnectRequested = true;
+            reconnectLock.notifyAll();
         }
     }
 

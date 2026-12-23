@@ -40,6 +40,6 @@ v35 要求在不依赖 Google Play 服务/FCM 的小米、OPPO、华为等设备
 
 - 共享面：`core/domain`、`core/application` 新增通知模型/端口/服务；`core/adapters/postgres` 新增 `V12` 与 store；`core/harness` 的 `MossAssembly`/`MossWebControl`/`MossWeb` 与内存 store；`core/portal` 的 security/config/web/通知控制器与 SSE；`web/src` 新增独立客户端插件并改 `moss-workbench-client` 深链；`deploy/android-twa` 壳 overlay 与构建；新增 ADR 0036、架构/构建文档。不新增 DSH API 工具，不改 `tool-catalog.json`。
 - 需要重建并重装预发/生产 APK；旧版 APK 无通知能力但网页功能继续可用；网页更新仍无需重装。
-- 行为边界：用户强制停止 App、禁用通知权限/渠道、OEM 深度省电或系统清理后不保证必达；设备重启后首次打开 App 或点击“重新开启通知服务”恢复；设置页提供小米/OPPO/华为电池白名单说明。真正“杀进程必达”需后续单独评估厂商推送 SDK。
+- 行为边界：用户强制停止 App、禁用通知权限/渠道、OEM 深度省电或系统清理后不保证必达；设备重启后首次打开 App 或点击“重新开启通知服务”恢复；设置页提供小米/OPPO/华为/vivo（iQOO）电池白名单说明（vivo/iQOO 还需「允许后台耗电」并开启系统通知的熄屏/锁屏/悬浮通知与声音/振动，2026-12-23 真机验证后补充）。真正“杀进程必达”需后续单独评估厂商推送 SDK。
 - 风险验证项（技术设计开放问题 Q1–Q5）：显式 intent URI 从 TWA 拉起原生 Activity、通知点击冷启动/后台落到会话、standalone presence 抑制、Bubblewrap manifest 锚点稳定性、`specialUse` 前台服务在目标 OEM/Android 版本上的保活。
 - 本地开发/CLI 没有 Portal 时通知不对外推送（投递为 NOOP），存储按是否配置数据库选择内存或 PG；PG 迁移与 store 契约测试覆盖持久化语义。

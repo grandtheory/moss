@@ -7,7 +7,7 @@
 主机：SkillMaster staging ECS `106.15.158.236`（内网 `172.16.1.223`），与 SkillMaster 共用。**不要动**它的 `/opt/skillmaster`、`/etc/skillmaster`、`/srv/skillmaster`。
 
 1. 安装运行时：Java 25、Node 24、`dsh`（按 DSH 文档安装，确保 `dsh` 在 `/usr/local/bin` 等系统 PATH 下）、nginx、`curl`、`rsync`（≥ 3.1，上传用 `--chown`）、`flock`、`ss`（iproute2）、`runuser`、`tar`。
-2. 证书：为 `*.staging.grandtheory.cn` 用 DNS-01 签发，放到 `/etc/moss/tls/fullchain.pem` 与 `/etc/moss/tls/privkey.pem`（`chmod 700 /etc/moss/tls`）。
+2. 证书：为 `*.staging.skillmasterai.com` 用 DNS-01 签发，放到 `/etc/moss/tls/fullchain.pem` 与 `/etc/moss/tls/privkey.pem`（`chmod 700 /etc/moss/tls`）。
 3. 运行布局脚本（脚本在仓库里没有可执行位时用 `bash`）：
 
    ```bash
@@ -91,9 +91,9 @@ gh workflow run staging-deploy.yml --ref staging -f action=destroy -f instance=<
 gh workflow run staging-deploy.yml --ref staging -f action=cleanup -f cleanup_days=3
 ```
 
-实例 URL：`https://moss-<id>.staging.grandtheory.cn`；只有 `STAGING_HTTPS_PORT` 不是 443 时才带 `:<port>`（例如 `:8443`）。每个实例有独立 tenant（默认 `t_staging_<id>`），会话与审计不会互相复用。
+实例 URL：`https://moss-<id>.staging.skillmasterai.com`；只有 `STAGING_HTTPS_PORT` 不是 443 时才带 `:<port>`（例如 `:8443`）。每个实例有独立 tenant（默认 `t_staging_<id>`），会话与审计不会互相复用。
 
-不传 `instance` 时固定用 `preview`，即 `https://moss-preview.staging.grandtheory.cn`。同一实例重部署会替换旧 generation，但域名、端口分配与 OIDC redirect 保持不变；Grand Theory 的 `moss-web` client 只需要登记 `https://moss-preview.staging.grandtheory.cn/login/oauth2/code/grandtheory` 一次。需要并存多个候选时再显式传不同的 `instance`。
+不传 `instance` 时固定用 `preview`，即 `https://moss-preview.staging.skillmasterai.com`。同一实例重部署会替换旧 generation，但域名、端口分配与 OIDC redirect 保持不变；Grand Theory 的 `moss-web` client 只需要登记 `https://moss-preview.staging.skillmasterai.com/login/oauth2/code/grandtheory` 一次。需要并存多个候选时再显式传不同的 `instance`。
 
 ## 更新主机脚本
 

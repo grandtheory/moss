@@ -65,6 +65,10 @@ test('build.sh enforces the red staging shell palette and icon', () => {
   assert.ok(buildScript.includes('/icons/icon-512-staging.png'))
   assert.ok(buildScript.includes('预发红色与线上区分'))
   assert.ok(buildScript.includes('app/build.gradle'))
+  assert.ok(buildScript.includes("applicationId: '{package_id}'"))
+  assert.ok(buildScript.includes("hostName: '{parsed.netloc}'"))
+  assert.ok(buildScript.includes("launchUrl: '/'"))
+  assert.ok(buildScript.includes('manifest.webmanifest'))
   assert.ok(buildScript.includes('enableNotifications: false'))
 })
 

@@ -1,5 +1,8 @@
 # v35 预发部署与红色预发 APK 验证（2026-12-16）
 
+> 后续（2026-12-23）：vivo V2337A / Android 17 真机复测与后台耗电/通知设置验证见
+> `staging-real-device-2026-12-23.txt`；本文件保留 2026-12-16 构建、签名与模拟器记录。
+
 环境：macOS（arm64），JDK 17，Android SDK build-tools 36.1.0，Bubblewrap CLI 1.28.1，
 keystore 在仓库外（`$HOME/.moss/secrets/moss-twa.keystore`），Android 15（API 35）模拟器
 `skillmaster-pixel`（arm64-v8a，google_apis）。
@@ -32,10 +35,11 @@ assetlinks 包含 `cn.grandtheory.moss.staging` 与指纹
   `enableNotifications=false`、版本 `0.2.0`/`2`；`build.sh` 幂等重跑两次通过。
 - 产物：`deploy/android-twa/build/staging/app-release-signed.apk`
 - SHA-256：`7ce91c86c9fa44dfb004360c5c6453cd3bbabbfc5dab19abb890cfe7429f09e9`（后台保活加固重建；APK 下载文件 `build/download/moss-staging-0.2.0.apk` 已同步）
+- 2026-12-23 增量审计修复 `NotificationRelayService.requestReconnect` 竞态后再次重建：SHA-256 `b8d0233c372eae6c93a9ae2912c9d0983d022c2bb264aab7fcd19244b9c3ceff`（`build/download/moss-staging-0.2.0.apk` 已同步；真机走查使用旧包 `7ce91c8…`，重建包通过 `build.sh` 编译/签名/校验，未重复完整真机走查）
 - 后台问题记录：预发日志显示 App 进入后台后设备 SSE 断连（`device disconnected` / `sse deliver failed`），事件按 `OFFLINE` 排队，重连后 replay+ACK；已增加前台服务 wake/Wi-Fi 锁、网络回调重连、35s 读超时与“先展示后记已见”修复，待真机复测。
 
 ```text
-$ aapt dump badging app-release-signed.apk | head -7
+$ aapt dump badging app-release-signed.apk | head -12
 package: name='cn.grandtheory.moss.staging' versionCode='2' versionName='0.2.0' ...
 sdkVersion:'24'
 targetSdkVersion:'36'
