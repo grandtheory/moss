@@ -227,6 +227,7 @@ jobs:
           MODEL: ${{ vars.PROD_MODEL }}
           PROVIDER: ${{ vars.PROD_PROVIDER }}
           MODEL_API_KEY: ${{ secrets.PROD_MODEL_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.PROD_DEEPSEEK_API_KEY }}
           SKILLMASTER_KEYS: ${{ secrets.PROD_SKILLMASTER_KEYS }}
           SKILLMASTER_CONSOLE_URL: ${{ vars.PROD_SKILLMASTER_CONSOLE_URL }}
           EGRESS_PROXIES_JSON: ${{ secrets.PROD_EGRESS_PROXIES_JSON }}
@@ -246,8 +247,8 @@ jobs:
           PORT="${PORT:-18700}"
           missing=""
           for name in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
-                      DB_URL DB_USER DB_PASSWORD DSH_PROFILE MODEL \
-                      PROVIDER MODEL_API_KEY EGRESS_PROXIES_JSON WEB_SEARCH_KEY; do
+                      DB_URL DB_USER DB_PASSWORD DSH_PROFILE \
+                      MODEL_API_KEY DEEPSEEK_API_KEY EGRESS_PROXIES_JSON WEB_SEARCH_KEY; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
@@ -320,10 +321,10 @@ jobs:
              line MOSS_PORTAL_WEB_ROOT "/srv/moss/prod/current"
              line MOSS_PORTAL_STORAGE_ROOT "/srv/moss/prod/storage"
              line MOSS_DSH_HOME "/opt/moss/prod/dsh-home"
-             line MOSS_PROVIDER "$PROVIDER"
-             line MOSS_MODEL "$MODEL"
-             line MOSS_API_KEY_ENV "XIAOMI_API_KEY"
+             [ -z "${PROVIDER:-}" ] || line MOSS_PROVIDER "$PROVIDER"
+             [ -z "${MODEL:-}" ] || line MOSS_MODEL "$MODEL"
              line XIAOMI_API_KEY "$MODEL_API_KEY"
+             line DEEPSEEK_API_KEY "$DEEPSEEK_API_KEY"
              [ -z "${SKILLMASTER_KEYS:-}" ] || line MOSS_SKILLMASTER_KEYS "$SKILLMASTER_KEYS"
              [ -z "${SKILLMASTER_CONSOLE_URL:-}" ] || line MOSS_SKILLMASTER_CONSOLE_URL "$SKILLMASTER_CONSOLE_URL"
              line WEB_SEARCH_KEY "$WEB_SEARCH_KEY"

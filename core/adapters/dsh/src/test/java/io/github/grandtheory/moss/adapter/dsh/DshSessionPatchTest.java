@@ -27,6 +27,18 @@ class DshSessionPatchTest {
                     "mimo-v2.6-flash", "MiMo Flash", 1_048_576, List.of())),
             ProviderCompatibility.UNSIGNED_THINKING);
 
+    private static final ModelProvider DEEPSEEK = new ModelProvider(
+            "deepseek", "DeepSeek", "anthropic-messages",
+            "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY",
+            List.of(new ProviderModel(
+                    "deepseek-flash", "DeepSeek V4.1 Flash", 1_000_000, List.of())),
+            ProviderCompatibility.UNSIGNED_THINKING);
+
+    private static final ModelProvider AUTO = new ModelProvider(
+            "moss", "Moss", DshSessionPatch.AUTO_API,
+            "http://127.0.0.1/auto", null,
+            List.of(new ProviderModel("auto", "自动", 1_000_000, List.of())));
+
     private static final ModelProvider TEST_PROVIDER = new ModelProvider(
             "test-provider", "测试 Provider", "openai-completions",
             "https://example.test/v1", "TEST_API_KEY",
@@ -212,6 +224,61 @@ class DshSessionPatchTest {
         assertThat(inserted.get(0))
                 .containsEntry("id", "moss-tool-guard")
                 .containsEntry("name", plugin.toString());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void rendersDeepSeekAndSkipsAutoProviderInPiAi() {
+        ModelSelection selection = new ModelSelection("moss", "auto", null);
+        AgentDefinition definition = new AgentDefinition(
+                "t_default", "p_1", "main@p_1", selection, "", "");
+        AgentRuntimeConfig config = new AgentRuntimeConfig(definition, selection, AUTO);
+
+        String yaml = DshSessionPatch.render(
+                location(), config, List.of(XIAOMI, DEEPSEEK, AUTO));
+
+        List<Map<String, Object>> rows = new Yaml().load(yaml);
+        Map<String, Object> llm = rows.stream()
+                .filter(row -> "llm-pi-ai".equals(row.get("id")))
+                .findFirst()
+                .orElseThrow();
+        Map<String, Object> providers = (Map<String, Object>)
+                ((Map<String, Object>) llm.get("config")).get("providers");
+        assertThat(providers).containsOnlyKeys("xiaomi", "deepseek");
+        Map<String, Object> deepseek = (Map<String, Object>) providers.get("deepseek");
+        assertThat(deepseek)
+                .containsEntry("api", "anthropic-messages")
+                .containsEntry("baseURL", "https://api.deepseek.com/anthropic")
+                .containsEntry("apiKeyEnv", "DEEPSEEK_API_KEY");
+        assertThat(yaml)
+                .contains("provider: \"moss\"")
+                .contains("model: \"auto\"")
+                .doesNotContain("127.0.0.1/auto");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void insertsModelRouterPluginRowAlongsideToolGuard() {
+        Path router = Path.of("/tmp/moss-test/plugins/moss-model-router.mjs");
+        Path guard = Path.of("/tmp/moss-test/plugins/moss-tool-guard.mjs");
+        AgentRuntimeConfig config = config(
+                new ModelSelection("xiaomi", "mimo-v2.6-flash", null), "", "");
+
+        String yaml = DshSessionPatch.render(
+                location(), config, List.of(XIAOMI), guard, router);
+
+        List<Map<String, Object>> rows = new Yaml().load(yaml);
+        Map<String, Object> insert = rows.stream()
+                .filter(row -> row.containsKey("insert"))
+                .findFirst()
+                .orElseThrow();
+        List<Map<String, Object>> inserted =
+                (List<Map<String, Object>>) insert.get("insert");
+        assertThat(inserted)
+                .extracting(row -> row.get("id"))
+                .containsExactly("moss-model-router", "moss-tool-guard");
+        assertThat(inserted.get(0)).containsEntry("name", router.toString());
+        assertThat(inserted.get(1)).containsEntry("name", guard.toString());
     }
 
     @Test

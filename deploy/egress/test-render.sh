@@ -70,6 +70,8 @@ grep -q 'DOMAIN-SUFFIX,cn,DIRECT' "$tmp/ok/mihomo-config.yaml" || fail ".cn rule
 grep -q 'port: 7891' "$tmp/ok/mihomo-config.yaml" || fail "forced listener"
 grep -q '^HTTPS_PROXY=http://127.0.0.1:7890$' "$tmp/ok/egress.conf" || fail "HTTPS_PROXY"
 grep -q 'open.feedcoopapi.com' "$tmp/ok/egress.conf" || fail "NO_PROXY search host"
+grep -q 'DOMAIN-SUFFIX,deepseek.com,DIRECT' "$tmp/ok/mihomo-config.yaml" || fail "deepseek direct rule"
+grep -q 'api.deepseek.com' "$tmp/ok/egress.conf" || fail "NO_PROXY deepseek host"
 
 # 5. HK/TW nodes are preferred via a fallback group; the rest are the backup pool.
 EGRESS_PROXIES_JSON='[

@@ -25,16 +25,25 @@ import io.github.grandtheory.moss.domain.ProviderModel;
  */
 final class DshSessionPatch {
 
+    /** 自动路由 provider 的 api 标记；它由 moss-model-router 插件注册，不写进 llm-pi-ai。 */
+    static final String AUTO_API = ModelProvider.MOSS_AUTO_ROUTE;
+
     private DshSessionPatch() {
     }
 
     static String render(RuntimeLocation location, AgentRuntimeConfig config,
                          List<ModelProvider> providers) {
-        return render(location, config, providers, null);
+        return render(location, config, providers, null, null);
     }
 
     static String render(RuntimeLocation location, AgentRuntimeConfig config,
                          List<ModelProvider> providers, Path toolGuardPlugin) {
+        return render(location, config, providers, toolGuardPlugin, null);
+    }
+
+    static String render(RuntimeLocation location, AgentRuntimeConfig config,
+                         List<ModelProvider> providers, Path toolGuardPlugin,
+                         Path modelRouterPlugin) {
         String sessions = quote(location.sessionsRoot().toAbsolutePath().normalize().toString());
         String storages = quote(location.sessionsRoot().getParent()
                 .resolve("storages").toAbsolutePath().normalize().toString());
@@ -49,6 +58,9 @@ final class DshSessionPatch {
                 .append("  config:\n")
                 .append("    providers:\n");
         for (ModelProvider provider : providers) {
+            if (AUTO_API.equals(provider.api())) {
+                continue;
+            }
             appendProvider(yaml, provider);
         }
         yaml.append("- id: agent-default-model\n")
@@ -65,12 +77,20 @@ final class DshSessionPatch {
                 .append('\n')
                 .append("    personaSuffix: ").append(quote(config.definition().personaSuffix()))
                 .append('\n');
-        if (toolGuardPlugin != null) {
-            yaml.append("- insert:\n")
-                    .append("    - id: moss-tool-guard\n")
-                    .append("      name: ")
-                    .append(quote(toolGuardPlugin.toAbsolutePath().normalize().toString()))
-                    .append('\n');
+        if (modelRouterPlugin != null || toolGuardPlugin != null) {
+            yaml.append("- insert:\n");
+            if (modelRouterPlugin != null) {
+                yaml.append("    - id: moss-model-router\n")
+                        .append("      name: ")
+                        .append(quote(modelRouterPlugin.toAbsolutePath().normalize().toString()))
+                        .append('\n');
+            }
+            if (toolGuardPlugin != null) {
+                yaml.append("    - id: moss-tool-guard\n")
+                        .append("      name: ")
+                        .append(quote(toolGuardPlugin.toAbsolutePath().normalize().toString()))
+                        .append('\n');
+            }
         }
         return yaml.toString();
     }

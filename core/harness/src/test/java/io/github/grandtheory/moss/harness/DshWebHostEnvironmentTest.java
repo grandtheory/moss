@@ -56,6 +56,30 @@ class DshWebHostEnvironmentTest {
     }
 
     @Test
+    void hostEnvironmentKeepsBothModelKeysAndStripsOtherSecrets() {
+        RuntimeLocation location = location();
+        Map<String, String> source = Map.of(
+                "PATH", "/usr/bin",
+                "XIAOMI_API_KEY", "xiaomi-key",
+                "DEEPSEEK_API_KEY", "deepseek-key",
+                "OTHER_API_KEY", "must-not-leak",
+                "GH_TOKEN", "must-not-leak",
+                "AWS_SECRET_ACCESS_KEY", "must-not-leak",
+                "MOSS_OIDC_CLIENT_SECRET", "must-not-leak",
+                "MOSS_SKILLMASTER_KEYS", "{\"alice\":\"skm_other\"}");
+
+        Map<String, String> env = DshWebHost.childEnvironment(
+                true, tempDir.resolve("shared"), location, source);
+
+        assertThat(env)
+                .containsEntry("XIAOMI_API_KEY", "xiaomi-key")
+                .containsEntry("DEEPSEEK_API_KEY", "deepseek-key")
+                .doesNotContainKeys(
+                        "OTHER_API_KEY", "GH_TOKEN", "AWS_SECRET_ACCESS_KEY",
+                        "MOSS_OIDC_CLIENT_SECRET", "MOSS_SKILLMASTER_KEYS");
+    }
+
+    @Test
     void explicitOffKeepsInheritedHomeAndSharedDshHome() {
         RuntimeLocation location = location();
         Path shared = tempDir.resolve("shared");
