@@ -13,6 +13,7 @@
 //
 // It is loopback-only and uses a generated self-signed TLS CA for the WSS link.
 
+import { timingSafeEqual } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
@@ -36,20 +37,59 @@ const host = '127.0.0.1'
 const logFile = path.resolve(args['log-file'] ?? path.join(runtimeDir, 'portal-gateway.log'))
 const log = makeLogger(logFile, 'portal')
 const ACTIVE_NODE_COOKIE = 'moss_s1_active_node'
+const ACCESS_COOKIE = 'moss_s1_access'
 const DEFAULT_HEARTBEAT_MS = 1000
 const MAX_TUNNEL_PAYLOAD = 64 * 1024 * 1024
 const WS_HIGH_WATER = 1024 * 1024
+const listenHttp = args['listen-http'] === true || args['listen-http'] === 'true'
+const accessToken = typeof args['access-token'] === 'string'
+  ? args['access-token']
+  : (process.env.S1_PORTAL_ACCESS_TOKEN ?? null)
+const accessTokenHash = accessToken ? hashToken(accessToken) : null
+const pairingCodeInput = typeof args['pairing-code'] === 'string'
+  ? args['pairing-code']
+  : (process.env.S1_PAIRING_CODE ?? null)
 
 mkdirSync(runtimeDir, { recursive: true })
-const tls = args.cert && args.key
-  ? {
-      caCert: args.ca ? path.resolve(args.ca) : null,
-      serverCert: path.resolve(args.cert),
-      serverKey: path.resolve(args.key),
-      certPem: readFileSync(path.resolve(args.cert), 'utf8'),
-      keyPem: readFileSync(path.resolve(args.key), 'utf8'),
-    }
-  : ensureTls(runtimeDir)
+const tls = listenHttp
+  ? null
+  : args.cert && args.key
+    ? {
+        caCert: args.ca ? path.resolve(args.ca) : null,
+        serverCert: path.resolve(args.cert),
+        serverKey: path.resolve(args.key),
+        certPem: readFileSync(path.resolve(args.cert), 'utf8'),
+        keyPem: readFileSync(path.resolve(args.key), 'utf8'),
+      }
+    : ensureTls(runtimeDir)
+
+function constantTimeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false
+  try {
+    return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'))
+  } catch {
+    return false
+  }
+}
+
+function tokenMatches(candidate) {
+  if (accessTokenHash === null) return true
+  if (typeof candidate !== 'string' || candidate === '') return false
+  return constantTimeEqualHex(hashToken(candidate), accessTokenHash)
+}
+
+function isAuthorized(req) {
+  if (accessTokenHash === null) return true
+  const headers = req.headers
+  const authorization = headers.authorization
+  if (typeof authorization === 'string' && authorization.startsWith('Bearer ')
+      && tokenMatches(authorization.slice(7).trim())) {
+    return true
+  }
+  if (tokenMatches(headers['x-moss-s1-access'])) return true
+  const cookies = parseCookieHeader(headers.cookie)
+  return constantTimeEqualHex(cookies[ACCESS_COOKIE], accessTokenHash)
+}
 
 const state = {
   nodes: new Map(),
@@ -145,7 +185,7 @@ function createPairing(code) {
   return value
 }
 
-createPairing(args['pairing-code'])
+createPairing(pairingCodeInput)
 
 function nodeForSocket(ws) {
   for (const node of state.nodes.values()) {
@@ -638,6 +678,44 @@ function handlePortalHttp(req, res) {
     sendJson(res, 200, { ok: true, service: 'moss-s1-portal-harness', nodes: state.nodes.size })
     return
   }
+  if (url.pathname === '/__portal/enter') {
+    if (accessTokenHash === null) {
+      const next = url.searchParams.get('next') ?? '/'
+      res.writeHead(302, { location: next.startsWith('/') && !next.startsWith('//') ? next : '/' })
+      res.end()
+      return
+    }
+    const supplied = url.searchParams.get('token') ?? ''
+    if (!tokenMatches(supplied)) {
+      recordEvent('portal.auth_rejected', { path: url.pathname })
+      sendJson(res, 401, { error: 'access token required' })
+      return
+    }
+    const next = url.searchParams.get('next') ?? '/'
+    res.writeHead(302, {
+      location: next.startsWith('/') && !next.startsWith('//') ? next : '/',
+      'set-cookie': serializeCookie(ACCESS_COOKIE, accessTokenHash, {
+        httpOnly: true, sameSite: 'Lax', secure: !listenHttp, maxAge: 4 * 3600, path: '/',
+      }),
+    })
+    res.end()
+    return
+  }
+  if (accessTokenHash !== null && url.pathname === '/manifest.webmanifest' && !isAuthorized(req)) {
+    // Chrome's manifest fetch can omit cookies; return a neutral manifest for
+    // unauthenticated probes instead of proxying it to the Node or logging 401.
+    res.writeHead(200, {
+      'content-type': 'application/manifest+json; charset=utf-8',
+      'cache-control': 'no-store',
+    })
+    res.end(JSON.stringify({ name: 'Moss S1 Spike', short_name: 'Moss S1', start_url: '/', display: 'standalone' }))
+    return
+  }
+  if (accessTokenHash !== null && url.pathname !== '/node-gateway' && !isAuthorized(req)) {
+    recordEvent('portal.auth_rejected', { path: url.pathname })
+    sendJson(res, 401, { error: 'access token required' }, { 'www-authenticate': 'Bearer realm="moss-s1"' })
+    return
+  }
   if (url.pathname === '/__portal/api/state') {
     sendJson(res, 200, sanitizeState())
     return
@@ -887,6 +965,12 @@ function upgradeBrowserWs(req, socket, head) {
     socket.destroy()
     return
   }
+  if (accessTokenHash !== null && !isAuthorized(req)) {
+    recordEvent('portal.auth_rejected', { path: url.pathname, upgrade: true })
+    socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+    socket.destroy()
+    return
+  }
   const node = activeNodeForRequest(req)
   if (!node || !node.online || !node.ws) {
     socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n')
@@ -929,10 +1013,7 @@ function upgradeBrowserWs(req, socket, head) {
 
 const browserWss = new WebSocketServer({ noServer: true, maxPayload: MAX_TUNNEL_PAYLOAD })
 
-const server = https.createServer({
-  cert: tls.certPem,
-  key: tls.keyPem,
-}, (req, res) => {
+function onRequest(req, res) {
   try {
     handlePortalHttp(req, res)
   } catch (error) {
@@ -940,7 +1021,11 @@ const server = https.createServer({
     if (!res.headersSent) res.writeHead(500)
     res.end()
   }
-})
+}
+
+const server = listenHttp
+  ? http.createServer(onRequest)
+  : https.createServer({ cert: tls.certPem, key: tls.keyPem }, onRequest)
 server.on('upgrade', (req, socket, head) => {
   try {
     upgradeBrowserWs(req, socket, head)
@@ -951,19 +1036,23 @@ server.on('upgrade', (req, socket, head) => {
 })
 
 server.listen(port, host, () => {
+  const scheme = listenHttp ? 'http' : 'https'
+  const wsScheme = listenHttp ? 'ws' : 'wss'
   writeFileSync(path.join(runtimeDir, 'portal-runtime.json'), JSON.stringify({
-    url: `https://${host}:${port}`,
-    nodeGatewayUrl: `wss://${host}:${port}/node-gateway`,
-    caCert: path.resolve(tls.caCert ?? ''),
-    cert: path.resolve(tls.serverCert ?? ''),
-    key: path.resolve(tls.serverKey ?? ''),
+    url: `${scheme}://${host}:${port}`,
+    nodeGatewayUrl: `${wsScheme}://${host}:${port}/node-gateway`,
+    caCert: tls ? path.resolve(tls.caCert ?? '') : null,
+    cert: tls ? path.resolve(tls.serverCert ?? '') : null,
+    key: tls ? path.resolve(tls.serverKey ?? '') : null,
     runtimeDir,
+    accessProtected: accessTokenHash !== null,
   }, null, 2))
   recordEvent('portal.listening', {
-    url: `https://${host}:${port}`,
-    nodeGatewayUrl: `wss://${host}:${port}/node-gateway`,
+    url: `${scheme}://${host}:${port}`,
+    nodeGatewayUrl: `${wsScheme}://${host}:${port}/node-gateway`,
     runtimeDir,
-    tls: 'generated-self-signed-ca',
+    tls: listenHttp ? 'none-http-behind-proxy' : 'generated-self-signed-ca',
+    accessProtected: accessTokenHash !== null,
   })
 })
 

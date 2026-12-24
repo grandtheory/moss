@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test:unit": "node --test test/*.test.mjs",
-    "e2e": "node e2e.mjs"
+    "e2e": "node e2e.mjs",
+    "e2e:staging": "node staging-e2e.mjs"
   }
 }

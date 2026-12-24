@@ -105,6 +105,15 @@ export class CdpClient {
     writeFileSync(filePath, Buffer.from(shot.data, 'base64'))
   }
 
+  async setCookie({ url, name, value, httpOnly = true, secure = true, sameSite = 'Lax' }) {
+    await this.send('Network.enable')
+    const result = await this.send('Network.setCookie', {
+      url, name, value, path: '/', httpOnly, secure, sameSite,
+    })
+    if (result?.success === false) throw new Error(`setCookie failed for ${name}`)
+    return result
+  }
+
   async mouseClick(x, y) {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
       await this.send('Input.dispatchMouseEvent', {

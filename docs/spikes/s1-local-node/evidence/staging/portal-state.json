@@ -1,0 +1,850 @@
+{
+  "ts": "2026-12-24T09:30:56.715Z",
+  "activeNodeId": "node_e9e2cdf149af02271c",
+  "nodes": [
+    {
+      "nodeId": "node_e9e2cdf149af02271c",
+      "nodeName": "local-mac-staging",
+      "online": true,
+      "lastSeen": 1798104655851,
+      "connectedAt": "2026-12-24T09:29:53.997Z",
+      "allowedRoots": [
+        "/Users/lijinzhao/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/staging-node-4/project"
+      ],
+      "version": {
+        "spike": "0.1.0",
+        "moss": "spike/s1-local-node",
+        "dsh": "0.2.3-alpha.2",
+        "node": "v24.22.3"
+      },
+      "os": {
+        "platform": "darwin",
+        "arch": "arm64",
+        "release": "25.6.0"
+      },
+      "capabilities": {
+        "models": [
+          "deepseek-flash"
+        ],
+        "tools": [
+          "bash",
+          "fs",
+          "fs-search"
+        ],
+        "slots": {
+          "max": 1
+        },
+        "dshHost": {
+          "loopbackOnly": true
+        }
+      },
+      "heartbeatCount": 63,
+      "lastHeartbeatStats": {
+        "hostReady": true,
+        "ledger": {
+          "commands": 1,
+          "events": 4,
+          "pendingEvents": 0,
+          "probes": 1
+        },
+        "bufferedAmount": 0
+      },
+      "lastDisconnectReason": null
+    }
+  ],
+  "assignments": [
+    {
+      "assignmentId": "asg_f88ad0652d70590c39",
+      "requestId": "req_4bf014ffa038b74999",
+      "messageId": "msg_97b20caf552c5164c2",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "commandId": "cmd_1acc31bb5d87b351d4",
+      "leaseId": "lease_d55c2ec210d725b146",
+      "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+      "status": "reported",
+      "createdAt": "2026-12-24T09:29:51.099Z",
+      "acceptedAt": "2026-12-24T09:29:50.658Z",
+      "startedAt": "2026-12-24T09:29:51.171Z",
+      "reportedAt": "2026-12-24T09:29:52.280Z",
+      "duplicateAccepted": true,
+      "report": {
+        "kind": "ready",
+        "summary": "S1_STAGING_TURN_OK",
+        "reasonKind": "completed",
+        "turn": 1,
+        "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+        "eventId": "evt_report_session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e_22",
+        "receivedAt": "2026-12-24T09:29:52.280Z"
+      },
+      "turns": [
+        {
+          "type": "turn/start",
+          "turn": 1,
+          "seq": 4,
+          "time": 1798104590681
+        },
+        {
+          "type": "turn/end",
+          "turn": 1,
+          "seq": 22,
+          "time": 1798104591794,
+          "reasonKind": "completed"
+        }
+      ]
+    },
+    {
+      "assignmentId": "asg_3772addec297cf01f9",
+      "requestId": "req_91dbc5e335e9978b4b",
+      "messageId": "msg_746c239c0c2a476bd2",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "commandId": "cmd_ffa99c8f5040d5f428",
+      "leaseId": "lease_a7224c1547314b9d0b",
+      "sessionId": null,
+      "status": "rejected",
+      "createdAt": "2026-12-24T09:30:56.550Z",
+      "acceptedAt": null,
+      "startedAt": null,
+      "reportedAt": null,
+      "duplicateAccepted": false,
+      "rejected": {
+        "code": "E_OUTSIDE_ALLOWED_ROOT",
+        "message": "projectRoot outside allowed roots"
+      },
+      "report": null,
+      "turns": []
+    }
+  ],
+  "probes": [
+    {
+      "probeId": "probe_e31f71ac05a0fa23d8",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "assignmentIds": [
+        "asg_f88ad0652d70590c39"
+      ],
+      "sentAt": "2026-12-24T09:29:53.998Z",
+      "answeredAt": "2026-12-24T09:29:54.040Z",
+      "result": [
+        {
+          "assignmentId": "asg_f88ad0652d70590c39",
+          "known": true,
+          "commandId": "cmd_1acc31bb5d87b351d4",
+          "requestId": "req_4bf014ffa038b74999",
+          "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+          "state": "reported",
+          "executed": true,
+          "deliveredAt": "2026-12-24T09:29:50.660Z",
+          "startedAt": "2026-12-24T09:29:50.689Z",
+          "finishedAt": "2026-12-24T09:29:51.798Z",
+          "eventCount": 4,
+          "reportKind": "ready"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "ts": "2026-12-24T09:29:46.839Z",
+      "type": "pairing.created",
+      "expiresAt": "2026-12-24T09:44:46.838Z",
+      "file": "/var/tmp/moss-s1-spike/run4/portal-pairing.json"
+    },
+    {
+      "ts": "2026-12-24T09:29:46.849Z",
+      "type": "portal.listening",
+      "url": "http://127.0.0.1:18600",
+      "nodeGatewayUrl": "ws://127.0.0.1:18600/node-gateway",
+      "runtimeDir": "/var/tmp/moss-s1-spike/run4",
+      "tls": "none-http-behind-proxy",
+      "accessProtected": true
+    },
+    {
+      "ts": "2026-12-24T09:29:49.133Z",
+      "type": "portal.auth_rejected",
+      "path": "/__portal/api/state"
+    },
+    {
+      "ts": "2026-12-24T09:29:49.257Z",
+      "type": "portal.auth_rejected",
+      "path": "/"
+    },
+    {
+      "ts": "2026-12-24T09:29:50.940Z",
+      "type": "node.paired",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "nodeName": "local-mac-staging"
+    },
+    {
+      "ts": "2026-12-24T09:29:50.941Z",
+      "type": "node.online",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "nodeName": "local-mac-staging",
+      "allowedRoots": [
+        "/Users/lijinzhao/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/staging-node-4/project"
+      ],
+      "version": {
+        "spike": "0.1.0",
+        "moss": "spike/s1-local-node",
+        "dsh": "0.2.3-alpha.2",
+        "node": "v24.22.3"
+      },
+      "heartbeatMs": 1000
+    },
+    {
+      "ts": "2026-12-24T09:29:51.099Z",
+      "type": "assignment.dispatched",
+      "assignmentId": "asg_f88ad0652d70590c39",
+      "commandId": "cmd_1acc31bb5d87b351d4",
+      "requestId": "req_4bf014ffa038b74999",
+      "messageId": "msg_97b20caf552c5164c2",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "sessionId": null
+    },
+    {
+      "ts": "2026-12-24T09:29:51.141Z",
+      "type": "assignment.accepted",
+      "assignmentId": "asg_f88ad0652d70590c39",
+      "commandId": "cmd_1acc31bb5d87b351d4",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "duplicate": false
+    },
+    {
+      "ts": "2026-12-24T09:29:51.171Z",
+      "type": "assignment.started",
+      "assignmentId": "asg_f88ad0652d70590c39",
+      "commandId": "cmd_1acc31bb5d87b351d4",
+      "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+      "turn": 1,
+      "nodeId": "node_e9e2cdf149af02271c"
+    },
+    {
+      "ts": "2026-12-24T09:29:51.172Z",
+      "type": "turn.event",
+      "assignmentId": "asg_f88ad0652d70590c39",
+      "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+      "event": "turn/start",
+      "turn": 1,
+      "seq": 4
+    },
+    {
+      "ts": "2026-12-24T09:29:52.280Z",
+      "type": "assignment.report",
+      "assignmentId": "asg_f88ad0652d70590c39",
+      "commandId": "cmd_1acc31bb5d87b351d4",
+      "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+      "kind": "ready",
+      "summary": "S1_STAGING_TURN_OK"
+    },
+    {
+      "ts": "2026-12-24T09:29:52.281Z",
+      "type": "turn.event",
+      "assignmentId": "asg_f88ad0652d70590c39",
+      "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+      "event": "turn/end",
+      "turn": 1,
+      "seq": 22,
+      "reasonKind": "completed"
+    },
+    {
+      "ts": "2026-12-24T09:29:52.601Z",
+      "type": "assignment.resent",
+      "assignmentId": "asg_f88ad0652d70590c39",
+      "commandId": "cmd_1acc31bb5d87b351d4",
+      "requestId": "req_4bf014ffa038b74999",
+      "messageId": "msg_97b20caf552c5164c2",
+      "nodeId": "node_e9e2cdf149af02271c"
+    },
+    {
+      "ts": "2026-12-24T09:29:52.642Z",
+      "type": "assignment.accepted",
+      "assignmentId": "asg_f88ad0652d70590c39",
+      "commandId": "cmd_1acc31bb5d87b351d4",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "duplicate": true
+    },
+    {
+      "ts": "2026-12-24T09:29:53.573Z",
+      "type": "node.admin_disconnect",
+      "nodeId": "node_e9e2cdf149af02271c"
+    },
+    {
+      "ts": "2026-12-24T09:29:53.574Z",
+      "type": "node.offline",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "code": 1006,
+      "reason": ""
+    },
+    {
+      "ts": "2026-12-24T09:29:53.998Z",
+      "type": "node.reconnected",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "nodeName": "local-mac-staging",
+      "allowedRoots": [
+        "/Users/lijinzhao/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/staging-node-4/project"
+      ],
+      "version": {
+        "spike": "0.1.0",
+        "moss": "spike/s1-local-node",
+        "dsh": "0.2.3-alpha.2",
+        "node": "v24.22.3"
+      },
+      "heartbeatMs": 1000
+    },
+    {
+      "ts": "2026-12-24T09:29:53.998Z",
+      "type": "probe.sent",
+      "probeId": "probe_e31f71ac05a0fa23d8",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "assignments": 1
+    },
+    {
+      "ts": "2026-12-24T09:29:54.040Z",
+      "type": "probe.result",
+      "probeId": "probe_e31f71ac05a0fa23d8",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "entries": [
+        {
+          "assignmentId": "asg_f88ad0652d70590c39",
+          "known": true,
+          "commandId": "cmd_1acc31bb5d87b351d4",
+          "requestId": "req_4bf014ffa038b74999",
+          "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+          "state": "reported",
+          "executed": true,
+          "deliveredAt": "2026-12-24T09:29:50.660Z",
+          "startedAt": "2026-12-24T09:29:50.689Z",
+          "finishedAt": "2026-12-24T09:29:51.798Z",
+          "eventCount": 4,
+          "reportKind": "ready"
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-24T09:29:54.732Z",
+      "type": "proxy.http.end",
+      "reqId": "http_eb2a0c227060269201",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/__s1/sse",
+      "bytes": 151,
+      "chunks": 4
+    },
+    {
+      "ts": "2026-12-24T09:29:57.103Z",
+      "type": "proxy.http.end",
+      "reqId": "http_2f0beed52ca3308b54",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/__s1/large",
+      "bytes": 2097152,
+      "chunks": 33
+    },
+    {
+      "ts": "2026-12-24T09:30:09.955Z",
+      "type": "proxy.ws.opened",
+      "streamId": "ws_729cd506eab23fc1f3",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/__s1/ws"
+    },
+    {
+      "ts": "2026-12-24T09:30:15.207Z",
+      "type": "proxy.ws.opened",
+      "streamId": "ws_8ce4114ea1e81fd966",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/__s1/ws-large"
+    },
+    {
+      "ts": "2026-12-24T09:30:23.449Z",
+      "type": "proxy.http.end",
+      "reqId": "http_0c5d32cde9a02f7ff2",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/",
+      "bytes": 44491,
+      "chunks": 2
+    },
+    {
+      "ts": "2026-12-24T09:30:25.740Z",
+      "type": "proxy.http.end",
+      "reqId": "http_d53d10188bb509a457",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/plugins/",
+      "bytes": 31311,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:25.740Z",
+      "type": "proxy.http.end",
+      "reqId": "http_5cebc27fba7c55c233",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/assets/vendor-DV2921Zo.css",
+      "bytes": 27312,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:25.740Z",
+      "type": "proxy.http.end",
+      "reqId": "http_a71d9983ca01434f32",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/assets/index-B_7bmv2h.css",
+      "bytes": 4185,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:30.084Z",
+      "type": "proxy.http.end",
+      "reqId": "http_3cd2f80b64a0f0f2f1",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/assets/vendor-BbxlSmxu.js",
+      "bytes": 742381,
+      "chunks": 12
+    },
+    {
+      "ts": "2026-12-24T09:30:32.637Z",
+      "type": "proxy.http.end",
+      "reqId": "http_43d299ff0f3e68dfe1",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/assets/index-BtxxnGTn.js",
+      "bytes": 1216714,
+      "chunks": 19
+    },
+    {
+      "ts": "2026-12-24T09:30:34.094Z",
+      "type": "proxy.http.end",
+      "reqId": "http_17af61c7a24f6da640",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/plugins/",
+      "bytes": 5990461,
+      "chunks": 92
+    },
+    {
+      "ts": "2026-12-24T09:30:34.573Z",
+      "type": "proxy.http.end",
+      "reqId": "http_e782fe4555b03a98e5",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/plugins/",
+      "bytes": 2260533,
+      "chunks": 35
+    },
+    {
+      "ts": "2026-12-24T09:30:47.787Z",
+      "type": "proxy.ws.opened",
+      "streamId": "ws_b1e7e18078b84de25c",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/remote.mux"
+    },
+    {
+      "ts": "2026-12-24T09:30:47.888Z",
+      "type": "proxy.http.end",
+      "reqId": "http_82c1f679fda50dd50f",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/settings/describe",
+      "bytes": 45525,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.888Z",
+      "type": "proxy.http.end",
+      "reqId": "http_9baedd3ee6245c9b6e",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/dynamicCordisRunner/syncInspectManifest",
+      "bytes": 107,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.889Z",
+      "type": "proxy.http.end",
+      "reqId": "http_c2f8ab1743d26482c4",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/open-in-app/apps",
+      "bytes": 56,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.900Z",
+      "type": "proxy.http.end",
+      "reqId": "http_ce81b9e4037a4fc516",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/dynamicCordisRunner/inventory",
+      "bytes": 105,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.900Z",
+      "type": "proxy.http.end",
+      "reqId": "http_be8aa5ac56af4de0af",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/remoteConnection/status",
+      "bytes": 230,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.903Z",
+      "type": "proxy.http.end",
+      "reqId": "http_874733f50c50a01f59",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/session/modelCatalog",
+      "bytes": 1369,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.903Z",
+      "type": "proxy.http.end",
+      "reqId": "http_39654b99860b258131",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/credentials/describe",
+      "bytes": 174,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.905Z",
+      "type": "proxy.http.end",
+      "reqId": "http_e53f0ca46b5502de2a",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/web/listProviders",
+      "bytes": 4757,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.906Z",
+      "type": "proxy.http.end",
+      "reqId": "http_bf95ead2264fc95dcd",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/agentPresets/list",
+      "bytes": 291,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.928Z",
+      "type": "proxy.http.end",
+      "reqId": "http_e8aec5fe04ce2cf81a",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/favicon.svg",
+      "bytes": 3634,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.972Z",
+      "type": "proxy.http.end",
+      "reqId": "http_e13715e458edad33b5",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/web/listProviders",
+      "bytes": 4757,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.973Z",
+      "type": "proxy.http.end",
+      "reqId": "http_34d8b5e97ef26eb688",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/credentials/describe",
+      "bytes": 174,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.988Z",
+      "type": "proxy.http.end",
+      "reqId": "http_5c7cc1e055a273b4a8",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/permissionPresets/catalog",
+      "bytes": 475,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.989Z",
+      "type": "proxy.http.end",
+      "reqId": "http_91391c5ad74bd78e43",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/dynamicCordisRunner/inventory",
+      "bytes": 105,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.991Z",
+      "type": "proxy.http.end",
+      "reqId": "http_1386f449b8fd08e2d7",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/remoteConnection/status",
+      "bytes": 230,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:47.992Z",
+      "type": "proxy.http.end",
+      "reqId": "http_4ac01f8206526c0b3e",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/session/list",
+      "bytes": 1290,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:48.008Z",
+      "type": "proxy.http.end",
+      "reqId": "http_e078f054189c298014",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/agentPresets/list",
+      "bytes": 291,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:48.009Z",
+      "type": "proxy.http.end",
+      "reqId": "http_17f8e2f77f4a758dd0",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/agentPresets/list",
+      "bytes": 291,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:48.013Z",
+      "type": "proxy.http.end",
+      "reqId": "http_62c22dbe774ee28a5d",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/session/modelCatalog",
+      "bytes": 1369,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:48.015Z",
+      "type": "proxy.http.end",
+      "reqId": "http_e9eed88e34c99fdba9",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/web/listProviders",
+      "bytes": 4757,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:48.041Z",
+      "type": "proxy.http.end",
+      "reqId": "http_668dcbddcd1d4caca8",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/settings/describe",
+      "bytes": 45525,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:48.198Z",
+      "type": "proxy.http.end",
+      "reqId": "http_0c9dbda0af95aa736e",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/dynamicCordisRunner/syncInspectManifest",
+      "bytes": 107,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:48.199Z",
+      "type": "proxy.http.end",
+      "reqId": "http_3cbf145c69c6cf4138",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/remoteConnection/loginUrl",
+      "bytes": 178,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:48.307Z",
+      "type": "proxy.http.end",
+      "reqId": "http_b00a630735fada95c0",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/credentials/describe",
+      "bytes": 174,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:51.249Z",
+      "type": "proxy.http.end",
+      "reqId": "http_d0afb8ac1801144ee1",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/settings/mutate",
+      "bytes": 450,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:51.332Z",
+      "type": "proxy.http.end",
+      "reqId": "http_046abc635b4f3d46f7",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/llm/listProviders",
+      "bytes": 205,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:51.333Z",
+      "type": "proxy.http.end",
+      "reqId": "http_a30afe459cccfe66dd",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/llm/listConfigurableProviders",
+      "bytes": 11330,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:51.344Z",
+      "type": "proxy.http.end",
+      "reqId": "http_67bc155e8c63a92e19",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/llm/listProviders",
+      "bytes": 205,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:51.348Z",
+      "type": "proxy.http.end",
+      "reqId": "http_ab33f4e496c6eafe85",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/llm/listConfigurableProviders",
+      "bytes": 11330,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:51.371Z",
+      "type": "proxy.http.end",
+      "reqId": "http_f9b7d16ff749a51ee3",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/session/modelCatalog",
+      "bytes": 1369,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:51.390Z",
+      "type": "proxy.http.end",
+      "reqId": "http_7f46ab41c45bdf2c69",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/settings/describe",
+      "bytes": 45599,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:51.475Z",
+      "type": "proxy.http.end",
+      "reqId": "http_8db8f8384f6ac7d23c",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/credentials/describe",
+      "bytes": 174,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:51.475Z",
+      "type": "proxy.http.end",
+      "reqId": "http_b0081fc77f548c2d3a",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/session/modelCatalog",
+      "bytes": 1369,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:51.563Z",
+      "type": "proxy.http.end",
+      "reqId": "http_677b5db6420b34ad1b",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/credentials/describe",
+      "bytes": 3968,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:51.646Z",
+      "type": "proxy.http.end",
+      "reqId": "http_048f093de4911e067e",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/credentials/describe",
+      "bytes": 527,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:54.955Z",
+      "type": "proxy.http.end",
+      "reqId": "http_537906e5b3b39eed4e",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/agentPresets/list",
+      "bytes": 291,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:54.958Z",
+      "type": "proxy.http.end",
+      "reqId": "http_7d1c03659494252250",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/schedule/catalog",
+      "bytes": 105,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:55.156Z",
+      "type": "proxy.http.end",
+      "reqId": "http_efee2a9276bbc68a5b",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/commands/list",
+      "bytes": 1048,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:55.160Z",
+      "type": "proxy.http.end",
+      "reqId": "http_c68ac5566e4a6caad2",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/sessionStatus/mark",
+      "bytes": 94,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:55.160Z",
+      "type": "proxy.http.end",
+      "reqId": "http_0f285cf78089ea9920",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/skills/list",
+      "bytes": 1033,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:55.735Z",
+      "type": "proxy.http.end",
+      "reqId": "http_6933e0047b68ceb882",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/session/prompt",
+      "bytes": 120,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:55.826Z",
+      "type": "proxy.http.end",
+      "reqId": "http_655b647560052801e5",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/plugins/@deepseek-ai/dsh-client-ui-chat/assets/running-whale%402x-06738fa29b2f.png",
+      "bytes": 21631,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:56.356Z",
+      "type": "proxy.http.end",
+      "reqId": "http_19f4f1ba39f5395f0a",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "path": "/api/sessionStatus/mark",
+      "bytes": 94,
+      "chunks": 1
+    },
+    {
+      "ts": "2026-12-24T09:30:56.550Z",
+      "type": "assignment.dispatched",
+      "assignmentId": "asg_3772addec297cf01f9",
+      "commandId": "cmd_ffa99c8f5040d5f428",
+      "requestId": "req_91dbc5e335e9978b4b",
+      "messageId": "msg_746c239c0c2a476bd2",
+      "nodeId": "node_e9e2cdf149af02271c",
+      "sessionId": null
+    },
+    {
+      "ts": "2026-12-24T09:30:56.590Z",
+      "type": "assignment.rejected",
+      "assignmentId": "asg_3772addec297cf01f9",
+      "commandId": "cmd_ffa99c8f5040d5f428",
+      "code": "E_OUTSIDE_ALLOWED_ROOT",
+      "message": "projectRoot outside allowed roots"
+    }
+  ],
+  "tunnelStats": {
+    "httpRequests": 53,
+    "httpChunks": 243,
+    "httpBytes": 12631604,
+    "wsStreams": 3,
+    "wsFrames": 57,
+    "wsBytes": 1497621,
+    "maxNodeBufferedAmount": 0,
+    "maxBrowserBufferedAmount": 0,
+    "cancelled": 0
+  },
+  "pairingCount": 1
+}

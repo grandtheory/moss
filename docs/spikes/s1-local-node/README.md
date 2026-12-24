@@ -1,10 +1,12 @@
 # S1 · 本地节点连通性 Spike
 
-> 风险验证，不是正式版本。本文记录 2026-12-24 在本地 macOS 上对「Portal ↔ 本地 Node Agent ↔ stock DSH Host ↔ 浏览器」整条链路的验证结果、证据、边界和后续建议。
+> 风险验证，不是正式版本。本文记录 2026-12-24 在本地 macOS（单机回环）和预发机（staging Portal → 本机 Node，真实公网/WAN）上对「Portal ↔ 本地 Node Agent ↔ stock DSH Host ↔ 浏览器」整条链路的验证结果、证据、边界和后续建议。
 
 ## 1. 结论
 
-**通过**：S1 要求的五条主链路都在本机用真实进程、真实 TLS WSS、真实 stock DSH Host 和真实 headless Chrome 跑通，自动化脚本 17 项检查全部通过；同时验证了重复命令幂等、断线重连 probe、允许根拒绝、仅回环监听、事件 outbox ack 等关键行为。
+**通过**：S1 要求的五条主链路都在本机用真实进程、真实 TLS WSS、真实 stock DSH Host 和真实 headless Chrome 跑通，本地自动化脚本 17 项检查全部通过；随后在预发机做了真实网络补充验证（预发 Portal + 本机 Node/DSH/Chrome，16 项检查通过），验证了真实 HTTPS/WSS（nginx 443 → Portal 回环端口）、公网延迟、断线重连、浏览器交互和访问门禁。同时验证了重复命令幂等、断线重连 probe、允许根拒绝、仅回环监听、事件 outbox ack 等关键行为。
+
+**预发网络实测结论**：链路功能和可靠性通过；但预发路径的数据吞吐明显受限——2 MiB HTTP 约 14.5–15.0s（约 140 KB/s），1 MiB WebSocket 约 7.7–8.0s，300 KB WebSocket 约 5.2s；stock DSH 首屏壳约 22.6s（主要是 DSH 前端 JS 资源经隧道传输）。SSE 流式正常（首块约 80–90ms，3 个 150ms tick 总时长约 0.54s），dispatch→report 约 1.1–1.5s，重连 probe 约 0.7s，浏览器内发 Prompt 到回复约 0.95s。v38 需要评估前端资源缓存/压缩、带宽预期和首屏体验（见第 9 节）。
 
 **唯一需要提前决策的产品/架构风险**：stock DSH 前端假设「一个 origin = 一个 Host」。同一 Portal origin 下切换 Host 时，DSH 自己的 `localStorage` 状态不会随之切换（`dsh.sessions.current` 仍指向 Host A 的 session），主面板会落回欢迎/选择工作区。Host B 的会话列表可以正常显示和手动打开，但**不能把同源多 Host 切换当成 stock DSH 原生能力**。进入 v38 前应先定「Portal 工作台壳 + 单 Host 视图」或「每节点独立 origin（子域）」方案，再动调度器/工作台 UI。
 
@@ -15,6 +17,7 @@
 | 3. Portal 反代本地 DSH HTTP/WS/SSE；浏览器打开并交互；验证 stock DSH 多 Host 行为 | 通过（多 Host 行为有受限结论） | [portal-gateway.jsonl](evidence/portal-gateway.jsonl)、[browser-ui-interaction.png](evidence/browser-ui-interaction.png)、[browser-switch-node-b.png](evidence/browser-switch-node-b.png)、[report.json](evidence/report.json) |
 | 4. Node SQLite 交付账本；断线重连 probe；重复命令按 assignmentId/commandId 幂等不重复执行 | 通过 | [node-ledgers.json](evidence/node-ledgers.json)、[protocol-samples.json](evidence/protocol-samples.json) |
 | 5. 最小控制协议字段与 Envelope v1 形状 | 通过 | 本文第 6 节、[protocol-samples.json](evidence/protocol-samples.json)、`test/spike.test.mjs` |
+| 6. 补充：预发 Portal + 本机 Node 的真实网络验证（HTTPS/WSS、WAN、浏览器、重连） | 通过（16/16） | [evidence/staging/report.json](evidence/staging/report.json)、[evidence/staging/portal-gateway.jsonl](evidence/staging/portal-gateway.jsonl)、[evidence/staging/browser-session-staging.png](evidence/staging/browser-session-staging.png) |
 
 ## 2. 工作区与产物
 
@@ -29,7 +32,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `portal-gateway.mjs` | 最小 Portal 测试宿主：HTTPS/WSS Node Gateway、一次性配对、node registry、心跳、dispatch/probe、HTTP/SSE/WS 隧道反代、实验用 active-node cookie 切换 |
+| `portal-gateway.mjs` | 最小 Portal 测试宿主：HTTPS/WSS Node Gateway、一次性配对、node registry、心跳、dispatch/probe、HTTP/SSE/WS 隧道反代、实验用 active-node cookie 切换；支持 `--listen-http`（nginx TLS 终止）和 `--access-token` / `S1_PORTAL_ACCESS_TOKEN` 访问门禁（Bearer/cookie） |
 | `node-agent.mjs` | 最小 Node Agent：启动本地 fixture + 回环 Node Bridge + stock DSH Host；出站 WSS 连 Portal；SQLite 交付账本/outbox；处理 dispatch/probe/隧道帧 |
 | `s1-node-bridge.mjs` | 只用于本 Spike 的 DSH 临时 profile 插件：用公开 `sessionController` / `session/event` API 轮询回环 Bridge、创建/提示本地会话并把 turn 事件回传；不改 DSH 内核，也不改现有 Moss web 插件 |
 | `lib/protocol.mjs` | Envelope v1 / dispatch 校验、`isWithinAnyRoot`、脱敏等协议助手 |
@@ -38,14 +41,16 @@
 | `lib/common.mjs` / `lib/browser.mjs` | 通用工具 / 无外部依赖的 headless Chrome CDP 助手 |
 | `test/spike.test.mjs` | 协议与账本单测（5 项） |
 | `e2e.mjs` | 一键端到端脚本，生成 `evidence/` |
+| `staging-e2e.mjs` | 预发网络验证脚本：连接预发 Portal（Bearer/access cookie），本机跑 Node Agent/DSH/Chrome，生成 `evidence/staging/` |
 | `evidence/` | 脱敏证据：报告、Portal 状态、账本导出、协议样本、日志、监听端口、截图 |
+| `evidence/staging/` | 预发网络验证的脱敏证据（报告、Portal 日志、Node 日志/账本、监听端口、进程/nginx、截图） |
 
 > **这是 Spike harness，不是生产 Portal 实现。** 生产 Portal 在 Spring `core/portal`，本原型用 Node.js 快速验证接缝与协议；对应关系见第 4 节。未改动 Spring 代码。
 
 ## 3. 环境与版本
 
 - 日期：2026-12-24
-- 平台：macOS（Darwin 25.6.0），本机回环测试
+- 平台：macOS（Darwin 25.6.0），本机回环测试；补充验证在预发主机（Linux，`moss` 用户，Node `v24.22.3`，nginx 443 + 现有 `*.staging.skillmasterai.com` 通配证书）上运行 Portal harness，本机跑 Node Agent/stock DSH/Chrome
 - Node.js：`v24.22.3`（使用内置 `node:sqlite` `DatabaseSync`）
 - DSH：缓存中的 stock `@deepseek-ai/dsh@0.2.3-alpha.2`
   - 启动方式：`dsh --profile s1-spike --no-open --host 127.0.0.1 --port 0`
@@ -316,6 +321,32 @@ curl -sk -X POST https://127.0.0.1:18090/__portal/api/probe \
 | [browser-switch-node-b-initial.png](evidence/browser-switch-node-b-initial.png) | 切到 Node B 后、手动打开会话前的状态（欢迎/选择工作区） |
 | [browser-switch-node-b.png](evidence/browser-switch-node-b.png) | 手动点击 Host B 会话行后正常打开 |
 
+### 7.4 预发网络验证（2026-12-24）
+
+拓扑：预发机运行 `portal-gateway.mjs --listen-http`（只用 `moss` 用户监听 `127.0.0.1:18600`，加随机 access token 门禁），新增临时 nginx `server_name s1-spike.staging.skillmasterai.com`（复用现有 443 与通配证书）转发到 Portal；本机 Mac 运行 Node Agent + stock DSH Host + headless Chrome，Node 主动出站 `wss://s1-spike.staging.skillmasterai.com/node-gateway`。验证后已停止预发临时进程、移除 nginx include、清理 `/var/tmp/moss-s1-spike`，现有预发实例未改动（`moss-preview.staging.skillmasterai.com` 仍为 302）。
+
+- 本地脚本：`npm run e2e:staging`（需要本机准备 `.runtime/staging/access-token`、`.runtime/staging/pairing-code`；均不入库；`S1_STAGING_RUNTIME_DIR` 可指定独立运行时目录）。
+- 访问门禁：未认证访问 `/__portal/api/state` 与 `/` 均返回 401；脚本使用 `Authorization: Bearer`、Chrome 使用 `moss_s1_access` cookie（值为 token 的 SHA-256）；chrome 未带 cookie 的 `/manifest.webmanifest` 请求返回中立 manifest，避免 401 噪声；证据扫描无 token/pairing code 泄漏。
+- 16 项检查全部通过，关键实测值（见 `evidence/staging/report.json`）：
+  - 预发配对 + 心跳 + 本机 Host ready：约 1.8s（含本机 DSH 启动）；真实 TLS/HTTPS 校验通过（Let's Encrypt 通配证书，无需忽略证书）。
+  - Prompt 经预发 Portal 隧道到本机 DSH 并回传 report：约 1.1–1.5s；`S1_STAGING_TURN_OK`；重复命令不重复执行；越界 `/etc` 拒绝。
+  - 断线重连 probe：约 0.7s，返回 `reported / executed:true / reportKind:ready`。
+  - SSE：3 个 tick，首块 80–90ms，末块 533–540ms，总时长约 0.54s。
+  - HTTP 2 MiB：SHA-256 与本地直连一致，约 14.5–15.0s（约 140 KB/s）。
+  - WS 20B 文本约 0.24s；300 KB 二进制约 5.2s；1 MiB 二进制约 7.7–8.0s；Node 侧 `maxBufferedAmount` 约 175–262KB（有背压峰值信号）。
+  - 浏览器经预发 HTTPS 打开本机会话：shell 约 22.6s（主要耗时是 DSH 前端资源经隧道传输），onboarding 约 5.8s，sidebar 约 1.0s，打开会话约 0.55s；在 composer 发 Prompt 到回复 `S1_STAGING_UI_OK` 约 0.95s；无 console/log error。
+  - 监听：本机 Node/DSH 仅 3 条 `127.0.0.1` 监听；预发 Portal 仅 `127.0.0.1:18600`（进程 user `moss`），对外仅复用 nginx 443。
+
+预发证据（均已脱敏）：
+- [evidence/staging/report.json](evidence/staging/report.json)
+- [evidence/staging/portal-state.json](evidence/staging/portal-state.json)、[evidence/staging/node-ledger.json](evidence/staging/node-ledger.json)
+- [evidence/staging/portal-gateway.jsonl](evidence/staging/portal-gateway.jsonl)、[evidence/staging/node-agent.jsonl](evidence/staging/node-agent.jsonl)
+- [evidence/staging/listening-sockets-local.txt](evidence/staging/listening-sockets-local.txt)、[evidence/staging/listening-sockets-staging.txt](evidence/staging/listening-sockets-staging.txt)
+- [evidence/staging/staging-process-and-nginx.txt](evidence/staging/staging-process-and-nginx.txt)
+- [evidence/staging/browser-session-staging.png](evidence/staging/browser-session-staging.png)、[evidence/staging/browser-ui-staging.png](evidence/staging/browser-ui-staging.png)
+
+说明：预发验证使用的是临时 harness subdomain + 访问门禁，不是正式部署；`portal-gateway.mjs` 新增的 `--listen-http` / access-token 只用于这类受控验证。复现时不要把 access token、pairing code 写入仓库或日志；本次使用的临时文件只在 gitignored `.runtime/` 中，预发临时目录/配置已清理。
+
 ## 8. 未验证 / 限制 / Blocker
 
 ### Blocker（需所有者/产品先决策）
@@ -328,9 +359,10 @@ curl -sk -X POST https://127.0.0.1:18090/__portal/api/probe \
 - **认证/安全负路径**：未在 e2e 中覆盖错误 token、过期/重复使用配对码、撤销节点、心跳超时离线、TLS 校验失败、hello 协议版本不兼容；`allowedRoots` 只做了 `path.resolve` 前缀检查，未验证 symlink `realpath`、POSIX 权限、Principal UID 隔离、本地 Bridge 鉴权（当前回环无鉴权）、文件能力、审计落盘。单 Principal 测试，无多租户/多 Principal。
 - **DSH 失败/复杂 turn**：只验证了 `completed` 的 happy path；`aborted/failed/blocked`、模型错误、工具调用、审批/Attention、取消/停止、同 Session 多笔并发或串行 Assignment、同一 Host 多会话切换、长上下文/压缩均未在 e2e 中验证。插件仅转发 `turn/start`、`turn/end`（S1 范围），没有转发 token 级流式事件或 approval 事件。
 - **幂等边界**：e2e 在报告完成后重发重复命令（验证不二次执行）；单测验证了落账后立即重复；未在「turn 正在执行中」时重发验证，也未验证 Node 进程崩溃重启后 outbox/重发/部分执行恢复。
-- **隧道与背压**：SSE/大响应/WS 大帧通过本地 fixture 验证；DSH 自身只用 HTTP/WS `/api/remote.mux` 验证；没有高延迟/低带宽/慢客户端压测，没有验证内存上限、帧大小上限、长期连接、并发连接数、WS pause/resume 的端到端停止/恢复行为（只观测到 `bufferedAmount` 峰值大于 0）。未验证流式上传请求体。
-- **浏览器覆盖**：仅 macOS headless Chrome（CDP）；未在 Safari/Firefox/Android WebView/真机验证；未做 DSH 前端更复杂交互（附件、审批、设置、多工作区）；截图是自动生成证据，未做人工视觉评审。DSH 会话标题由模型生成、不稳定，自动化用 `role=treeitem[data-row-key^="session:"]` 定位。
-- **部署/网络**：未验证公网 WSS、NAT、代理、正式 CA/证书链、Node Agent 常驻服务/开机启动/升级、版本不兼容 fail closed、Windows/Linux 节点；未做生产部署。
+- **隧道与背压**：SSE/大响应/WS 大帧通过本地 fixture 和预发 WAN 路径验证；DSH 自身只用 HTTP/WS `/api/remote.mux` 验证；没有做专门的慢客户端/限速/内存上限/帧大小上限/长期连接/并发连接数压测，WS pause/resume 只观测到 `bufferedAmount` 峰值（未验证端到端停止/恢复），未验证流式上传请求体。
+- **浏览器覆盖**：仅 macOS headless Chrome（CDP）；未在 Safari/Firefox/Android WebView/真机验证；未做 DSH 前端更复杂交互（附件、审批、设置、多工作区）；截图是自动生成证据，未做人工视觉评审。DSH 会话标题由模型生成、不稳定，自动化用 `role=treeitem[data-row-key^="session:"]` 定位。预发路径上 DSH 首屏壳约 22.6s（JS 资源经隧道约 140 KB/s 路径），用户体验需要 v38 评估。
+- **预发验证边界**：预发 Portal 是临时 harness（`--listen-http` + 单一 access token 门禁 + nginx 临时子域），不是现有预发 Moss Spring Portal 的集成；没有验证多用户/细粒度授权/审计；没有验证多节点并发、长期运行、生产级监控或部署/启动服务；实测吞吐约 140 KB/s 受预发路径/网络影响，不能直接当作生产带宽基线；清理前现有预发实例未被修改。
+- **部署/网络**：已在预发→本机路径验证真实 TLS/WSS、nginx 443、WAN 延迟与断线重连；仍未验证其他网络环境/运营商、NAT 极端场景、Node Agent 常驻服务/开机启动/升级、版本不兼容 fail closed、Windows/Linux 节点、生产部署与正式域名。
 
 ## 9. 对 v37-B / v37-C 与 v38 的建议
 
@@ -363,5 +395,6 @@ Envelope v1 与核心字段在 Spike 中工作正常，**不需要推翻重来**
 - **先定前端 Host 隔离方案**（建议 Portal 工作台壳 + 单 Host 视图；需要同时看多 Host 时采用节点独立子域/独立 origin）。不要直接把同源 active-node cookie 切换产品化；Portal 代理按 `sessionId → nodeId`/明确节点上下文路由，`DshCookieJar` 按节点维护 cookie；每个节点本地 DSH_HOME/keys/skills/tools 留在本机。
 - **Node Agent 生产化**：把 Spike 的出站 WSS、配对/哈希 token、心跳、SQLite 交付账本/outbox、probe、隧道代理引擎搬进正式模块；补服务管理、升级、版本不兼容 fail closed、撤销/过期、日志脱敏、配额/流控/取消、慢客户端压测。复用或重写均可，但协议行为要以本 Spike 证据为准。
 - **安全边界**：正式 TLS 链；禁止 `NODE_TLS_REJECT_UNAUTHORIZED=0`；`allowedRoots` 用 `realpath` 校验；本地 Bridge 加鉴权；Principal × Node workspace binding、POSIX 权限与 UID 隔离、Tool Guard 审计策略按红线 3 落地（Tool Guard 不能替代文件权限，不能拦 `bash`）。
-- **测试扩展**：负向认证/撤销/过期配对、协议版本不兼容、断网/休眠/重连中途 mid-turn、in-flight 重复命令、outbox 重发与 ack 丢失、DSH 失败/aborted/审批/工具调用、慢客户端 SSE/WS 背压、多会话/多 Principal、真机浏览器；DSH 版本升级时跑同一 e2e 回归。
+- **预发网络实测带来的要求**：预发路径 2 MiB 约 15s、DSH 首屏壳约 22.6s，说明通过隧道直接搬运完整的 DSH 前端静态资源在受限带宽下体验很差。v38 应评估：静态资源 HTTP 缓存/ETag、压缩（gzip/br）、CDN/反代缓存或本地缓存、首屏预加载/骨架屏，以及是否将 DSH 前端资源与节点隧道解耦；同时验证预发/生产实际带宽基线。access-token 门禁与未授权 manifest 的降级处理可作为受控预发环境的临时参考，生产需用正式认证/授权替代。
+- **测试扩展**：负向认证/撤销/过期配对、协议版本不兼容、断网/休眠/重连中途 mid-turn、in-flight 重复命令、outbox 重发与 ack 丢失、DSH 失败/aborted/审批/工具调用、慢客户端 SSE/WS 背压、多节点并发、多会话/多 Principal、真机浏览器；DSH 版本升级时跑同一 e2e 回归。
 - **不要先做 v39 调度器**：S1 只证明了单机链路和最小协议；槽位/队列/并行调度应等契约冻结、UI Host 方案确定、v38 的认证/撤销/重连/背压负路径补齐后再做。

@@ -89,6 +89,7 @@ export function serializeCookie(name, value, options = {}) {
   const parts = [`${name}=${encodeURIComponent(value)}`]
   parts.push(`Path=${options.path ?? '/'}`)
   if (options.httpOnly !== false) parts.push('HttpOnly')
+  if (options.secure === true) parts.push('Secure')
   if (options.sameSite) parts.push(`SameSite=${options.sameSite}`)
   if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`)
   return parts.join('; ')
