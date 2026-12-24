@@ -135,6 +135,7 @@
 | `core/harness/.../MossWebControl.java`、`MossAssembly`：Assignment Control API、幂等创建/投递/报告/取消/查询、派生阶段、事件归因、重启对账、内存 store | **是**（Control API / 组合根） | Host 插件、工作台、后续节点 |
 | `core/portal/.../DshHostLauncher.java`：生产 Host 装配同步注入 `assignmentService()` | **是**（生产 Host 装配） | 所有生产/预发 Host |
 | `web/src/moss-runtime-plugin.mjs`：信封发送/接收、按 assignmentId/messageId 绑定、Report 写 Control、事件 source 归因；`moss-main-dispatch.mjs`、`moss-session-tools.mjs`、`moss-task-tools.mjs`：派发前创建 Assignment、停止/清队列取消落账；新增共享 helper `moss-envelope.mjs` / `moss-assignment-client.mjs` 与 `install-profile.mjs` 随插件复制 | **是**（共享 Host 插件面 / 共享 helper） | 所有 Principal 的 Host |
+| `web/src/moss-session-prompt.mjs`、`docs/versions/v24-prompt-layers/prompts.md` | **是**（仅 WORKER 补「新建项目会话」初始任务归属澄清并逐字同步；MAIN/SUBAGENT 与工具面不变） | 所有角色提示词装配与测试 |
 | `web/src/moss-pending-interactions.mjs`、`moss-attention-hooks.mjs`、`moss-attention-approvals.mjs` | **否，本版不改**；Attention 的 `assignment_id` 由 Control 按当前轮事件归因/显式 `assignmentId` 关联 | 待处理、MAIN 工具 |
 | `web/test/*.test.mjs`、`core/**/src/test/**` | 否 | CI |
 | `docs/versions/v37-delegation-core/{prd,technical-design,test-plan,interface}.md`、`interface-preview.html`、`interface-prototype.html`、新 ADR、`docs/architecture/overview.md`、`docs/architecture/code-map.md`、`docs/architecture/multi-node-assignment/`（ROADMAP 与两份架构 HTML 的 v37 状态同步）、`README.md` | 是（架构/决策/交付文档） | 所有人 |

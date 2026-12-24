@@ -360,7 +360,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
               </div>
               <div class="mw-envelope-meta">关联：用户要求主会话梳理本周跨项目待办并统一派发</div>
               <div class="mw-envelope-body-wrap is-collapsed" data-collapsible="true">
-                <div class="mw-envelope-body" id="long-assignment-body" data-envelope-body>请按以下清单逐项跟进本周跨项目事项，完成后回传结果摘要与产物路径：
+                <div class="mw-envelope-body" id="long-assignment-body" data-envelope-body aria-hidden="true">请按以下清单逐项跟进本周跨项目事项，完成后回传结果摘要与产物路径：
 
 1. 【营销投流】核对本周三条投放计划的预算消耗与转化数据，补齐异常渠道说明。
 2. 【Skill Master 营销】整理新版本发布所需的功能清单、截图与公告草稿。
@@ -447,7 +447,7 @@ v37-smoke-1
               </div>
               <div class="mw-envelope-meta">项目：内容生产 · 会话：周报整理</div>
               <div class="mw-envelope-body-wrap is-collapsed" data-collapsible="true">
-                <div class="mw-envelope-body" id="long-report-body" data-envelope-body>结论：
+                <div class="mw-envelope-body" id="long-report-body" data-envelope-body aria-hidden="true">结论：
 本周完成 3 篇内容初稿与 1 轮审核意见汇总，重点如下：
 
 1. 内容一：完成选题、提纲与初稿，等待人工确认主标题。
@@ -542,6 +542,11 @@ for (const button of document.querySelectorAll('.mw-envelope-toggle')) {
     const wrap = button.closest('.mw-envelope-body-wrap')
     const expanded = wrap.classList.toggle('is-collapsed') === false
     button.setAttribute('aria-expanded', String(expanded))
+    const body = wrap.querySelector('.mw-envelope-body')
+    if (body) {
+      if (expanded) body.removeAttribute('aria-hidden')
+      else body.setAttribute('aria-hidden', 'true')
+    }
     const label = button.querySelector('.mw-envelope-toggle-label')
     if (label) label.textContent = expanded ? '收起' : '展开全文'
   })
@@ -588,6 +593,8 @@ for (const button of document.querySelectorAll('.mw-envelope-copy')) {
       }
     }
     if (!ok) {
+      clearTimeout(button._copyTimer)
+      button.classList.remove('is-copied')
       showPreviewToast('无法复制正文')
       return
     }
@@ -613,9 +620,7 @@ const PREVIEW_CONTENT = {
   'files/review-notes.md': '# 审核意见\n\n- 统一术语表\n- 删除不可核实的数字\n- 补充官方渠道价格信息来源',
   'files/terminology.md': '# 术语表\n\nv37 委托地基 · Assignment（主会话指派）· Report（子会话回报）',
   'files/risk-list.md': '# 风险清单\n\n- 外部数据接口限流，需要增加缓存层\n- 官方价格待补充，标注数据来源日期',
-  'files/next-week-schedule.csv': 'day,project,deliverable\n周一,内容生产,补充来源\n周三,内容生产,渠道排期确认\n周五,全部项目,进展总结',
-  'files/cross-project-todo.md': '# 跨项目待办\n\n1. 营销投流：核对投放计划\n2. Skill Master 营销：发布清单\n3. 测试项目：回归结果\n4. 内容生产：审核意见汇总',
-  'files/owner-list.csv': 'project,owner,deadline\n营销投流,投放组,周四\nSkill Master 营销,市场组,周五\n测试项目,质量组,周三\n内容生产,内容组,周五'
+  'files/next-week-schedule.csv': 'day,project,deliverable\n周一,内容生产,补充来源\n周三,内容生产,渠道排期确认\n周五,全部项目,进展总结'
 }
 
 function renderPreview(path) {

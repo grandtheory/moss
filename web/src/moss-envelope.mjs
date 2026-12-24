@@ -113,6 +113,7 @@ export function reportEnvelope({
   messageId = messageIdFor('msg_report'),
   text,
   artifacts = [],
+  artifactTotal,
   fromSessionId,
   toSessionId,
   nodeId = 'server',
@@ -120,14 +121,18 @@ export function reportEnvelope({
   if (!isText(assignmentId)) throw new Error('reportEnvelope: assignmentId required')
   if (!isText(fromSessionId)) throw new Error('reportEnvelope: fromSessionId required')
   if (!isText(toSessionId)) throw new Error('reportEnvelope: toSessionId required')
+  const normalizedArtifacts = Array.isArray(artifacts)
+    ? artifacts.map(normalizeArtifactRef).filter(item => item !== '')
+    : []
+  const total = Number.isInteger(artifactTotal) && artifactTotal >= normalizedArtifacts.length
+    ? artifactTotal : normalizedArtifacts.length
   return {
     schema: ENVELOPE_SCHEMA,
     messageId,
     kind: 'REPORT',
     parts: [textPart(text ?? '')],
-    artifacts: Array.isArray(artifacts)
-      ? artifacts.map(normalizeArtifactRef).filter(item => item !== '')
-      : [],
+    artifacts: normalizedArtifacts,
+    ...(total > normalizedArtifacts.length ? { artifactTotal: total } : {}),
     metadata: {
       assignmentId,
       requestId: requestId ?? null,

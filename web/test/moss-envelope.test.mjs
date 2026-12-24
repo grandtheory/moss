@@ -56,6 +56,20 @@ test('report envelope includes artifacts and report metadata', () => {
   ])
   assert.equal(envelope.metadata.source, 'CHILD_REPORT')
   assert.equal(envelope.metadata.requestId, 'req_1')
+  assert.equal('artifactTotal' in envelope, false)
+
+  const capped = reportEnvelope({
+    assignmentId: 'asg_1',
+    requestId: 'req_1',
+    messageId: 'msg_report_1',
+    text: '完成',
+    artifacts: ['a.md', 'b.md'],
+    artifactTotal: 150,
+    fromSessionId: 's_worker',
+    toSessionId: 's_main',
+  })
+  assert.deepEqual(capped.artifacts, ['files/a.md', 'files/b.md'])
+  assert.equal(capped.artifactTotal, 150)
 })
 
 test('artifact refs normalize to the session workspace root', () => {

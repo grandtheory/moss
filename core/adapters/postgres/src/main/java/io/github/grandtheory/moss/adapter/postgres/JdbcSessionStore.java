@@ -128,7 +128,8 @@ public final class JdbcSessionStore implements SessionStore {
                             WHEN EXCLUDED.status = 'ENDED'
                                 THEN COALESCE(sessions.ended_at, EXCLUDED.last_active_at)
                             ELSE NULL
-                        END
+                        END,
+                        node_id = EXCLUDED.node_id
                     WHERE sessions.status <> 'ENDED'
                     """)) {
                 SessionScope scope = session.scope();
@@ -208,7 +209,8 @@ public final class JdbcSessionStore implements SessionStore {
                         role = EXCLUDED.role,
                         task_id = EXCLUDED.task_id,
                         parent_session_id = EXCLUDED.parent_session_id,
-                        subagent_label = EXCLUDED.subagent_label
+                        subagent_label = EXCLUDED.subagent_label,
+                        node_id = EXCLUDED.node_id
                     """ + (keepLinkedWorker ? " WHERE sessions.task_id IS NULL" : ""))) {
                 bindAdopted(statement, session);
                 statement.executeUpdate();

@@ -290,9 +290,16 @@ class PostgresMigrationTest extends PostgresTestSupport {
                             .contains("FOREIGN KEY (target_session_id)",
                                     "REFERENCES sessions"));
             assertThat(constraintDefinitions(database, "assignment_reports", 'c'))
-                    .anySatisfy(definition -> assertThat(definition)
-                            .contains("'progress'", "'waiting'", "'ready'", "'blocked'",
-                                    "'failed'", "'dropped'"));
+                    .anySatisfy(definition -> {
+                        var values = new ArrayList<String>();
+                        var matcher = java.util.regex.Pattern.compile("'([^']+)'")
+                                .matcher(definition);
+                        while (matcher.find()) {
+                            values.add(matcher.group(1));
+                        }
+                        assertThat(values).containsExactlyInAnyOrder(
+                                "progress", "waiting", "ready", "blocked", "failed", "dropped");
+                    });
 
             int sequences = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -572,12 +579,15 @@ class PostgresMigrationTest extends PostgresTestSupport {
                         assertThat(rows.next()).isTrue();
                         assertThat(rows.getString(1)).isEqualTo("server");
                     }
-                    try (var statement = connection.prepareStatement("""
-                            SELECT node_id FROM sessions WHERE session_id = 's_v12'
-                            """)) {
-                        var rows = statement.executeQuery();
-                        assertThat(rows.next()).isTrue();
-                        assertThat(rows.getString(1)).isEqualTo("server");
+                    for (String sessionId : List.of("s_v12", "s_v12_main")) {
+                        try (var statement = connection.prepareStatement("""
+                                SELECT node_id FROM sessions WHERE session_id = ?
+                                """)) {
+                            statement.setString(1, sessionId);
+                            var rows = statement.executeQuery();
+                            assertThat(rows.next()).isTrue();
+                            assertThat(rows.getString(1)).isEqualTo("server");
+                        }
                     }
                     try (var statement = connection.prepareStatement("""
                             SELECT assignment_id, source, message_id
@@ -602,6 +612,8 @@ class PostgresMigrationTest extends PostgresTestSupport {
                 assertThat(history(database, "12")).isEqualTo(1);
                 assertThat(history(database, "13")).isEqualTo(1);
                 assertThat(new JdbcSessionStore(database.connections()).find("s_v12")).get()
+                        .extracting(session -> session.nodeId()).isEqualTo("server");
+                assertThat(new JdbcSessionStore(database.connections()).find("s_v12_main")).get()
                         .extracting(session -> session.nodeId()).isEqualTo("server");
             }
         } finally {

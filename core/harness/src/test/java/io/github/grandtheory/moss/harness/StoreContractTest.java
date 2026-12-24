@@ -443,6 +443,11 @@ abstract class StoreContractTest {
                     SessionRole.WORKER, null, null, null, "node-a"));
             assertThat(stores.sessions().find("s_contract_node")).get()
                     .extracting(Session::nodeId).isEqualTo("node-a");
+            stores.sessions().save(new Session(
+                    "s_contract_2", scope, SessionStatus.ACTIVE, NOW.plusSeconds(14),
+                    SessionRole.WORKER, null, null, null, "node-a"));
+            assertThat(stores.sessions().find("s_contract_2")).get()
+                    .extracting(Session::nodeId).isEqualTo("node-a");
         }
     }
 

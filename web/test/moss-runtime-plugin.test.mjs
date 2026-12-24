@@ -1054,6 +1054,60 @@ test('v37: report prefix sanitizes fields and suppresses id-equal fallback label
   assert.ok(sanitizedText.includes('关联：关联 一|二]'))
 })
 
+test('v37: report caps artifacts into ledger/envelope and suppresses fallback task id', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  const artifacts = [
+    ...Array.from({ length: 150 }, (_, index) => `files/item-${index}.md`),
+    'files/item-0.md',
+  ]
+  const { taskId: _ignored, ...contextWithoutTaskId } = REPORT_CONTEXT
+  control.state.reportContext = {
+    ...contextWithoutTaskId,
+    taskTitle: 't_1',
+    sessionId: 's_worker_cap',
+    label: 'Cap',
+    lastAssistantMessage: '完成',
+    latestResult: {
+      ...REPORT_CONTEXT.latestResult,
+      sessionId: 's_worker_cap',
+      summary: '完成',
+      artifacts,
+    },
+  }
+  services.mossMainDispatch.register({
+    sessionId: 's_worker_cap',
+    requestId: 'req-cap',
+    assignmentId: 'asg_cap',
+    messageId: 'msg_cap',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    label: 'Cap',
+  })
+  const worker = { id: 's_worker_cap', header: {} }
+  await enterTurn(handlers, worker, 1, [rpcMessage('req-cap')])
+  await completeTurn(handlers, worker, 1, '完成')
+  await waitFor(() => controller.calls.length === 1 && reportedEvents(control).length === 1)
+
+  const report = control.requests.find(entry =>
+    entry.method === 'POST' && entry.path === '/moss/web/assignments/asg_cap/reports')
+  assert.ok(report)
+  const storedArtifacts = JSON.parse(report.body.artifactRefs)
+  assert.equal(storedArtifacts.length, 100)
+  assert.equal(storedArtifacts[0], 'files/item-0.md')
+  assert.equal(storedArtifacts[99], 'files/item-99.md')
+
+  const content = controller.calls[0].request.content
+  assert.ok(content[0].text.startsWith(
+    '【来自子会话｜项目：未知项目｜会话：Cap｜状态：已完成】'))
+  const envelope = JSON.parse(content[1].text)
+  assert.equal(envelope.artifacts.length, 100)
+  assert.equal(envelope.artifactTotal, 150)
+  assert.equal(envelope.artifacts[0], 'files/item-0.md')
+})
+
 test('v33: continue completion carries ResultPack fields', async () => {
   const { control, handlers, services } = await configured()
   const controller = fakeMainController()

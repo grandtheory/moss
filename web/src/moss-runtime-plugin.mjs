@@ -417,6 +417,7 @@ const REPORT_ITEM_MAX_CHARS = 200
 const REPORT_OPEN_QUESTIONS_MAX = 3
 const REPORT_NEXT_STEPS_MAX = 2
 const REPORT_ARTIFACTS_MAX = 10
+const REPORT_ARTIFACTS_LEDGER_MAX = 100
 
 function createMainDispatchRegistry() {
   const bySession = new Map()
@@ -623,13 +624,14 @@ async function deliverTurnReport(ctx, {
     if (cleaned === '') return undefined
     return cleaned === String(id ?? '').trim() ? undefined : cleaned
   }
-  const contextTitle = cleanReportField(freshContext?.taskTitle, freshContext?.taskId)
-  const originTitle = cleanReportField(origin.taskTitle, origin.taskId ?? freshContext?.taskId)
+  const resolvedTaskId = freshContext?.taskId ?? origin.taskId ?? null
+  const contextTitle = cleanReportField(freshContext?.taskTitle, resolvedTaskId)
+  const originTitle = cleanReportField(origin.taskTitle, resolvedTaskId)
   const contextLabel = cleanReportField(freshContext?.label, session.id)
   const originLabel = cleanReportField(origin.label, session.id)
   const taskTitle = contextTitle ?? originTitle ?? '未知项目'
   const label = contextLabel ?? originLabel ?? '项目会话'
-  const taskId = freshContext?.taskId ?? origin.taskId ?? null
+  const taskId = resolvedTaskId
   const hasCurrentAssistant = typeof freshContext?.lastAssistantMessage === 'string'
     && freshContext.lastAssistantMessage !== ''
   const latestResult = status === 'completed' && freshContext !== undefined
@@ -643,9 +645,11 @@ async function deliverTurnReport(ctx, {
     : ''
   const contextAssistant = hasCurrentAssistant
     ? freshContext.lastAssistantMessage : lastAssistantMessage
-  const artifactList = Array.isArray(latestResult?.artifacts)
-    ? latestResult.artifacts.map(normalizeArtifactRef).filter(item => item !== '')
+  const allArtifacts = Array.isArray(latestResult?.artifacts)
+    ? [...new Set(latestResult.artifacts.map(normalizeArtifactRef).filter(item => item !== ''))]
     : []
+  const artifactTotal = allArtifacts.length
+  const artifactList = allArtifacts.slice(0, REPORT_ARTIFACTS_LEDGER_MAX)
   const text = buildReportText({
     status,
     reasonKind: failure.reasonKind,
@@ -714,6 +718,7 @@ async function deliverTurnReport(ctx, {
     messageId: reportMessageId,
     text,
     artifacts: artifactList,
+    artifactTotal,
     fromSessionId: session.id,
     toSessionId: origin.mainSessionId,
   })

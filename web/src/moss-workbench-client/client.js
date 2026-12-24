@@ -112,6 +112,19 @@ window.__ModuleLoader__.load({
       return false
     }
 
+    function mossEnvelopeSanitizeField(value) {
+      let text = String(value ?? '')
+      try {
+        text = typeof text.toWellFormed === 'function'
+          ? text.toWellFormed()
+          : text.replace(/\p{Cs}/gu, '\uFFFD')
+      } catch { /* ignore malformed surrogate cleanup */ }
+      return text
+        .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, ' ')
+        .replace(/\s+/gu, ' ')
+        .trim()
+    }
+
     function mossEnvelopeArtifactPath(value) {
       if (typeof value !== 'string' || mossEnvelopeHasUnpairedSurrogate(value)) return ''
       if (mossEnvelopeHasForbiddenControl(value)) return ''
@@ -165,10 +178,18 @@ window.__ModuleLoader__.load({
         if (generatedStart > 0 && lines[generatedStart - 1].trim() === '') {
           removed.add(generatedStart - 1)
         }
+        for (let index = taskGetIndex + 1; index < lines.length; index += 1) {
+          if (lines[index].trim() !== '') break
+          removed.add(index)
+        }
       } else if (taskGetIndex !== -1) {
         removed.add(taskGetIndex)
         if (taskGetIndex > 0 && lines[taskGetIndex - 1].trim() === '') {
           removed.add(taskGetIndex - 1)
+        }
+        for (let index = taskGetIndex + 1; index < lines.length; index += 1) {
+          if (lines[index].trim() !== '') break
+          removed.add(index)
         }
       }
       const kept = lines.filter((_, index) => !removed.has(index))
@@ -211,34 +232,39 @@ window.__ModuleLoader__.load({
         const closeMatch = /】(?=\r?\n|$)/u.exec(source.slice(prefix.length))
         const close = closeMatch === null ? -1 : prefix.length + closeMatch.index
         if (close !== -1) {
-          const inner = source.slice(prefix.length, close).replace(/^｜/u, '').trim()
+          const inner = mossEnvelopeSanitizeField(
+            source.slice(prefix.length, close).replace(/^｜/u, ''))
           const after = source.slice(close + 1)
           body = after.replace(/^\r?\n/u, '').replace(/^\r?\n/u, '')
           if (prefix === assignmentPrefix) {
-            meta = inner.replace(/\s+/gu, ' ').trim()
+            meta = inner
           } else {
             const metaParts = []
             for (const part of inner.split('｜')) {
-              const item = part.replace(/\s+/gu, ' ').trim()
+              const item = mossEnvelopeSanitizeField(part)
               if (item === '') continue
-              if (item.startsWith('状态：')) status = item.slice('状态：'.length).trim()
+              if (item.startsWith('状态：')) status = mossEnvelopeSanitizeField(item.slice('状态：'.length))
               else if (item.startsWith('原因：')) {
-                const value = item.slice('原因：'.length).trim()
+                const value = mossEnvelopeSanitizeField(item.slice('原因：'.length))
                 if (value !== '') reason = '原因：' + value
               } else if (item.startsWith('会话：')
-                  && isLikelyInternalId(item.slice('会话：'.length).trim())) {
+                  && isLikelyInternalId(mossEnvelopeSanitizeField(item.slice('会话：'.length)))) {
                 continue
               } else if (item.startsWith('项目：')
-                  && isLikelyInternalId(item.slice('项目：'.length).trim())) {
+                  && isLikelyInternalId(mossEnvelopeSanitizeField(item.slice('项目：'.length)))) {
                 continue
               } else metaParts.push(item)
             }
             meta = metaParts.join(' · ')
-            body = mossEnvelopeCleanReportBody(body, envelopeArtifacts.length > 0)
+            body = mossEnvelopeCleanReportBody(
+              body, envelopeArtifacts.length > 0 && !status.includes('失败'))
           }
         }
       }
       const artifacts = rawArtifacts.slice(0, MOSS_ENVELOPE_ARTIFACT_MAX)
+      const artifactTotal = Number.isInteger(envelope.artifactTotal)
+        && envelope.artifactTotal >= rawArtifacts.length
+        ? envelope.artifactTotal : rawArtifacts.length
       const artifactSessionId = typeof metadata.fromSessionId === 'string' ? metadata.fromSessionId.trim() : ''
       const failed = kind === 'REPORT' && status.includes('失败')
       const statusKind = kind !== 'REPORT' || status === ''
@@ -253,7 +279,7 @@ window.__ModuleLoader__.load({
         statusKind,
         body,
         artifacts,
-        artifactTotal: rawArtifacts.length,
+        artifactTotal,
         artifactSessionId,
       }
     }

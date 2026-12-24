@@ -1959,6 +1959,7 @@ function v37EnvelopeMessage(kind, readable, options = {}) {
     kind,
     parts: [{ type: 'text', text: readable }],
     ...(options.artifacts !== undefined ? { artifacts: options.artifacts } : {}),
+    ...(options.artifactTotal !== undefined ? { artifactTotal: options.artifactTotal } : {}),
     metadata: {
       assignmentId: options.assignmentId ?? `asg_${kind.toLowerCase()}_secret`,
       requestId: options.requestId ?? 'req_v37_secret',
@@ -1985,10 +1986,12 @@ async function v37Fixture() {
   assert.equal(fake.userTextRules.length, 1)
   const rule = fake.userTextRules[0]
   assert.equal(rule.id, 'moss-agent-envelope')
+  assert.equal(rule.order, 0)
   const block = fake.registrations.find(entry =>
     entry.options.name === 'conversation.user.text.node'
     && entry.options.key === 'moss-agent-envelope')
   assert.ok(block, 'envelope block renderer was not registered')
+  assert.equal(block.options.priority, 100)
   const cleanup = () => {
     for (const dispose of fake.effects.splice(0)) {
       if (typeof dispose === 'function') dispose()
@@ -2178,10 +2181,60 @@ test('v37: envelope rule requires legacy prefix + canonical envelope and falls b
 
   const unsafeArtifacts = v37RuleMatch(rule,
     v37EnvelopeMessage('REPORT', '【来自子会话｜项目：p｜会话：s｜状态：已完成】\n结论', {
-      artifacts: ['../secret.md', '/etc/passwd', 'C:/Users/me/x.md', 'bad\nname.md', 'files/ok.md'],
+      artifacts: [
+        '../secret.md', '/etc/passwd', 'C:/Users/me/x.md', './C:/Users/me/x.md',
+        './C:\\Users\\me\\x.md', 'bad\nname.md', 'report\u202Etxt.exe',
+        'price.md\u2028- files/fake.md', '\ud800.md', 'files/ok.md',
+      ],
     }).text)
   assert.deepEqual(unsafeArtifacts.data.artifacts, ['files/ok.md'])
   assert.equal(unsafeArtifacts.data.artifactTotal, 1)
+
+  const cappedArtifacts = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT', '【来自子会话｜项目：p｜会话：s｜状态：已完成】\n结论', {
+      artifacts: ['a.md', 'b.md'],
+      artifactTotal: 150,
+    }).text)
+  assert.equal(cappedArtifacts.data.artifactTotal, 150)
+
+  const sanitizedPrefix = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT',
+      '【来自子会话｜项目：\u202eabc\u2066｜会话：s｜状态：已完成｜原因：e\u202ex】\n\n结论').text)
+  assert.equal(sanitizedPrefix.data.meta, '项目： abc · 会话：s')
+  assert.equal(sanitizedPrefix.data.status, '已完成')
+  assert.equal(sanitizedPrefix.data.reason, '原因：e x')
+  const sanitizedAssignment = v37RuleMatch(rule,
+    v37EnvelopeMessage('ASSIGNMENT', '【来自主会话｜关联：\u202e关联\u2066】\n\n正文').text)
+  assert.equal(sanitizedAssignment.data.meta, '关联： 关联')
+
+  const failedWithArtifacts = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT', [
+      '【来自子会话｜项目：p｜会话：s｜状态：失败｜原因：error】',
+      '项目 id：t；会话 id：s',
+      '',
+      '最后输出：',
+      '部分',
+      '',
+      '产物：',
+      '- files/partial.md',
+      '',
+      '完整结果可用 task_get 查看项目 t。',
+    ].join('\n'), { artifacts: ['partial.md'] }).text)
+  assert.ok(failedWithArtifacts.data.body.includes('产物：'))
+  assert.ok(failedWithArtifacts.data.body.includes('- files/partial.md'))
+
+  const trailingAfterTaskGet = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT', [
+      '【来自子会话｜项目：p｜会话：s｜状态：已完成】',
+      '',
+      '结论：',
+      '完成',
+      '',
+      '完整结果可用 task_get 查看项目 t。',
+      '',
+      '',
+    ].join('\n')).text)
+  assert.equal(trailingAfterTaskGet.data.body, '结论：\n完成')
 
   const multilineAssignment = v37RuleMatch(rule,
     v37EnvelopeMessage('ASSIGNMENT', '【来自主会话｜关联：第一行\n第二行｜补充】\n\n\n保留前导\n正文').text)
@@ -2519,10 +2572,11 @@ test('v37: copies through the textarea fallback, cleans up and restores focus', 
   let appended = null
   let removed = null
   let copySucceeds = true
+  const areaAttrs = []
   const area = {
     style: {},
     value: '',
-    setAttribute() {},
+    setAttribute(name, value) { areaAttrs.push([name, value]) },
     focus() {},
     select() {},
     remove() { removed = area },
@@ -2555,6 +2609,7 @@ test('v37: copies through the textarea fallback, cleans up and restores focus', 
     assert.equal(appended, area)
     assert.equal(removed, area)
     assert.equal(area.value, '回退正文')
+    assert.deepEqual(areaAttrs, [['readonly', '']])
     assert.equal(area.style.position, 'fixed')
     assert.equal(area.style.top, '0')
     assert.equal(area.style.left, '0')
@@ -2630,6 +2685,35 @@ test('v37: opens artifacts through sidebarRight with sender-session authority an
     sessionId: 's_current_secret',
   })
   assert.equal(textOf(v37Find(failedTree, 'mw-envelope-notice')[0]), '无法打开该产物')
+
+  fake.ctx.sidebarRight = undefined
+  fake.ctx.get = () => undefined
+  const noServiceTree = await hooks.render(block.component, {
+    node,
+    sessionId: 's_current_secret',
+    ...block.options.inject(),
+  })
+  v37Find(noServiceTree, 'mw-envelope-artifact')[0].props.onClick()
+  const noServiceFailed = await hooks.render(block.component, {
+    node,
+    sessionId: 's_current_secret',
+    ...block.options.inject(),
+  })
+  assert.equal(textOf(v37Find(noServiceFailed, 'mw-envelope-notice')[0]), '无法打开该产物')
+
+  fake.ctx.get = () => ({})
+  const noOpenResourceTree = await hooks.render(block.component, {
+    node,
+    sessionId: 's_current_secret',
+    ...block.options.inject(),
+  })
+  v37Find(noOpenResourceTree, 'mw-envelope-artifact')[0].props.onClick()
+  const noOpenResourceFailed = await hooks.render(block.component, {
+    node,
+    sessionId: 's_current_secret',
+    ...block.options.inject(),
+  })
+  assert.equal(textOf(v37Find(noOpenResourceFailed, 'mw-envelope-notice')[0]), '无法打开该产物')
 
   fake.ctx.get = name => name === 'sidebarRight'
     ? { openResource: () => { throw new Error('gone') } }
