@@ -419,9 +419,36 @@
   .nodebar-tag { margin-left: auto; font-size: 11.5px; color: var(--dsw-label-tertiary); white-space: nowrap; }
   .embed-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .embed-body .dsh { flex: 1; min-height: 0; }
+  .embed-main .chat-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .embed-main .env-card { display: none; }
   .narrow .embed-nodebar { padding: 0 10px; }
   .narrow .nodebar-node .pn-name { max-width: 120px; }
   .narrow .nodebar-tag { display: none; }
+
+  /* ============ right file panel (DSH-like) ============ */
+  .file-side { width: 252px; flex: none; min-height: 0; border-left: 1px solid var(--dsw-border-l2); background: #fbfcfa; display: flex; flex-direction: column; }
+  .file-side:not(.open) { display: none; }
+  .file-side-head { height: 36px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border-bottom: 1px solid var(--dsw-border-l2); min-width: 0; }
+  .file-side-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .file-side-sub { font-size: 10.5px; color: var(--dsw-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-side-head .sp { flex: 1; }
+  .file-side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 12px; }
+  .file-side .files-head { border: 0; border-radius: 7px; background: #f1f4f0; margin-bottom: 6px; padding: 5px 7px; }
+  .file-side .file-row { padding: 7px 5px; gap: 6px; font-size: 12px; }
+  .file-side .file-row .file-name { font-size: 12px; }
+  .file-side .file-size { width: 42px; font-size: 10.5px; }
+  .file-side .btn.sm { height: 24px; padding: 0 7px; font-size: 11.5px; }
+  .file-side .files-note { border-top: 0; background: transparent; padding: 8px 4px 0; }
+  .file-side .files-state { padding: 26px 10px; }
+  .nodebar-file { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-label-secondary); font-size: 11.5px; white-space: nowrap; }
+  .nodebar-file:hover { background: var(--dsw-hover); color: var(--dsw-label-primary); }
+  .nodebar-tag { margin-left: 0; font-size: 11.5px; color: var(--dsw-label-tertiary); white-space: nowrap; }
+  .file-side-backdrop { display: none; }
+  .narrow .file-side { display: flex; position: absolute; z-index: 24; top: 0; right: 0; bottom: 0; width: min(310px, 88%); transform: translateX(103%); transition: transform .18s ease; box-shadow: -10px 0 30px rgba(18,25,20,.16); pointer-events: none; }
+  .narrow .file-side.open { transform: none; pointer-events: auto; }
+  .narrow .file-side-backdrop { display: block; position: absolute; inset: 0; z-index: 23; background: rgba(15,22,17,.32); }
+  .narrow .nodebar-tag { display: none; }
+  .narrow .nodebar-file span { display: none; }
 
   /* ============ narrow / mobile ============ */
   .narrow .mobile-bar { display: flex; }
@@ -549,7 +576,7 @@
             <option value="expired">配对码已过期</option>
           </select>
         </label>
-        <label class="panel-label">项目详情 · 文件
+        <label class="panel-label">右侧文件面板
           <select id="filesModeSel" onchange="setFilesMode(this.value)">
             <option value="normal">正常</option>
             <option value="empty">还没有文件</option>
@@ -654,6 +681,7 @@ const state = {
   filesDir: 'root',
   filesError: false,
   host: { loading: false, sessionTitle: '整理本周笔记', nodeId: 'myMac' },
+  filePanelOpen: true,
   toast: null,
   toastTimer: null,
   pairTimer: null,
@@ -776,6 +804,8 @@ function openLocalSession(title, nodeId = 'myMac', projectId) {
   state.activeSession = title || '新会话';
   state.host.nodeId = nodeId;
   state.host.sessionTitle = title || '新会话';
+  state.filesDir = 'root';
+  state.filesError = false;
   state.host.loading = true;
   state.mobileSidebar = false;
   if (state.hostTimer) clearTimeout(state.hostTimer);
@@ -818,7 +848,19 @@ function setFilesMode(mode) {
 function toggleNarrow() {
   state.narrow = !state.narrow;
   state.mobileSidebar = false;
+  state.filePanelOpen = !state.narrow;
   render();
+}
+function toggleFilePanel() { state.filePanelOpen = !state.filePanelOpen; render(); }
+function closeFilePanel() { state.filePanelOpen = false; render(); }
+function currentFileProject() {
+  if (state.scene === 'detail') return state.projects.find(x => x.id === state.detailProject) || null;
+  if (state.scene === 'host') {
+    return state.projects.find(x => x.id === state.selectedProject)
+      || state.projects.find(x => x.nodeId === (state.host.nodeId || 'myMac'))
+      || null;
+  }
+  return null;
 }
 function resetDemo() {
   state.scene = 'workbench';
@@ -839,6 +881,7 @@ function resetDemo() {
   state.filesDir = 'root';
   state.filesError = false;
   state.host = { loading: false, sessionTitle: '整理本周笔记', nodeId: 'myMac' };
+  state.filePanelOpen = true;
   state.narrow = false;
   render();
 }
@@ -981,7 +1024,7 @@ function downloadFile(name) { showToast('已开始下载 ' + name); }
 function retryFiles() {
   state.filesMode = 'normal';
   state.filesError = false;
-  const p = state.projects.find(x => x.id === state.detailProject);
+  const p = currentFileProject();
   const st = p && p.nodeId !== 'server' ? nodeStatus(p.nodeId) : 'online';
   if (st !== 'online') { showToast('已重试，节点仍然不可用'); return; }
   render();
@@ -1177,10 +1220,11 @@ const ROOT_FILES = {
     { type: 'file', name: 'chart.png', size: '240 KB' }
   ]
 };
-function filesSectionHtml(p) {
-  if (p.nodeId === 'server') return '';
+function filePanelHtml(p) {
+  if (!p || p.nodeId === 'server') return '';
   const st = nodeStatus(p.nodeId);
   let content = '';
+  let showPath = false;
   if (st !== 'online') {
     const msg = {
       offline: '节点离线，暂时无法读取文件。',
@@ -1193,35 +1237,41 @@ function filesSectionHtml(p) {
     content = `<div class="files-state"><span class="spinner"></span><strong>正在读取文件…</strong></div>`;
   } else if (state.filesMode === 'empty') {
     content = `<div class="files-state"><strong>还没有文件。</strong></div>`;
+    showPath = true;
   } else if (state.filesMode === 'denied') {
     content = `<div class="files-state">${icon('lock', 22)}<strong>没有权限查看文件。</strong></div>`;
   } else if (state.filesMode === 'error' || state.filesError) {
     content = `<div class="files-state">${icon('warning', 22)}<strong>无法读取文件。</strong><button type="button" class="btn sm" onclick="retryFiles()">重试</button></div>`;
   } else {
+    showPath = true;
     const dir = state.filesDir;
     const items = ROOT_FILES[dir] || [];
-    const rows = items.map(f => {
+    content = items.map(f => {
       if (f.type === 'dir') {
-        return `<div class="file-row"><span class="file-ico">${icon('folder', 16)}</span><span class="file-name">${esc(f.name)}</span><span class="file-size">—</span><button type="button" class="btn sm" onclick="openFileDir('reports')">进入</button></div>`;
+        return `<div class="file-row"><span class="file-ico">${icon('folder', 15)}</span><span class="file-name" title="${esc(f.name)}">${esc(f.name)}</span><span class="file-size">—</span><button type="button" class="btn sm" onclick="openFileDir('reports')">进入</button></div>`;
       }
-      return `<div class="file-row"><span class="file-ico">${icon('file', 16)}</span><span class="file-name" title="${esc(f.name)}">${esc(f.name)}</span><span class="file-size">${esc(f.size)}</span><button type="button" class="btn sm" onclick="downloadFile('${esc(f.name)}')">下载</button></div>`;
+      return `<div class="file-row"><span class="file-ico">${icon('file', 15)}</span><span class="file-name" title="${esc(f.name)} · ${esc(f.size)}">${esc(f.name)}</span><span class="file-size">${esc(f.size)}</span><button type="button" class="btn sm" onclick="downloadFile('${esc(f.name)}')">下载</button></div>`;
     }).join('');
-    content = rows;
   }
-  const head = `
+  const head = showPath ? `
     <div class="files-head">
-      ${state.filesDir !== 'root' && st === 'online' && state.filesMode === 'normal' ? `<button type="button" class="btn sm ghost" onclick="openFileDir('root')">${icon('arrowLeft', 12)} 返回上一级</button>` : ''}
+      ${state.filesDir !== 'root' && st === 'online' && state.filesMode === 'normal' ? `<button type="button" class="btn sm ghost" style="height:20px;padding:0 3px" onclick="openFileDir('root')">${icon('arrowLeft', 11)} 返回上一级</button>` : ''}
       <span>路径：</span><span class="crumb" title="${esc(p.dir || '')}">${state.filesDir === 'root' ? '/' : '/reports'}</span>
-    </div>`;
+    </div>` : '';
   return `
-    <div class="detail-section">
-      <h2><span>文件</span><small>只读 · 来自本地节点</small></h2>
-      <div class="files-box">
+    <aside class="file-side${state.filePanelOpen ? ' open' : ''}" aria-label="本地文件（只读）">
+      <div class="file-side-head">
+        <span class="file-side-title">文件</span>
+        <span class="file-side-sub">只读 · 来自本地节点</span>
+        <span class="sp"></span>
+        <button type="button" class="ic-btn" title="收起文件面板" aria-label="收起文件面板" onclick="closeFilePanel()">${icon('panel', 14)}</button>
+      </div>
+      <div class="file-side-body">
         ${head}
         ${content}
         <div class="files-note">只能查看和下载本地节点允许目录内的文件；不会同步到 Moss。</div>
       </div>
-    </div>`;
+    </aside>`;
 }
 function detailMainHtml() {
   const p = state.projects.find(x => x.id === state.detailProject) || state.projects[0];
@@ -1235,6 +1285,7 @@ function detailMainHtml() {
         <div class="detail-head">
           <h1>${esc(p.name)}</h1>
           <div class="detail-actions">
+            ${isLocal ? `<button type="button" class="btn" onclick="toggleFilePanel()">${icon('folderOpen', 13)}<span>文件</span></button>` : ''}
             <button type="button" class="btn" onclick="showToast('编辑配置（演示）')">编辑配置</button>
             <button type="button" class="btn" onclick="showToast('归档项目（演示）')">归档项目</button>
           </div>
@@ -1262,7 +1313,6 @@ function detailMainHtml() {
           <h2>结果</h2>
           <div class="artifact-card">${icon('file', 16)}<span>总结报告.md</span><span class="art-meta">结果产物</span></div>
         </div>
-        ${filesSectionHtml(p)}
       </div>
     </div>
   `;
@@ -1517,6 +1567,7 @@ function localHostMainHtml() {
           <span class="dot ${st}"></span><span class="pn-name">${esc(n.name)}</span>
           <span class="status-pill ${st}" style="height:18px;font-size:10.5px">${STATUS_TEXT[st]}</span>
         </span>
+        <button type="button" class="nodebar-file" title="文件" aria-label="文件" onclick="toggleFilePanel()">${icon('folderOpen', 14)}<span>文件</span></button>
         <span class="nodebar-tag">本地会话</span>
       </div>
       <div class="embed-body">${content}</div>
@@ -1587,6 +1638,9 @@ function workbenchScreenHtml() {
   let overlays = '';
   if (state.scene === 'settings') overlays += settingsModalHtml();
   if (state.scene === 'create') overlays += createModalHtml();
+  const fileProj = currentFileProject();
+  const filePanel = fileProj ? filePanelHtml(fileProj) : '';
+  const fileBackdrop = state.narrow && fileProj && state.filePanelOpen ? `<div class="file-side-backdrop" onclick="closeFilePanel()"></div>` : '';
   return `
     <div class="wb">
       <div class="mobile-bar">
@@ -1597,6 +1651,8 @@ function workbenchScreenHtml() {
       </div>
       ${sidebarHtml()}
       <main class="wb-main">${mainHtml}</main>
+      ${filePanel}
+      ${fileBackdrop}
       ${overlays}
     </div>
     ${renderToast()}
@@ -1640,7 +1696,7 @@ function updatePanel() {
   if (sm) state.settingsMode = sm;
   const fm = q.get('files');
   if (fm) state.filesMode = fm;
-  if (q.get('narrow') === '1') state.narrow = true;
+  if (q.get('narrow') === '1') { state.narrow = true; state.filePanelOpen = false; }
   const sc = q.get('scene');
   if (sc === 'settings') state.scene = 'settings';
   else if (sc === 'create') {
