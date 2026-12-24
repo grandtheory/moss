@@ -4,6 +4,8 @@
 >
 > 第 6 关循环审计修订（2026-12-24）：补齐自动化覆盖与映射、明确 T17 门禁与 T18 证据口径（T18 已于 2026-12-25 本地真实 Host 走查通过，见 evidence）。
 >
+> 2026-12-25：预发固定 preview 实例复核通过（提交 `6afdb2b`，Staging Build `51628594661` / Deploy `51628827728`，见 [staging evidence](evidence/staging-walkthrough-2026-12-25.txt)）。
+>
 > 关联：[`prd.md`](prd.md) · [`interface.md`](interface.md) · [`technical-design.md`](technical-design.md)
 
 ## 验收映射
@@ -170,7 +172,7 @@
 | T15 | 通过 | `MossConfigTest`（14 tests）默认 moss/auto、`--provider` 推导 model/key/env；`ModelProviderCatalogAssemblyTest`（4 tests）三段目录、moss 非 auto 拒绝、未知 provider 失败/自定义命令旧行为；`MossPortalPropertiesTest`（7 tests）默认与 provider-only 推导 |
 | T16 | 通过 | `BuiltInModelSelectionTest`（1 test）：默认 moss/auto、显式 deepseek 持久化、其他已存在会话与选择后新建 CLI/SDK 会话仍 auto、重新装配保留、切 xiaomi；既有 `AgentConfigurationTest`（13 tests）覆盖会话切换/重启恢复/非法选择/在途轮次不打断，全部通过；T18 观察到 stock `selectModel` 会把 profile `agent-default-model` 从 moss/auto 改为 deepseek/deepseek-flash 再改回 moss/auto（未在 UI 新建第二条会话） |
 | T17 | 通过 | 见下「门禁命令输出」 |
-| T18 | 通过（本地真实 Host；见 [evidence](evidence/local-host-walkthrough-2026-12-25.txt)） | 2026-12-25 本地 MossWeb 内存模式 + DSH 0.2.3-alpha.3 + 两把真实 key（未打印）走查：自动非高峰路由 DeepSeek、自动高峰（注入时钟 10:00）路由 MiMo 且 Host stderr 有路由器日志；显式 MiMo/DeepSeek 成功且出现 stock `model changed` notice（轨迹可读）；stock 推理等级行/子菜单、团队行、触发器无字面 `·`、移动端 icon-only 规则与 stock 包核对；缺 DeepSeek/Xiaomi key 时隐藏对应行、自动非高峰/高峰与已保存选择分别返回定稿缺 key 文案且不回退；切换触发默认写入 profile。限制：本地内存 store、高峰用 Date 注入、未在 UI 新建第二条会话、未走 PG/图片/compaction |
+| T18 | 通过（本地真实 Host + 预发固定 preview；见 [本地 evidence](evidence/local-host-walkthrough-2026-12-25.txt)、[预发 evidence](evidence/staging-walkthrough-2026-12-25.txt)） | 2026-12-25 本地 MossWeb 内存模式 + DSH 0.2.3-alpha.3 + 两把真实 key（未打印）走查：自动非高峰路由 DeepSeek、自动高峰（注入时钟 10:00）路由 MiMo 且 Host stderr 有路由器日志；显式 MiMo/DeepSeek 成功且出现 stock `model changed` notice（轨迹可读）；stock 推理等级行/子菜单、团队行、触发器无字面 `·`、移动端 icon-only 规则与 stock 包核对；缺 DeepSeek/Xiaomi key 时隐藏对应行、自动非高峰/高峰与已保存选择分别返回定稿缺 key 文案且不回退；切换触发默认写入 profile。预发复核（`6afdb2b`，Staging Build `51628594661` / Deploy `51628827728`）：两级菜单三项无搜索框、手动 DeepSeek/MiMo 真实回复成功、自动非高峰日志 `-> deepseek/deepseek-flash (off-peak)`、类型 `model changed` 轨迹通知、结束恢复 `moss/auto` 默认。限制：本地内存 store、高峰用 Date 注入、未在 UI 新建第二条会话、未走 PG/图片/compaction；预发未重复缺 key/高峰/移动端 |
 
 ### 门禁命令输出（T17）
 
@@ -183,10 +185,10 @@
 
 ## 已知问题
 
-- **T18 本地走查限制**：本地内存 store、未接 PostgreSQL；高峰场景通过 Node Date 注入（页面时间显示 10:00）；未在 UI 新建第二条会话验证默认继承（仅观察到 `agent-default-model` 被 stock 写入）；未在本地覆盖图片多模态与 compaction UI。生产/预发仍应在合并后按既有流程补一次部署走查。
+- **T18 本地走查限制**：本地内存 store、未接 PostgreSQL；高峰场景通过 Node Date 注入（页面时间显示 10:00）；未在 UI 新建第二条会话验证默认继承（仅观察到 `agent-default-model` 被 stock 写入）；未在本地覆盖图片多模态与 compaction UI。预发固定 preview 已于 2026-12-25 复核（非高峰自动及两种手动模式均成功；缺 key/高峰/移动端未在预发重复）；生产仍应在合并后按既有流程补一次部署走查。
 - **真实 LlmRuntime/tokenMeter 集成未在 CI 运行（低风险，接受）**：router 单测直接调用 adapter 的 `imageRequestPricing`/`imageRequestTarget`/`stream`；`forAdapter` 剥离行为由测试边界模拟并在 T18 真实 Host 覆盖。
 - **T9 缺 key 目录行为仍依赖真实 Host**：静态投影与 T18 本地走查已覆盖；自动化 CI 不启动真实 Host（缺 key 隐藏行不进入单测断言）。
 - **插件就绪标记（低风险，接受）**：未新增 ready 文件握手；插件由 Host/安装脚本保证安装，加载失败会在运行时暴露；见技术设计 §6。
 - **内层 waterfall 观察（低风险，接受）**：`prepared.stream` 会再次经过 `llm/stream`，其他插件可能观察到外层+内层两次调用；当前无已知消费者依赖单次假设。
 - **`.dev-sop/profile.md`（仅提议，未改）**：环境检查目前只验 `XIAOMI_API_KEY`，建议所有者补 `DEEPSEEK_API_KEY`；`.dev-sop/` 只有所有者能改。
-- **部署 secret 尚未在 GitHub 配置**：合并后需在私有部署 `production` / `staging` Environment 设置 `PROD_DEEPSEEK_API_KEY` / `STAGING_DEEPSEEK_API_KEY`（`PROD_PROVIDER`/`PROD_MODEL`、`STAGING_PROVIDER`/`STAGING_MODEL` 可选，留空默认 `moss`/`auto`），否则部署 workflow 会在渲染阶段失败退出（本仓不含密钥）。
+- **部署 secret**：预发 `staging` Environment 已配置 `STAGING_DEEPSEEK_API_KEY` 与 `STAGING_PROVIDER=moss` / `STAGING_MODEL=auto`（2026-12-25）；生产 `production` Environment 仍需配置 `PROD_DEEPSEEK_API_KEY`（当前仍为 `PROD_PROVIDER=xiaomi` / `PROD_MODEL=mimo-v2.6-flash`，要启用默认自动需同步改为 `moss` / `auto`），否则生产部署 workflow 会在渲染阶段失败退出（本仓不含密钥）。
