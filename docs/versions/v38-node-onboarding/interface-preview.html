@@ -1672,7 +1672,7 @@ function defaultNodePrefHtml() {
       <div class="node-card-head">
         <div class="node-main">
           <div class="node-title-row"><span class="node-title">新建项目默认节点</span></div>
-          <div class="node-meta">只影响新建项目；已有项目绑定的节点不会改变。主会话创建项目且未指定节点时先参考这里。</div>
+          <div class="node-meta">只影响新建项目；已有项目绑定的节点不会改变。新建项目时若未显式指定节点，先参考这里。</div>
         </div>
         <div class="node-actions">
           <select class="pref-select" aria-label="新建项目默认节点" onchange="setDefaultNodePref(this.value)">${opts}</select>
