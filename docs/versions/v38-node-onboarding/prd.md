@@ -59,6 +59,7 @@
    - Portal 按 `sessionId → nodeId`（或明确节点上下文）反代本地会话的 DSH HTTP / WebSocket / SSE；不再使用全局 active-node cookie；仅已认证且有权访问该 Principal/会话的浏览器可访问；节点离线返回明确错误。
    - Proxy 支持真实隧道下的流式 SSE、WebSocket（含 DSH `/api/remote.mux`）、大响应、背压/暂停恢复与取消；不向浏览器暴露节点 token、DSH launch token/cookie；按请求/流清理资源。
    - 浏览器从 Portal 打开本地项目会话并交互（加载 UI、查看会话、在 composer 发 Prompt 并收到回复）；Portal 提供明确节点上下文与单 Host 视图/工作台壳（最小实现）：打开本地会话时进入该节点的单 Host 视图；在 server/本地节点或不同本地节点间切换时，不因 stock DSH 同源 `localStorage`（如 `dsh.sessions.current`）出现错开前一个 Host 会话、落到欢迎页或串用状态；必要时由 Portal 隔离/重置视图状态或在独立 origin 承载。
+   - **前端节点在线状态**：Portal 在节点入口、绑定到该节点的项目/会话入口以及本地会话视图显示节点状态——在线 / 离线 / 不兼容 / 已撤销，并显示上次在线时间或不可用原因（如版本不兼容、已撤销、从未连接）；节点心跳/断开/版本变化/撤销后状态及时更新（轮询或推送均可，技术设计定）。离线/不兼容/已撤销时相关入口明确禁用或给出可读错误（不隐藏节点、不假装可用）；状态展示按 Principal/绑定权限隔离，不向无权用户暴露节点信息。
    - DSH 前端静态资源（JS/CSS/字体/图标等）通过 Portal 代理时支持 ETag/条件请求、gzip/br 压缩与按节点/DSH 版本隔离的缓存；重复打开同一本地节点 UI 不重复经隧道传输完整前端 bundle，DSH 版本变化时缓存失效；记录首屏字节/耗时与缓存命中指标。
    - 不以 Portal Path/同源 iframe 共享 localStorage 的方式冒充多 Host 隔离；不依赖 stock DSH 内部 key 作为唯一隔离手段。
 
@@ -114,7 +115,7 @@
 | 操作 | Portal Web UI | `moss node` / 本地 Node Agent | Control API / Node Gateway | 本地 DSH Host / Bridge / File RPC |
 |---|---|---|---|---|
 | 生成配对码、配对本地节点 | 节点设置/最小节点入口（或既有 Portal 表单）显示一次性配对码与节点列表 | `moss node` 读取/输入配对码，出站 WSS `node.hello`，保存凭据（0600） | `POST /moss/web/nodes/pairing-codes`、`GET/DELETE /moss/web/nodes...`；Node Gateway `/node-gateway` | Bridge 收到就绪/启动 DSH Host；不上传密钥 |
-| 查看在线/能力/版本、撤销节点 | 最小节点列表/在线状态/撤销操作（不新增 Assignment 明细/任务总台） | 心跳、版本/能力/allowed roots 上报；撤销后断开、清理连接 | 节点查询/撤销 API；hello 校验、心跳超时、fail closed | 停止/拒绝本地命令；不暴露入站端口 |
+| 查看在线状态/能力/版本、撤销节点 | 最小节点列表 + 绑定项目/会话入口 + 本地会话视图的在线状态（在线/离线/不兼容/已撤销、上次在线/原因）与撤销操作（不新增 Assignment 明细/任务总台） | 心跳、版本/能力/allowed roots 上报；撤销后断开、清理连接 | 节点查询/撤销 API；hello 校验、心跳超时、fail closed | 停止/拒绝本地命令；不暴露入站端口 |
 | 创建/绑定本地项目 | 创建/选择本地节点与绑定根内路径；显示节点归属 | 校验路径在 allowed roots；提供项目/文件元数据（只读） | 绑定 `Principal × Node` 与 Project.node_id；拒绝越界/跨节点 | 本地目录可读；不自动同步 |
 | MAIN 向本地 Session 派发 Assignment | 不改变现有聊天主流程；可看到派发结果/失败提示（按 v37 既有读面） | 接收 `assignment.dispatch`，先落 SQLite 再 ack，经 Bridge `controller.prompt` 执行；outbox 回传 turn/Report | 按 nodeId 下发命令；接收 accepted/started/report/probe；写 v37 Assignment/Report 事实并幂等 | stock DSH 执行 turn 并产生事件；本地执行记录留在 Mac |
 | 浏览器打开本地会话并交互 | Portal 单 Host 视图/工作台壳：按节点/会话进入，隔离切换状态，加载 stock DSH UI，可输入 Prompt | 通过同一出站 WSS 承载 `proxy.*` 隧道，转发到本地 127.0.0.1 DSH | DSH Proxy 鉴权并按 sessionId→nodeId 路由；SSE/WS/大响应/背压/取消；静态资源压缩与缓存 | stock DSH Host 127.0.0.1；launch token/cookie 不出节点 |
@@ -141,6 +142,7 @@
 | A11 | Portal API、DSH Proxy、文件 RPC 均要求有效 Principal 会话与资源归属；Node Gateway 校验配对/token；敏感操作（配对、撤销、认证失败、越界拒绝、文件 RPC 允许/拒绝、派发拒绝）写入审计且不含 prompt 正文/文件内容/密钥/token；节点只接受白名单命令，不接受任意 shell 命令 | 鉴权/审计负向测试 + 日志脱敏扫描 | T33、T34、T35 |
 | A12 | 内置 `server` 节点既有派发/回传/读面与 v27/v33/v34/v35 行为回归通过；本地节点离线不影响 server 节点；`moss web` 单机路径不被破坏；无 WorkItem/工单目录/Assignment 明细 UI；文档与 ADR 同步 | 全量回归测试 + `check_docs.py` + 范围审查 | T36、T37 |
 | A13 | 本版边界符合：无 v39 队列/槽位/离线排队/完整任务总台、无外部 A2A Gateway、无自动文件同步、无 DSH fork、无公网入站端口；节点状态/失败原因/缓存与 outbox 指标可观测且日志脱敏 | 范围/架构审查 + 指标/日志断言 | T38 |
+| A14 | 前端节点在线状态可见且准确：节点入口、绑定项目/会话入口、本地会话视图显示「在线/离线/不兼容/已撤销」及上次在线时间或不可用原因；心跳超时/断开、版本不兼容、撤销后状态更新；离线/不可用入口给出可读原因且不假装可用；跨 Principal 不泄露节点信息 | 真实浏览器状态测试 + 断线/撤销/版本不兼容集成测试 + 未授权测试 | T39、T40、T41 |
 
 **观测指标（不设数字门槛，只看可追踪）**：配对成功/失败数、在线/离线切换数、心跳延迟、派发接受/拒绝数、重复 requestId/messageId/命令命中数、outbox 待补传数、probe 对账结果（UNKNOWN/REPORTED 等）、DSH Proxy 请求/字节/SSE/WS 流/缓存命中/压缩比、文件 RPC 允许/拒绝数、鉴权失败数。
 
