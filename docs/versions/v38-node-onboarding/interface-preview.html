@@ -133,10 +133,10 @@
   .dot.unknown { background: transparent; border: 1.5px dashed #75807a; }
   .status-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; flex: none; }
   .status-pill.online { background: #eaf3ee; color: #2e7d5e; }
-  .status-pill.offline { background: #eef1ed; color: #66716b; }
+  .status-pill.offline { background: #eef1ed; color: #75807a; }
   .status-pill.incompat { background: #f7efe1; color: #8f641f; }
-  .status-pill.revoked { background: #eef1ed; color: #66716b; }
-  .status-pill.unknown { background: #f0f2f0; color: #6f7a74; }
+  .status-pill.revoked { background: #eef1ed; color: #75807a; }
+  .status-pill.unknown { background: #f0f2f0; color: #75807a; }
 
   /* ============ workbench shell ============ */
   .wb { display: flex; height: 100%; min-height: 0; background: var(--dsw-bg-main); position: relative; }
@@ -351,8 +351,8 @@
   .node-info-label { font-size: 11px; line-height: 16px; font-weight: 500; color: var(--dsw-label-tertiary); margin-bottom: 5px; }
   .node-info-main { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; font-weight: 600; }
   .node-info-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 12px; color: var(--dsw-label-tertiary); margin-top: 4px; }
-  .node-info-warn { margin-top: 6px; font-size: 12px; line-height: 18px; color: var(--dsw-warn); }
-  .node-info-warn.danger { color: var(--dsw-error); }
+  .node-info-warn { margin-top: 6px; font-size: 12px; line-height: 18px; color: #75807a; }
+  .node-info-warn.warn { color: #8f641f; }
   .detail-section { margin-top: 20px; }
   .detail-section h2 { margin: 0 0 8px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--dsw-label-tertiary); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .detail-section h2 small { font-weight: 400; color: #a0a9a2; font-size: 11px; }
@@ -408,8 +408,7 @@
   .dsh-top .sp { flex: 1; }
   .host-state-view { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 38px 24px; gap: 4px; background: #fff; }
   .state-icon { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; margin-bottom: 10px; background: #efefed; color: #6d766f; }
-  .state-icon.warn { background: #fff3df; color: #ad6d05; }
-  .state-icon.danger { background: #fdecea; color: var(--dsw-error); }
+  .state-icon.warn { background: #f7efe1; color: #8f641f; }
   .host-state-view h3 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--dsw-label-primary); }
   .host-state-view p { margin: 4px 0 0; font-size: 13px; line-height: 20px; color: var(--dsw-label-secondary); max-width: 420px; }
   .host-state-view .actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; justify-content: center; }
@@ -645,7 +644,7 @@
           <span class="badge-tip"><span class="st-ic revoked" data-node-icon="revoked" data-node-size="13"></span>已撤销</span>
           <span class="badge-tip"><span class="st-ic unknown" data-node-icon="unknown" data-node-size="13"></span>状态未知</span>
         </div>
-        <p class="fine">设计权威：<span class="mono">interface.md</span> + 本高保真稿；实现不得自行发明布局、文案、数值或状态。节点图标：Tabler Icons（MIT）。</p>
+        <p class="fine">设计权威：<span class="mono">interface.md</span> + 本高保真稿；实现不得自行发明布局、文案、数值或状态。节点图标：项目内联 SVG（文件夹、设备与状态角标自绘）。</p>
       </div>
     </aside>
   </div>
@@ -657,7 +656,7 @@ const ICON = {
   panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
   panelRight: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M15 4.5v15"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l1.8 2h7.2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  folder: '<path d="M6 4h4l2 2h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/>',
   device: '<rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/>',
   folderOpen: '<path d="M3.5 8V6.5a2 2 0 0 1 2-2h4l1.8 2h5.7a2 2 0 0 1 2 2V10"/><path d="M4.2 10h16.3a1.5 1.5 0 0 1 1.45 1.88l-1.5 5.7a2 2 0 0 1-1.94 1.42H5.3a2 2 0 0 1-1.94-1.5L2.3 11.8A1.5 1.5 0 0 1 3.8 10z"/>',
   details: '<rect x="4" y="4.5" width="16" height="15" rx="2.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/>',
@@ -702,6 +701,9 @@ const NODE_ICON = {
 function nodeStatusIcon(st, size = 16) {
   return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NODE_ICON[st] || NODE_ICON.unknown}</svg>`;
 }
+function nodeIconFor(nodeId, st, size = 14) {
+  return nodeId === 'server' ? icon('folder', size) : nodeStatusIcon(st, size);
+}
 
 const NODES = {
   server: { id: 'server', name: '服务器（内置）', builtin: true, version: 'Moss 托管' },
@@ -734,7 +736,7 @@ const state = {
   settingsMode: 'normal',
   pairing: { active: true, code: 'MOSS-7F2K3Q9X2A', seconds: 15 * 60 - 28, expired: false, copied: false },
   revokeConfirm: null,
-  create: { name: '本地资料库', nodeId: 'server', selectOpen: false, error: '', fieldError: '', submitting: false },
+  create: { name: '本地资料库', nodeId: 'server', selectOpen: false, error: '', fieldError: '', prefWarning: '', submitting: false },
   projects: BASE_PROJECTS.map(p => ({ ...p })),
   detailProject: 'notes',
   filesMode: 'normal',
@@ -783,7 +785,7 @@ function nodeBadgeClass(st) {
   if (st === 'online') return '';
   if (st === 'offline') return '';
   if (st === 'incompat') return 'warn';
-  if (st === 'revoked') return 'danger';
+  if (st === 'revoked') return '';
   return '';
 }
 function nodeVersion(id) { return NODES[id]?.version || ''; }
@@ -848,7 +850,22 @@ function goScene(scene) {
 }
 function openSettings() { state.scene = 'settings'; state.mobileSidebar = false; render(); ensurePairTimer(); }
 function closeSettings() { state.scene = 'workbench'; state.revokeConfirm = null; state.pairing.copied = false; render(); }
-function openCreate() { state.scene = 'create'; state.mobileSidebar = false; state.create.selectOpen = false; state.create.error = ''; state.create.fieldError = ''; state.create.nodeId = state.defaultNodePref || 'server'; render(); }
+function openCreate() {
+  const pref = state.defaultNodePref || '';
+  const prefSt = pref && pref !== 'server' ? nodeStatus(pref) : 'online';
+  const prefUnavailable = pref && pref !== 'server' && prefSt !== 'online';
+  const reason = prefSt === 'offline' ? '当前离线' : prefSt === 'incompat' ? '版本不兼容' : prefSt === 'revoked' ? '已撤销' : '状态未知';
+  state.scene = 'create';
+  state.mobileSidebar = false;
+  state.create.selectOpen = false;
+  state.create.error = '';
+  state.create.fieldError = '';
+  state.create.prefWarning = prefUnavailable
+    ? `默认节点「${NODES[pref]?.name || pref}」${reason}；新建项目时需要另选节点或等它上线。`
+    : '';
+  state.create.nodeId = prefUnavailable ? '' : (pref || 'server');
+  render();
+}
 function closeCreate() { state.scene = 'workbench'; state.create.selectOpen = false; render(); }
 function openDetail(projectId) {
   state.detailProject = projectId;
@@ -1086,7 +1103,7 @@ function submitConfirm() {
       state.projects = [...state.projects, {
         id, name: c.projectName, nodeId: c.nodeId,
         dir: c.nodeId === 'server' ? undefined : projectDir,
-        description: c.description, prompt: '', sessions: [{ id: 'confirm-proj-s', title: '本周笔记周报' }]
+        description: c.description, prompt: '', sessions: []
       }];
     }
     state.selectedProject = id;
@@ -1099,7 +1116,7 @@ function submitConfirm() {
     state.selectedProject = p.id;
   }
   c.status = 'done';
-  showToast(c.kind === 'project' ? '已确认，项目已创建并派发' : '已确认，会话已创建并派发');
+  showToast(c.kind === 'project' ? '项目已创建' : '会话已创建并派发');
 }
 function currentFileProject() {
   if (state.scene === 'detail') return state.projects.find(x => x.id === state.detailProject) || null;
@@ -1122,7 +1139,7 @@ function resetDemo() {
   state.settingsMode = 'normal';
   state.pairing = { active: true, code: 'MOSS-7F2K3Q9X2A', seconds: 15 * 60 - 28, expired: false, copied: false };
   state.revokeConfirm = null;
-  state.create = { name: '本地资料库', nodeId: 'server', selectOpen: false, error: '', fieldError: '', submitting: false };
+  state.create = { name: '本地资料库', nodeId: 'server', selectOpen: false, error: '', fieldError: '', prefWarning: '', submitting: false };
   state.projects = BASE_PROJECTS.map(p => ({ ...p }));
   state.detailProject = 'notes';
   state.filesMode = 'normal';
@@ -1204,6 +1221,7 @@ function chooseCreateNode(id) {
   state.create.selectOpen = false;
   state.create.fieldError = '';
   state.create.error = '';
+  state.create.prefWarning = '';
   render();
 }
 function createNodeRowOption(id) {
@@ -1215,6 +1233,7 @@ function createNodeRowOption(id) {
   if (st === 'offline') suffix = '（不可选）';
   if (st === 'incompat') suffix = '（不可选）';
   if (st === 'revoked') suffix = '（不可选）';
+  if (st === 'unknown') suffix = '（不可选）';
   return { id, label: `${n.name} · ${STATUS_TEXT[st]}${suffix}`, st, disabled, note: disabled ? '不可选' : '可选' };
 }
 function createValueLabel() {
@@ -1230,6 +1249,7 @@ function onCreateInput(kind, value) {
 }
 function submitCreate() {
   const c = state.create;
+  if (!c.nodeId) { render(); return; }
   const name = (c.name || '').trim();
   if (!name) { c.fieldError = '项目名称不能为空'; render(); return; }
   let projectDir = '';
@@ -1247,7 +1267,7 @@ function submitCreate() {
     }
     projectDir = uniqueAutoProjectDir(name, c.nodeId, null);
   }
-  // success
+  // 新建项目只创建项目，不创建会话或派发任务。
   const p = {
     id: 'created-' + Date.now(),
     name,
@@ -1255,14 +1275,14 @@ function submitCreate() {
     dir: c.nodeId === 'server' ? undefined : projectDir,
     description: (c.description || '').trim(),
     prompt: '',
-    sessions: [{ id: 'created-s-' + Date.now(), title: '新会话' }]
+    sessions: []
   };
   state.projects = [...state.projects, p];
   state.selectedProject = p.id;
   state.scene = 'workbench';
   state.activeMain = 'main';
   state.mainTitle = '主会话';
-  state.create = { name: '', nodeId: 'server', selectOpen: false, error: '', fieldError: '', submitting: false };
+  state.create = { name: '', nodeId: 'server', selectOpen: false, error: '', fieldError: '', prefWarning: '', submitting: false };
   showToast('项目已创建');
 }
 
@@ -1283,7 +1303,7 @@ function projectIconHtml(p, selected) {
   const base = `proj-icon${selected ? ' active' : ''}`;
   if (p.nodeId === 'server') {
     const title = '运行节点：服务器（内置） · 在线';
-    return `<span class="${base} online" title="${esc(title)}" aria-label="${esc(title)}" role="img">${icon('folder', 15)}</span>`;
+    return `<span class="${base} online" title="${esc(title)}" aria-label="${esc(title)}" role="img">${icon('folder', 16)}</span>`;
   }
   const st = nodeStatus(p.nodeId);
   const n = NODES[p.nodeId];
@@ -1395,7 +1415,7 @@ function confirmCardHtml() {
     const nodeOpts = confirmNodeOptions().map(o => {
       const active = c.nodeId === o.id;
       return `<button type="button" class="select-opt${active ? ' active' : ''}" role="option" aria-selected="${active}" title="${esc(o.label)} · ${esc(o.note)}" ${o.disabled ? 'disabled' : ''} onclick="${o.disabled ? '' : `chooseConfirmNode('${o.id}')`}">
-        <span class="dot ${o.st}"></span><span>${esc(o.label)}</span><span class="opt-note">${esc(o.note)}</span>
+        <span class="st-ic ${o.st}" style="display:inline-flex">${nodeIconFor(o.id, o.st, 14)}</span><span>${esc(o.label)}</span><span class="opt-note">${esc(o.note)}</span>
       </button>`;
     }).join('');
     const projectNameRow = isProject ? `
@@ -1414,7 +1434,7 @@ function confirmCardHtml() {
         <div class="confirm-label">项目</div>
         <div class="confirm-nodepick">
           <button type="button" class="select-btn" aria-haspopup="listbox" aria-expanded="${c.selectOpen}" aria-label="${esc(selectedProject ? `${selectedProject.name} · ${n.name} · ${STATUS_TEXT[st]}（随项目绑定，不可更换）` : '选择项目')}" title="${esc(selectedProject ? `${selectedProject.name} · ${n.name} · ${STATUS_TEXT[st]}（随项目绑定，不可更换）` : '选择项目')}" onclick="toggleConfirmProjectSelect()">
-            <span class="val">${icon('folder', 14, 'color:#7d877f')}<span class="confirm-proj-name">${esc(selectedProject ? selectedProject.name : '选择项目')}</span>${selectedProject ? `<span class="confirm-proj-sep">·</span><span class="confirm-proj-node"><span class="st-ic ${st}" style="display:inline-flex">${nodeStatusIcon(st, 14)}</span>${esc(n.name)} · ${esc(STATUS_TEXT[st])}</span>` : ''}</span>
+            <span class="val">${icon('folder', 14, 'color:#7d877f')}<span class="confirm-proj-name">${esc(selectedProject ? selectedProject.name : '选择项目')}</span>${selectedProject ? `<span class="confirm-proj-sep">·</span><span class="confirm-proj-node"><span class="st-ic ${st}" style="display:inline-flex">${nodeIconFor(selectedProject.nodeId, st, 14)}</span>${esc(n.name)} · ${esc(STATUS_TEXT[st])}</span>` : ''}</span>
             ${icon('chevronDown', 13, 'color:#8c968e')}
           </button>
           ${c.selectOpen ? `<div class="confirm-nodes" role="listbox" aria-label="选择项目">${projectOpts || '<div class="confirm-empty">还没有项目，请先创建项目。</div>'}</div>` : ''}
@@ -1425,7 +1445,7 @@ function confirmCardHtml() {
         <div class="confirm-label">运行节点</div>
         <div class="confirm-nodepick">
           <button type="button" class="select-btn" aria-haspopup="listbox" aria-expanded="${c.selectOpen}" aria-label="选择运行节点" title="${esc(n.name)} · ${STATUS_TEXT[st]}" onclick="toggleConfirmNodeSelect()">
-            <span class="val"><span class="st-ic ${st}">${nodeStatusIcon(st, 14)}</span><span>${esc(n.name)} · ${STATUS_TEXT[st]}</span></span>
+            <span class="val"><span class="st-ic ${st}">${nodeIconFor(c.nodeId, st, 14)}</span><span>${esc(n.name)} · ${STATUS_TEXT[st]}</span></span>
             ${icon('chevronDown', 13, 'color:#8c968e')}
           </button>
           ${c.selectOpen ? `<div class="confirm-nodes" role="listbox">${nodeOpts}</div>` : ''}
@@ -1560,7 +1580,7 @@ function detailNodeInfo(p) {
   const st = nodeStatus(p.nodeId);
   const detail = nodeStatusDetail(p.nodeId);
   const meta = [];
-  if (st === 'online') meta.push('上次在线：刚刚活跃');
+  if (st === 'online') meta.push('上次在线：刚刚');
   else if (st === 'offline') meta.push('离线 · 上次在线 ' + (nodeLastSeen(p.nodeId) || '尚未连接'));
   else if (st === 'incompat') meta.push('版本不兼容，请升级 moss node 后重试。');
   else if (st === 'revoked') meta.push('已撤销');
@@ -1570,8 +1590,8 @@ function detailNodeInfo(p) {
   if (p.dir) meta.push('项目目录：' + p.dir);
   let warn = '';
   if (st === 'offline') warn = `<div class="node-info-warn">节点离线，暂时无法打开会话或读取文件。</div>`;
-  if (st === 'incompat') warn = `<div class="node-info-warn">节点版本不兼容，暂时无法打开会话或读取文件。</div>`;
-  if (st === 'revoked') warn = `<div class="node-info-warn danger">节点已撤销，无法访问项目会话和文件。</div>`;
+  if (st === 'incompat') warn = `<div class="node-info-warn warn">节点版本不兼容，暂时无法打开会话或读取文件。</div>`;
+  if (st === 'revoked') warn = `<div class="node-info-warn">节点已撤销，无法访问项目会话和文件。</div>`;
   if (st === 'unknown') warn = `<div class="node-info-warn">暂时无法确认节点状态，请稍后重试。</div>`;
   return `
     <div class="node-info">
@@ -1777,9 +1797,14 @@ function defaultNodePrefHtml() {
   const opts = [
     { v: '', label: '未设置（默认服务器）' },
     { v: 'server', label: '服务器' },
-    ...[ 'myMac', 'oldMac', 'upgradeMac', 'revokedMac' ].map(id => ({
-      v: id, label: `${NODES[id].name} · ${STATUS_TEXT[nodeStatus(id)]}`, disabled: id !== 'myMac' && nodeStatus(id) !== 'online'
-    }))
+    ...[ 'myMac', 'oldMac', 'upgradeMac', 'revokedMac' ].map(id => {
+      const st = nodeStatus(id);
+      return {
+        v: id,
+        label: `${NODES[id].name} · ${STATUS_TEXT[st]}${st === 'online' ? '' : '（不可选）'}`,
+        disabled: st !== 'online'
+      };
+    })
   ].map(o => `<option value="${o.v}"${o.disabled ? ' disabled' : ''}${pref === o.v ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
   let warn = '';
   if (pref && pref !== 'server' && prefSt !== 'online') {
@@ -1861,10 +1886,14 @@ function settingsModalHtml() {
 /* ---------------- render: create project modal ---------------- */
 function createModalHtml() {
   const c = state.create;
-  const selectedNodeLabel = createValueLabel();
-  const selectedSt = c.nodeId === 'server' ? 'online' : nodeStatus(c.nodeId);
-  const nodeDisabled = c.nodeId !== 'server' && selectedSt !== 'online';
-  const options = ['server', 'myMac', 'oldMac', 'upgradeMac', 'revokedMac'].map(id => {
+  const hasNode = !!c.nodeId;
+  const selectedNodeLabel = hasNode ? createValueLabel() : '请选择运行节点';
+  const selectedSt = !hasNode ? 'unknown' : (c.nodeId === 'server' ? 'online' : nodeStatus(c.nodeId));
+  const nodeDisabled = !hasNode || (c.nodeId !== 'server' && selectedSt !== 'online');
+  const localIds = ['myMac', 'oldMac', 'upgradeMac', 'revokedMac'];
+  const usableLocal = localIds.some(id => nodeStatus(id) === 'online');
+  const optionIds = usableLocal ? ['server', ...localIds] : ['server'];
+  const options = optionIds.map(id => {
     const o = createNodeRowOption(id);
     const active = c.nodeId === id;
     return `<button type="button" class="select-opt${active ? ' active' : ''}" ${o.disabled ? 'disabled' : ''} onclick="${o.disabled ? '' : `chooseCreateNode('${id}')`}">
@@ -1872,7 +1901,11 @@ function createModalHtml() {
     </button>`;
   }).join('');
   let nodeError = '';
-  if (nodeDisabled) {
+  if (!hasNode) {
+    nodeError = c.prefWarning
+      ? `<div class="field-error">${icon('warning', 13)}<span>${esc(c.prefWarning)}</span></div>`
+      : '';
+  } else if (nodeDisabled) {
     const errs = {
       offline: '节点离线，暂时无法创建本地项目。',
       incompat: '节点版本不兼容，请先升级 moss node 后重试。',
@@ -1881,6 +1914,9 @@ function createModalHtml() {
     };
     nodeError = `<div class="field-error">${icon('warning', 13)}<span>${esc(errs[selectedSt] || '节点不可用，无法创建本地项目。')}</span></div>`;
   }
+  const nodeHint = usableLocal
+    ? '离线、不兼容、已撤销或状态未知的节点不可选；创建后不能更换节点。'
+    : '还没有可用的本地节点，先到 设置 → 节点 配对。';
   return `
     <div class="modal-backdrop" onclick="if(event.target===this) closeCreate()">
       <div class="task-dialog" role="dialog" aria-modal="true" aria-label="新建项目">
@@ -1897,11 +1933,11 @@ function createModalHtml() {
           <div class="field">
             <label class="field-label">运行节点<span class="req">*</span></label>
             <button type="button" class="select-btn" aria-haspopup="listbox" aria-expanded="${c.selectOpen}" onclick="toggleCreateSelect()">
-              <span class="val"><span class="dot ${selectedSt}"></span><span>${esc(selectedNodeLabel)}</span></span>
+              <span class="val">${hasNode ? `<span class="dot ${selectedSt}"></span>` : ''}<span>${esc(selectedNodeLabel)}</span></span>
               ${icon('chevronDown', 14, 'color:#8c968e')}
             </button>
             ${c.selectOpen ? `<div class="select-menu" role="listbox">${options}</div>` : ''}
-            <div class="field-hint">离线、不兼容或已撤销的节点不可选；创建后不能更换节点。</div>
+            <div class="field-hint">${nodeHint}</div>
             ${nodeError}
             ${c.error ? `<div class="field-error">${icon('warning', 13)}<span>${esc(c.error)}</span></div>` : ''}
           </div>
@@ -1929,13 +1965,12 @@ function localHostMainHtml() {
     content = `<div class="host-state-view">
       <span class="spinner lg" style="margin-bottom:10px"></span>
       <h3>正在打开 ${esc(n.name)} 上的本地会话…</h3>
-      <p>只切换主区域，不跳页；加载完成前不显示前一个 Host 的内容。</p>
     </div>`;
   } else if (st !== 'online') {
     const cfg = {
       offline: { cls: '', ic: 'warning', title: '节点离线，暂时无法打开这个会话。', sub: '请确认 Mac 上的 moss node 正在运行后重试。', retry: true },
       incompat: { cls: 'warn', ic: 'warning', title: '节点版本不兼容，暂时无法打开这个会话。', sub: '请升级 moss node 后重试。', retry: true },
-      revoked: { cls: 'danger', ic: 'lock', title: '节点已撤销，无法访问这个本地会话。', sub: '如需继续本地工作，请重新配对节点。', retry: false },
+      revoked: { cls: '', ic: 'lock', title: '节点已撤销，无法访问这个本地会话。', sub: '如需继续本地工作，请重新配对节点。', retry: false },
       unknown: { cls: '', ic: 'info', title: '暂时无法确认节点状态，请稍后重试。', sub: '节点状态刷新后会自动更新。', retry: true }
     }[st];
     content = `<div class="host-state-view">
@@ -1971,7 +2006,7 @@ function hostDshHtml() {
           <span class="chat-mode">${icon('puzzle', 13)}<span>标准模式</span></span>
           <span class="sp"></span>
           <button type="button" class="ic-btn" title="更多" onclick="showToast('更多操作（演示）')">${icon('more', 15)}</button>
-          <button type="button" class="ic-btn${state.filePanelOpen ? ' active' : ''}" title="${state.filePanelOpen ? '收起右侧面板' : '打开右侧面板'}" aria-label="右侧面板" onclick="toggleFilePanel()">${icon('panelRight', 15)}</button>
+          <button type="button" class="ic-btn${state.filePanelOpen ? ' active' : ''}" title="${state.filePanelOpen ? '收起右侧面板' : '打开右侧面板'}" aria-label="${state.filePanelOpen ? '收起右侧面板' : '打开右侧面板'}" onclick="toggleFilePanel()">${icon('panelRight', 15)}</button>
         </div>
         <div class="chat-tabs" style="padding:0 16px">
           <span class="chat-tab active">对话</span>

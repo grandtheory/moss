@@ -65,8 +65,8 @@ public final class JdbcNodePairingStore implements NodePairingStore {
     @Override
     public List<NodePairingCode> listByPrincipal(String tenantId, String principalId) {
         return connections.with(connection -> {
-            try (PreparedStatement statement = connection.prepareStatement("""
-                    SELECT """ + COLUMNS + """
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT " + COLUMNS + """
                     FROM node_pairing_codes
                     WHERE tenant_id = ? AND principal_id = ?
                     ORDER BY created_at DESC, pairing_id

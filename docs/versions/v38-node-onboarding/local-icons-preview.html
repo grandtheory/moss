@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>v38 本地在线/离线图标方案对比</title>
+<title>v38 本地在线/离线图标方案对比（已采纳 A）</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -23,7 +23,7 @@
   .side { padding: 12px 10px 16px; }
   .row { display: flex; align-items: center; gap: 8px; height: 35px; padding: 0 8px; border-radius: 8px; margin-bottom: 1px; color: #e5e9e5; }
   .row.selected { background: #292b29; }
-  .ico { width: 17px; height: 17px; flex: none; color: var(--state-color); }
+  .ico { width: 16px; height: 16px; flex: none; color: var(--state-color); }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
   .lbl { flex: none; font-size: 10.5px; line-height: 15px; padding: 1px 7px; border-radius: 999px; color: var(--state-color); background: var(--state-bg); }
   .acts { flex: none; font-size: 12px; color: #6e7670; letter-spacing: 2px; }
@@ -41,14 +41,14 @@
 <body>
 <div class="head">
   <h1>本地在线 / 离线：图标方案对比</h1>
-  <p>同一套柔和配色（deep theme 预览）。重点看本地项目的「在线 / 离线」是否能一眼与服务器项目区分，同时不压过项目名。</p>
+  <p>同一套柔和配色（deep theme 预览）。已采纳方案 A：服务器=绿色文件夹，本地项目=设备图标。本页仅作选型对照，最终以 <code>interface.md</code> 与 <code>interface-preview.html</code> 为准。</p>
 </div>
 
 <div class="grid">
   <div class="option">
     <div class="option-head">
-      <h2>A · 本地项目用设备图标 <span class="tag">推荐</span></h2>
-      <p>服务器 = 绿文件夹（无角标）；本地 = 笔记本/设备。绿色=在线，灰色+斜杠=离线，形状直接表达「跑在本机」。</p>
+      <h2>A · 本地项目用设备图标 <span class="tag">已采纳</span></h2>
+      <p>服务器 = 绿文件夹（无角标）；本地 = 笔记本/设备。绿色=在线，灰色+斜杠=离线，形状直接表达「跑在本机」。（v38 定稿）</p>
     </div>
     <div class="side" data-option="device"></div>
   </div>
@@ -61,16 +61,16 @@
   </div>
   <div class="option">
     <div class="option-head">
-      <h2>C · 文件夹 + 对勾 / 斜杠（现行）</h2>
-      <p>统一文件夹；在线带对勾、离线带斜杠。与「任务完成对勾」容易混，对勾与离线斜杠的区分也依赖颜色。</p>
+      <h2>C · 文件夹 + 对勾 / 斜杠（旧方案·对照）</h2>
+      <p>统一文件夹；在线带对勾、离线带斜杠。与「任务完成对勾」容易混，对勾与离线斜杠的区分也依赖颜色。（已弃用）</p>
     </div>
     <div class="side" data-option="check"></div>
   </div>
 </div>
 
 <div class="notes">
-  <b>我的判断：</b>推荐 <b>A</b>。它把「服务器项目（文件夹） vs 本地项目（设备）」和「在线（绿色） vs 离线（灰色+斜杠）」拆成两个视觉维度，16px 下也不靠细节辨认；不兼容仍用琥珀 <code>!</code>、已撤销用灰 <code>×</code>、未知用灰 <code>?</code>。<br>
-  <b>说明：</b>若本地项目用设备图标，A 方案可选「在线不加角标」或「在线加小对勾」；上图先展示不带角标的简洁版。
+  <b>结论：</b>已采纳 <b>A</b>。它把「服务器项目（文件夹） vs 本地项目（设备）」和「在线（绿色） vs 离线（灰色+斜杠）」拆成两个视觉维度，16px 下也不靠细节辨认；不兼容用琥珀 <code>!</code>、已撤销用灰 <code>×</code>、未知用灰 <code>?</code>。在线不加角标。<br>
+  <b>说明：</b>本页为选型对照；行内标签仅用于本页状态标注，产品侧栏项目行不显示状态文字。最终以 <code>interface.md</code> §2.1 与 <code>interface-preview.html</code> 为准。
 </div>
 
 <script>

@@ -60,8 +60,8 @@ public final class JdbcMainWakeupStore implements MainWakeupStore {
                 return wakeup;
             }
             return connections.with(connection -> {
-                try (PreparedStatement statement = connection.prepareStatement("""
-                        SELECT """ + COLUMNS + """
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "SELECT " + COLUMNS + """
                         FROM main_wakeups WHERE assignment_id = ? AND report_id = ?
                         """)) {
                     statement.setString(1, wakeup.assignmentId());
@@ -91,8 +91,8 @@ public final class JdbcMainWakeupStore implements MainWakeupStore {
     public List<MainWakeup> listByMainSession(String tenantId, String principalId,
                                               String mainSessionId, int limit) {
         return connections.with(connection -> {
-            try (PreparedStatement statement = connection.prepareStatement("""
-                    SELECT """ + COLUMNS + """
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT " + COLUMNS + """
                     FROM main_wakeups
                     WHERE tenant_id = ? AND principal_id = ? AND main_session_id = ?
                     ORDER BY created_at, wakeup_id

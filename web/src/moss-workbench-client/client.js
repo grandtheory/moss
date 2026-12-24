@@ -106,8 +106,8 @@ window.__ModuleLoader__.load({
         case 'offline': return info.lastSeenAt
           ? `运行节点：${info.name} · 离线，上次在线 ${formatLastSeen(info.lastSeenAt)}`
           : `运行节点：${info.name} · 离线，尚未连接`
-        case 'incompatible': return `运行节点：${info.name} · 版本不兼容，请升级 moss node 后重试。`
-        case 'revoked': return `运行节点：${info.name} · 已撤销`
+        case 'incompatible': return `运行节点：${info.name} · ${info.reason ?? '版本不兼容，请升级 moss node 后重试。'}`
+        case 'revoked': return `运行节点：${info.name} · ${info.reason ?? '已撤销'}`
         default: return `运行节点：${info.name} · 状态未知${info.reason ? `：${info.reason}` : ''}`
       }
     }
@@ -3047,8 +3047,14 @@ window.__ModuleLoader__.load({
         h('section', { key: 'node-info', className: 'mw-section mw-task-node-info' }, [
           h('h2', { key: 'h' }, '运行节点'),
           taskNode.builtin
-            ? h('div', { key: 'server', className: 'mw-node-info-row' },
-              '服务器（内置） · 在线')
+            ? h('div', { key: 'server', className: 'mw-node-info-row mw-node-info-status' }, [
+              h('span', {
+                key: 'dot',
+                className: 'mw-node-dot is-online',
+                'aria-hidden': 'true',
+              }),
+              h('span', { key: 'value', className: 'mw-node-info-value' }, '服务器（内置） · 在线'),
+            ])
             : h('div', { key: 'grid', className: 'mw-node-info-grid' }, [
               h('div', { key: 'name', className: 'mw-node-info-row mw-node-info-status' }, [
                 h('span', {
@@ -4975,7 +4981,12 @@ window.__ModuleLoader__.load({
                   ? h('div', {
                     key: 'bound-node', className: 'mw-confirm-bound-node',
                     title: '随项目绑定，不可更换', 'aria-label': '运行节点随项目绑定，不可更换',
-                  }, `${selectedTask?.title ?? ''} · ${selectedInfo.name} · ${nodeStatusLabel(selectedInfo.status)}`)
+                  }, [
+                    selectedTask
+                      ? h(ProjectFolderIcon, { key: 'node-icon', task: selectedTask, active: false })
+                      : null,
+                    h('span', { key: 'text' }, `${selectedTask?.title ?? ''} · ${selectedInfo.name} · ${nodeStatusLabel(selectedInfo.status)}`),
+                  ])
                   : null,
               ]),
               h('div', { key: 'brief', className: 'mw-field' }, [
@@ -5843,21 +5854,23 @@ html[data-moss-no-branch] button[aria-label="Ramifique para uma nova conversa"]{
 button[aria-label="选择工作区"]{pointer-events:none;cursor:default}
 button[aria-label="选择工作区"]>svg:last-child{display:none}
 /* v38 节点状态图标、节点设置、本地会话面板与确认卡片 */
+body{--moss-node-online:#2e7d5e;--moss-node-muted:#75807a;--moss-node-incompatible:#8f641f}
+body[data-ds-dark-theme]{--moss-node-online:#79ad91;--moss-node-muted:#7c8580;--moss-node-incompatible:#c09a5e}
 .mw-node-folder{display:block}
-.mw-node-folder.is-online{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 56%,var(--dsw-alias-label-secondary))}
-.mw-node-folder.is-offline,.mw-node-folder.is-unknown{color:var(--dsw-alias-label-tertiary)}
-.mw-node-folder.is-incompatible{color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 62%,var(--dsw-alias-label-secondary))}
-.mw-node-folder.is-revoked{color:var(--dsw-alias-label-tertiary)}
+.mw-node-folder.is-online{color:var(--moss-node-online)}
+.mw-node-folder.is-offline,.mw-node-folder.is-unknown{color:var(--moss-node-muted)}
+.mw-node-folder.is-incompatible{color:var(--moss-node-incompatible)}
+.mw-node-folder.is-revoked{color:var(--moss-node-muted)}
 .mw-field-select{height:34px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
 .mw-node-list{display:flex;flex-direction:column;gap:10px}
 .mw-node-card{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-card-fill)}
 .mw-node-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mw-node-card-name{font-weight:500;min-width:0;overflow-wrap:anywhere}
-.mw-node-status-text{font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 14%,transparent);color:var(--dsw-alias-label-secondary)}
-.mw-node-status-text.is-online{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 11%,transparent);color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 56%,var(--dsw-alias-label-secondary))}
-.mw-node-status-text.is-offline,.mw-node-status-text.is-unknown{background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 16%,transparent);color:var(--dsw-alias-label-secondary)}
-.mw-node-status-text.is-incompatible{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 62%,var(--dsw-alias-label-secondary))}
-.mw-node-status-text.is-revoked{background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 16%,transparent);color:var(--dsw-alias-label-secondary)}
+.mw-node-status-text{font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;background:color-mix(in srgb,var(--moss-node-muted) 14%,transparent);color:var(--moss-node-muted)}
+.mw-node-status-text.is-online{background:color-mix(in srgb,var(--moss-node-online) 11%,transparent);color:var(--moss-node-online)}
+.mw-node-status-text.is-offline,.mw-node-status-text.is-unknown{background:color-mix(in srgb,var(--moss-node-muted) 14%,transparent);color:var(--moss-node-muted)}
+.mw-node-status-text.is-incompatible{background:color-mix(in srgb,var(--moss-node-incompatible) 14%,transparent);color:var(--moss-node-incompatible)}
+.mw-node-status-text.is-revoked{background:color-mix(in srgb,var(--moss-node-muted) 14%,transparent);color:var(--moss-node-muted)}
 .mw-node-card-meta{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
 .mw-node-pair-code{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);margin-bottom:8px}
 .mw-node-pair-code code{font-size:16px;letter-spacing:.06em;font-weight:600;color:var(--dsw-alias-label-primary)}
@@ -5881,7 +5894,7 @@ button[aria-label="选择工作区"]>svg:last-child{display:none}
 .mw-confirm-title{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)}
 .mw-confirm-status{font-size:12px;color:var(--dsw-alias-label-secondary)}
 .mw-confirm-fields{display:flex;flex-direction:column;gap:8px}
-.mw-confirm-bound-node{padding:6px 8px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-interactive-bg-hover);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.mw-confirm-bound-node{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-interactive-bg-hover);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .mw-confirm-meta{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
 .mw-confirm-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}
 .mw-confirm-result{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
@@ -5988,12 +6001,12 @@ button[aria-label="选择工作区"]>svg:last-child{display:none}
 }
 
 /* v38 审计修订：状态点、节点设置、本地会话与确认卡片暖色样式 */
-.mw-node-folder.is-server{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 56%,var(--dsw-alias-label-secondary))}
+.mw-node-folder.is-server{color:var(--moss-node-online)}
 .mw-node-folder.is-active{filter:drop-shadow(0 0 2px color-mix(in srgb,currentColor 35%,transparent))}
-.mw-node-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary);flex:none}
-.mw-node-dot.is-online{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 56%,var(--dsw-alias-label-secondary))}
-.mw-node-dot.is-incompatible{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 62%,var(--dsw-alias-label-secondary))}
-.mw-node-dot.is-revoked{background:var(--dsw-alias-label-tertiary)}
+.mw-node-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--moss-node-muted);flex:none}
+.mw-node-dot.is-online{background:var(--moss-node-online)}
+.mw-node-dot.is-incompatible{background:var(--moss-node-incompatible)}
+.mw-node-dot.is-revoked{background:var(--moss-node-muted)}
 .mw-node-status-text{display:inline-flex;align-items:center;gap:5px}
 .mw-node-card-detail{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .mw-node-card-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

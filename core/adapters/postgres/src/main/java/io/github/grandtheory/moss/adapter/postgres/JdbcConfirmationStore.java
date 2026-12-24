@@ -85,8 +85,8 @@ public final class JdbcConfirmationStore implements ConfirmationStore {
     public List<ConfirmationProposal> listByMainSession(String tenantId, String principalId,
                                                         String mainSessionId, int limit) {
         return connections.with(connection -> {
-            try (PreparedStatement statement = connection.prepareStatement("""
-                    SELECT """ + COLUMNS + """
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT " + COLUMNS + """
                     FROM confirmation_proposals
                     WHERE tenant_id = ? AND principal_id = ? AND main_session_id = ?
                     ORDER BY created_at, proposal_id

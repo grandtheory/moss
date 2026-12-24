@@ -2937,8 +2937,12 @@ test('confirmation cards accept lowercase statuses and anchor to the latest turn
 })
 
 test('server projects share the online folder color without a local status mark', async t => {
-  assert.match(source, /\.mw-node-folder\.is-server\{color:color-mix\(in srgb,var\(--dsw-alias-state-success-primary\) 56%,var\(--dsw-alias-label-secondary\)\)\}/)
-  assert.match(source, /\.mw-node-folder\.is-revoked\{color:var\(--dsw-alias-label-tertiary\)\}/)
+  assert.match(source, /body\{--moss-node-online:#2e7d5e;--moss-node-muted:#75807a;--moss-node-incompatible:#8f641f\}/)
+  assert.match(source, /body\[data-ds-dark-theme\]\{--moss-node-online:#79ad91;--moss-node-muted:#7c8580;--moss-node-incompatible:#c09a5e\}/)
+  assert.match(source, /\.mw-node-folder\.is-server\{color:var\(--moss-node-online\)\}/)
+  assert.match(source, /\.mw-node-folder\.is-revoked\{color:var\(--moss-node-muted\)\}/)
+  assert.match(source, /\.mw-node-status-text\.is-revoked\{background:color-mix\(in srgb,var\(--moss-node-muted\) 14%,transparent\);color:var\(--moss-node-muted\)\}/)
+  assert.match(source, /\.mw-node-dot\.is-incompatible\{background:var\(--moss-node-incompatible\)\}/)
   const fixed = await activeSidebarFixture()
   t.after(() => disposeEffects(fixed.fake))
   const tree = fixed.render()
@@ -2950,10 +2954,11 @@ test('server projects share the online folder color without a local status mark'
   assert.equal(folder.props['data-node-status'], 'server')
   assert.equal(folder.props['aria-label'], '运行节点：服务器（内置） · 在线')
   const paths = collectElements(folder).filter(node => node.type === 'path')
-  assert.equal(paths.length, 1)
+  assert.deepEqual(paths.map(path => path.props.key), ['folder'])
+  assert.ok(paths[0].props.d.startsWith('M6 4h4l2 2h6'))
 })
 
-test('local projects use laptop icons with online/offline marks', async t => {
+test('local projects use laptop icons with per-status marks', async t => {
   const fixture = await activeSidebarFixture({
     workbenchValue: {
       mainSessionId: 's_main',
@@ -2968,6 +2973,21 @@ test('local projects use laptop icons with online/offline marks', async t => {
           node: { nodeId: 'nd-off', name: '旧 Mac', status: 'offline' },
           sessions: [], results: [],
         },
+        {
+          taskId: 't_local_inc', title: '不兼容本地', nodeId: 'nd-inc',
+          node: { nodeId: 'nd-inc', name: '待升级 Mac', status: 'incompatible' },
+          sessions: [], results: [],
+        },
+        {
+          taskId: 't_local_rev', title: '撤销本地', nodeId: 'nd-rev',
+          node: { nodeId: 'nd-rev', name: '旧项目 Mac', status: 'revoked' },
+          sessions: [], results: [],
+        },
+        {
+          taskId: 't_local_unk', title: '未知本地', nodeId: 'nd-unk',
+          node: { nodeId: 'nd-unk', name: '未知 Mac', status: 'unknown' },
+          sessions: [], results: [],
+        },
       ],
       attention: [],
     },
@@ -2977,13 +2997,28 @@ test('local projects use laptop icons with online/offline marks', async t => {
   const tree = fixture.render()
   const elements = collectElements(tree).filter(node =>
     typeof node.type === 'function' && node.type.name === 'ProjectFolderIcon')
-  assert.equal(elements.length, 2)
+  assert.equal(elements.length, 5)
   const byTask = Object.fromEntries(elements.map(element =>
     [element.props.task.taskId, element.type(element.props)]))
+  const markOf = icon => {
+    const paths = collectElements(icon).filter(node => node.type === 'path')
+    assert.deepEqual(paths.map(path => path.props.key), ['screen', 'base', 'mark'])
+    return paths[2].props.d
+  }
+  const onlinePaths = collectElements(byTask.t_local_on).filter(node => node.type === 'path')
+  assert.deepEqual(onlinePaths.map(path => path.props.key), ['screen', 'base'])
   assert.equal(classHas(byTask.t_local_on, 'is-online'), true)
   assert.equal(byTask.t_local_on.props['aria-label'], '运行节点：我的 Mac · 在线')
-  assert.equal(collectElements(byTask.t_local_on).filter(node => node.type === 'path').length, 2)
   assert.equal(classHas(byTask.t_local_off, 'is-offline'), true)
   assert.ok(byTask.t_local_off.props['aria-label'].startsWith('运行节点：旧 Mac · 离线'))
-  assert.equal(collectElements(byTask.t_local_off).filter(node => node.type === 'path').length, 3)
+  assert.equal(markOf(byTask.t_local_off), 'M4 4l16 16')
+  assert.equal(classHas(byTask.t_local_inc, 'is-incompatible'), true)
+  assert.ok(byTask.t_local_inc.props['aria-label'].includes('版本不兼容'))
+  assert.equal(markOf(byTask.t_local_inc), 'M12 9v4m0 2.5v.5')
+  assert.equal(classHas(byTask.t_local_rev, 'is-revoked'), true)
+  assert.equal(byTask.t_local_rev.props['aria-label'], '运行节点：旧项目 Mac · 已撤销')
+  assert.equal(markOf(byTask.t_local_rev), 'M9.5 10l5 5m0-5l-5 5')
+  assert.equal(classHas(byTask.t_local_unk, 'is-unknown'), true)
+  assert.ok(byTask.t_local_unk.props['aria-label'].startsWith('运行节点：未知 Mac · 状态未知'))
+  assert.equal(markOf(byTask.t_local_unk), 'M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3')
 })
