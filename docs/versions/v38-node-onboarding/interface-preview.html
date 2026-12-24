@@ -411,6 +411,18 @@
   .badge-tip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: #f1f5f1; border: 1px solid var(--page-line); font-size: 10.5px; color: var(--page-muted); }
   .legend-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 
+  /* ============ embedded local session (inside workbench main) ============ */
+  .embed-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; }
+  .embed-nodebar { height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--dsw-border-l2); background: #fbfcfa; min-width: 0; }
+  .nodebar-node { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; min-width: 0; }
+  .nodebar-node .pn-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nodebar-tag { margin-left: auto; font-size: 11.5px; color: var(--dsw-label-tertiary); white-space: nowrap; }
+  .embed-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .embed-body .dsh { flex: 1; min-height: 0; }
+  .narrow .embed-nodebar { padding: 0 10px; }
+  .narrow .nodebar-node .pn-name { max-width: 120px; }
+  .narrow .nodebar-tag { display: none; }
+
   /* ============ narrow / mobile ============ */
   .narrow .mobile-bar { display: flex; }
   .narrow .wb-side { position: absolute; z-index: 20; left: 0; top: 0; bottom: 0; width: 272px; transform: translateX(-102%); transition: transform .18s ease; box-shadow: 10px 0 30px rgba(18,25,20,.16); }
@@ -510,12 +522,12 @@
           <button type="button" class="ctl blue" onclick="openLocalSession('整理本周笔记')">本地会话</button>
           <button type="button" class="ctl" onclick="resetDemo()">重置演示</button>
         </div>
-        <p class="fine">侧栏点「个人笔记」展开 → 点「整理本周笔记」打开单 Host 视图；设置与新建项目为真实弹窗。</p>
+        <p class="fine">侧栏点「个人笔记」展开 → 点「整理本周笔记」在工作台主区域打开本地会话（不跳页）；设置与新建项目为真实弹窗。</p>
       </div>
 
       <div class="panel-card">
         <h2>节点状态 · 我的 Mac</h2>
-        <p>切换后同步影响侧栏行内状态点、项目详情、设置与单 Host 视图。</p>
+        <p>切换后同步影响侧栏行内状态点、项目详情、设置与工作台内嵌本地会话。</p>
         <div class="ctl-row" id="nodeStateCtl">
           <button type="button" class="chip-ctl" data-state="online" onclick="setNodeState('online')"><span class="dot online"></span>在线</button>
           <button type="button" class="chip-ctl" data-state="offline" onclick="setNodeState('offline')"><span class="dot offline"></span>离线</button>
@@ -549,7 +561,7 @@
         <div class="ctl-row">
           <button type="button" class="ctl" id="narrowBtn" onclick="toggleNarrow()">切换窄屏 390px</button>
         </div>
-        <p class="fine">窄屏下：侧栏变为抽屉（左上角 ☰）；设置变为全屏顶部标签；新建项目全屏；单 Host 顶部保留返回与节点状态。</p>
+        <p class="fine">窄屏下：侧栏变为抽屉（左上角 ☰）；设置变为全屏顶部标签；新建项目全屏；内嵌本地会话保留节点上下文栏。</p>
       </div>
 
       <div class="panel-card">
@@ -760,6 +772,7 @@ function openProjectSession(projectId, session) {
 function openLocalSession(title) {
   state.selectedProject = 'notes';
   state.scene = 'host';
+  state.activeSession = title || '新会话';
   state.host.sessionTitle = title || '新会话';
   state.host.loading = true;
   state.mobileSidebar = false;
@@ -776,7 +789,10 @@ function reloadHost() {
 function returnWorkbench() {
   state.scene = 'workbench';
   state.host.loading = false;
-  state.selectedProject = 'notes';
+  state.activeMain = 'main';
+  state.mainTitle = '主会话';
+  state.activeSession = null;
+  state.selectedProject = null;
   render();
 }
 function setNodeState(st) {
@@ -999,7 +1015,7 @@ function sidebarHtml() {
         </span>
       </div>
       ${expanded && sessions.length ? sessions.map(s => `
-        <button type="button" class="sess-row${state.selectedProject === p.id && state.activeSession === s.title && state.scene === 'workbench' ? ' selected' : ''}" onclick="openProjectSession('${p.id}', ${JSON.stringify(s).replace(/"/g, '&quot;')})">
+        <button type="button" class="sess-row${state.selectedProject === p.id && state.activeSession === s.title && (state.scene === 'workbench' || state.scene === 'host') ? ' selected' : ''}" onclick="openProjectSession('${p.id}', ${JSON.stringify(s).replace(/"/g, '&quot;')})">
           <span class="s-title">${esc(s.title)}</span>
           ${isLocal ? `<span class="dot ${st}" title="${STATUS_TEXT[st]}" aria-label="${STATUS_TEXT[st]}"></span>` : ''}
         </button>`).join('') : ''}
@@ -1229,7 +1245,7 @@ function detailMainHtml() {
             ${sessions.map(s => `
               <button type="button" class="session-card" onclick="openProjectSession('${p.id}', {title: '${esc(s.title).replace(/'/g, "\\'")}'})">
                 <span>${esc(s.title)}</span>
-                <span class="sc-sub">${isLocal ? `${st === 'online' ? '打开本地会话' : '查看状态'} →` : '打开会话 →'}</span>
+                <span class="sc-sub">${isLocal ? `${st === 'online' ? '打开会话' : '查看状态'} →` : '打开会话 →'}</span>
               </button>`).join('')}
           </div>
         </div>
@@ -1454,8 +1470,8 @@ function createModalHtml() {
     </div>`;
 }
 
-/* ---------------- render: local single-host view ---------------- */
-function hostShellHtml() {
+/* ---------------- render: embedded local session (workbench main) ---------------- */
+function localHostMainHtml() {
   const st = nodeStatus('myMac');
   const n = NODES.myMac;
   let content = '';
@@ -1463,13 +1479,13 @@ function hostShellHtml() {
     content = `<div class="host-state-view">
       <span class="spinner lg" style="margin-bottom:10px"></span>
       <h3>正在打开 ${esc(n.name)} 上的本地会话…</h3>
-      <p>切换节点时先经过加载态；加载完成前不显示旧 Host 内容。</p>
+      <p>只切换主区域，不跳页；加载完成前不显示前一个 Host 的内容。</p>
     </div>`;
   } else if (st !== 'online') {
     const cfg = {
       offline: { cls: '', ic: 'warning', title: '节点离线，暂时无法打开这个会话。', sub: '请确认 Mac 上的 moss node 正在运行后重试。', retry: true },
       incompat: { cls: 'warn', ic: 'warning', title: '节点版本不兼容，暂时无法打开这个会话。', sub: '请升级 moss node 后重试。', retry: true },
-      revoked: { cls: 'danger', ic: 'lock', title: '节点已撤销，无法访问这个本地会话。', sub: '请返回工作台；如需继续本地工作，请重新配对节点。', retry: false },
+      revoked: { cls: 'danger', ic: 'lock', title: '节点已撤销，无法访问这个本地会话。', sub: '如需继续本地工作，请重新配对节点。', retry: false },
       unknown: { cls: '', ic: 'info', title: '暂时无法确认节点状态，请稍后重试。', sub: '节点状态刷新后会自动更新。', retry: true }
     }[st];
     content = `<div class="host-state-view">
@@ -1478,41 +1494,27 @@ function hostShellHtml() {
       <p>${cfg.sub}</p>
       <div class="actions">
         ${cfg.retry ? `<button type="button" class="btn primary" onclick="reloadHost()">重试</button>` : ''}
-        <button type="button" class="btn" onclick="returnWorkbench()">返回工作台</button>
+        <button type="button" class="btn" onclick="selectMain()">回到主会话</button>
       </div>
     </div>`;
   } else {
     content = hostDshHtml();
   }
   return `
-    <div class="host-shell">
-      <div class="portal-bar">
-        <span class="portal-brand"><span class="brand-mark">${icon('logo', 13)}</span><span>Moss</span></span>
-        <span class="portal-sep"></span>
-        <button type="button" class="portal-back" onclick="returnWorkbench()">${icon('arrowLeft', 13)}<span>返回工作台</span></button>
-        <span class="portal-node">
+    <div class="embed-main">
+      <div class="embed-nodebar">
+        <span class="nodebar-node">
           <span class="dot ${st}"></span><span class="pn-name">${esc(n.name)}</span>
           <span class="status-pill ${st}" style="height:18px;font-size:10.5px">${STATUS_TEXT[st]}</span>
         </span>
-        <span class="portal-session">${esc(state.host.sessionTitle || '本地会话')}</span>
+        <span class="nodebar-tag">本地会话</span>
       </div>
-      ${content}
+      <div class="embed-body">${content}</div>
     </div>`;
 }
 function hostDshHtml() {
   return `
-    <div class="dsh">
-      <aside class="dsh-side" aria-label="本地 DSH 侧栏">
-        <div class="dsh-brand"><span>deepseek</span><span class="dsh-badge">HARNESS</span></div>
-        <div class="dsh-new">${icon('plus', 13)}<span>新会话</span></div>
-        <div class="dsh-nav">${icon('puzzle', 14)}<span>插件</span></div>
-        <div class="dsh-nav">${icon('clock', 14)}<span>自动化任务</span></div>
-        <div class="dsh-nav">${icon('grid', 14)}<span>更多</span></div>
-        <div class="dsh-sec"><span>工作区</span><span class="sp"></span>${icon('search', 12)}${icon('sliders', 12)}${icon('plus', 12)}</div>
-        <div class="dsh-folder">${icon('folder', 13)}<span>未分组</span></div>
-        <button type="button" class="dsh-sess active"><span class="dt">${esc(state.host.sessionTitle || '本地会话')}</span><span class="faint">⋯</span></button>
-        <div class="bottom">${icon('more', 13)}<span>更多</span></div>
-      </aside>
+    <div class="dsh dsh-embed">
       <main class="dsh-main">
         <div class="dsh-top">
           <span class="title">${esc(state.host.sessionTitle || '本地会话')}</span>
@@ -1571,7 +1573,7 @@ function hostDshHtml() {
 
 /* ---------------- main render ---------------- */
 function workbenchScreenHtml() {
-  const mainHtml = state.scene === 'detail' ? detailMainHtml() : chatMainHtml();
+  const mainHtml = state.scene === 'host' ? localHostMainHtml() : state.scene === 'detail' ? detailMainHtml() : chatMainHtml();
   let overlays = '';
   if (state.scene === 'settings') overlays += settingsModalHtml();
   if (state.scene === 'create') overlays += createModalHtml();
@@ -1593,11 +1595,9 @@ function workbenchScreenHtml() {
 function render() {
   const screen = document.getElementById('screen');
   if (!screen) return;
-  screen.innerHTML = state.scene === 'host' ? hostShellHtml() + renderToast() : workbenchScreenHtml();
+  screen.innerHTML = workbenchScreenHtml();
   document.getElementById('device').className = 'device' + (state.narrow ? ' narrow' : '');
-  document.getElementById('urlbar').innerHTML = state.scene === 'host'
-    ? `${icon('lock', 10, 'color:#8c968e')}<span>moss.skillmasterai.com / 节点视图 / 我的 Mac</span>`
-    : `${icon('lock', 10, 'color:#8c968e')}<span>moss.skillmasterai.com / 工作台${state.scene === 'settings' ? ' / 设置' : state.scene === 'detail' ? ' / 项目' : ''}</span>`;
+  document.getElementById('urlbar').innerHTML = `${icon('lock', 10, 'color:#8c968e')}<span>moss.skillmasterai.com / 工作台${state.scene === 'settings' ? ' / 设置' : state.scene === 'detail' ? ' / 项目' : ''}</span>`;
   document.getElementById('caption').textContent = state.narrow
     ? 'Moss 工作台 · 窄屏 390 × 780（可交互）'
     : 'Moss 工作台 · 桌面 1130 × 782（可交互）';
@@ -1613,7 +1613,7 @@ function updatePanel() {
   if (fm) fm.value = state.filesMode;
   const nb = document.getElementById('narrowBtn');
   if (nb) nb.classList.toggle('active', state.narrow);
-  const sceneNames = { workbench: '工作台', settings: '设置 → 节点', create: '新建项目', detail: '项目详情', host: '本地会话 · 单 Host 视图' };
+  const sceneNames = { workbench: '工作台', settings: '设置 → 节点', create: '新建项目', detail: '项目详情', host: '本地会话（工作台内嵌）' };
   const line = document.getElementById('stateLine');
   if (line) {
     line.innerHTML = `<span class="dot ${state.nodeState}"></span><span>当前：<b>${sceneNames[state.scene] || state.scene}</b> · 我的 Mac <b>${STATUS_TEXT[state.nodeState]}</b>${state.narrow ? ' · 窄屏' : ''}</span>`;
@@ -1641,6 +1641,8 @@ function updatePanel() {
     state.selectedProject = state.detailProject;
   } else if (sc === 'host') {
     state.scene = 'host';
+    state.selectedProject = 'notes';
+    state.activeSession = state.host.sessionTitle;
     state.host.loading = q.get('loading') === '1';
   }
   if (q.get('dir')) state.filesDir = q.get('dir');
