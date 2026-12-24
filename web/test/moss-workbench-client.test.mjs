@@ -1416,8 +1416,8 @@ test('mobile css is scoped to coarse narrow screens', () => {
   assert.match(css, /@media \(max-width: 1023px\) and \(pointer: coarse\)/)
   assert.match(css, /\.mw-page-actions-mobile\{display:flex/)
   assert.match(css, /\.mw-task-dialog\{width:100vw/)
-  // 触屏没有 hover：操作按钮必须常显，行高至少 44px。
-  assert.match(css, /\.mw-actions\{opacity:1;visibility:visible\}/)
+  // 触屏没有 hover：项目行操作按钮必须常显，行高至少 44px。
+  assert.match(css, /\.mw-task-row \.mw-actions\{opacity:1;visibility:visible\}/)
   assert.match(css, /\.mw-task-row\{min-height:44px\}/)
   assert.match(css, /\.mw-task-main\{height:44px\}/)
   // 长审批内容不撑破底部抽屉。
@@ -3034,6 +3034,8 @@ test('local projects use laptop icons with per-status marks', async t => {
   assert.equal(markOf(byTask.t_local_unk), 'M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3')
   assert.match(source, /\.mw-node-info-warn\{margin-top:2px;font-size:12px;line-height:18px;color:var\(--moss-node-muted\)\}/)
   assert.match(source, /\.mw-node-info-warn\.is-incompatible\{color:var\(--moss-node-incompatible\)\}/)
+  assert.match(source, /\.mw-actions\{display:flex;align-items:center;gap:8px;flex:none\}/)
+  assert.match(source, /\.mw-task-row \.mw-actions\{opacity:0;visibility:hidden;gap:1px\}/)
   assert.match(source, /key: 'bound-node', className: 'mw-confirm-bound-node',[\s\S]*?h\(ProjectFolderIcon/)
   assert.match(source, /detail: '如需继续本地工作，请重新配对节点。'/)
   assert.match(source, /detail: '节点状态刷新后会自动更新。'/)
