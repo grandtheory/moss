@@ -125,6 +125,8 @@
     # v34：方案级派发独立模块（不修改 DSH 核心）。
     - id: moss-main-dispatch
       name: ./plugins/moss-main-dispatch/index.mjs
+    - id: moss-confirmations
+      name: ./plugins/moss-confirmations/index.mjs
     - id: moss-role-tools
       name: ./plugins/moss-role-tools/index.mjs
     # v29：SkillMaster 承接技能生命周期。stock skill 工具与插件自带技能保留；

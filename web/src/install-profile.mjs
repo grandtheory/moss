@@ -288,7 +288,7 @@ for (const plugin of [
   'moss-attention', 'moss-runtime-plugin', 'moss-tool-guard',
   'moss-task-tools', 'moss-agent-tools', 'moss-session-tools', 'moss-main-dispatch',
   'moss-role-tools', 'moss-session-prompt',
-  'moss-visualize-guidance', 'moss-visualize-skill',
+  'moss-visualize-guidance', 'moss-visualize-skill', 'moss-confirmations',
   'moss-pending-interactions', 'moss-attention-hooks',
   'moss-attention-approvals', 'moss-workbench-client', 'moss-notifications-client',
   'moss-mobile-ui', 'moss-skillmaster', 'moss-skillmaster-cards',
