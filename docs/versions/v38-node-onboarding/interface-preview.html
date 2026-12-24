@@ -226,9 +226,19 @@
   .confirm-value { font-size: 12.5px; color: var(--dsw-label-primary); line-height: 20px; overflow-wrap: anywhere; }
   .confirm-input, .confirm-select { width: 100%; height: 32px; border: 1px solid var(--dsw-border-l3); border-radius: 7px; background: #fff; padding: 0 9px; font: inherit; font-size: 12.5px; color: var(--dsw-label-primary); outline: none; }
   .confirm-input:focus, .confirm-select:focus { border-color: #7fae95; box-shadow: 0 0 0 2px rgba(30,107,74,.1); }
+  .confirm-task { height: auto; min-height: 56px; padding: 7px 9px; line-height: 18px; resize: vertical; }
   .confirm-nodepick { position: relative; }
   .confirm-nodepick .select-btn { height: 32px; font-size: 12.5px; }
-  .confirm-nodes { position: absolute; z-index: 6; top: calc(100% + 4px); left: 0; right: 0; background: #fff; border: 1px solid var(--dsw-border-l3); border-radius: 8px; box-shadow: 0 10px 26px rgba(20,30,22,.14); padding: 4px; }
+  .confirm-nodepick .select-btn .val > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .confirm-nodepick .select-btn .val { flex-wrap: nowrap; }
+  .confirm-proj-name, .confirm-proj-node { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .confirm-proj-sep { flex: none; color: var(--dsw-label-tertiary); }
+  .confirm-proj-node { color: var(--dsw-label-secondary); }
+  .confirm-proj-node .st-ic { margin-right: 3px; vertical-align: -2px; }
+  .confirm-nodes { position: absolute; z-index: 6; top: calc(100% + 4px); left: 0; right: 0; max-height: 196px; overflow-y: auto; background: #fff; border: 1px solid var(--dsw-border-l3); border-radius: 8px; box-shadow: 0 10px 26px rgba(20,30,22,.14); padding: 4px; }
+  .confirm-nodes .select-opt > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .confirm-nodes .select-opt .opt-note { flex-shrink: 0; max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .confirm-empty { padding: 8px 9px; border: 1px dashed var(--dsw-border-l3); border-radius: 8px; font-size: 12px; line-height: 18px; color: var(--dsw-label-tertiary); }
   .confirm-error { display: flex; align-items: flex-start; gap: 5px; color: var(--dsw-error); font-size: 11.5px; line-height: 17px; }
   .confirm-actions { display: flex; justify-content: flex-end; align-items: center; gap: 7px; border-top: 1px solid #f2e8d2; padding-top: 9px; margin-top: 1px; }
   .confirm-done { color: var(--accent); font-size: 12.5px; line-height: 20px; display: flex; align-items: center; gap: 5px; }
@@ -723,7 +733,7 @@ const state = {
   settingsMode: 'normal',
   pairing: { active: true, code: 'MOSS-7F2K', seconds: 15 * 60 - 28, expired: false, copied: false },
   revokeConfirm: null,
-  create: { name: '本地资料库', nodeId: 'server', dir: '', selectOpen: false, error: '', fieldError: '', submitting: false },
+  create: { name: '本地资料库', nodeId: 'server', selectOpen: false, error: '', fieldError: '', submitting: false },
   projects: BASE_PROJECTS.map(p => ({ ...p })),
   detailProject: 'notes',
   filesMode: 'normal',
@@ -733,7 +743,7 @@ const state = {
   filePanelOpen: true,
   defaultNodePref: 'myMac',
   mainFlow: 'default',
-  confirm: { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: 'myMac', dir: 'projects/周报整理', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false },
+  confirm: { kind: 'project', status: 'pending', projectId: 'notes', projectName: '周报整理', nodeId: 'myMac', description: '整理每周笔记，沉淀周报。', brief: '', error: '', fieldError: '', selectOpen: false },
   toast: null,
   toastTimer: null,
   pairTimer: null,
@@ -782,14 +792,6 @@ function slugProject(name) {
   return (s || 'project').slice(0, 40);
 }
 function autoProjectDir(name) { return `projects/${slugProject(name)}`; }
-function validateRelativeDir(dir) {
-  if (!dir) return '';
-  if (/^(?:[A-Za-z]:[\\/]|[\\/])/.test(dir)) return '请填写相对 Moss 主目录的路径，不能使用绝对路径';
-  const parts = dir.split(/[\\/]+/).filter(Boolean);
-  if (!parts.length) return '请填写有效的相对目录';
-  if (parts.some(p => p === '.' || p === '..')) return '目录不能包含 . 或 ..，不能离开 Moss 主目录';
-  return '';
-}
 function resolveProjectDir(nodeId, dir) {
   const home = nodeMossHome(nodeId).replace(/\/$/, '');
   const rel = String(dir || '').replace(/^\/+/, '');
@@ -845,7 +847,7 @@ function goScene(scene) {
 }
 function openSettings() { state.scene = 'settings'; state.mobileSidebar = false; render(); ensurePairTimer(); }
 function closeSettings() { state.scene = 'workbench'; state.revokeConfirm = null; state.pairing.copied = false; render(); }
-function openCreate() { state.scene = 'create'; state.mobileSidebar = false; state.create.selectOpen = false; state.create.error = ''; state.create.fieldError = ''; state.create.nodeId = state.defaultNodePref || 'server'; state.create.dir = ''; render(); }
+function openCreate() { state.scene = 'create'; state.mobileSidebar = false; state.create.selectOpen = false; state.create.error = ''; state.create.fieldError = ''; state.create.nodeId = state.defaultNodePref || 'server'; render(); }
 function closeCreate() { state.scene = 'workbench'; state.create.selectOpen = false; render(); }
 function openDetail(projectId) {
   state.detailProject = projectId;
@@ -947,35 +949,119 @@ function openMainConfirm(kind) {
   state.mainTitle = '主会话';
   state.mobileSidebar = false;
   state.mainFlow = kind === 'session' ? 'session-confirm' : 'project-confirm';
-  const projectNode = state.projects.find(p => p.id === 'notes')?.nodeId || 'myMac';
+  const sessionProject = state.projects.find(p => p.id === 'notes') || state.projects[0] || null;
   state.confirm = kind === 'session'
-    ? { kind: 'session', status: 'pending', projectName: '个人笔记', nodeId: projectNode, dir: '', brief: '继续整理本周笔记，并补充周报提纲。', error: '', fieldError: '', selectOpen: false }
-    : { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: state.defaultNodePref || 'server', dir: 'projects/周报整理', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false };
+    ? { kind: 'session', status: 'pending', projectId: sessionProject?.id || '', projectName: sessionProject?.name || '', nodeId: sessionProject?.nodeId || 'server', brief: '继续整理本周笔记，并补充周报提纲。', error: '', fieldError: '', selectOpen: false }
+    : { kind: 'project', status: 'pending', projectId: 'notes', projectName: '周报整理', nodeId: state.defaultNodePref || 'server', description: '整理每周笔记，沉淀周报。', brief: '', error: '', fieldError: '', selectOpen: false };
+  render();
+}
+function confirmSessionProject() {
+  return state.projects.find(p => p.id === state.confirm.projectId) || null;
+}
+function toggleConfirmProjectSelect() {
+  state.confirm.selectOpen = !state.confirm.selectOpen;
+  state.confirm.error = '';
+  render();
+}
+function chooseConfirmProject(id) {
+  const p = state.projects.find(x => x.id === id);
+  if (!p) return;
+  const st = p.nodeId === 'server' ? 'online' : nodeStatus(p.nodeId);
+  if (st !== 'online') return;
+  state.confirm.projectId = p.id;
+  state.confirm.projectName = p.name;
+  state.confirm.nodeId = p.nodeId;
+  state.confirm.selectOpen = false;
+  state.confirm.error = '';
+  state.confirm.fieldError = '';
   render();
 }
 function toggleConfirmNodeSelect() { state.confirm.selectOpen = !state.confirm.selectOpen; render(); }
 function chooseConfirmNode(id) { state.confirm.nodeId = id; state.confirm.selectOpen = false; state.confirm.error = ''; state.confirm.fieldError = ''; render(); }
-function confirmDirHintText(c) {
-  const home = nodeMossHome(c.nodeId);
-  const dir = (c.dir || '').trim();
-  if (dir) return `相对 Moss 主目录：${home} · 实际路径：${resolveProjectDir(c.nodeId, dir)}；不存在时自动创建。`;
-  return `相对 Moss 主目录：${home} · 留空将按项目名称自动创建（例如 ${autoProjectDir(c.projectName)}）。`;
-}
-function onConfirmDirInput(value) {
-  state.confirm.dir = value;
+function onConfirmProjectNameInput(value) {
+  state.confirm.projectName = value;
   state.confirm.error = '';
   state.confirm.fieldError = '';
-  const el = document.getElementById('confirmDirHint');
-  if (el) el.textContent = confirmDirHintText(state.confirm);
+}
+function onConfirmProjectDescriptionInput(value) {
+  state.confirm.description = value;
+  state.confirm.error = '';
+  state.confirm.fieldError = '';
+}
+function onConfirmTaskInput(value) {
+  state.confirm.brief = value;
+  state.confirm.error = '';
+  state.confirm.fieldError = '';
 }
 function cancelConfirm() { state.confirm.status = 'cancelled'; state.confirm.error = ''; state.confirm.fieldError = ''; state.confirm.selectOpen = false; render(); }
 function confirmNodeOptions() {
   return ['server', 'myMac', 'oldMac', 'upgradeMac', 'revokedMac'].map(id => createNodeRowOption(id));
 }
+function confirmProjectOptions() {
+  return state.projects.map(p => {
+    const st = p.nodeId === 'server' ? 'online' : nodeStatus(p.nodeId);
+    const n = NODES[p.nodeId] || NODES.server;
+    return {
+      id: p.id,
+      name: p.name,
+      st,
+      disabled: st !== 'online',
+      note: `${n.name} · ${STATUS_TEXT[st]}${st === 'online' ? '' : '（不可选）'}`,
+    };
+  });
+}
 function submitConfirm() {
   const c = state.confirm;
   if (c.status !== 'pending') return;
-  const st = c.kind === 'session' ? nodeStatus('myMac') : (c.nodeId === 'server' ? 'online' : nodeStatus(c.nodeId));
+  const isProject = c.kind === 'project';
+  if (isProject) {
+    const projectName = (c.projectName || '').trim();
+    if (!projectName) {
+      c.error = '项目名称不能为空';
+      c.fieldError = '';
+      c.selectOpen = false;
+      render();
+      return;
+    }
+    c.projectName = projectName;
+    c.description = (c.description || '').trim();
+    if ([...c.description].length > 8000) {
+      c.error = '项目描述最多 8000 字符';
+      c.fieldError = '';
+      c.selectOpen = false;
+      render();
+      return;
+    }
+  }
+  const selectedProject = isProject ? null : confirmSessionProject();
+  if (!isProject && selectedProject === null) {
+    c.error = '请选择项目。';
+    c.fieldError = '';
+    c.selectOpen = false;
+    render();
+    return;
+  }
+  let taskText = '';
+  if (!isProject) {
+    taskText = (c.brief || '').trim();
+    if (!taskText) {
+      c.error = '请填写本次任务。';
+      c.fieldError = '';
+      c.selectOpen = false;
+      render();
+      return;
+    }
+    if (taskText.length > 4000) {
+      c.error = '本次任务最多 4000 字。';
+      c.fieldError = '';
+      c.selectOpen = false;
+      render();
+      return;
+    }
+    c.brief = taskText;
+  }
+  const effectiveNodeId = isProject ? c.nodeId : selectedProject.nodeId;
+  const st = effectiveNodeId === 'server' ? 'online' : nodeStatus(effectiveNodeId);
   if (st !== 'online') {
     const errs = {
       offline: '节点离线，暂时无法创建本地项目。请确认 Mac 上的 moss node 正在运行后重试。',
@@ -983,36 +1069,33 @@ function submitConfirm() {
       revoked: '节点已撤销，无法创建本地项目。',
       unknown: '暂时无法确认节点状态，请稍后重试。'
     };
-    c.error = c.kind === 'session' ? '节点不可用，暂时无法创建会话。' : errs[st];
+    c.error = isProject ? errs[st] : '节点不可用，暂时无法创建会话。';
     c.fieldError = '';
     c.selectOpen = false;
     render(); return;
   }
   let projectDir = '';
-  if (c.kind === 'project' && c.nodeId !== 'server') {
-    const rawDir = (c.dir || '').trim();
-    const dirErr = validateRelativeDir(rawDir);
-    if (dirErr) { c.fieldError = dirErr; c.error = ''; render(); return; }
-    projectDir = rawDir || uniqueAutoProjectDir(c.projectName, c.nodeId, 'confirm-proj');
-    c.dir = projectDir;
+  if (isProject && c.nodeId !== 'server') {
+    projectDir = uniqueAutoProjectDir(c.projectName, c.nodeId, 'confirm-proj');
   }
   c.error = ''; c.fieldError = ''; c.selectOpen = false;
-  if (c.kind === 'project') {
+  if (isProject) {
     const id = 'confirm-proj';
     if (!state.projects.some(p => p.id === id)) {
       state.projects = [...state.projects, {
         id, name: c.projectName, nodeId: c.nodeId,
         dir: c.nodeId === 'server' ? undefined : projectDir,
-        description: c.brief, prompt: '', sessions: [{ id: 'confirm-proj-s', title: '本周笔记周报' }]
+        description: c.description, prompt: '', sessions: [{ id: 'confirm-proj-s', title: '本周笔记周报' }]
       }];
     }
     state.selectedProject = id;
   } else {
-    const p = state.projects.find(x => x.id === 'notes');
-    if (p && !p.sessions.some(s => s.title === '继续整理本周笔记')) {
-      p.sessions = [...p.sessions, { id: 'notes-2', title: '继续整理本周笔记' }];
+    const p = selectedProject;
+    const title = '继续整理本周笔记';
+    if (!p.sessions.some(s => s.title === title)) {
+      p.sessions = [...p.sessions, { id: `${p.id}-confirm`, title }];
     }
-    state.selectedProject = 'notes';
+    state.selectedProject = p.id;
   }
   c.status = 'done';
   showToast(c.kind === 'project' ? '已确认，项目已创建并派发' : '已确认，会话已创建并派发');
@@ -1038,7 +1121,7 @@ function resetDemo() {
   state.settingsMode = 'normal';
   state.pairing = { active: true, code: 'MOSS-7F2K', seconds: 15 * 60 - 28, expired: false, copied: false };
   state.revokeConfirm = null;
-  state.create = { name: '本地资料库', nodeId: 'server', dir: '', selectOpen: false, error: '', fieldError: '', submitting: false };
+  state.create = { name: '本地资料库', nodeId: 'server', selectOpen: false, error: '', fieldError: '', submitting: false };
   state.projects = BASE_PROJECTS.map(p => ({ ...p }));
   state.detailProject = 'notes';
   state.filesMode = 'normal';
@@ -1048,7 +1131,7 @@ function resetDemo() {
   state.filePanelOpen = true;
   state.defaultNodePref = 'myMac';
   state.mainFlow = 'default';
-  state.confirm = { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: 'myMac', dir: 'projects/周报整理', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false };
+  state.confirm = { kind: 'project', status: 'pending', projectId: 'notes', projectName: '周报整理', nodeId: 'myMac', description: '整理每周笔记，沉淀周报。', brief: '', error: '', fieldError: '', selectOpen: false };
   state.narrow = false;
   render();
 }
@@ -1161,10 +1244,7 @@ function submitCreate() {
       c.error = errs[st] || '节点不可用，无法创建本地项目。';
       render(); return;
     }
-    const rawDir = (c.dir || '').trim();
-    const dirErr = validateRelativeDir(rawDir);
-    if (dirErr) { c.fieldError = dirErr; render(); return; }
-    projectDir = rawDir || uniqueAutoProjectDir(name, c.nodeId, null);
+    projectDir = uniqueAutoProjectDir(name, c.nodeId, null);
   }
   // success
   const p = {
@@ -1172,7 +1252,7 @@ function submitCreate() {
     name,
     nodeId: c.nodeId,
     dir: c.nodeId === 'server' ? undefined : projectDir,
-    description: '',
+    description: (c.description || '').trim(),
     prompt: '',
     sessions: [{ id: 'created-s-' + Date.now(), title: '新会话' }]
   };
@@ -1181,7 +1261,7 @@ function submitCreate() {
   state.scene = 'workbench';
   state.activeMain = 'main';
   state.mainTitle = '主会话';
-  state.create = { name: '', nodeId: 'server', dir: '', selectOpen: false, error: '', fieldError: '', submitting: false };
+  state.create = { name: '', nodeId: 'server', selectOpen: false, error: '', fieldError: '', submitting: false };
   showToast('项目已创建');
 }
 
@@ -1285,82 +1365,117 @@ function envCardHtml() {
 function confirmCardHtml() {
   const c = state.confirm;
   const isProject = c.kind === 'project';
-  const st = isProject ? (c.nodeId === 'server' ? 'online' : nodeStatus(c.nodeId)) : nodeStatus('myMac');
-  const n = isProject ? (NODES[c.nodeId] || NODES.server) : NODES.myMac;
-  const nodeUnavailable = st !== 'online';
+  const selectedProject = isProject ? null : confirmSessionProject();
+  const effectiveNodeId = isProject ? c.nodeId : (selectedProject?.nodeId || 'server');
+  const st = effectiveNodeId === 'server' ? 'online' : nodeStatus(effectiveNodeId);
+  const n = NODES[effectiveNodeId] || NODES.server;
+  const hasProject = isProject || selectedProject !== null;
+  const nodeUnavailable = hasProject && st !== 'online';
   const unavailableMsg = isProject
     ? ({ offline: '节点离线，暂时无法创建本地项目。请确认 Mac 上的 moss node 正在运行后重试。', incompat: '节点版本不兼容，请先升级 moss node 后重试。', revoked: '节点已撤销，无法创建本地项目。', unknown: '暂时无法确认节点状态，请稍后重试。' }[st])
     : '节点不可用，暂时无法创建会话。';
+  const projectName = selectedProject?.name || c.projectName || '';
   let body = '';
   if (c.status === 'done') {
-    body = `<div class="confirm-done">${icon('check', 15)}<span>${isProject ? `已确认 · 项目《${esc(c.projectName)}》已创建，任务已派发到「${esc(n.name)}」。` : `已确认 · 会话已创建并派发到「${esc(n.name)}」。`}</span></div>`;
+    body = `<div class="confirm-done">${icon('check', 15)}<span>${isProject ? `已确认 · 项目《${esc(c.projectName)}》已创建。` : `已确认 · 会话已在《${esc(projectName)}》创建并派发到「${esc(n.name)}」。`}</span></div>`;
   } else if (c.status === 'cancelled') {
     body = `<div class="confirm-cancel">已取消，没有创建或派发任何内容。</div>`;
   } else {
-    const opts = confirmNodeOptions().map(o => {
+    const projectOpts = confirmProjectOptions().map(o => {
+      const active = c.projectId === o.id;
+      return `<button type="button" class="select-opt${active ? ' active' : ''}" role="option" aria-selected="${active}" title="${esc(o.name)} · ${esc(o.note)}" ${o.disabled ? 'disabled' : ''} onclick="${o.disabled ? '' : `chooseConfirmProject('${o.id}')`}">
+        <span class="dot ${o.st}"></span><span>${esc(o.name)}</span><span class="opt-note">${esc(o.note)}</span>
+      </button>`;
+    }).join('');
+    const noProjects = !isProject && !selectedProject && confirmProjectOptions().length === 0;
+    const nodeOpts = confirmNodeOptions().map(o => {
       const active = c.nodeId === o.id;
-      return `<button type="button" class="select-opt${active ? ' active' : ''}" ${o.disabled ? 'disabled' : ''} onclick="${o.disabled ? '' : `chooseConfirmNode('${o.id}')`}">
+      return `<button type="button" class="select-opt${active ? ' active' : ''}" role="option" aria-selected="${active}" title="${esc(o.label)} · ${esc(o.note)}" ${o.disabled ? 'disabled' : ''} onclick="${o.disabled ? '' : `chooseConfirmNode('${o.id}')`}">
         <span class="dot ${o.st}"></span><span>${esc(o.label)}</span><span class="opt-note">${esc(o.note)}</span>
       </button>`;
     }).join('');
+    const projectNameRow = isProject ? `
+      <div class="confirm-row">
+        <div class="confirm-label">项目名称</div>
+        <div>
+          <input class="confirm-input" id="confirmProjectName" value="${esc(c.projectName)}" placeholder="例如：官网改版调研" aria-label="项目名称" autocomplete="off" oninput="onConfirmProjectNameInput(this.value)">
+        </div>
+      </div>` : '';
+    const projectPicker = isProject ? '' : (noProjects ? `
+      <div class="confirm-row">
+        <div class="confirm-label">项目</div>
+        <div class="confirm-empty">还没有项目，请先创建项目。</div>
+      </div>` : `
+      <div class="confirm-row">
+        <div class="confirm-label">项目</div>
+        <div class="confirm-nodepick">
+          <button type="button" class="select-btn" aria-haspopup="listbox" aria-expanded="${c.selectOpen}" aria-label="${esc(selectedProject ? `${selectedProject.name} · ${n.name} · ${STATUS_TEXT[st]}（随项目绑定，不可更换）` : '选择项目')}" title="${esc(selectedProject ? `${selectedProject.name} · ${n.name} · ${STATUS_TEXT[st]}（随项目绑定，不可更换）` : '选择项目')}" onclick="toggleConfirmProjectSelect()">
+            <span class="val">${icon('folder', 14, 'color:#7d877f')}<span class="confirm-proj-name">${esc(selectedProject ? selectedProject.name : '选择项目')}</span>${selectedProject ? `<span class="confirm-proj-sep">·</span><span class="confirm-proj-node"><span class="st-ic ${st}" style="display:inline-flex">${nodeStatusIcon(st, 14)}</span>${esc(n.name)} · ${esc(STATUS_TEXT[st])}</span>` : ''}</span>
+            ${icon('chevronDown', 13, 'color:#8c968e')}
+          </button>
+          ${c.selectOpen ? `<div class="confirm-nodes" role="listbox" aria-label="选择项目">${projectOpts || '<div class="confirm-empty">还没有项目，请先创建项目。</div>'}</div>` : ''}
+        </div>
+      </div>`);
     const nodePick = isProject ? `
       <div class="confirm-row">
         <div class="confirm-label">运行节点</div>
         <div class="confirm-nodepick">
-          <button type="button" class="select-btn" aria-haspopup="listbox" aria-expanded="${c.selectOpen}" onclick="toggleConfirmNodeSelect()">
+          <button type="button" class="select-btn" aria-haspopup="listbox" aria-expanded="${c.selectOpen}" aria-label="选择运行节点" title="${esc(n.name)} · ${STATUS_TEXT[st]}" onclick="toggleConfirmNodeSelect()">
             <span class="val"><span class="st-ic ${st}">${nodeStatusIcon(st, 14)}</span><span>${esc(n.name)} · ${STATUS_TEXT[st]}</span></span>
             ${icon('chevronDown', 13, 'color:#8c968e')}
           </button>
-          ${c.selectOpen ? `<div class="confirm-nodes" role="listbox">${opts}</div>` : ''}
-        </div>
-      </div>` : `
-      <div class="confirm-row">
-        <div class="confirm-label">项目 / 节点</div>
-        <div class="confirm-value">个人笔记 · <span class="st-ic ${st}" style="display:inline-flex;vertical-align:-2px">${nodeStatusIcon(st, 14)}</span> ${esc(n.name)} · ${STATUS_TEXT[st]} <span class="faint">（项目绑定，不可更换）</span></div>
-      </div>`;
-    const dirRow = isProject && c.nodeId !== 'server' ? `
-      <div class="confirm-row">
-        <div class="confirm-label">项目目录</div>
-        <div>
-          <input class="confirm-input${c.fieldError ? ' invalid' : ''}" value="${esc(c.dir)}" placeholder="projects/weekly（留空自动创建）" aria-label="项目目录（相对 Moss 主目录）" oninput="onConfirmDirInput(this.value)">
-          <div class="field-hint" id="confirmDirHint" style="margin-top:4px">${esc(confirmDirHintText(c))}</div>
-          ${c.fieldError ? `<div class="confirm-error" style="margin-top:4px">${icon('warning', 13)}<span>${esc(c.fieldError)}</span></div>` : ''}
+          ${c.selectOpen ? `<div class="confirm-nodes" role="listbox">${nodeOpts}</div>` : ''}
         </div>
       </div>` : '';
+    const projectProps = isProject ? `
+      <div class="confirm-row">
+        <div class="confirm-label">项目描述</div>
+        <div>
+          <textarea class="confirm-input confirm-task" rows="2" maxlength="8000" aria-label="项目描述" placeholder="这个项目要解决什么、做到什么算完成。" oninput="onConfirmProjectDescriptionInput(this.value)">${esc(c.description || '')}</textarea>
+        </div>
+      </div>` : '';
+    const taskRow = isProject ? '' : `
+        <div class="confirm-row">
+          <div class="confirm-label">本次任务</div>
+          <div>
+            <textarea class="confirm-input confirm-task" rows="2" maxlength="4000" aria-label="本次任务" placeholder="填写或补充本次任务…" oninput="onConfirmTaskInput(this.value)">${esc(c.brief)}</textarea>
+          </div>
+        </div>`;
     body = `
       <div class="confirm-grid">
-        ${isProject ? '' : `<div class="confirm-row"><div class="confirm-label">项目</div><div class="confirm-value">${esc(c.projectName)}</div></div>`}
+        ${projectNameRow}
+        ${projectPicker}
         ${nodePick}
-        ${dirRow}
-        <div class="confirm-row"><div class="confirm-label">本次任务</div><div class="confirm-value">${esc(c.brief)}</div></div>
+        ${projectProps}
+        ${taskRow}
       </div>
       ${nodeUnavailable ? `<div class="confirm-error">${icon('warning', 13)}<span>${esc(unavailableMsg)}</span></div>` : ''}
       ${c.error && c.error !== unavailableMsg ? `<div class="confirm-error">${icon('warning', 13)}<span>${esc(c.error)}</span></div>` : ''}
       <div class="confirm-actions">
         <button type="button" class="btn ghost" onclick="cancelConfirm()">取消</button>
-        <button type="button" class="btn primary" onclick="submitConfirm()">${isProject ? '确认创建并派发' : '确认创建会话'}</button>
+        <button type="button" class="btn primary" ${noProjects ? 'disabled' : ''} onclick="submitConfirm()">${isProject ? '确认创建项目' : '确认创建会话'}</button>
       </div>`;
   }
   return `
     <div class="confirm-card" role="group" aria-label="待确认方案">
       <div class="confirm-head">${icon('clock', 13)}<span>待你确认</span><span class="badge">${isProject ? '新建项目' : '新建会话'}</span></div>
-      <div class="confirm-title">${isProject ? esc(c.projectName) : `在《${esc(c.projectName)}》新建会话`}</div>
+      ${isProject ? '' : `<div class="confirm-title" title="${selectedProject ? `在《${esc(selectedProject.name)}》新建会话` : '新建会话'}">${selectedProject ? `在《${esc(selectedProject.name)}》新建会话` : '新建会话'}</div>`}
       ${body}
     </div>`;
 }
 function mainFlowStreamHtml() {
   if (state.mainFlow === 'project-confirm') {
     return `
-      <div class="msg-user">帮我新建项目《周报整理》，把本周笔记整理成周报。</div>
+      <div class="msg-user">帮我新建项目《周报整理》，用来整理每周笔记和周报。</div>
       <div class="msg-ai">
         <div class="msg-meta">${icon('check', 12)}<span>已生成方案 · 尚未创建任何内容</span></div>
-        <div class="msg-text">请确认下面的创建方案；确认前不会创建项目、会话或任务。</div>
+        <div class="msg-text">请确认下面的新建项目方案；确认前不会创建项目。</div>
         ${confirmCardHtml()}
       </div>`;
   }
   if (state.mainFlow === 'session-confirm') {
     return `
-      <div class="msg-user">在《个人笔记》里新开一个会话，继续整理本周笔记。</div>
+      <div class="msg-user">帮我新建一个会话，继续整理本周笔记，并补充周报提纲。</div>
       <div class="msg-ai">
         <div class="msg-meta">${icon('check', 12)}<span>已生成方案 · 尚未创建任何会话</span></div>
         <div class="msg-text">请确认下面的新建会话方案；确认前不会创建会话或派发任务。</div>
@@ -1745,7 +1860,6 @@ function createModalHtml() {
   const selectedNodeLabel = createValueLabel();
   const selectedSt = c.nodeId === 'server' ? 'online' : nodeStatus(c.nodeId);
   const nodeDisabled = c.nodeId !== 'server' && selectedSt !== 'online';
-  const isLocal = c.nodeId !== 'server';
   const options = ['server', 'myMac', 'oldMac', 'upgradeMac', 'revokedMac'].map(id => {
     const o = createNodeRowOption(id);
     const active = c.nodeId === id;
@@ -1787,21 +1901,9 @@ function createModalHtml() {
             ${nodeError}
             ${c.error ? `<div class="field-error">${icon('warning', 13)}<span>${esc(c.error)}</span></div>` : ''}
           </div>
-          ${isLocal ? `
-          <div class="field">
-            <label class="field-label" for="create-dir">项目目录（相对 Moss 主目录）</label>
-            <input class="field-input${c.fieldError && c.fieldError !== '项目名称不能为空' ? ' invalid' : ''}" id="create-dir" value="${esc(c.dir)}" placeholder="projects/weekly（留空自动创建）" oninput="onCreateInput('dir', this.value)">
-            <div class="field-hint">相对 Moss 主目录：${esc(nodeMossHome(c.nodeId))} · 留空会按项目名称自动创建（例如 ${esc(autoProjectDir(c.name || '项目名'))}）；不能使用绝对路径或 ..；创建后不能更换节点。</div>
-            ${c.fieldError && c.fieldError !== '项目名称不能为空' ? `<div class="field-error">${icon('warning', 13)}<span>${esc(c.fieldError)}</span></div>` : ''}
-          </div>` : ''}
           <div class="field">
             <label class="field-label" for="create-desc">项目描述</label>
             <textarea class="field-textarea" id="create-desc" placeholder="这个项目要解决什么、做到什么算完成。" oninput="onCreateInput('description', this.value)"></textarea>
-          </div>
-          <div class="field">
-            <label class="field-label" for="create-prompt">项目提示词</label>
-            <textarea class="field-textarea" id="create-prompt" placeholder="例如：先列来源，再给结论；不要改项目目录外的文件。" oninput="onCreateInput('prompt', this.value)"></textarea>
-            <div class="field-hint">只对项目会话生效；不要放密钥或生产凭据。</div>
           </div>
         </div>
         ${c.error && !nodeDisabled ? `<div class="dialog-error">${esc(c.error)}</div>` : ''}
@@ -1986,7 +2088,6 @@ function hydratePanelIcons() {
   else if (sc === 'create') {
     state.scene = 'create';
     if (q.get('createNode')) state.create.nodeId = q.get('createNode');
-    if (q.get('dir')) state.create.dir = q.get('dir');
     if (q.get('name')) state.create.name = q.get('name');
   } else if (sc === 'detail') {
     state.scene = 'detail';
@@ -2012,8 +2113,8 @@ function hydratePanelIcons() {
     state.mainTitle = '主会话';
     state.mainFlow = mm === 'session' ? 'session-confirm' : 'project-confirm';
     state.confirm = mm === 'session'
-      ? { kind: 'session', status: 'pending', projectName: '个人笔记', nodeId: 'myMac', dir: '', brief: '继续整理本周笔记，并补充周报提纲。', error: '', fieldError: '', selectOpen: false }
-      : { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: state.defaultNodePref || 'server', dir: 'projects/周报整理', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false };
+      ? { kind: 'session', status: 'pending', projectId: 'notes', projectName: '个人笔记', nodeId: 'myMac', brief: '继续整理本周笔记，并补充周报提纲。', error: '', fieldError: '', selectOpen: false }
+      : { kind: 'project', status: 'pending', projectId: 'notes', projectName: '周报整理', nodeId: state.defaultNodePref || 'server', description: '整理每周笔记，沉淀周报。', brief: '', error: '', fieldError: '', selectOpen: false };
   }
 })();
 window.addEventListener('keydown', (e) => {
