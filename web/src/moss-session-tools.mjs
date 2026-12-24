@@ -7,6 +7,16 @@
 // 工具定义不 import @deepseek-ai/dsh-tools：profile 不安装该包。
 
 import { randomUUID } from 'node:crypto'
+import {
+  ackAssignment,
+  beginAssignment,
+  failAssignment,
+} from './moss-assignment-client.mjs'
+import {
+  assignmentEnvelope,
+  messageIdFor,
+  promptContent,
+} from './moss-envelope.mjs'
 
 export const name = 'moss-session-tools'
 export const inject = ['tools', 'sessionController']
@@ -372,7 +382,29 @@ function sessionContinueTool(ctx) {
         fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能接续项目会话')
       }
       const requestId = randomUUID()
+      const messageId = messageIdFor('msg')
       const text = `【来自主会话｜关联：${reason}】\n\n${message}`
+      const assignmentTitle = codePointSlice(
+        typeof context.label === 'string' && context.label !== ''
+          ? context.label : `接续 ${sessionId}`, 200)
+      const { assignmentId } = await beginAssignment({
+        request: (method, path, body, signal) => request(method, path, body, signal),
+        actorSessionId: actor,
+        targetSessionId: sessionId,
+        requestId,
+        mode: 'continue',
+        title: assignmentTitle,
+        messageId,
+        signal: exec.signal,
+      })
+      const envelope = assignmentEnvelope({
+        assignmentId,
+        requestId,
+        messageId,
+        brief: text,
+        fromSessionId: actor,
+        toSessionId: sessionId,
+      })
       const registry = mainDispatchRegistry(ctx)
       if (registry === undefined || typeof registry.register !== 'function') {
         ctx.logger?.warn?.(
@@ -381,6 +413,8 @@ function sessionContinueTool(ctx) {
         registry.register({
           sessionId,
           requestId,
+          assignmentId,
+          messageId,
           mainSessionId: actor,
           tool: 'session_continue',
           taskId: context.taskId,
@@ -395,9 +429,14 @@ function sessionContinueTool(ctx) {
           sessionId,
           requestId,
           mode: 'queue',
-          content: [{ type: 'text', text }],
+          content: promptContent(text, envelope),
         }, exec.signal)
       } catch (error) {
+        await failAssignment({
+          request: (method, path, body, signal) => request(method, path, body, signal),
+          assignmentId,
+          failureCode: 'delivery-failed',
+        })
         registry?.cancel?.(sessionId, requestId)
         if (exec.signal?.aborted) {
           fail('E_CANCELLED', 'Moss 接续工具调用已取消')
@@ -416,16 +455,28 @@ function sessionContinueTool(ctx) {
         fail('E_MESSAGE_FAILED',
           `消息投递失败: ${error instanceof Error ? error.message : String(error)}`)
       }
+      await ackAssignment({
+        request: (method, path, body, signal) => request(method, path, body, signal),
+        assignmentId,
+        signal: exec.signal,
+      }).catch(error => {
+        ctx.logger?.warn?.(
+          `moss-session-tools: ack assignment ${assignmentId} failed: ${error?.message ?? error}`)
+      })
       void request('POST', '/moss/web/events', {
         sessionId,
         type: 'SESSION_CONTINUED',
         eventId: `evt_dispatch_${requestId}`,
+        assignmentId,
+        messageId,
+        source: 'MAIN_ASSIGNMENT',
         payload: {
           source: 'MAIN',
           actorSessionId: actor,
           targetTaskId: taskId,
           targetSessionId: sessionId,
           requestId,
+          assignmentId,
           basis,
           queued: args?.queued === true,
           reason,
@@ -437,6 +488,7 @@ function sessionContinueTool(ctx) {
       })
       return {
         requestId,
+        assignmentId,
         target: {
           taskId: context.taskId,
           taskTitle: context.taskTitle,

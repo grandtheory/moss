@@ -13,6 +13,16 @@
 
 import { randomUUID } from 'node:crypto'
 import { resolve, sep } from 'node:path'
+import {
+  ackAssignment,
+  beginAssignment,
+  failAssignment,
+} from './moss-assignment-client.mjs'
+import {
+  assignmentEnvelope,
+  messageIdFor,
+  promptContent,
+} from './moss-envelope.mjs'
 
 export const name = 'moss-task-tools'
 export const inject = [
@@ -160,6 +170,7 @@ const SPAWN_OUTPUT = {
     sessionId: { type: 'string' },
     taskId: { type: 'string' },
     label: { type: 'string' },
+    assignmentId: { type: 'string' },
   },
   required: ['kind', 'sessionId', 'taskId', 'label'],
 }
@@ -488,6 +499,25 @@ function sessionSpawnTool(ctx) {
     }
 
     const requestId = randomUUID()
+    const messageId = messageIdFor('msg')
+    const { assignmentId } = await beginAssignment({
+      request: (method, path, body, signal) => request(method, path, body, signal),
+      actorSessionId: parent.id,
+      targetSessionId: childId,
+      requestId,
+      mode: 'spawn',
+      title: Array.from(label).slice(0, 200).join(''),
+      messageId,
+      signal: exec.signal,
+    })
+    const envelope = assignmentEnvelope({
+      assignmentId,
+      requestId,
+      messageId,
+      brief,
+      fromSessionId: parent.id,
+      toSessionId: childId,
+    })
     const registry = mainDispatchRegistry(ctx)
     if (registry === undefined || typeof registry.register !== 'function') {
       ctx.logger?.warn?.(
@@ -496,6 +526,8 @@ function sessionSpawnTool(ctx) {
       registry.register({
         sessionId: childId,
         requestId,
+        assignmentId,
+        messageId,
         mainSessionId: parent.id,
         tool: 'session_spawn',
         taskId,
@@ -509,9 +541,14 @@ function sessionSpawnTool(ctx) {
         sessionId: childId,
         requestId,
         mode: 'queue',
-        content: [{ type: 'text', text: brief }],
+        content: promptContent(brief, envelope),
       }, exec.signal)
     } catch (error) {
+      await failAssignment({
+        request: (method, path, body, signal) => request(method, path, body, signal),
+        assignmentId,
+        failureCode: 'delivery-failed',
+      })
       registry?.cancel?.(childId, requestId)
       await request('POST', '/moss/web/task/spawn-failed', { sessionId: childId }, undefined)
         .catch(() => {})
@@ -520,6 +557,14 @@ function sessionSpawnTool(ctx) {
       fail('E_SPAWN_PROMPT_FAILED',
         `项目会话已创建但首条说明投递失败: ${error instanceof Error ? error.message : String(error)}`)
     }
+    await ackAssignment({
+      request: (method, path, body, signal) => request(method, path, body, signal),
+      assignmentId,
+      signal: exec.signal,
+    }).catch(error => {
+      ctx.logger?.warn?.(
+        `moss-task-tools: ack assignment ${assignmentId} failed: ${error?.message ?? error}`)
+    })
 
     // 预留已成功；确认只是补齐审计。确认失败不影响已经运行的 child。
     await request('POST', '/moss/web/task/spawned', {
@@ -533,6 +578,7 @@ function sessionSpawnTool(ctx) {
       sessionId: childId,
       taskId,
       label,
+      assignmentId,
     }
   },
   }

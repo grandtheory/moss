@@ -38,7 +38,9 @@ AgentDefinition.java  ModelProvider.java  ProviderModel.java  ModelSelection.jav
 Task.java  SessionRole.java
 PromptPreferences.java  ResponseStyle.java  PromptLanguage.java  FormattingStyle.java
 AttentionItem.java  AttentionPolicy.java  AttentionKinds.java  AttentionState.java
-ResultPack.java  SessionEvent.java  SessionEventType.java
+ResultPack.java  SessionEvent.java  SessionEventType.java  SessionEventSource.java
+Assignment.java  AssignmentDelivery.java  AssignmentReport.java
+AssignmentMode.java  AssignmentReportKind.java  AssignmentStage.java
 NotificationDevice.java  NotificationPairing.java  NotificationEvent.java  NotificationDelivery.java
 NotificationDeviceStatus.java  NotificationPairingStatus.java  NotificationEventKind.java
 NotificationDeliveryState.java  NotificationTargetType.java
@@ -80,6 +82,8 @@ PromptPreferencesDraft.java   偏好保存请求（枚举 + 五段文本）
 AttentionService.java         待处理 inbox：投递、去重、列表、迁移、到期、审计
 AttentionPolicyService.java   默认策略 + Principal 覆盖；producer 注册
 ResultPackService.java        Worker 结果包（按 session 覆盖）
+AssignmentService.java        Assignment 账本：幂等创建、投递/Report/取消事实、派生阶段、对账
+AssignmentStageProjector.java 从事实派生 Assignment 阶段（纯函数）
 WorkbenchEventService.java    session_events 追加与去重
 NotificationService.java      v35 设备配对/设备状态/完成事件入库、投递与 24h 清理
 SessionStateProjector.java    独立读模型：七态状态判定与 counts（纯函数）
@@ -93,7 +97,7 @@ port/
   TaskStore.java  AttentionStore.java  AttentionPolicyStore.java
   PromptPreferencesStore.java  偏好按 Principal 读取/保存
   AttentionQuery.java  ArchivedFilter.java
-  ResultPackStore.java  SessionEventStore.java
+  ResultPackStore.java  SessionEventStore.java  AssignmentStore.java
   NotificationStore.java  NotificationDeliveryPort.java  v35 设备/事件/投递存储与在线投递端口
   TaskFiles.java                Task 目录与 files/
   AgentRuntimeConfig.java  AgentRuntimeLookup.java  启动 Runtime 的已解析配置
@@ -173,6 +177,7 @@ JdbcAgentDefinitionCatalog.java / JdbcSessionModelSelectionStore.java
 JdbcTaskStore.java / JdbcAttentionStore.java / JdbcAttentionPolicyStore.java
 JdbcPromptPreferencesStore.java  principal_prompt_preferences 读写
 JdbcResultPackStore.java / JdbcSessionEventStore.java
+JdbcAssignmentStore.java      assignments / assignment_deliveries / assignment_reports
 JdbcNotificationStore.java    v35 notification_* 四表 JDBC 实现
 JdbcToolPermissionStore.java  principal_roles / principal_tool_grants 读取
 JdbcToolGuardStore.java       授权 + 审批同事务写入、单次派发
@@ -188,6 +193,7 @@ db/migration/V9__prompt_preferences_and_task_instructions.sql  Principal 偏好�
 db/migration/V10__task_description.sql  tasks.description + goal/acceptance 回填 + 长度约束
 db/migration/V11__session_dormant.sql   sessions.status CHECK 扩到 DORMANT
 db/migration/V12__android_notifications.sql  notification_pairings/devices/events/deliveries
+db/migration/V13__assignments.sql  assignments 账本 + delivery/report 事实 + node_id 与事件归因列
 ```
 
 ### 当前已实现（v10 门户）
@@ -260,7 +266,7 @@ UuidIdGenerator.java           生产 id
 AtomicUidAllocator.java        进程内 UID 分配（无数据库时用；v4 用于文件隔离）
 StaticModelProviderCatalog.java 构建期内置只读 Provider 目录（K1 只有 Xiaomi）
 logback.xml                    生命周期日志输出到 stderr
-memory/                        内存 stores（含 InMemoryPromptPreferencesStore / InMemoryNotificationStore）与 ImmediateTransactions（开发/回退）
+memory/                        内存 stores（含 InMemoryPromptPreferencesStore / InMemoryNotificationStore / InMemoryAssignmentStore）与 ImmediateTransactions（开发/回退）
 
 ArchitectureTest.java          依赖方向守门
 HeadlessWalkingSkeletonTest.java

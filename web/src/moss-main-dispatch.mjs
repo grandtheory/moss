@@ -12,6 +12,16 @@
 
 import { randomUUID } from 'node:crypto'
 import { resolve, sep } from 'node:path'
+import {
+  ackAssignment,
+  beginAssignment,
+  failAssignment,
+} from './moss-assignment-client.mjs'
+import {
+  assignmentEnvelope,
+  messageIdFor,
+  promptContent,
+} from './moss-envelope.mjs'
 
 export const name = 'moss-main-dispatch'
 export const inject = ['tools', 'sessionController', 'workspaceRegistry']
@@ -300,6 +310,9 @@ async function writeEvent(ctx, sessionId, type, eventId, payload, options = {}) 
     eventId,
     payload,
     ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
+    ...(options.assignmentId === undefined ? {} : { assignmentId: options.assignmentId }),
+    ...(options.messageId === undefined ? {} : { messageId: options.messageId }),
+    ...(options.source === undefined ? {} : { source: options.source }),
   }
   return request('POST', '/moss/web/events', body, options.signal)
 }
@@ -610,6 +623,26 @@ function dispatchTool(ctx, plans) {
             `项目会话 id 与预留不一致: 预留 ${childId}，实际 ${rootId}`)
         }
         const requestId = randomUUID()
+        const messageId = messageIdFor('msg')
+        const { assignmentId } = await beginAssignment({
+          request: (method, path, body, requestSignal) =>
+            request(method, path, body, requestSignal),
+          actorSessionId: actor,
+          targetSessionId: childId,
+          requestId,
+          mode: 'spawn',
+          title: codePointSlice(target.label, 200),
+          messageId,
+          signal,
+        })
+        const envelope = assignmentEnvelope({
+          assignmentId,
+          requestId,
+          messageId,
+          brief: target.brief,
+          fromSessionId: actor,
+          toSessionId: childId,
+        })
         const registry = typeof ctx.get === 'function'
           ? ctx.get('mossMainDispatch') : ctx.mossMainDispatch
         if (registry === undefined || typeof registry.register !== 'function') {
@@ -619,6 +652,8 @@ function dispatchTool(ctx, plans) {
           registry.register({
             sessionId: childId,
             requestId,
+            assignmentId,
+            messageId,
             mainSessionId: actor,
             tool: 'session_dispatch',
             taskId,
@@ -633,14 +668,29 @@ function dispatchTool(ctx, plans) {
             sessionId: childId,
             requestId,
             mode: 'queue',
-            content: [{ type: 'text', text: target.brief }],
+            content: promptContent(target.brief, envelope),
           }, signal)
         } catch (error) {
+          await failAssignment({
+            request: (method, path, body, requestSignal) =>
+              request(method, path, body, requestSignal),
+            assignmentId,
+            failureCode: 'delivery-failed',
+          })
           registry?.cancel?.(childId, requestId)
           if (signal?.aborted) fail('E_CANCELLED', 'Moss 派发工具调用已取消')
           fail('E_SPAWN_PROMPT_FAILED',
             `项目会话已创建但首条说明投递失败: ${errorMessage(error)}`)
         }
+        await ackAssignment({
+          request: (method, path, body, requestSignal) =>
+            request(method, path, body, requestSignal),
+          assignmentId,
+          signal,
+        }).catch(error => {
+          ctx.logger?.warn?.(
+            `moss-main-dispatch: ack assignment ${assignmentId} failed: ${error?.message ?? error}`)
+        })
         await bestEffort(ctx, `spawned ${childId}`,
           () => request('POST', '/moss/web/task/spawned', {
             taskId, sessionId: childId,
@@ -664,6 +714,7 @@ function dispatchTool(ctx, plans) {
           sessionId: childId,
           label: target.label,
           requestId,
+          assignmentId,
         })
       } catch (error) {
         if (touched) await spawnFailed()
@@ -703,7 +754,30 @@ function dispatchTool(ctx, plans) {
         fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能接续项目会话')
       }
       const requestId = randomUUID()
+      const messageId = messageIdFor('msg')
       const text = `【来自主会话｜关联：${target.reason}】\n\n${target.message}`
+      const assignmentTitle = codePointSlice(
+        typeof context.label === 'string' && context.label !== ''
+          ? context.label : `接续 ${target.sessionId}`, 200)
+      const { assignmentId } = await beginAssignment({
+        request: (method, path, body, requestSignal) =>
+          request(method, path, body, requestSignal),
+        actorSessionId: actor,
+        targetSessionId: target.sessionId,
+        requestId,
+        mode: 'continue',
+        title: assignmentTitle,
+        messageId,
+        signal,
+      })
+      const envelope = assignmentEnvelope({
+        assignmentId,
+        requestId,
+        messageId,
+        brief: text,
+        fromSessionId: actor,
+        toSessionId: target.sessionId,
+      })
       const registry = typeof ctx.get === 'function'
         ? ctx.get('mossMainDispatch') : ctx.mossMainDispatch
       if (registry === undefined || typeof registry.register !== 'function') {
@@ -713,6 +787,8 @@ function dispatchTool(ctx, plans) {
         registry.register({
           sessionId: target.sessionId,
           requestId,
+          assignmentId,
+          messageId,
           mainSessionId: actor,
           tool: 'session_dispatch',
           taskId: context.taskId ?? target.taskId,
@@ -729,9 +805,15 @@ function dispatchTool(ctx, plans) {
           sessionId: target.sessionId,
           requestId,
           mode: 'queue',
-          content: [{ type: 'text', text }],
+          content: promptContent(text, envelope),
         }, signal)
       } catch (error) {
+        await failAssignment({
+          request: (method, path, body, requestSignal) =>
+            request(method, path, body, requestSignal),
+          assignmentId,
+          failureCode: 'delivery-failed',
+        })
         registry?.cancel?.(target.sessionId, requestId)
         if (signal?.aborted) fail('E_CANCELLED', 'Moss 派发工具调用已取消')
         if (isMissingSessionError(error)) {
@@ -748,6 +830,15 @@ function dispatchTool(ctx, plans) {
         fail('E_MESSAGE_FAILED', `消息投递失败: ${errorMessage(error)}`)
       }
       const queued = context.running === true && busyPolicy === 'queue'
+      await ackAssignment({
+        request: (method, path, body, requestSignal) =>
+          request(method, path, body, requestSignal),
+        assignmentId,
+        signal,
+      }).catch(error => {
+        ctx.logger?.warn?.(
+          `moss-main-dispatch: ack assignment ${assignmentId} failed: ${error?.message ?? error}`)
+      })
       await bestEffort(ctx, `SESSION_CONTINUED ${target.sessionId}`, () =>
         writeEvent(ctx, target.sessionId, 'SESSION_CONTINUED',
           `evt_dispatch_${requestId}`, {
@@ -756,6 +847,8 @@ function dispatchTool(ctx, plans) {
             targetTaskId: context.taskId ?? target.taskId,
             targetSessionId: target.sessionId,
             requestId,
+            assignmentId,
+            messageId,
             basis: target.basis,
             queued,
             reason: target.reason,
@@ -763,7 +856,12 @@ function dispatchTool(ctx, plans) {
             planId: plan.planId,
             batchId: plan.batchId,
             index: target.index,
-          }, { taskId: context.taskId ?? target.taskId }))
+          }, {
+            taskId: context.taskId ?? target.taskId,
+            assignmentId,
+            messageId,
+            source: 'MAIN_ASSIGNMENT',
+          }))
       return fill({
         index: target.index,
         kind: target.kind,
@@ -772,6 +870,7 @@ function dispatchTool(ctx, plans) {
         sessionId: target.sessionId,
         label: context.label,
         requestId,
+        assignmentId,
         queued,
       })
     } catch (error) {

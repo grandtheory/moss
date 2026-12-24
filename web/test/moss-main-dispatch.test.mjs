@@ -95,6 +95,22 @@ function fakeControl() {
         authorization: request.headers.authorization,
       })
       response.setHeader('Content-Type', 'application/json')
+      if (request.method === 'POST' && request.url === '/moss/web/assignments') {
+        state.assignmentCounter = (state.assignmentCounter ?? 0) + 1
+        response.end(JSON.stringify({
+          assignment: { assignmentId: `asg_test_${state.assignmentCounter}` },
+          created: true,
+        }))
+        return
+      }
+      if (request.method === 'POST' && request.url.startsWith('/moss/web/assignments/')) {
+        response.end(JSON.stringify({ accepted: true }))
+        return
+      }
+      if (request.method === 'GET' && request.url.startsWith('/moss/web/assignments?')) {
+        response.end(JSON.stringify({ assignments: [] }))
+        return
+      }
       if (request.method === 'GET' && /^\/moss\/web\/tasks\//.test(request.url)) {
         const pathname = new URL(request.url, 'http://127.0.0.1').pathname
         const taskId = decodeURIComponent(pathname.split('/').pop())
@@ -412,6 +428,7 @@ test('plan preflights existing targets, returns plan and writes DISPATCH_PROPOSE
   assert.equal(fake.control.requests.some(request => request.path === '/moss/web/tasks'
     && request.method === 'POST'), false)
   assert.equal(fake.control.requests.some(request => request.path === '/moss/web/task/reserve'), false)
+  assert.equal(fake.control.requests.some(request => request.path === '/moss/web/assignments'), false)
   assert.equal(fake.approvalCalls.length, 0)
 })
 
@@ -557,15 +574,25 @@ test('execute runs create_project, new_session with taskRef and continue_session
   assert.ok(spawnPrompt)
   assert.equal(spawnPrompt.request.requestId, spawned.requestId)
   assert.equal(spawnPrompt.request.mode, 'queue')
-  assert.deepEqual(spawnPrompt.request.content,
-    [{ type: 'text', text: '先调研再写结论' }])
+  assert.equal(spawnPrompt.request.content.length, 2)
+  assert.deepEqual(spawnPrompt.request.content[0], { type: 'text', text: '先调研再写结论' })
+  const spawnEnvelope = JSON.parse(spawnPrompt.request.content[1].text)
+  assert.equal(spawnEnvelope.schema, 'moss.agent.v1')
+  assert.equal(spawnEnvelope.kind, 'ASSIGNMENT')
+  assert.match(spawnEnvelope.metadata.assignmentId, /^asg_test_/)
+  assert.equal(spawnEnvelope.metadata.requestId, spawned.requestId)
   const continuePrompt = fake.controller.prompts.find(entry =>
     entry.request.sessionId === 's_1')
   assert.ok(continuePrompt)
-  assert.deepEqual(continuePrompt.request.content, [{
+  assert.equal(continuePrompt.request.content.length, 2)
+  assert.deepEqual(continuePrompt.request.content[0], {
     type: 'text',
     text: '【来自主会话｜关联：待决问题】\n\n补价格页',
-  }])
+  })
+  const continueEnvelope = JSON.parse(continuePrompt.request.content[1].text)
+  assert.equal(continueEnvelope.schema, 'moss.agent.v1')
+  assert.equal(continueEnvelope.metadata.fromSessionId, 's_main')
+  assert.equal(continueEnvelope.metadata.toSessionId, 's_1')
 
   assert.equal(fake.registry.registered.length, 2)
   for (const entry of fake.registry.registered) {
@@ -578,12 +605,28 @@ test('execute runs create_project, new_session with taskRef and continue_session
   assert.equal(spawnEntry.taskId, 't_new_1')
   assert.equal(spawnEntry.taskTitle, '新项目')
   assert.equal(spawnEntry.label, '会话A')
+  assert.match(spawnEntry.assignmentId, /^asg_test_/)
+  assert.match(spawnEntry.messageId, /^msg_/)
   const continueEntry = fake.registry.registered.find(entry =>
     entry.sessionId === 's_1')
   assert.equal(continueEntry.taskId, 't_1')
   assert.equal(continueEntry.label, '定价收集')
   assert.equal(continueEntry.basis, 'STRONG')
+  assert.match(continueEntry.assignmentId, /^asg_test_/)
+  assert.notEqual(spawnEntry.assignmentId, continueEntry.assignmentId)
   assert.equal(fake.approvalCalls.length, 0)
+
+  const assignmentRequests = fake.control.requests.filter(request =>
+    request.method === 'POST' && request.path === '/moss/web/assignments')
+  assert.equal(assignmentRequests.length, 2)
+  assert.deepEqual(assignmentRequests.map(request => request.body.mode).sort(),
+    ['continue', 'spawn'])
+  assert.ok(fake.control.requests.some(request =>
+    request.path === `/moss/web/assignments/${spawnEntry.assignmentId}/delivery`
+    && request.body?.action === 'acked'))
+  assert.ok(fake.control.requests.some(request =>
+    request.path === `/moss/web/assignments/${continueEntry.assignmentId}/delivery`
+    && request.body?.action === 'acked'))
 
   assert.equal(events(fake.control, 'TASK_CREATED').length, 0)
   const spawnApproved = events(fake.control, 'SPAWN_APPROVED')
@@ -636,6 +679,11 @@ test('execute respects busyPolicy skip and queue', async () => {
   const continued = events(fake.control, 'SESSION_CONTINUED')
   assert.deepEqual(continued.map(entry => entry.body.payload.queued).sort(),
     [false, true])
+  const assignmentRequests = fake.control.requests.filter(request =>
+    request.method === 'POST' && request.path === '/moss/web/assignments')
+  assert.equal(assignmentRequests.length, 2)
+  assert.equal(assignmentRequests.some(request =>
+    request.body.targetSessionId === 's_run'), false)
 })
 
 test('execute keeps partial failures and skips dependents of failed projects', async () => {
@@ -665,6 +713,16 @@ test('execute keeps partial failures and skips dependents of failed projects', a
   assert.equal(result.results[4].errorCode, 'E_MESSAGE_FAILED')
   assert.equal(result.results[5].sessionId, 's_other')
   assert.equal(fake.controller.prompts.length, 3)
+  const assignmentRequests = fake.control.requests.filter(request =>
+    request.method === 'POST' && request.path === '/moss/web/assignments')
+  assert.equal(assignmentRequests.length, 3)
+  assert.ok(fake.control.requests.some(request =>
+    /^\/moss\/web\/assignments\/asg_test_\d+\/delivery$/.test(request.path)
+    && request.body?.action === 'failed'
+    && request.body?.failureCode === 'delivery-failed'))
+  assert.ok(fake.control.requests.some(request =>
+    /^\/moss\/web\/assignments\/asg_test_\d+\/cancel$/.test(request.path)
+    && request.body?.reason === 'delivery-failed'))
   const promptSessions = fake.controller.prompts.map(entry => entry.request.sessionId)
   assert.equal(promptSessions.includes('s_other'), true)
   assert.equal(promptSessions.includes('s_fail'), true)

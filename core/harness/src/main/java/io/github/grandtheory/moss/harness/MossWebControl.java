@@ -805,6 +805,7 @@ public final class MossWebControl implements AutoCloseable {
                 .orElse(null);
         node.put("lastAssistantMessage", preview(assistant, 200));
         node.put("routingState", routingState(session, running, pack));
+        node.set("latestAssignment", latestAssignmentView(session.sessionId()));
         return node;
     }
 
@@ -1145,6 +1146,19 @@ public final class MossWebControl implements AutoCloseable {
                 error(exchange, 400, "E_ATTENTION_ACTION");
                 return;
             }
+            String resolvedAssignment = attentionAssignmentId(
+                    who, envelope, exchange);
+            if (resolvedAssignment == INVALID_ATTENTION_ASSIGNMENT) {
+                return;
+            }
+            if (!java.util.Objects.equals(resolvedAssignment, envelope.assignmentId())) {
+                envelope = new AttentionEnvelope(
+                        envelope.schemaVersion(), envelope.producer(), envelope.kind(),
+                        envelope.title(), envelope.body(), envelope.taskId(),
+                        envelope.sessionId(), envelope.actions(), envelope.dismissible(),
+                        envelope.dedupeKey(), envelope.expiresAt(), envelope.payload(),
+                        resolvedAssignment);
+            }
             if (AttentionKinds.APPROVAL.equals(envelope.kind())
                     && (AttentionPolicyService.DEFAULT_APPROVAL_PRODUCER.equals(
                             envelope.producer())
@@ -1266,6 +1280,10 @@ public final class MossWebControl implements AutoCloseable {
         if (dedupeKey != null && dedupeKey.length() > 200) {
             throw new IllegalArgumentException("dedupeKey 超过 200 字符");
         }
+        String assignmentId = strictOptionalText(request, "assignmentId");
+        if (assignmentId == null && refs != null && refs.isObject()) {
+            assignmentId = strictOptionalText(refs, "assignmentId");
+        }
         return new AttentionEnvelope(
                 schemaVersion,
                 request.path("producer").asText(),
@@ -1278,7 +1296,68 @@ public final class MossWebControl implements AutoCloseable {
                 dismissible,
                 dedupeKey,
                 expiresAt,
-                payloadNode == null || payloadNode.isNull() ? null : payloadNode.toString());
+                payloadNode == null || payloadNode.isNull() ? null : payloadNode.toString(),
+                assignmentId);
+    }
+
+    private static final String INVALID_ATTENTION_ASSIGNMENT = "\u0000invalid";
+
+    /**
+     * 显式 assignmentId 必须属于当前 Principal 且指向同一 target Session；
+     * 未显式携带时按 Session 当前未终态的最新 Assignment best-effort 关联。
+     */
+    private String attentionAssignmentId(PrincipalContext who, AttentionEnvelope envelope,
+                                         HttpExchange exchange) throws IOException {
+        if (assignments == null) {
+            return envelope.assignmentId();
+        }
+        String tenantId = who.tenant().tenantId();
+        String principalId = who.principal().principalId();
+        if (envelope.assignmentId() != null) {
+            Assignment found = assignments.find(tenantId, principalId, envelope.assignmentId())
+                    .orElse(null);
+            if (found == null || (envelope.sessionId() != null
+                    && !found.targetSessionId().equals(envelope.sessionId()))) {
+                error(exchange, 400, "E_ASSIGNMENT_INVALID");
+                return INVALID_ATTENTION_ASSIGNMENT;
+            }
+            return found.assignmentId();
+        }
+        if (envelope.sessionId() == null || envelope.sessionId().isBlank()) {
+            return null;
+        }
+        // 有轮次事件时以当前轮归因为准：人类直接轮或子会话报告轮没有 Assignment，
+        // 不能因为 Session 上还有历史 active Assignment 就伪造关联。
+        if (events != null) {
+            java.util.Optional<SessionEvent> latestStart = events.latestOfType(
+                    envelope.sessionId(), SessionEventType.TURN_STARTED);
+            if (latestStart.isPresent()) {
+                java.util.Optional<SessionEvent> latestEnd = events.latestOfType(
+                        envelope.sessionId(), SessionEventType.TURN_ENDED);
+                if (latestEnd.isPresent() && latestEnd.get().seq() > latestStart.get().seq()) {
+                    return null;
+                }
+                String active = latestStart.get().assignmentId();
+                if (active == null || active.isBlank()) {
+                    return null;
+                }
+                Assignment found = assignments.find(tenantId, principalId, active).orElse(null);
+                return found != null && found.targetSessionId().equals(envelope.sessionId())
+                        ? found.assignmentId() : null;
+            }
+        }
+        Instant now = Instant.now();
+        for (Assignment candidate : assignments.listByTarget(
+                tenantId, principalId, envelope.sessionId(), 20)) {
+            if (candidate.cancelled()) {
+                continue;
+            }
+            if (assignments.stage(candidate, now) == AssignmentStage.REPORTED) {
+                continue;
+            }
+            return candidate.assignmentId();
+        }
+        return null;
     }
 
     private static String strictOptionalText(JsonNode node, String field) {
@@ -1873,10 +1952,27 @@ public final class MossWebControl implements AutoCloseable {
         if (taskId == null) {
             taskId = sessions.find(sessionId).map(Session::taskId).orElse(null);
         }
-        events.append(new SessionEvent(0, eventId, who.tenant().tenantId(),
-                who.principal().principalId(), taskId,
-                sessionId, eventType,
-                jsonText(payload), at));
+        String assignmentId = optionalText(request, "assignmentId");
+        String messageId = optionalText(request, "messageId");
+        String sourceText = optionalText(request, "source");
+        SessionEventSource source = SessionEventSource.SYSTEM;
+        if (sourceText != null && !sourceText.isBlank()) {
+            try {
+                source = SessionEventSource.valueOf(sourceText.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_EVENT_SOURCE");
+                return;
+            }
+        }
+        try {
+            events.append(new SessionEvent(0, eventId, who.tenant().tenantId(),
+                    who.principal().principalId(), taskId,
+                    sessionId, eventType,
+                    jsonText(payload), at, assignmentId, source, messageId));
+        } catch (IllegalArgumentException invalid) {
+            error(exchange, 400, "E_EVENT_INVALID");
+            return;
+        }
         deriveWorkerOutcome(eventType, sessionId, payload);
         notifyTurnCompletion(who, sessionId, eventId, eventType, payload);
         ObjectNode response = JsonNodeFactory.instance.objectNode();
@@ -2489,6 +2585,36 @@ public final class MossWebControl implements AutoCloseable {
         json(exchange, 200, assignmentView(assignment, Instant.now()));
     }
 
+    private JsonNode latestAssignmentView(String sessionId) {
+        if (assignments == null || sessionId == null || sessionId.isBlank()) {
+            return JsonNodeFactory.instance.nullNode();
+        }
+        PrincipalContext who = identity();
+        List<Assignment> list = assignments.listByTarget(who.tenant().tenantId(),
+                who.principal().principalId(), sessionId, 1);
+        if (list.isEmpty()) {
+            return JsonNodeFactory.instance.nullNode();
+        }
+        Assignment latest = list.get(0);
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("assignmentId", latest.assignmentId());
+        node.put("title", latest.title());
+        node.put("nodeId", latest.nodeId());
+        node.put("stage", assignments.stage(latest, Instant.now()).name());
+        AssignmentReport report = assignments.latestReport(latest.assignmentId()).orElse(null);
+        if (report == null) {
+            node.putNull("latestReport");
+        } else {
+            ObjectNode summary = JsonNodeFactory.instance.objectNode();
+            summary.put("reportId", report.reportId());
+            summary.put("kind", report.kind().dbValue());
+            summary.put("summary", report.summary());
+            summary.put("reportedAt", report.reportedAt().toString());
+            node.set("latestReport", summary);
+        }
+        return node;
+    }
+
     private ObjectNode assignmentView(Assignment assignment, Instant now) {
         ObjectNode node = JsonNodeFactory.instance.objectNode();
         node.put("assignmentId", assignment.assignmentId());
@@ -2581,6 +2707,7 @@ public final class MossWebControl implements AutoCloseable {
         node.put("producer", item.producer());
         node.put("kind", item.kind());
         node.put("state", item.state().name());
+        node.put("assignmentId", item.assignmentId());
         node.put("title", item.title());
         node.put("body", item.body());
         ObjectNode refs = JsonNodeFactory.instance.objectNode();
@@ -2944,6 +3071,26 @@ public final class MossWebControl implements AutoCloseable {
             turnLedger.current(sessionId)
                     .ifPresent(active -> turnLedger.end(sessionId, active.turnId()));
         }
+        if (assignments != null
+                && (stopped || (clearQueue && clearedQueue > 0))) {
+            String cancelReason = clearQueue && clearedQueue > 0 ? "queue-cleared" : "stopped";
+            PrincipalContext stopWho = identity();
+            try {
+                for (Assignment active : assignments.listByTarget(
+                        stopWho.tenant().tenantId(), stopWho.principal().principalId(),
+                        sessionId, 200)) {
+                    if (active.cancelled()) {
+                        continue;
+                    }
+                    assignments.cancel(stopWho.tenant().tenantId(),
+                            stopWho.principal().principalId(),
+                            active.assignmentId(), cancelReason);
+                }
+            } catch (RuntimeException failure) {
+                log.warn("moss web cancel assignments for stop {} failed: {}", sessionId,
+                        failure.getMessage());
+            }
+        }
         ObjectNode payload = JsonNodeFactory.instance.objectNode();
         payload.put("source", "MAIN");
         payload.put("actorSessionId", actorSessionId);
@@ -3145,6 +3292,7 @@ public final class MossWebControl implements AutoCloseable {
                     .forEach(item -> attentionNodes.add(attentionView(item)));
         }
         response.set("attention", attentionNodes);
+        response.set("latestAssignment", latestAssignmentView(sessionId));
         json(exchange, 200, response);
     }
 

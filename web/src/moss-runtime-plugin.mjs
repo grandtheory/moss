@@ -7,6 +7,12 @@
  */
 
 import { join } from 'node:path'
+import { findAssignmentByRequestId } from './moss-assignment-client.mjs'
+import {
+  envelopeFromMessage,
+  promptContent,
+  reportEnvelope,
+} from './moss-envelope.mjs'
 
 const controlUrl = () => process.env.MOSS_WEB_CONTROL_URL
 const controlToken = () => process.env.MOSS_WEB_CONTROL_TOKEN
@@ -554,6 +560,7 @@ function normalizedEventId(raw) {
 
 async function deliverTurnReport(ctx, {
   session, event, origin, lastAssistantMessage, postedEvent, registry, stepStarted,
+  reportMessages,
 }) {
   const status = turnEndStatus(event.data?.reason)
   if (status === undefined) return
@@ -636,21 +643,86 @@ async function deliverTurnReport(ctx, {
   })
 
   const reportRequestId = `main-report-${session.id}-${turn}`
+  const reportMessageId = normalizedEventId(`msg_report_${session.id}_${turn}`)
+
+  // 先写 Report 事实，再唤醒 MAIN；写账本失败只记日志，不阻断原有回传。
+  let assignmentId = typeof origin.assignmentId === 'string' && origin.assignmentId !== ''
+    ? origin.assignmentId : undefined
+  if (assignmentId === undefined && typeof origin.requestId === 'string' && origin.requestId !== '') {
+    try {
+      assignmentId = await findAssignmentByRequestId({
+        request: (methodName, path, body) => controlRequest(methodName, path, body),
+        requestId: origin.requestId,
+      })
+    } catch (error) {
+      ctx.logger?.warn?.(
+        `moss-runtime-plugin: find assignment by request ${origin.requestId} failed: ${
+          error instanceof Error ? error.message : error}`)
+    }
+  }
+  const reportKind = status === 'completed' ? 'ready' : 'failed'
+  const artifactList = Array.isArray(latestResult?.artifacts)
+    ? latestResult.artifacts.filter(item => typeof item === 'string' && item.trim() !== '')
+    : []
+  const reportDetail = status === 'completed'
+    ? (clipText(summary, REPORT_SUMMARY_MAX_CHARS).trim() || '（无最终回复）')
+    : clipText([
+      failure.errorCode === null || failure.errorCode === '' ? '' : `[${failure.errorCode}]`,
+      failure.errorMessage ?? failure.reasonKind,
+    ].filter(part => part !== '').join(' ').trim() || failure.reasonKind,
+    REPORT_SUMMARY_MAX_CHARS)
+  let reportWritten = false
+  if (assignmentId !== undefined) {
+    try {
+      await controlRequest('POST',
+        `/moss/web/assignments/${encodeURIComponent(assignmentId)}/reports`, {
+          messageId: reportMessageId,
+          kind: reportKind,
+          summary: reportDetail,
+          artifactRefs: JSON.stringify(artifactList),
+          sourceSessionId: session.id,
+          sourceTurnId: String(turn),
+        })
+      reportWritten = true
+    } catch (error) {
+      ctx.logger?.warn?.(
+        `moss-runtime-plugin: write report ${assignmentId}#${turn} failed: ${
+          error instanceof Error ? error.message : error}`)
+    }
+  }
+  const envelope = assignmentId === undefined ? undefined : reportEnvelope({
+    assignmentId,
+    requestId: origin.requestId,
+    messageId: reportMessageId,
+    text,
+    artifacts: artifactList,
+    fromSessionId: session.id,
+    toSessionId: origin.mainSessionId,
+  })
+
   let delivered = false
   const controller = typeof ctx.get === 'function' ? ctx.get('sessionController') : undefined
   if (controller === undefined || typeof controller.prompt !== 'function') {
     ctx.logger?.warn?.(
       `moss-runtime-plugin: sessionController unavailable; cannot wake main ${origin.mainSessionId} for ${session.id}#${turn}`)
   } else {
+    if (envelope !== undefined && reportMessages !== undefined) {
+      // 只信任本 Host 实际投出的 report requestId + 信封；claimed/pre-step 必须核对。
+      reportMessages.set(reportRequestId, {
+        assignmentId,
+        messageId: reportMessageId,
+      })
+    }
     try {
       await controller.prompt({
         sessionId: origin.mainSessionId,
         requestId: reportRequestId,
         mode: 'queue',
-        content: [{ type: 'text', text }],
+        content: promptContent(text, envelope),
       }, AbortSignal.timeout(5000))
       delivered = true
     } catch (error) {
+      reportMessages?.delete(reportRequestId)
       ctx.logger?.warn?.(
         `moss-runtime-plugin: wake main ${origin.mainSessionId} for ${session.id}#${turn} failed: ${
           error instanceof Error ? error.message : error}`)
@@ -675,6 +747,11 @@ async function deliverTurnReport(ctx, {
       sessionId: session.id,
       type: 'SESSION_REPORTED',
       eventId: normalizedEventId(`evt_report_${session.id}_${turn}`),
+      ...(assignmentId === undefined ? {} : {
+        assignmentId,
+        messageId: reportMessageId,
+        source: 'CHILD_REPORT',
+      }),
       payload: {
         source: 'CHILD',
         mainSessionId: origin.mainSessionId,
@@ -685,11 +762,14 @@ async function deliverTurnReport(ctx, {
         reason: status === 'completed' ? 'completed' : failure.reasonKind,
         triggerTool: origin.tool ?? null,
         dispatchRequestId: origin.requestId ?? null,
+        ...(assignmentId === undefined ? {} : { assignmentId }),
         ...(typeof origin.reason === 'string' && origin.reason !== ''
           ? { dispatchReason: origin.reason } : {}),
         ...(typeof origin.basis === 'string' && origin.basis !== ''
           ? { dispatchBasis: origin.basis } : {}),
         reportRequestId,
+        reportMessageId,
+        reportWritten,
         delivered,
       },
     })
@@ -775,6 +855,8 @@ export function apply(ctx) {
   const disposedRoots = new Set()
   const lastAssistant = new Map()
   const turnOrigins = new Map()
+  const reportOrigins = new Map()
+  const reportMessages = new Map()
   const handledTurns = new Set()
   const startedTurns = new Set()
   const reportTurns = new Set()
@@ -816,6 +898,9 @@ export function apply(ctx) {
     for (const key of [...reportTurns]) {
       if (key.startsWith(`${session.id}:`)) reportTurns.delete(key)
     }
+    for (const key of [...reportOrigins.keys()]) {
+      if (key.startsWith(`${session.id}:`)) reportOrigins.delete(key)
+    }
     void post('/moss/web/session/disposed', { sessionId: session.id })
       .catch(error => ctx.logger.warn(
         `moss-runtime-plugin: dispose ${session.id} failed: ${error.message ?? error}`))
@@ -837,6 +922,20 @@ export function apply(ctx) {
       reportTurns.add(turnKey(session.id, turn))
     }
     try {
+      const trustedReport = reportMessages.get(rpcId)
+      if (trustedReport !== undefined) {
+        const envelope = envelopeFromMessage(message)
+        if (envelope?.kind === 'REPORT'
+            && envelope.messageId === trustedReport.messageId
+            && envelope.metadata?.assignmentId === trustedReport.assignmentId) {
+          reportTurns.add(turnKey(session.id, turn))
+          reportOrigins.set(turnKey(session.id, turn), {
+            assignmentId: trustedReport.assignmentId,
+            messageId: trustedReport.messageId,
+          })
+          reportMessages.delete(rpcId)
+        }
+      }
       const matched = dispatchRegistry.match(session.id, [rpcId])
       if (matched !== undefined) {
         turnOrigins.set(turnKey(session.id, turn), matched)
@@ -860,6 +959,23 @@ export function apply(ctx) {
         if (rpcIds.some(rpcId => typeof rpcId === 'string'
           && rpcId.startsWith('main-report-'))) {
           reportTurns.add(turnKey(session.id, turn))
+        }
+        for (const message of messages) {
+          const rpcId = message?.source?.rpcId
+          const trustedReport = typeof rpcId === 'string'
+            ? reportMessages.get(rpcId) : undefined
+          if (trustedReport === undefined) continue
+          const envelope = envelopeFromMessage(message)
+          if (envelope?.kind === 'REPORT'
+              && envelope.messageId === trustedReport.messageId
+              && envelope.metadata?.assignmentId === trustedReport.assignmentId) {
+            reportTurns.add(turnKey(session.id, turn))
+            reportOrigins.set(turnKey(session.id, turn), {
+              assignmentId: trustedReport.assignmentId,
+              messageId: trustedReport.messageId,
+            })
+            reportMessages.delete(rpcId)
+          }
         }
         const matched = dispatchRegistry.match(session.id, rpcIds)
         if (matched !== undefined) {
@@ -922,11 +1038,14 @@ export function apply(ctx) {
     if (event.type !== 'turn/start' && event.type !== 'turn/end') return
 
     const isEnd = event.type === 'turn/end'
+    const key = turnKey(session.id, event.data?.turn)
+    const origin = turnOrigins.get(key)
+    const reportOrigin = reportOrigins.get(key)
+    const reportTurn = reportTurns.has(key)
     const payload = { ...(event.data ?? {}) }
     let lastAssistantMessage
     if (isEnd) {
-      const endKey = turnKey(session.id, event.data?.turn)
-      if (reportTurns.delete(endKey)) {
+      if (reportTurns.delete(key)) {
         payload.trigger = 'CHILD_REPORT'
       }
       const text = lastAssistant.get(session.id)
@@ -934,11 +1053,32 @@ export function apply(ctx) {
       lastAssistantMessage = text
       if (text !== undefined) payload.lastAssistantMessage = text
     }
+    let attribution = {}
+    if (!isSubagentSession(session)) {
+      if (origin?.assignmentId) {
+        attribution = {
+          assignmentId: origin.assignmentId,
+          ...(typeof origin.messageId === 'string' && origin.messageId !== ''
+            ? { messageId: origin.messageId } : {}),
+          source: 'MAIN_ASSIGNMENT',
+        }
+      } else if (reportOrigin?.assignmentId) {
+        attribution = {
+          assignmentId: reportOrigin.assignmentId,
+          ...(typeof reportOrigin.messageId === 'string' && reportOrigin.messageId !== ''
+            ? { messageId: reportOrigin.messageId } : {}),
+          source: 'CHILD_REPORT',
+        }
+      } else if (!origin && !reportTurn) {
+        attribution = { source: 'HUMAN' }
+      }
+    }
     const body = {
       sessionId: session.id,
       type: isEnd ? 'TURN_ENDED' : 'TURN_STARTED',
       eventId: eventIdFor(session, event),
       payload,
+      ...attribution,
     }
     if (typeof event.time === 'number') body.occurredAt = new Date(event.time).toISOString()
     const postedEvent = post('/moss/web/events', body)
@@ -962,9 +1102,8 @@ export function apply(ctx) {
       `moss-runtime-plugin: turn end ${session.id}#${event.data.turn} failed: ${error.message ?? error}`))
     scheduleUserSteeringResume(ctx, session, event)
 
-    const key = turnKey(session.id, event.data?.turn)
-    const origin = turnOrigins.get(key)
     turnOrigins.delete(key)
+    reportOrigins.delete(key)
     const stepStarted = startedTurns.delete(key)
     if (origin !== undefined && !handledTurns.has(key)) {
       // 在入队前同步登记，避免排队期间 session/disposed 清理后又由延迟执行补回 key。
@@ -979,6 +1118,7 @@ export function apply(ctx) {
         postedEvent,
         registry: dispatchRegistry,
         stepStarted,
+        reportMessages,
       })).catch(error => ctx.logger.warn(
         `moss-runtime-plugin: report ${session.id}#${event.data?.turn} failed: ${
           error instanceof Error ? error.message : error}`))

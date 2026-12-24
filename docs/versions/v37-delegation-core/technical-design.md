@@ -321,5 +321,5 @@ session_continue / session_spawn / session_dispatch execute
 
 - **stock DSH 多 text parts**：需验证 prompt 内容是否稳定保留第二个 JSON part；若不可靠，回退为单 text part 内的 canonical JSON block（受信任性仍由 Control 查 ID 保证）。
 - **Host 重启对 UNKNOWN 的事实表达**：本设计用 `reconciled_at` / 过期 lease 派生；若技术验证发现需要显式 `unknown` 事实，再评估是否加列（不引入 `status` 字段）。
-- **Attention 关联**：v37 最小通过 `AttentionEnvelope.assignmentId` / `attention_items.assignment_id`；若现有插件无法带 assignmentId，则按 session 当前 active Assignment 做 best-effort，不阻塞账本主路径。
+- **Attention 关联**：v37 通过 `AttentionEnvelope.assignmentId` / `attention_items.assignment_id`；未显式携带时优先按该 Session 当前未结束 `TURN_STARTED` 的归因 `assignmentId` 关联（人类轮次/无 Assignment 不伪造），只有完全没有轮次事件时才回退到当前未终态最新 Assignment 的 best-effort。
 - **S1 Spike**：本地节点、WSS、代理与多 Host 行为不影响 v37 单节点表结构；S1 结论回写 v38 与 envelope 承载备注。

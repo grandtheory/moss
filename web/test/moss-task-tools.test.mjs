@@ -39,7 +39,15 @@ function fakeControl() {
         body: body === '' ? undefined : JSON.parse(body),
       })
       response.setHeader('Content-Type', 'application/json')
-      if (request.method === 'GET' && request.url.startsWith('/moss/web/tasks?')) {
+      if (request.method === 'POST' && request.url === '/moss/web/assignments') {
+        response.end(JSON.stringify({
+          assignment: { assignmentId: 'asg_test_1' }, created: true,
+        }))
+      } else if (request.method === 'POST' && request.url.startsWith('/moss/web/assignments/')) {
+        response.end(JSON.stringify({ accepted: true }))
+      } else if (request.method === 'GET' && request.url.startsWith('/moss/web/assignments?')) {
+        response.end(JSON.stringify({ assignments: [] }))
+      } else if (request.method === 'GET' && request.url.startsWith('/moss/web/tasks?')) {
         response.end(JSON.stringify({
           tasks: [{ taskId: 't_1', title: '竞品分析', archived: false,
             relativePath: 'tasks/t_1' }],
@@ -415,12 +423,31 @@ test('spawns a root worker only after native approval', async () => {
   assert.equal(prompted.length, 1)
   assert.equal(prompted[0].request.sessionId, result.sessionId)
   assert.equal(prompted[0].request.mode, 'queue')
-  assert.deepEqual(prompted[0].request.content, [{ type: 'text', text: '收集三家定价' }])
+  assert.equal(prompted[0].request.content.length, 2)
+  assert.deepEqual(prompted[0].request.content[0], { type: 'text', text: '收集三家定价' })
+  const envelope = JSON.parse(prompted[0].request.content[1].text)
+  assert.equal(envelope.schema, 'moss.agent.v1')
+  assert.equal(envelope.kind, 'ASSIGNMENT')
+  assert.equal(envelope.metadata.assignmentId, result.assignmentId)
+  assert.equal(envelope.metadata.requestId, prompted[0].request.requestId)
+  assert.equal(envelope.metadata.fromSessionId, 's_main')
+  assert.equal(envelope.metadata.toSessionId, result.sessionId)
+  assert.equal(result.assignmentId, 'asg_test_1')
   assert.equal(typeof prompted[0].request.requestId, 'string')
   assert.ok(prompted[0].signal instanceof AbortSignal)
 
   const spawned = control.requests.find(request => request.path === '/moss/web/task/spawned')
   assert.deepEqual(spawned.body, { taskId: 't_1', sessionId: result.sessionId })
+  const assignmentRequest = control.requests.find(request =>
+    request.path === '/moss/web/assignments')
+  assert.ok(assignmentRequest)
+  assert.equal(assignmentRequest.body.mode, 'spawn')
+  assert.equal(assignmentRequest.body.title, '定价收集')
+  assert.equal(assignmentRequest.body.requestId, prompted[0].request.requestId)
+  assert.equal(assignmentRequest.body.targetSessionId, result.sessionId)
+  assert.ok(control.requests.some(request =>
+    request.path === '/moss/web/assignments/asg_test_1/delivery'
+    && request.body?.action === 'acked'))
 })
 
 test('a rejected approval creates nothing', async () => {
@@ -434,6 +461,7 @@ test('a rejected approval creates nothing', async () => {
   assert.equal(created.length, 0)
   assert.equal(workspaceCalls.length, 0)
   assert.equal(control.requests.some(request => request.path === '/moss/web/task/reserve'), false)
+  assert.equal(control.requests.some(request => request.path === '/moss/web/assignments'), false)
 })
 
 test('an unavailable approval fails closed', async () => {
@@ -503,6 +531,13 @@ test('a prompt failure reports a created-but-unstarted worker', async () => {
     request.path === '/moss/web/events'
     && request.body?.type === 'SPAWN_REJECTED'
     && request.body?.payload?.outcome === 'prompt-failed'))
+  assert.ok(fake.control.requests.some(request =>
+    request.path === '/moss/web/assignments/asg_test_1/delivery'
+    && request.body?.action === 'failed'
+    && request.body?.failureCode === 'delivery-failed'))
+  assert.ok(fake.control.requests.some(request =>
+    request.path === '/moss/web/assignments/asg_test_1/cancel'
+    && request.body?.reason === 'delivery-failed'))
 })
 
 test('a missing stock controller fails closed after reserve', async () => {
@@ -622,6 +657,8 @@ test('session_spawn registers main dispatch provenance and cancels on failure', 
   assert.equal(entries.length, 1)
   assert.equal(entries[0].sessionId, result.sessionId)
   assert.equal(entries[0].requestId, fake.prompted[0].request.requestId)
+  assert.equal(entries[0].assignmentId, result.assignmentId)
+  assert.match(entries[0].messageId, /^msg_/)
   assert.equal(entries[0].mainSessionId, 's_main')
   assert.equal(entries[0].tool, 'session_spawn')
   assert.equal(entries[0].taskId, 't_1')

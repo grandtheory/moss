@@ -10,8 +10,8 @@
 
 - **产品目标**：一个主会话管理所有项目、任务与会话；支持服务器与本地 Mac 等多个 Node 接入；用户只处理决定与验收。
 - **架构方向**：Session-centric + 持久化 Assignment；**不建 WorkItem 层级，不建工单级工作区**；项目/会话/Assignment 绑定 `node_id`；本地 Node 主动出站 WSS；files/DSH JSONL/模型 key 留在节点。
-- **当前阶段**：架构调研与设计完成，**v37 需求尚未锁定**。旧 v37 PRD（Delegation/Report 单节点版）需要按本路线图重写后再进第 1 关确认。
-- **下一步建议**：先做 S1 连通性 Spike（可与 v37 并行），再重写 v37 PRD；不要按旧草案直接开工。
+- **当前阶段**：架构调研与设计完成；**v37 需求已于 2026-12-24 锁定**，v37-A/B/C 单节点账本、Control API、Envelope 与插件接入已实现，待 PR；S1 连通性 Spike 可并行。
+- **下一步建议**：v37 进入第 6 关审计与 PR；并行推进 S1 本地节点连通性 Spike。
 
 ## 全局架构与设计文档
 
@@ -50,8 +50,8 @@ open docs/architecture/multi-node-assignment/node-architecture-deep-dive.html
   - `session_continue` / `session_spawn` / `session_dispatch` 在 prompt 前创建 Assignment；同 requestId 幂等；停止/清队/投递失败落 `CANCELLED`；Report 按 Assignment 保存，不覆盖同 Session 其它委托；Attention 关联。
   - 状态机：`QUEUED → DISPATCHING → RUNNING ⇄ WAITING_INPUT → REPORTED / CANCELLED / UNKNOWN`；单节点内置适配器可立即 ack；重启对账；读接口；不改 UI。
 - **完成判据**：同 Session 两笔 Assignment 报告互不覆盖；重复 requestId / turn/end 幂等；取消原因正确；UNKNOWN 对账；旧 v27/v33/v34/v35 行为回归；无 WorkItem、无工单目录。
-- **当前工作区（临时）**：`/Users/lijinzhao/Developer/moss-v37-delegation-core`，分支 `feat/v37-delegation-core`；PRD 是旧草案，待重写。
-- **状态**：草案存在但**未锁定**；技术设计与实现未开始。
+- **当前工作区（临时）**：`/Users/lijinzhao/Developer/moss-v37-delegation-core`，分支 `feat/v37-delegation-core`。
+- **状态**：PRD 已锁定（2026-12-24）；v37-A/B/C 已实现并通过本地验证，待第 6 关审计与 PR。
 
 ### [ ] v38 · M2 · Node 入网与本地执行
 

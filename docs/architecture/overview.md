@@ -207,7 +207,7 @@ domain ← application ← adapters
 
 - 飞书 channel（后续 adapter）；
 - 卡片协议与渲染；
-- 多 Agent 组织 / 共享 Agent / AgentPrincipal / A2A；v14 的个人工作台只支持单 Principal 下的 MainSession + Worker；
+- 多 Agent 组织 / 共享 Agent / AgentPrincipal / 跨组织开放 A2A；v14 的个人工作台只支持单 Principal 下的 MainSession + Worker，v37 只在其内部增加单节点 Assignment 账本与信封（见 [0038](../decisions/0038-assignment-ledger-and-agent-envelope.md)）；
 - K8s 编排；
 - 对外 EndUser 服务。
 
