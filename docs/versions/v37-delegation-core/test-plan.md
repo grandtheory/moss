@@ -1,6 +1,6 @@
 # v37 · Assignment 账本地基 · 测试方案
 
-> 状态：草案（2026-12-24，第 4 关测试方案）。
+> 状态：第 4 关已过；测试与审计修复已同步（2026-12-24）。
 > 关联：[`prd.md`](prd.md) · [`technical-design.md`](technical-design.md)
 
 ## 1. 测试范围与目标
@@ -19,7 +19,7 @@
 | Control API | `MossWebControl` 单测 + 集成测试 | 创建/投递/报告/取消/查询/reconcile、鉴权与归属、旧接口 additive |
 | Web 插件 / 工具 | `web/test/*.test.mjs` | `session_continue` / `session_spawn` / `session_dispatch` 前建账、Envelope 发送、Report 写入、取消/清队、runtime 事件归因 |
 | 回归 | 全量 `mvn verify` + `node --test web/test/*.test.mjs` | v27/v33/v34/v35 事件、报告、DORMANT、待处理、通知 |
-| 文档 / 边界 | `python3 scripts/check_docs.py`、`ArchitectureTest`、`next_number.py` | 链接、依赖方向、ADR/V13 编号 |
+| 文档 / 边界 | `python3 scripts/check_docs.py`、`ArchitectureTest`、`next_number.py` | 链接、依赖方向、ADR 编号（`next_number.py`）；V13 编号人工核对 |
 
 ## 3. 环境与命令
 
@@ -70,7 +70,7 @@ node --test web/test/*.test.mjs
 | T14 | `session_continue`：先 POST Assignment 再 prompt；同 requestId 重试不重复 prompt；prompt 失败写 delivery failed + cancel delivery-failed；注册表带 assignmentId/messageId | A2、A3、A5 | 顺序/幂等/失败事实正确 |
 | T15 | `session_spawn`：新会话取得 childId 后建 Assignment；spawn 失败不建或清理；首条 prompt 带 envelope | A2、A3 | 仅成功创建有 Assignment；信封字段完整 |
 | T16 | `session_dispatch execute`：每个目标独立 Assignment；queue/skip/busy 分支正确；plan 不落账本；批次元数据仅在事件 payload；失败目标写 cancel | A2、A5 | 目标数与 Assignment 数一致；无 plan 表 |
-| T17 | runtime plugin：`agent/inbox/claimed`/`pre-step` 按 requestId 匹配 origin；TURN_STARTED/TURN_ENDED 带 assignmentId/source/messageId；人类直接轮 source=HUMAN；Subagent 不带 | A3、A6 | 事件归因准确 |
+| T17 | runtime plugin：`agent/inbox/claimed`/`pre-step` 按 requestId 匹配 origin；按 stock DSH 顺序（`turn/start` → `inbox.claim` → `pre-step` → `step/start` → `turn/end`）挂起并补发 TURN_STARTED，TURN_STARTED/TURN_ENDED 带 assignmentId/source/messageId 且顺序正确（含 TURN_STARTED 慢响应时 turn/end 等待、失败不产生 unhandled rejection）；人类直接轮 source=HUMAN；Subagent 不带 | A3、A6 | 事件归因准确 |
 | T18 | `deliverTurnReport`：先写 Report（ready/failed）再唤醒 MAIN；重复 report/turn/end 幂等；Report 不覆盖同 Session 其他 Assignment；aborted/user、forked、stopped 不产生正常 Report；迟到 report 按 requestId 找回 assignmentId | A4、A5、A8 | 幂等/顺序/归属正确 |
 | T19 | Attention：从主会话触发轮次创建 Attention 时带 assignmentId；人类直接触发/无 Assignment 时不伪造；待处理响应 additive `assignmentId` | A6 | 关联正确；旧 UI 不破 |
 | T20 | `stopSession` / `clearQueue` 插件的 `stopped`/`clearedQueue` 结果与 Control 取消事实一致；已 REPORTED 不受影响 | A5 | 结果/事实一致 |
@@ -96,8 +96,8 @@ node --test web/test/*.test.mjs
 ## 6. 通过门禁
 
 - 第 5 关实现后：`python3 scripts/check_docs.py`、`mvn -B -f core/pom.xml verify`、`node --test web/test/*.test.mjs` 全绿（无 Docker 的 PG 项明确记为未执行，不能冒充通过）。
-- 新 ADR 编号：`python3 scripts/next_number.py --claim 0038` 成功（以实际为准）。
-- 运行 `lijinzhao/code-audit` 一轮；无 blocker / high。
+- 新 ADR 编号：本单元已占用 `0038`（`next_number.py --claim 0038` 现应返回已占用）；后续新 ADR 先用 `python3 scripts/next_number.py` 取号再 `--claim`。Flyway `V13` 编号由人工核对（`next_number.py` 只扫描 ADR）。
+- 运行 `lijinzhao/code-audit` 一轮并复审修复；无未处理 blocker / high。
 - PR 模板五节齐：改了什么 / 关卡清单 / 证据 / 没做什么 / 已知问题。
 - 已知未执行项（如真实 DSH 模型走查、Docker 不可用）写进 PR 的已知问题/证据，不隐藏。
 

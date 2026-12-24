@@ -38,10 +38,40 @@ export async function beginAssignment({
     ...(typeof title === 'string' && title.trim() !== '' ? { title } : {}),
     ...(typeof messageId === 'string' && messageId.trim() !== '' ? { briefMessageId: messageId } : {}),
   }
-  const created = await request('POST', '/moss/web/assignments', body, signal)
-  const assignmentId = created?.assignment?.assignmentId
+  let response
+  try {
+    response = await request('POST', '/moss/web/assignments', body, signal)
+  } catch (error) {
+    // 只有传输超时/无响应或 5xx 才可能是“服务端已落库但响应丢失”；4xx 冲突/校验
+    // 绝不能取消既有 Assignment。找到本次刚建、仍 QUEUED 且指纹一致的账才补偿。
+    const statusCode = typeof error?.statusCode === 'number' ? error.statusCode : undefined
+    if (statusCode === undefined || statusCode >= 500) {
+      try {
+        const existing = await fetchAssignmentByRequestId({ request, requestId })
+        const recent = existing?.createdAt !== undefined
+          && Date.now() - Date.parse(existing.createdAt) < 60_000
+        if (existing !== undefined
+            && existing.stage === 'QUEUED'
+            && existing.targetSessionId === body.targetSessionId
+            && existing.dispatcherSessionId === body.actorSessionId
+            && existing.mode === body.mode
+            && recent) {
+          await request('POST', assignmentPath(existing.assignmentId, 'cancel'),
+            { reason: 'delivery-failed' })
+        }
+      } catch {
+        // 补偿失败不掩盖原始错误。
+      }
+    }
+    throw error
+  }
+  const assignmentId = response?.assignment?.assignmentId
   if (typeof assignmentId !== 'string' || assignmentId.trim() === '') {
     throw new Error('assignment control: create returned no assignmentId')
+  }
+  const created = response?.created !== false
+  if (!created) {
+    return { assignmentId, created: false }
   }
   try {
     await request('POST', assignmentPath(assignmentId, 'delivery'), {
@@ -59,7 +89,7 @@ export async function beginAssignment({
     }
     throw error
   }
-  return { assignmentId }
+  return { assignmentId, created: true }
 }
 
 export async function ackAssignment({ request, assignmentId, signal }) {
@@ -87,10 +117,15 @@ export async function cancelAssignment({ request, assignmentId, reason }) {
   await request('POST', assignmentPath(assignmentId, 'cancel'), { reason })
 }
 
-export async function findAssignmentByRequestId({ request, requestId, signal }) {
+export async function fetchAssignmentByRequestId({ request, requestId, signal }) {
   if (typeof requestId !== 'string' || requestId === '') return undefined
   const result = await request('GET',
     `/moss/web/assignments?requestId=${encodeURIComponent(requestId)}`, undefined, signal)
   const first = Array.isArray(result?.assignments) ? result.assignments[0] : undefined
-  return typeof first?.assignmentId === 'string' ? first.assignmentId : undefined
+  return typeof first?.assignmentId === 'string' ? first : undefined
+}
+
+export async function findAssignmentByRequestId({ request, requestId, signal }) {
+  const assignment = await fetchAssignmentByRequestId({ request, requestId, signal })
+  return assignment?.assignmentId
 }

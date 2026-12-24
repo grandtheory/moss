@@ -1,6 +1,6 @@
 # v37 · Assignment 账本地基 · 技术设计
 
-> 状态：草案（2026-12-24，第 3 关技术设计；PRD 已锁定）。
+> 状态：第 3 关已过；实现与审计修复已同步（2026-12-24；PRD 已锁定）。
 > 关联：[`prd.md`](prd.md) · [多节点路线图](../../architecture/multi-node-assignment/ROADMAP.md)
 
 ## 1. 设计目标与边界
@@ -18,14 +18,16 @@
 | 层 | 组件 | 职责 |
 |---|---|---|
 | `domain` | `Assignment`、`AssignmentDelivery`、`AssignmentReport`、`AssignmentMode`、`AssignmentReportKind`、`AssignmentStage`、`SessionEventSource`；`SessionEvent` / `AttentionItem` / `Session` / `Task` 增量字段 | 无 IO 的模型、字段校验、不可变更新方法（取消、ack、失败、reconcile） |
-| `application` | `AssignmentService`、`AssignmentStageProjector`、`AssignmentSummary`；`port/AssignmentStore` | 幂等创建、写入事实、派生阶段、查询摘要、取消、重启 reconcile |
+| `application` | `AssignmentService`、`AssignmentStageProjector`、`AssignmentException`；`port/AssignmentStore` | 幂等创建、写入事实、派生阶段、取消、重启 reconcile；摘要视图由 Control 构建 |
 | `adapters/postgres` | `JdbcAssignmentStore`、`V13__assignments.sql` | 三表 + 既有表增量列；唯一约束幂等；PG 实现 |
 | `harness` | `MossWebControl` Assignment API、`MossAssembly` 装配、`memory/InMemoryAssignmentStore` | 回环 Control 接口、内存实现、测试与无数据库模式 |
-| `web/src` | `moss-envelope.mjs`（或等价 helper）、`moss-session-tools.mjs`、`moss-task-tools.mjs`、`moss-main-dispatch.mjs`、`moss-runtime-plugin.mjs`、Attention 插件最小改动 | 派发前创建 Assignment、发送/解析信封、Report 写入、事件归因、取消/停止落账 |
+| `web/src` | `moss-envelope.mjs`、`moss-assignment-client.mjs`、`moss-session-tools.mjs`、`moss-task-tools.mjs`、`moss-main-dispatch.mjs`、`moss-runtime-plugin.mjs`；Attention 插件未改（关联由 Control 推导） | 派发前创建 Assignment、发送/解析信封、Report 写入、事件归因、取消/停止落账 |
 
 不改 `core/adapters/dsh` 与 `@deepseek-ai/*`；节点协议与 Node Bridge 留给 v38。
 
 ## 3. 数据模型：`V13__assignments.sql`
+
+> Schema 唯一家是 [`V13__assignments.sql`](../../../core/adapters/postgres/src/main/resources/db/migration/V13__assignments.sql)；下面只摘要语义与关键约束，若与迁移文件有差异以迁移为准。
 
 ### 3.1 `assignments`
 
@@ -107,7 +109,7 @@ CREATE TABLE assignment_reports (
     summary            TEXT NOT NULL CHECK (summary <> ''),
     artifact_refs      JSONB NOT NULL DEFAULT '[]'::jsonb,
     reported_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    source_session_id  TEXT NOT NULL,
+    source_session_id  TEXT NOT NULL REFERENCES sessions (session_id),
     source_turn_id     TEXT,
     message_id         TEXT NOT NULL CHECK (message_id <> ''),
     UNIQUE (assignment_id, message_id)
@@ -125,9 +127,9 @@ CREATE INDEX assignment_reports_assignment_idx
 
 ### 3.4 既有表增量
 
-- `attention_items`：新增 `assignment_id TEXT NULL REFERENCES assignments (assignment_id)`；索引 `(assignment_id, state)`。`AttentionItem` record 末尾加 `assignmentId`，保留旧构造重载；`AttentionEnvelope` 末尾加可选 `assignmentId`，保留旧构造重载。
+- `attention_items`：新增 `assignment_id TEXT NULL REFERENCES assignments (assignment_id)`；索引 `(assignment_id, state, created_at DESC)`。`AttentionItem` record 末尾加 `assignmentId`，保留旧构造重载；`AttentionEnvelope` 末尾加可选 `assignmentId`，保留旧构造重载。
 - `tasks` / `sessions`：新增 `node_id TEXT NOT NULL DEFAULT 'server' CHECK (node_id <> '')`；`Task` / `Session` record 末尾加 `nodeId`，保留旧构造重载/默认 `server`。v37 不写其他节点。
-- `session_events`：新增 `assignment_id TEXT NULL`、`source TEXT NOT NULL DEFAULT 'SYSTEM' CHECK (source IN ('HUMAN','MAIN_ASSIGNMENT','CHILD_REPORT','SYSTEM'))`、`message_id TEXT NULL`；索引 `(assignment_id, seq)`。`SessionEvent` record 末尾加三字段，保留旧 9 参构造（默认 `null, SYSTEM, null`）。`JdbcSessionEventStore` 读写新列；旧事件默认 `SYSTEM`。
+- `session_events`：新增 `assignment_id TEXT NULL REFERENCES assignments (assignment_id)`、`source TEXT NOT NULL DEFAULT 'SYSTEM' CHECK (source IN ('HUMAN','MAIN_ASSIGNMENT','CHILD_REPORT','SYSTEM'))`、`message_id TEXT NULL`；索引 `(assignment_id, seq)`。`SessionEvent` record 末尾加三字段，保留旧 9 参构造（默认 `null, SYSTEM, null`）。`JdbcSessionEventStore` 读写新列；旧事件默认 `SYSTEM`。
 - 不新增 `assignment_events` 表；Assignment 时间线复用 `session_events`。
 - 不新增 `nodes` 表；v38 再建。
 
@@ -155,19 +157,19 @@ AssignmentReport(
 - `nodeId` v37 恒为 `server`；`mode` 为 `continue|spawn`；ID 沿用 `DomainChecks.requireId`。
 - 取消方法只追加/更新取消事实；不允许删除。
 - `AssignmentDelivery` 的 `ack/fail/reconcile` 为不可变更新，保持单行事实；PG 更新按 `delivery_id`。
-- 完整文本字段长度：`title <= 200`、`summary <= 2000`、`cancel_reason <= 100` code point；`artifact_refs` 由 application 校验为 JSON 数组（JSON 解析在 application/harness，domain 不依赖 Jackson）。
+- 完整文本字段长度：`title <= 200`、`summary <= 2000`、`cancel_reason <= 100` code point；`artifact_refs` 由 Control/harness 用 Jackson 解析并校验为 JSON 数组（application/domain 不依赖 Jackson），非法输入返回 400 `E_REPORT_ARTIFACTS`。
 
 ### 4.2 派生阶段（不落库）
 
-`AssignmentStageProjector.project(facts, now)` 是纯函数；`AssignmentService` 与 `sessionDetail` 共用同一个投影。
+`AssignmentStageProjector.project(assignment, deliveries, reports, hasOpenAttention, now)` 是纯函数；`AssignmentService` 与 Control 读视图共用同一个投影。
 
 | 优先级 | 条件 | 派生阶段 |
 |---|---|---|
 | 1 | `cancelled_at != null` | `CANCELLED` |
-| 2 | 最新 Report 为终态（ready / blocked / failed / dropped） | `REPORTED` |
+| 2 | 存在终态 Report（ready / blocked / failed / dropped；一旦出现即单调保持） | `REPORTED` |
 | 3 | 存在 `assignment_id` 的 OPEN Attention，或最新 Report 为 `waiting` | `WAITING_INPUT` |
-| 4 | 最新 delivery 已 `acked_at` 或 `dispatched_at` 且 `acked_at` 非空 | `RUNNING` |
-| 5 | 最新 delivery 已 dispatched、未 ack，且 lease 未过期 | `DISPATCHING` |
+| 4 | 最新 delivery 已 `acked_at` 且无终态 Report | `RUNNING` |
+| 5 | 最新 delivery 已 dispatched、未 ack，且 lease 为空或未过期 | `DISPATCHING` |
 | 6 | 最新 delivery 已 dispatched、未 ack，且 `lease_expires_at <= now`（或 reconcile 标记） | `UNKNOWN` |
 | 7 | 无 delivery | `QUEUED` |
 
@@ -180,11 +182,11 @@ AssignmentReport(
 ### 4.3 幂等与归属
 
 - `createIfAbsent(candidate)`：
-  - 已有同 `(tenant, principal, request_id)` 的行：比较 `dispatcher_session_id`、`target_session_id`、`mode`、`node_id`；完全一致则返回已有行（`created=false`）；不一致返回 `E_ASSIGNMENT_CONFLICT`。
+  - 已有同 `(tenant, principal, request_id)` 的行：比较 `workspace_id`、`dispatcher_session_id`、`target_session_id`、`mode`、`node_id`、`title`、`brief_message_id`；完全一致则返回已有行（`created=false`）；不一致返回 `E_ASSIGNMENT_CONFLICT`。
   - 新行：`INSERT ... ON CONFLICT (tenant_id, principal_id, request_id) DO NOTHING`，冲突后重读（PG）；内存实现同步锁。
-- `appendReport`：`INSERT ... ON CONFLICT (assignment_id, message_id) DO NOTHING`，冲突后重读并返回已有；application 校验 `source_session_id == assignment.target_session_id`（除非迁移/手工对账），否则 `E_REPORT_SESSION_MISMATCH`；`assignment` 必须存在。
+- `appendReport`：`INSERT ... ON CONFLICT (assignment_id, message_id) DO NOTHING`，冲突后重读并返回已有；application 严格校验 `source_session_id == assignment.target_session_id`，否则 `E_REPORT_SESSION_MISMATCH`（v37 无旁路入口）；`assignment` 必须存在。
 - `delivery`：`UNIQUE(assignment_id, attempt_no)`；v37 只创建 1；重复创建返回已有。
-- 取消：`cancel(assignmentId, reason, requestedAt, cancelledAt)`；已 `cancelled_at` 不重复写；已终态 Report 的 Assignment 可写 `cancel_requested_at` 但不覆盖 Report；是否允许取消由 application 判定（PRD：已 REPORTED 不受停止/清队影响）。
+- 取消：`cancel(assignmentId, reason)`（时间由服务端 Clock 取当前）；已 `cancelled_at` 不重复写；存在终态 Report 的 Assignment 取消为空操作、不覆盖 Report；是否允许取消由 application 判定（PRD：已 REPORTED 不受停止/清队影响）。
 - 所有 Control API 都以当前 `PrincipalContext` 校验 tenant/principal/workspace/session 归属；不存在/不属于返回 404/403。
 
 ## 5. `Moss Agent Envelope v1`
@@ -197,7 +199,7 @@ AssignmentReport(
   "messageId": "msg_...",
   "kind": "ASSIGNMENT | REPORT",
   "parts": [{ "type": "text", "text": "..." }],
-  "artifacts": [{ "artifactId": "art_...", "name": "..." }],
+  "artifacts": ["files/price-compare.md"],
   "metadata": {
     "assignmentId": "asg_...",
     "requestId": "req_...",
@@ -210,21 +212,22 @@ AssignmentReport(
 ```
 
 - `kind=ASSIGNMENT`：`parts[0].text` 是模型可读的 brief；`metadata.source=MAIN_ASSIGNMENT`。
-- `kind=REPORT`：`parts[0].text` 可读摘要/正文；`metadata.source=CHILD_REPORT`；`artifacts` 只存引用列表。
+- `kind=REPORT`：`parts[0].text` 可读摘要/正文；`metadata.source=CHILD_REPORT`；`artifacts` 只存相对路径字符串引用列表。
 - 人类消息：`[{ "type": "text", "text": "..." }]`，无 `schema`、无 `metadata`。
 
 ### 5.2 stock DSH 承载
 
 - v37 不修改 DSH。**在 stock DSH prompt content 只接受文本 parts 的约束下，通过多个 `text` part 承载**：第一个 part 是现有可读文本；第二个 part 是 canonical JSON envelope（`JSON.stringify`，不含换行）。
-- `web/src/moss-envelope.mjs` 提供 `assignmentEnvelope(...)`、`reportEnvelope(...)`、`isAgentEnvelope(...)`、`envelopePart(...)`；只由受信任工具/插件调用。人类输入永远不经过该 helper。
-- 受信任性由 Control 侧保证：`assignmentId` / `requestId` / `messageId` 必须在 `assignments` / `assignment_reports` 可查到；前端后续可按 `metadata` 识别卡片，但**不得仅凭用户正文里的 JSON 认定 Agent 消息**；v37 不改 UI。
+- `web/src/moss-envelope.mjs` 提供 `assignmentEnvelope(...)`、`reportEnvelope(...)`、`envelopePart(...)`、`promptContent(...)`、`parseAgentEnvelope(...)`、`envelopeFromMessage(...)`；只由受信任工具/插件调用。人类输入永远不经过该 helper。
+- 受信任性由 Control 与插件共同保证：事件写入校验 `assignmentId` 属于当前 Principal 且 session 为 target/dispatcher、`messageId` 符合 ID 格式；Report 写入校验 `sourceSessionId == targetSessionId` 与 `(assignment_id, message_id)` 幂等；runtime plugin 只接受本 Host 实际投出的 report requestId + 匹配信封；用户正文里的 JSON 不会被当成 Agent 消息；v37 不改 UI。
 - 若 S1 证明 stock DSH / 本地代理不能可靠保留多 text parts，可回退为「单 text part 内含 canonical JSON block」；协议形状不变，但在技术设计备注记录；v37 先按 part 承载实现并用测试固定。
 
 ### 5.3 事件归因
 
-- `MossWebControl` 的 `/moss/web/events` 接受可选 `assignmentId` / `source` / `messageId`（顶层或 payload 中读取，顶层优先）；写入 `session_events` 新列。
-- `moss-runtime-plugin` 在 `agent/inbox/claimed` / `agent/pre-step` 匹配到 dispatch origin 时，把 `assignmentId` 放入 `turnOrigins`；在 `TURN_STARTED` / `TURN_ENDED` 事件中写入 `assignmentId`、`source`、`messageId`。
-- 报告轮：`source=CHILD_REPORT`；主会话派发轮：`source=MAIN_ASSIGNMENT`；人类直接轮：`source=HUMAN`（无法判定时 `SYSTEM`）。
+- `MossWebControl` 的 `/moss/web/events` 只接受顶层可选 `assignmentId` / `source` / `messageId`（不回退 payload，避免与旧 `payload.source=MAIN/CHILD` 冲突）；显式 `assignmentId` 必须属于当前 Principal 且对应 target 或 dispatcher Session，否则 400 `E_EVENT_ASSIGNMENT`；写入 `session_events` 新列。
+- `moss-session-tools` / `moss-main-dispatch` 写 `SESSION_CONTINUED` 的顶层归因；`moss-runtime-plugin` 在 `agent/inbox/claimed` / `agent/pre-step` 匹配到 dispatch origin（或重启后按 ASSIGNMENT 信封 + Control 回查恢复）时写入 `turnOrigins`，在 `TURN_STARTED` / `TURN_ENDED` / `SESSION_REPORTED` 事件中写入 `assignmentId`、`source`、`messageId`。
+- **stock DSH 顺序**：DSH 先 append `turn/start`，随后在 `preStep()` 里 `inbox.claim()` 才发 `agent/inbox/claimed`。因此 `moss-runtime-plugin` 在 `turn/start` 时先挂起 `TURN_STARTED`，等 `claimed`/`pre-step` 匹配到来源（或 origin 恢复落定、报告信封校验）后补发并带归因；同步 claim 循环结束后仍未匹配的消息才判 `HUMAN`；`turn/end` 前 await 在途 flush（POST 完成后才清理 pending 条目）再发 `TURN_ENDED`；`TURN_STARTED` 上报失败只记日志，不产生未处理拒绝。
+- 报告轮：`source=CHILD_REPORT`；主会话派发轮：`source=MAIN_ASSIGNMENT`；人类直接轮：`source=HUMAN`；带 ASSIGNMENT 信封但无法恢复归属的轮次不标 `HUMAN`（落 `SYSTEM`）。
 - 不复制 turn 正文；`lastAssistantMessage` 等既有字段保持不变。
 
 ## 6. Control API
@@ -233,20 +236,20 @@ AssignmentReport(
 
 | 方法与路径 | 请求（最小） | 行为 |
 |---|---|---|
-| `POST /moss/web/assignments` | `requestId`、`targetSessionId`、`mode`、`title?`、`briefMessageId?`、`nodeId?` | 以当前 Principal 的 MAIN/actor 为 dispatcher（或显式 `actorSessionId`），校验目标 Session 属于当前 scope、目标为 WORKER；`createIfAbsent`；返回 `{assignment, created}` |
-| `POST /moss/web/assignments/{id}/delivery` | `action: dispatched|acked|failed`、`leaseExpiresAt?`、`failureCode?`、`nodeId?` | 写 delivery 事实；幂等；v37 只允许内置 server |
-| `POST /moss/web/assignments/{id}/reports` | `messageId`、`kind`、`summary`、`artifacts?`、`sourceSessionId`、`sourceTurnId?` | 校验归属 + 幂等写入；返回 report；重复返回已有 |
-| `POST /moss/web/assignments/{id}/cancel` | `reason`、`requestedAt?`、`cancelledAt?` | 写取消事实；已终态不覆盖 Report；返回 assignment 摘要 |
+| `POST /moss/web/assignments` | `requestId`、`actorSessionId` 或 `dispatcherSessionId`（必填其一）、`targetSessionId`、`mode`、`title?`、`briefMessageId?`、`nodeId?` | 校验 actor 为 MAIN、目标 Session 属于当前 scope、目标为 WORKER；`createIfAbsent`；返回 `{assignment, created}` |
+| `POST /moss/web/assignments/{id}/delivery` | `action: dispatched|acked|failed`、`leaseExpiresAt?`、`failureCode?`、`nodeId?` | 写 delivery 事实；幂等；`failed` 同时写 `cancel reason=failureCode`；v37 只允许内置 server |
+| `POST /moss/web/assignments/{id}/reports` | `messageId`、`kind`、`summary`、`artifactRefs?` 或 `artifacts?`（JSON 数组或字符串）、`sourceSessionId`、`sourceTurnId?` | 校验归属与 JSON 数组 + 幂等写入；返回 report；重复返回已有 |
+| `POST /moss/web/assignments/{id}/cancel` | `reason` | 写取消事实（服务端当前时间）；已终态 Report 为空操作；返回 assignment 摘要 |
 | `GET /moss/web/assignments/{id}` | — | 返回 Assignment + deliveries + latest report + 派生 stage |
-| `GET /moss/web/assignments` | `requestId?`、`dispatcherSessionId?`、`targetSessionId?`、`taskId?`、`limit?` | 按当前 Principal 过滤列表；不跨租户 |
-| `POST /moss/web/assignments/reconcile` | `now?`（测试/运维用） | Host 启动时/显式调用一次对账；只读事实，必要时写 `reconciled_at` / 过期 lease（不重发） |
+| `GET /moss/web/assignments` | 至少一个过滤：`requestId?`、`dispatcherSessionId?`、`targetSessionId?`、`taskId?`；`limit?` | 按当前 Principal 过滤列表；无过滤返回 400 `E_ASSIGNMENT_FILTER_REQUIRED`；不跨租户 |
+| `POST /moss/web/assignments/reconcile` | 无（使用服务端 Clock） | Host 启动时/显式调用一次对账；只读事实，必要时写 `reconciled_at` / 过期 lease（不重发） |
 
 `MossWebControl` 既有接口的 additive 变更：
-- `session_detail` / `sessionView`：可选附 `latestAssignment`（id、stage、title、latestReport 摘要），不改旧字段。
-- `stopSession`：按 `targetSessionId` + active Assignment 写取消事实（stopped / queue-cleared）；不清除已终态。
-- `workbenchEvents`：透传并落新列；旧事件默认 `source=SYSTEM`。
-- Attention 创建：`AttentionEnvelope.assignmentId` 可选；`attentionView` 附 `assignmentId`（可空）。
-- 任务/会话 `node_id`：`taskView` / `sessionView` 可附 `nodeId`（默认 server），不改旧字段。
+- `sessionView`（含 `session_overview` / `task_get` 的会话行）与 `session_detail`：附 `latestAssignment`（assignmentId、stage、title、nodeId、latestReport 摘要）与 `nodeId`，不改旧字段；按 PRD，工作台 UI 不展示该明细，字段供系统/摘要消费。
+- `stopSession`：按当前未结束 `TURN_STARTED` 归因精确取消当前轮（`stopped`）；`clearQueue` 按 `clearedRequestIds` 逐条写 `queue-cleared`（无清单时仅在无当前轮归因下兜底）；不清除已终态。
+- `workbenchEvents`：顶层归因字段校验后落新列；旧事件默认 `source=SYSTEM`。
+- Attention 创建：`AttentionEnvelope.assignmentId` 可选；未指定优先跟随当前轮 `TURN_STARTED` 归因；`attentionView` 附 `assignmentId`（可空）。
+- 任务/会话 `node_id`：`taskView` / `sessionView` / `session_detail` 附 `nodeId`（默认 server），不改旧字段。
 
 ## 7. 写路径与集成
 
@@ -257,40 +260,42 @@ session_continue / session_spawn / session_dispatch execute
   -> 校验目标（沿用现有 dispatch-context / task 校验）
   -> 生成 requestId、messageId
   -> POST /moss/web/assignments {requestId, targetSessionId, mode, title, briefMessageId: messageId}
-  -> 若失败：E_*；不发 prompt
+  -> 若失败：E_*；不发 prompt；若 created=false（同 requestId 已有账）不再重复 prompt
+  -> POST /delivery {action: dispatched, leaseExpiresAt: now+5min}
   -> registry.register({..., assignmentId, messageId})
   -> controller.prompt({requestId, content:[textBrief, envelopePart]})
   -> 成功：POST /delivery {action: acked}
-     失败：POST /delivery {action: failed, failureCode} + POST /cancel {reason:'delivery-failed'}
+     失败：POST /delivery {action: failed, failureCode}（Control 同时写 cancel） + POST /cancel {reason:'delivery-failed'}
 ```
 
 - `session_dispatch` 的 plan 仍只在内存（TTL）；execute 时对每个目标单独落 Assignment，`planId`/`batchId` 可作为 `session_events`/事件 payload 元数据，不新增账本表。
-- `session_spawn` 新建会话在取得 `childId` 后才创建 Assignment 并发第一条 prompt；创建失败不建 Assignment（沿用 spawn-failed 清理）。
+- `session_spawn` 新建会话在取得 `childId` 后才创建 Assignment 并发第一条 prompt；建账/投递失败均走 `spawn-failed` 清理（outcome `assignment-failed`/`prompt-failed`）。
 - 兼容：`mossMainDispatch`/`turnOrigins` 保留；`mossMainDispatch.register` 增加 `assignmentId`/`messageId`；旧调用未带时按 requestId 查询 Control 或降级（best-effort）。
+- Host 重启后：`agent/inbox/claimed` / `agent/pre-step` 见到 ASSIGNMENT 信封且 `metadata.requestId == message.source.rpcId`、但 registry 无 origin 时，按 `requestId` 查 Control 恢复 origin（assignmentId、dispatcherSessionId、briefMessageId；缺失时回退信封 messageId）；恢复后照常写 Report、唤醒 MAIN 并归因事件，`session/event` 在 turn/start 与 turn/end 均等待恢复 promise 落定后再归因。
 
 ### 7.2 Report
 
 - `moss-runtime-plugin` 的 `deliverTurnReport` 改为：
-  1. 先写 `assignment_reports`（`kind=ready` 正常完成，`kind=failed` 失败；`summary` 沿用现有精简摘要；`artifacts` 引用；`sourceSessionId=worker`、`sourceTurnId`、`messageId`）。
-  2. 写 `session_events` `SESSION_REPORTED`（保留旧字段，补 `assignmentId`/`source=CHILD_REPORT`/`messageId`）。
-  3. 再走既有主会话唤醒路径（v37 不新增 outbox；唤醒失败保持现有降级）。
-- 若 `origin` 不在内存（Host 重启后 late report / 迟到 turn）：按 `requestId` 调 `GET /moss/web/assignments?requestId=...` 找回 assignmentId；找不到则按旧逻辑 best-effort，不伪造归属。
+  1. 先写 `assignment_reports`（`kind=ready` 正常完成，`kind=failed` 失败；`summary` 沿用现有精简摘要；`artifacts` 引用；`sourceSessionId=worker`、`sourceTurnId`、确定性 `messageId` 保证幂等）。
+  2. 再走既有主会话唤醒路径（带 REPORT 信封；v37 不新增 outbox；唤醒失败保持现有降级）。
+  3. 最后写 `session_events` `SESSION_REPORTED`（保留旧字段与 `delivered`，补 `assignmentId`/`source=CHILD_REPORT`/`messageId`/`reportWritten`）。
+- Host 重启后 origin 不在内存：`claimed` / `pre-step` 按 ASSIGNMENT 信封 + `requestId` 查 Control 恢复 origin；若 origin 仍在但缺 `assignmentId`，`deliverTurnReport` 同样按 `requestId` 回查；找不到不伪造归属。report 唤醒消息只信任本 Host 投出的 `reportRequestId` + 匹配信封。
 - 重复 turn/end / 重复 `SESSION_REPORTED`：Report store 幂等；既有 `handledTurns`/`reportTurns` 保留。
 - `aborted/user`、`session_stop`、`forked` 维持不产生正常 Report；`session_stop` 只写 cancel 事实。
 
 ### 7.3 取消 / 清队
 
-- `stopSession` 在 DSH stop/clearQueue 结果确定后，按目标 Session 查未终态 Assignment 写 cancel 事实：
-  - 停当前轮：`reason=stopped`；
-  - clearQueue：逐条 `reason=queue-cleared`（或请求体传入 cleared 数量不可逐条对应时，按当前 active 集合写事实并审计）。
-- `session_continue`/`dispatch` 的 prompt 失败：`delivery-failed`。
+- `stopSession` 在 DSH stop/clearQueue 结果确定后写精确 cancel 事实：
+  - 停当前轮：按目标 Session 当前未结束 `TURN_STARTED` 的 `assignmentId` 写 `reason=stopped`（无轮次事件时才取最新一笔未终态 Assignment 兜底）；只停当前轮时排队中的其他 Assignment 不受影响。
+  - clearQueue：插件把实际移除的 `item.rpcId` 作为 `clearedRequestIds` 传给 `/stop`，Control 逐条按 `requestId` 写 `reason=queue-cleared`（未传清单且 `clearedQueue>0` 时仅在无当前轮归因下对剩余 active 集合兜底）。
+- `session_continue`/`dispatch` 的 prompt 失败：`delivery-failed`（`/delivery {action:failed}` 同时写 cancel，`/cancel` 幂等兜底）。
 - 用户显式取消调用 `POST /cancel`。
 - 取消写入失败只记日志/不影响已完成的停止结果；但读接口必须能解释。
 
 ### 7.4 重启对账
 
-- `MossAssembly` / Host 启动后调用 `AssignmentService.reconcile(now)`（或首个读请求懒执行一次）：
-  - 对 `dispatched_at` 非空、`acked_at` 为空、`lease_expires_at` 已过/未设置的 delivery 写 `reconciled_at=now`，读模型派生 `UNKNOWN`；
+- `MossAssembly` / Host 启动后调用 `AssignmentService.reconcile()`（使用服务端 Clock；也可由 `POST /moss/web/assignments/reconcile` 显式触发）：
+  - 对 `dispatched_at` 非空、`acked_at` 为空、`lease_expires_at` 已过或为空（未设置 lease）的 delivery 写 `reconciled_at=now`，读模型派生 `UNKNOWN`；未 reconcile 前 lease 为空仍派生 `DISPATCHING`；
   - 不自动重发、不改派、不删除；
   - 迟到 Report 到达时按 assignmentId 幂等写入，读模型自动变 `REPORTED`；
   - 已终态不重复处理。
@@ -301,12 +306,12 @@ session_continue / session_spawn / session_dispatch execute
 | 文件 / 目录 | 变更 |
 |---|---|
 | `core/domain/.../Assignment*.java`、`SessionEvent*.java`、`Session.java`、`Task.java`、`AttentionItem.java` | 新增值对象/枚举；既有 record 末尾加字段并保留旧构造重载 |
-| `core/application/.../AssignmentService.java`、`AssignmentStageProjector.java`、`AssignmentSummary.java`、`port/AssignmentStore.java`、`AttentionEnvelope.java` | 新增服务/端口/投影；AttentionEnvelope 加可选 assignmentId |
+| `core/application/.../AssignmentService.java`、`AssignmentStageProjector.java`、`AssignmentException.java`、`port/AssignmentStore.java`、`AttentionEnvelope.java` | 新增服务/端口/投影/异常；AttentionEnvelope 加可选 assignmentId |
 | `core/adapters/postgres/.../JdbcAssignmentStore.java`、`V13__assignments.sql`、`JdbcAttentionStore.java`、`JdbcSessionStore.java`、`JdbcTaskStore.java`、`JdbcSessionEventStore.java` | 新 store、迁移、既有表映射 |
-| `core/harness/.../MossWebControl.java`、`MossAssembly.java`、`memory/InMemoryAssignmentStore.java` | Control API、装配、内存实现 |
-| `web/src/moss-envelope.mjs`、`moss-session-tools.mjs`、`moss-task-tools.mjs`、`moss-main-dispatch.mjs`、`moss-runtime-plugin.mjs`、Attention 插件（最小） | 派发/报告/事件/Attention 接入 |
+| `core/harness/.../MossWebControl.java`、`MossAssembly.java`、`memory/InMemoryAssignmentStore.java`、`core/portal/.../DshHostLauncher.java` | Control API、装配、内存实现、生产 Host 装配同步 |
+| `web/src/moss-envelope.mjs`、`moss-assignment-client.mjs`、`moss-session-tools.mjs`、`moss-task-tools.mjs`、`moss-main-dispatch.mjs`、`moss-runtime-plugin.mjs`、`install-profile.mjs` | 派发/报告/事件/Attention 接入、共享 helper 随插件复制 |
 | `web/test/*.test.mjs`、`core/**/src/test/**` | 契约、插件、迁移、回归测试 |
-| 文档：`docs/architecture/overview.md`、`code-map.md`、`README.md`、ADR `0038` | 实现完成后同步；ADR 由 `next_number.py` 确认 |
+| 文档：`docs/architecture/overview.md`、`code-map.md`、`README.md`、ADR `0038`、`docs/architecture/multi-node-assignment/` | 实现完成后同步；ADR 由 `next_number.py` 确认 |
 
 ## 9. 分步实现（v37-A/B/C/D）
 

@@ -162,24 +162,33 @@ public final class AssignmentService {
         Assignment assignment = require(tenantId, principalId, assignmentId);
         Instant now = clock.now();
         AssignmentDelivery existing = assignments.findDelivery(assignmentId, 1).orElse(null);
+        AssignmentDelivery result;
         if (existing != null) {
+            if (existing.ackedAt() != null) {
+                throw new AssignmentException(AssignmentException.INVALID,
+                        "已 acked 的 delivery 不能标记 failed: " + assignmentId);
+            }
             AssignmentDelivery failed = existing.fail(now, failureCode);
             if (failed != existing) {
                 assignments.updateDelivery(failed);
             }
-            return failed;
+            result = failed;
+        } else {
+            AssignmentDelivery delivery = new AssignmentDelivery(
+                    ids.next("del_"), assignmentId, assignment.nodeId(), 1, null,
+                    null, null, null, null, null, null);
+            AssignmentDelivery failed = delivery.fail(now, failureCode);
+            AssignmentDelivery stored = assignments.createDeliveryIfAbsent(failed);
+            if (stored.failureCode() == null) {
+                AssignmentDelivery updated = stored.fail(now, failureCode);
+                assignments.updateDelivery(updated);
+                result = updated;
+            } else {
+                result = stored;
+            }
         }
-        AssignmentDelivery delivery = new AssignmentDelivery(
-                ids.next("del_"), assignmentId, assignment.nodeId(), 1, null,
-                now, null, null, null, null, null);
-        AssignmentDelivery failed = delivery.fail(now, failureCode);
-        AssignmentDelivery stored = assignments.createDeliveryIfAbsent(failed);
-        if (stored.failureCode() == null) {
-            AssignmentDelivery updated = stored.fail(now, failureCode);
-            assignments.updateDelivery(updated);
-            return updated;
-        }
-        return stored;
+        cancel(tenantId, principalId, assignmentId, failureCode);
+        return result;
     }
 
     public AssignmentReport appendReport(String tenantId, String principalId,
@@ -210,8 +219,9 @@ public final class AssignmentService {
         if (assignment.cancelled()) {
             return assignment;
         }
-        Optional<AssignmentReport> latest = assignments.latestReport(assignmentId);
-        if (latest.isPresent() && latest.get().kind().terminal()) {
+        boolean hasTerminalReport = assignments.listReports(assignmentId).stream()
+                .anyMatch(report -> report.kind().terminal());
+        if (hasTerminalReport) {
             return assignment;
         }
         Assignment cancelled = assignment.cancel(clock.now(), reason);

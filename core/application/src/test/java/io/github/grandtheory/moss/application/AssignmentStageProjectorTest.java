@@ -79,5 +79,10 @@ class AssignmentStageProjectorTest {
         assertThat(AssignmentStageProjector.project(base, List.of(acked),
                 List.of(report(AssignmentReportKind.FAILED, NOW.plusSeconds(2), "m2")),
                 true, NOW)).isEqualTo(AssignmentStage.REPORTED);
+        // 终态一旦出现就单调保持 REPORTED，后续 progress 不能把阶段翻回去。
+        assertThat(AssignmentStageProjector.project(base, List.of(acked), List.of(
+                report(AssignmentReportKind.READY, NOW.plusSeconds(2), "m3"),
+                report(AssignmentReportKind.PROGRESS, NOW.plusSeconds(3), "m4")),
+                false, NOW)).isEqualTo(AssignmentStage.REPORTED);
     }
 }

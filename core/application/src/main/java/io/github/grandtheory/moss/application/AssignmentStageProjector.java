@@ -26,7 +26,9 @@ public final class AssignmentStageProjector {
         }
         AssignmentDelivery delivery = latestDelivery(deliveries);
         AssignmentReport latestReport = latestReport(reports);
-        if (latestReport != null && latestReport.kind().terminal()) {
+        boolean hasTerminalReport = reports != null
+                && reports.stream().anyMatch(report -> report.kind().terminal());
+        if (hasTerminalReport) {
             return AssignmentStage.REPORTED;
         }
         if (hasOpenAttention

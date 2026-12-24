@@ -54,6 +54,7 @@ function fakeControl() {
     },
     stopStopped: true,
     eventsFails: false,
+    assignmentCreated: true,
   }
   const server = createServer((request, response) => {
     let body = ''
@@ -70,7 +71,8 @@ function fakeControl() {
       response.setHeader('Content-Type', 'application/json')
       if (request.method === 'POST' && request.url === '/moss/web/assignments') {
         response.end(JSON.stringify({
-          assignment: { assignmentId: 'asg_test_1' }, created: true,
+          assignment: { assignmentId: 'asg_test_1' },
+          created: state.assignmentCreated !== false,
         }))
       } else if (request.method === 'POST' && request.url.startsWith('/moss/web/assignments/')) {
         response.end(JSON.stringify({ accepted: true }))
@@ -420,7 +422,7 @@ test('session_continue creates the assignment and dispatches before waking the t
     return originalPrompt(request, signal)
   }
   const result = await tool(fake.tools, 'session_continue').execute(ARGS, exec())
-  assert.equal(result.assignmentId, 'asg_test_1')
+  assert.equal(Object.hasOwn(result, 'assignmentId'), false)
   const create = beforePrompt.find(entry =>
     entry.method === 'POST' && entry.path === '/moss/web/assignments')
   assert.ok(create, 'assignment must be created before prompt')
@@ -431,6 +433,7 @@ test('session_continue creates the assignment and dispatches before waking the t
   assert.equal(create.body.mode, 'continue')
   assert.equal(create.body.title, '定价收集')
   const envelope = JSON.parse(prompt.content[1].text)
+  assert.equal(envelope.metadata.assignmentId, 'asg_test_1')
   assert.equal(create.body.briefMessageId, envelope.messageId)
   const dispatched = beforePrompt.find(entry =>
     entry.path === '/moss/web/assignments/asg_test_1/delivery'
@@ -441,6 +444,18 @@ test('session_continue creates the assignment and dispatches before waking the t
   await waitFor(() => fake.control.requests.some(entry =>
     entry.path === '/moss/web/assignments/asg_test_1/delivery'
     && entry.body?.action === 'acked'), 'acked delivery fact')
+})
+
+test('session_continue does not re-prompt when the assignment already exists', async () => {
+  const fake = await configured()
+  fake.control.state.assignmentCreated = false
+  const result = await tool(fake.tools, 'session_continue').execute(ARGS, exec())
+  assert.equal(Object.hasOwn(result, 'assignmentId'), false)
+  assert.equal(result.duplicate, true)
+  assert.equal(fake.prompted.length, 0)
+  assert.equal(fake.control.requests.some(entry =>
+    entry.path.startsWith('/moss/web/assignments/asg_test_1/')), false)
+  assert.equal(eventRequests(fake.control).length, 0)
 })
 
 test('session_continue validates its arguments before calling Control', async () => {
@@ -762,7 +777,7 @@ test('session_stop clearQueue removes queued and steering items before cancellin
     request.method === 'POST' && request.path.endsWith('/stop'))
   assert.deepEqual(stopRequest.body, {
     actorSessionId: 's_main', taskId: 't_1', stopped: true,
-    clearQueue: true, clearedQueue: 2,
+    clearQueue: true, clearedQueue: 2, clearedRequestIds: ['r1'],
   })
 })
 

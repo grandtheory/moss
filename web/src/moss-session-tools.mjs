@@ -387,7 +387,7 @@ function sessionContinueTool(ctx) {
       const assignmentTitle = codePointSlice(
         typeof context.label === 'string' && context.label !== ''
           ? context.label : `接续 ${sessionId}`, 200)
-      const { assignmentId } = await beginAssignment({
+      const { assignmentId, created } = await beginAssignment({
         request: (method, path, body, signal) => request(method, path, body, signal),
         actorSessionId: actor,
         targetSessionId: sessionId,
@@ -397,6 +397,19 @@ function sessionContinueTool(ctx) {
         messageId,
         signal: exec.signal,
       })
+      if (!created) {
+        return {
+          requestId,
+          duplicate: true,
+          target: {
+            taskId: context.taskId,
+            taskTitle: context.taskTitle,
+            sessionId: context.sessionId,
+            label: context.label,
+          },
+          queued: args?.queued === true,
+        }
+      }
       const envelope = assignmentEnvelope({
         assignmentId,
         requestId,
@@ -488,7 +501,6 @@ function sessionContinueTool(ctx) {
       })
       return {
         requestId,
-        assignmentId,
         target: {
           taskId: context.taskId,
           taskTitle: context.taskTitle,
@@ -598,6 +610,7 @@ function sessionStopTool(ctx) {
       }
       let stopped = false
       let clearedQueue = 0
+      const clearedRequestIds = []
       if (context.status !== 'ENDED') {
         const controller = ctx.get('sessionController')
         if (clearQueue) {
@@ -631,7 +644,10 @@ function sessionStopTool(ctx) {
                 action: { kind: 'remove' },
               })
               clearedQueue += 1
-              if (item.rpcId !== undefined) registry?.cancel?.(sessionId, item.rpcId)
+              if (item.rpcId !== undefined) {
+                clearedRequestIds.push(item.rpcId)
+                registry?.cancel?.(sessionId, item.rpcId)
+              }
             } catch (error) {
               if (exec.signal?.aborted) fail('E_CANCELLED', 'Moss 接续工具调用已取消')
               const code = typeof error?.code === 'string' ? error.code : ''
@@ -675,7 +691,14 @@ function sessionStopTool(ctx) {
         }
       }
       const body = clearQueue
-        ? { actorSessionId: actor, taskId, stopped, clearQueue: true, clearedQueue }
+        ? {
+          actorSessionId: actor,
+          taskId,
+          stopped,
+          clearQueue: true,
+          clearedQueue,
+          ...(clearedRequestIds.length === 0 ? {} : { clearedRequestIds }),
+        }
         : { actorSessionId: actor, taskId, stopped }
       return request(
         'POST',

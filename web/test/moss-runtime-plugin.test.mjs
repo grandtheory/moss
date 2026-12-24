@@ -3,6 +3,7 @@ import { afterEach, test } from 'node:test'
 import { createServer } from 'node:http'
 
 import { apply, name } from '../src/moss-runtime-plugin.mjs'
+import { assignmentEnvelope, promptContent } from '../src/moss-envelope.mjs'
 
 const servers = []
 
@@ -23,7 +24,9 @@ function fakeControl() {
   const state = {
     fail: false, allow: true, adoptStatus: 200, tasks: [], failPaths: new Set(),
     reportContext: null, reportContextFails: false, reportContextDelays: {},
-    assignmentsByRequest: new Map(),
+    assignmentsByRequest: new Map(), assignmentQueryDelay: 0,
+    eventStartDelay: 0, startedResponded: false,
+    turnEndedBeforeStartResponse: false,
   }
   const server = createServer((request, response) => {
     let body = ''
@@ -36,6 +39,12 @@ function fakeControl() {
         authorization: request.headers.authorization,
         body: body === '' ? undefined : JSON.parse(body),
       })
+      const eventBody = requests.at(-1).body
+      const isEvent = request.method === 'POST' && request.url === '/moss/web/events'
+      if (isEvent && eventBody?.type === 'TURN_ENDED'
+          && state.eventStartDelay > 0 && !state.startedResponded) {
+        state.turnEndedBeforeStartResponse = true
+      }
       if (state.fail || state.failPaths.has(request.url)
           || (request.url.includes('/report-context?') && state.reportContextFails)) {
         response.writeHead(500, { 'Content-Type': 'application/json' })
@@ -67,10 +76,13 @@ function fakeControl() {
       response.writeHead(200, { 'Content-Type': 'application/json' })
       if (request.method === 'GET' && request.url.startsWith('/moss/web/assignments?')) {
         const requestId = new URL(request.url, 'http://127.0.0.1').searchParams.get('requestId')
-        const assignmentId = state.assignmentsByRequest.get(requestId)
-        response.end(JSON.stringify({
-          assignments: assignmentId === undefined ? [] : [{ assignmentId }],
+        const found = state.assignmentsByRequest.get(requestId)
+        const respond = () => response.end(JSON.stringify({
+          assignments: found === undefined ? []
+            : [typeof found === 'string' ? { assignmentId: found } : found],
         }))
+        if (state.assignmentQueryDelay > 0) setTimeout(respond, state.assignmentQueryDelay)
+        else respond()
       } else if (request.url === '/moss/web/turn/authorize') {
         response.end(JSON.stringify(state.allow
           ? { allow: true, turnId: 't_1' }
@@ -88,7 +100,13 @@ function fakeControl() {
           instructions: null, commonPrompt: null, mainPrompt: null,
           workerPrompt: null, subagentPrompt: null, updatedAt: null,
         }))
+      } else if (isEvent && eventBody?.type === 'TURN_STARTED' && state.eventStartDelay > 0) {
+        setTimeout(() => {
+          state.startedResponded = true
+          response.end('{"accepted":true}')
+        }, state.eventStartDelay)
       } else {
+        if (isEvent && eventBody?.type === 'TURN_STARTED') state.startedResponded = true
         response.end('{"accepted":true}')
       }
     })
@@ -604,11 +622,13 @@ function fakeAgent(id, {
 /** 模拟 DSH 的发布窗口：handler 同步执行期间禁止 append，随后让 microtask 跑完。 */
 async function emit(handlers, session, event) {
   publishing.value = true
+  let pending
   try {
-    handlers.get('session/event')(session, event)
+    pending = handlers.get('session/event')(session, event)
   } finally {
     publishing.value = false
   }
+  await pending
   await new Promise(resolve => setTimeout(resolve, 0))
 }
 
@@ -1846,4 +1866,240 @@ test('v37: late report resolves its assignment by dispatch request id', async ()
   const envelope = JSON.parse(controller.calls[0].request.content[1].text)
   assert.equal(envelope.metadata.assignmentId, 'asg_late')
   assert.equal(reportedEvents(control)[0].body.assignmentId, 'asg_late')
+})
+
+test('v37: a queued assignment after Host restart recovers origin by request id', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  control.state.reportContext = REPORT_CONTEXT
+  control.state.assignmentsByRequest.set('req-restart', {
+    assignmentId: 'asg_restart',
+    requestId: 'req-restart',
+    targetSessionId: 's_worker',
+    dispatcherSessionId: 's_main',
+    briefMessageId: 'msg_restart',
+    mode: 'continue',
+    nodeId: 'server',
+  })
+  const envelope = assignmentEnvelope({
+    assignmentId: 'asg_restart',
+    requestId: 'req-restart',
+    messageId: 'msg_restart',
+    brief: '重启前已入队',
+    fromSessionId: 's_main',
+    toSessionId: 's_worker',
+  })
+  const queuedMessage = {
+    id: 'm-queued',
+    source: { kind: 'user', rpcId: 'req-restart' },
+    content: promptContent('重启前已入队', envelope),
+  }
+  const worker = { id: 's_worker', header: {} }
+  // 新进程内存 registry 为空：不再 register，只能靠消息信封 + Control 回查。
+  await enterTurn(handlers, worker, 1, [queuedMessage])
+  await completeTurn(handlers, worker, 1, '重启后完成')
+  await waitFor(() => controller.calls.length === 1 && reportedEvents(control).length === 1)
+
+  for (const type of ['TURN_STARTED', 'TURN_ENDED']) {
+    const event = turnEvents(control, 's_worker', type)[0]
+    assert.ok(event)
+    assert.equal(event.body.assignmentId, 'asg_restart')
+    assert.equal(event.body.messageId, 'msg_restart')
+    assert.equal(event.body.source, 'MAIN_ASSIGNMENT')
+  }
+  assert.ok(control.requests.some(entry =>
+    entry.method === 'POST' && entry.path === '/moss/web/assignments/asg_restart/reports'))
+  assert.equal(controller.calls[0].request.sessionId, 's_main')
+  assert.equal(reportedEvents(control)[0].body.assignmentId, 'asg_restart')
+})
+
+test('v37: stock DSH order (turn/start before claimed) keeps attribution, order and report', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  control.state.reportContext = REPORT_CONTEXT
+  services.mossMainDispatch.register({
+    sessionId: 's_stock',
+    requestId: 'req-stock',
+    assignmentId: 'asg_stock',
+    messageId: 'msg_stock',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+  })
+  const worker = { id: 's_stock', header: {} }
+  const sessionEvent = handlers.get('session/event')
+  // stock DSH：turn/start 先于 inbox.claim，此刻还没有来源信息。
+  await sessionEvent(worker, { type: 'turn/start', seq: 1, data: { turn: 1 } })
+  await delay(10)
+  assert.equal(turnEvents(control, 's_stock', 'TURN_STARTED').length, 0,
+    'TURN_STARTED must wait for claim/pre-step attribution')
+  handlers.get('agent/inbox/claimed')({
+    agent: { session: worker }, message: rpcMessage('req-stock'), turn: 1,
+  })
+  const decision = await handlers.get('agent/pre-step')(
+    { agent: { session: worker }, turn: 1, step: 1, messages: [rpcMessage('req-stock')] },
+    async () => ({ kind: 'enter', messages: [] }))
+  assert.equal(decision.kind, 'enter')
+  await waitFor(() => turnEvents(control, 's_stock', 'TURN_STARTED').length === 1)
+  const started = turnEvents(control, 's_stock', 'TURN_STARTED')[0]
+  assert.equal(started.body.assignmentId, 'asg_stock')
+  assert.equal(started.body.messageId, 'msg_stock')
+  assert.equal(started.body.source, 'MAIN_ASSIGNMENT')
+
+  await emit(handlers, worker, { type: 'step/start', seq: 2, data: { turn: 1, step: 1 } })
+  await emit(handlers, worker, {
+    type: 'assistant/message',
+    seq: 3,
+    data: { message: { content: [{ type: 'text', text: '结论' }] } },
+  })
+  await emit(handlers, worker, {
+    type: 'turn/end', seq: 4, data: { turn: 1, reason: { kind: 'completed' } },
+  })
+  await waitFor(() => controller.calls.length === 1 && reportedEvents(control).length === 1)
+  const events = control.requests.filter(request =>
+    request.path === '/moss/web/events'
+    && request.body?.sessionId === 's_stock'
+    && (request.body.type === 'TURN_STARTED' || request.body.type === 'TURN_ENDED'))
+  assert.deepEqual(events.map(request => request.body.type), ['TURN_STARTED', 'TURN_ENDED'])
+  assert.equal(events[1].body.assignmentId, 'asg_stock')
+  assert.equal(events[1].body.messageId, 'msg_stock')
+  assert.equal(events[1].body.source, 'MAIN_ASSIGNMENT')
+  assert.ok(control.requests.some(entry =>
+    entry.method === 'POST' && entry.path === '/moss/web/assignments/asg_stock/reports'))
+})
+
+test('v37: stock order claimed-only restart awaits recovery before turn/start and report', async () => {
+  const { control, handlers, services } = await configured()
+  const controller = fakeMainController()
+  services.sessionController = controller
+  control.state.reportContext = REPORT_CONTEXT
+  control.state.assignmentQueryDelay = 60
+  control.state.assignmentsByRequest.set('req-claimed', {
+    assignmentId: 'asg_claimed',
+    requestId: 'req-claimed',
+    targetSessionId: 's_worker',
+    dispatcherSessionId: 's_main',
+    briefMessageId: 'msg_claimed',
+    mode: 'continue',
+    nodeId: 'server',
+  })
+  const queuedMessage = {
+    id: 'm-claimed',
+    source: { kind: 'user', rpcId: 'req-claimed' },
+    content: promptContent('claimed only', assignmentEnvelope({
+      assignmentId: 'asg_claimed',
+      requestId: 'req-claimed',
+      messageId: 'msg_claimed',
+      brief: 'claimed only',
+      fromSessionId: 's_main',
+      toSessionId: 's_worker',
+    })),
+  }
+  const worker = { id: 's_worker', header: {} }
+  const startHandler = handlers.get('session/event')
+  // 真实顺序：turn/start 先到（挂起），随后 claim 才启动 Control 回查。
+  await startHandler(worker, { type: 'turn/start', seq: 1, data: { turn: 1 } })
+  await delay(10)
+  assert.equal(turnEvents(control, 's_worker', 'TURN_STARTED').length, 0)
+  handlers.get('agent/inbox/claimed')({
+    agent: { session: worker }, message: queuedMessage, turn: 1,
+  })
+  await waitFor(() => turnEvents(control, 's_worker', 'TURN_STARTED').length === 1)
+  const started = turnEvents(control, 's_worker', 'TURN_STARTED')[0]
+  assert.equal(started.body.assignmentId, 'asg_claimed')
+  assert.equal(started.body.messageId, 'msg_claimed')
+  assert.equal(started.body.source, 'MAIN_ASSIGNMENT')
+
+  await startHandler(worker, {
+    type: 'turn/end', seq: 2, data: { turn: 1, reason: { kind: 'completed' } },
+  })
+  await waitFor(() => controller.calls.length === 1 && reportedEvents(control).length === 1)
+  assert.ok(control.requests.some(entry =>
+    entry.method === 'POST' && entry.path === '/moss/web/assignments/asg_claimed/reports'))
+  assert.equal(reportedEvents(control)[0].body.assignmentId, 'asg_claimed')
+})
+
+test('v37: stock DSH order human turn posts HUMAN TURN_STARTED before TURN_ENDED', async () => {
+  const { control, handlers } = await configured()
+  const human = { id: 's_human_stock', header: {} }
+  const sessionEvent = handlers.get('session/event')
+  await sessionEvent(human, { type: 'turn/start', seq: 1, data: { turn: 1 } })
+  handlers.get('agent/inbox/claimed')({
+    agent: { session: human }, message: rpcMessage('req-human-stock'), turn: 1,
+  })
+  await waitFor(() => turnEvents(control, 's_human_stock', 'TURN_STARTED').length === 1)
+  const started = turnEvents(control, 's_human_stock', 'TURN_STARTED')[0]
+  assert.equal(started.body.source, 'HUMAN')
+  assert.equal(started.body.assignmentId, undefined)
+  await emit(handlers, human, {
+    type: 'turn/end', seq: 2, data: { turn: 1, reason: { kind: 'completed' } },
+  })
+  await waitFor(() => turnEvents(control, 's_human_stock', 'TURN_ENDED').length === 1)
+  const events = control.requests.filter(request =>
+    request.path === '/moss/web/events'
+    && request.body?.sessionId === 's_human_stock'
+    && (request.body.type === 'TURN_STARTED' || request.body.type === 'TURN_ENDED'))
+  assert.deepEqual(events.map(request => request.body.type), ['TURN_STARTED', 'TURN_ENDED'])
+})
+
+test('v37: TURN_STARTED failure does not produce unhandled rejection', async () => {
+  const { control, handlers, services } = await configured()
+  control.state.failPaths.add('/moss/web/events')
+  services.mossMainDispatch.register({
+    sessionId: 's_event_fail',
+    requestId: 'req-event-fail',
+    assignmentId: 'asg_event_fail',
+    messageId: 'msg_event_fail',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: '竞品分析',
+    label: '定价收集',
+  })
+  const unhandled = []
+  const onUnhandled = error => unhandled.push(error)
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    const worker = { id: 's_event_fail', header: {} }
+    const sessionEvent = handlers.get('session/event')
+    await sessionEvent(worker, { type: 'turn/start', seq: 1, data: { turn: 1 } })
+    handlers.get('agent/inbox/claimed')({
+      agent: { session: worker }, message: rpcMessage('req-event-fail'), turn: 1,
+    })
+    await delay(40)
+    await emit(handlers, worker, {
+      type: 'turn/end', seq: 2, data: { turn: 1, reason: { kind: 'completed' } },
+    })
+    await delay(40)
+    assert.equal(turnEvents(control, 's_event_fail', 'TURN_STARTED').length, 1)
+    assert.deepEqual(unhandled, [])
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+  }
+})
+
+test('v37: turn/end waits for in-flight TURN_STARTED response before sending end', async () => {
+  const { control, handlers } = await configured()
+  control.state.eventStartDelay = 80
+  const human = { id: 's_slow_start', header: {} }
+  const sessionEvent = handlers.get('session/event')
+  await sessionEvent(human, { type: 'turn/start', seq: 1, data: { turn: 1 } })
+  handlers.get('agent/inbox/claimed')({
+    agent: { session: human }, message: rpcMessage('req-slow-start'), turn: 1,
+  })
+  await delay(15)
+  // claimed 发起的 TURN_STARTED 响应尚未返回，此时立刻 turn/end。
+  await emit(handlers, human, {
+    type: 'turn/end', seq: 2, data: { turn: 1, reason: { kind: 'completed' } },
+  })
+  await waitFor(() => turnEvents(control, 's_slow_start', 'TURN_ENDED').length === 1)
+  assert.equal(control.state.startedResponded, true)
+  assert.equal(control.state.turnEndedBeforeStartResponse, false,
+    'TURN_ENDED must wait for the in-flight TURN_STARTED POST to finish')
+  assert.deepEqual(
+    turnEvents(control, 's_slow_start', 'TURN_STARTED').length, 1)
 })

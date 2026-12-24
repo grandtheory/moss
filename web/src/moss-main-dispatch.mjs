@@ -624,7 +624,7 @@ function dispatchTool(ctx, plans) {
         }
         const requestId = randomUUID()
         const messageId = messageIdFor('msg')
-        const { assignmentId } = await beginAssignment({
+        const { assignmentId, created: assignmentCreated } = await beginAssignment({
           request: (method, path, body, requestSignal) =>
             request(method, path, body, requestSignal),
           actorSessionId: actor,
@@ -635,6 +635,22 @@ function dispatchTool(ctx, plans) {
           messageId,
           signal,
         })
+        if (!assignmentCreated) {
+          await bestEffort(ctx, `spawned ${childId}`,
+            () => request('POST', '/moss/web/task/spawned', {
+              taskId, sessionId: childId,
+            }, undefined))
+          return fill({
+            index: target.index,
+            kind: target.kind,
+            status: 'CREATED',
+            taskId,
+            sessionId: childId,
+            label: target.label,
+            requestId,
+            duplicate: true,
+          })
+        }
         const envelope = assignmentEnvelope({
           assignmentId,
           requestId,
@@ -714,7 +730,6 @@ function dispatchTool(ctx, plans) {
           sessionId: childId,
           label: target.label,
           requestId,
-          assignmentId,
         })
       } catch (error) {
         if (touched) await spawnFailed()
@@ -759,7 +774,7 @@ function dispatchTool(ctx, plans) {
       const assignmentTitle = codePointSlice(
         typeof context.label === 'string' && context.label !== ''
           ? context.label : `接续 ${target.sessionId}`, 200)
-      const { assignmentId } = await beginAssignment({
+      const { assignmentId, created: assignmentCreated } = await beginAssignment({
         request: (method, path, body, requestSignal) =>
           request(method, path, body, requestSignal),
         actorSessionId: actor,
@@ -770,6 +785,19 @@ function dispatchTool(ctx, plans) {
         messageId,
         signal,
       })
+      if (!assignmentCreated) {
+        return fill({
+          index: target.index,
+          kind: target.kind,
+          status: 'SENT',
+          taskId: context.taskId ?? target.taskId,
+          sessionId: target.sessionId,
+          label: context.label,
+          requestId,
+          duplicate: true,
+          queued: context.running === true && busyPolicy === 'queue',
+        })
+      }
       const envelope = assignmentEnvelope({
         assignmentId,
         requestId,
@@ -870,7 +898,6 @@ function dispatchTool(ctx, plans) {
         sessionId: target.sessionId,
         label: context.label,
         requestId,
-        assignmentId,
         queued,
       })
     } catch (error) {

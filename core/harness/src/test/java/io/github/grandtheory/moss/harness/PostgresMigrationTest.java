@@ -52,7 +52,8 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "tasks", "attention_items", "attention_policies",
                     "principal_prompt_preferences", "result_packs", "session_events",
                     "notification_pairings", "notification_devices",
-                    "notification_events", "notification_deliveries");
+                    "notification_events", "notification_deliveries",
+                    "assignments", "assignment_deliveries", "assignment_reports");
 
             List<String> taskColumns = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -67,7 +68,42 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     return names;
                 }
             });
-            assertThat(taskColumns).contains("instructions", "description");
+            assertThat(taskColumns).contains("instructions", "description", "node_id");
+
+            var columnsByTable = new java.util.HashMap<String, List<String>>();
+            database.connections().with(connection -> {
+                try (var statement = connection.prepareStatement("""
+                        SELECT table_name, column_name FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name IN ('assignments', 'assignment_deliveries',
+                                             'assignment_reports', 'attention_items',
+                                             'session_events', 'sessions')
+                        """)) {
+                    var rows = statement.executeQuery();
+                    while (rows.next()) {
+                        columnsByTable.computeIfAbsent(rows.getString(1), key -> new ArrayList<>())
+                                .add(rows.getString(2));
+                    }
+                    return null;
+                }
+            });
+            assertThat(columnsByTable.get("assignments"))
+                    .contains("assignment_id", "tenant_id", "principal_id", "workspace_id",
+                            "node_id", "dispatcher_session_id", "target_session_id",
+                            "request_id", "mode", "title", "brief_message_id", "created_at",
+                            "cancel_requested_at", "cancelled_at", "cancel_reason")
+                    .doesNotContain("status", "stage");
+            assertThat(columnsByTable.get("assignment_deliveries"))
+                    .contains("assignment_id", "attempt_no", "lease_id", "dispatched_at",
+                            "acked_at", "lease_expires_at", "failed_at", "failure_code",
+                            "reconciled_at");
+            assertThat(columnsByTable.get("assignment_reports"))
+                    .contains("assignment_id", "kind", "summary", "artifact_refs",
+                            "reported_at", "source_session_id", "source_turn_id", "message_id");
+            assertThat(columnsByTable.get("attention_items")).contains("assignment_id");
+            assertThat(columnsByTable.get("session_events"))
+                    .contains("assignment_id", "source", "message_id");
+            assertThat(columnsByTable.get("sessions")).contains("node_id");
 
             List<String> indexes = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""

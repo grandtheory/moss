@@ -25,7 +25,7 @@ function fakeControl() {
   const requests = []
   const state = {
     approval: 'allowed-once', forbidApproval: false, approvalCode: 'E_NOT_MAIN_SESSION',
-    approvalStatus: 403, reserveFails: false,
+    approvalStatus: 403, reserveFails: false, failAssignments: false,
   }
   const server = createServer((request, response) => {
     let body = ''
@@ -40,6 +40,11 @@ function fakeControl() {
       })
       response.setHeader('Content-Type', 'application/json')
       if (request.method === 'POST' && request.url === '/moss/web/assignments') {
+        if (state.failAssignments) {
+          response.writeHead(503, { 'Content-Type': 'application/json' })
+          response.end(JSON.stringify({ error: 'E_UNAVAILABLE' }))
+          return
+        }
         response.end(JSON.stringify({
           assignment: { assignmentId: 'asg_test_1' }, created: true,
         }))
@@ -428,11 +433,11 @@ test('spawns a root worker only after native approval', async () => {
   const envelope = JSON.parse(prompted[0].request.content[1].text)
   assert.equal(envelope.schema, 'moss.agent.v1')
   assert.equal(envelope.kind, 'ASSIGNMENT')
-  assert.equal(envelope.metadata.assignmentId, result.assignmentId)
+  assert.equal(envelope.metadata.assignmentId, 'asg_test_1')
   assert.equal(envelope.metadata.requestId, prompted[0].request.requestId)
   assert.equal(envelope.metadata.fromSessionId, 's_main')
   assert.equal(envelope.metadata.toSessionId, result.sessionId)
-  assert.equal(result.assignmentId, 'asg_test_1')
+  assert.equal(Object.hasOwn(result, 'assignmentId'), false)
   assert.equal(typeof prompted[0].request.requestId, 'string')
   assert.ok(prompted[0].signal instanceof AbortSignal)
 
@@ -538,6 +543,23 @@ test('a prompt failure reports a created-but-unstarted worker', async () => {
   assert.ok(fake.control.requests.some(request =>
     request.path === '/moss/web/assignments/asg_test_1/cancel'
     && request.body?.reason === 'delivery-failed'))
+})
+
+test('an assignment failure after create cleans up the reserved worker', async () => {
+  approver = { outcome: 'allowed-once' }
+  const fake = await configured()
+  fake.control.state.failAssignments = true
+  await assert.rejects(
+    tool(fake.tools, 'session_spawn').execute(
+      { taskId: 't_1', label: '定价', brief: '调研' }, exec()),
+    error => error.code === 'E_UNAVAILABLE')
+  assert.equal(fake.prompted.length, 0)
+  assert.ok(fake.control.requests.some(request =>
+    request.path === '/moss/web/task/spawn-failed'))
+  assert.ok(fake.control.requests.some(request =>
+    request.path === '/moss/web/events'
+    && request.body?.type === 'SPAWN_REJECTED'
+    && request.body?.payload?.outcome === 'assignment-failed'))
 })
 
 test('a missing stock controller fails closed after reserve', async () => {
@@ -657,7 +679,7 @@ test('session_spawn registers main dispatch provenance and cancels on failure', 
   assert.equal(entries.length, 1)
   assert.equal(entries[0].sessionId, result.sessionId)
   assert.equal(entries[0].requestId, fake.prompted[0].request.requestId)
-  assert.equal(entries[0].assignmentId, result.assignmentId)
+  assert.equal(entries[0].assignmentId, 'asg_test_1')
   assert.match(entries[0].messageId, /^msg_/)
   assert.equal(entries[0].mainSessionId, 's_main')
   assert.equal(entries[0].tool, 'session_spawn')

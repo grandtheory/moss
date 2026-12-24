@@ -194,6 +194,19 @@
     font-size: 13.5px;
   }
   .callout strong { color: var(--ink); }
+  .codeblock {
+    margin: 14px 0 0;
+    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--ink);
+  }
+  .cards-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   .flowline {
     display: flex;
     flex-wrap: wrap;
@@ -282,7 +295,7 @@
   footer ul { padding-left: 1.1rem; margin: 0.7rem 0 0; }
   footer li { margin-bottom: 4px; }
   @media (max-width: 860px) {
-    .boundary-grid, .research-grid { grid-template-columns: 1fr; }
+    .boundary-grid, .research-grid, .cards-2 { grid-template-columns: 1fr; }
     .ms { grid-template-columns: 1fr; gap: 14px; }
     .ms-side { border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 12px; }
     .ms-body { grid-template-columns: 1fr; gap: 16px; }
@@ -329,19 +342,19 @@
   <header class="hero">
     <div class="kicker">Moss · Target Architecture · 2026-12-24</div>
     <h1>一个总台，多个执行节点</h1>
-    <p class="lede">把「多任务 Assignment」和「本地 / 远端执行节点」放进同一张图：MainSession 固定在服务器，项目与会话绑定节点，每一笔派发是一条持久化 Assignment；文件、工具和模型密钥留在节点，工作台、任务状态、报告和通知统一回到 Portal。</p>
-    <div class="thesis">目标是让一个人在主会话里并行推进多个任务：系统负责分派、排队、等待输入、报告与恢复；人只处理需要决定和验收的事。</div>
-    <div class="draft-note">供讨论的目标架构提案，尚未锁定为 v37 需求基线</div>
+    <p class="lede">把「多任务 Assignment」和「本地 / 远端执行节点」放进同一张图：MainSession 固定在服务器，项目与会话绑定节点，每一笔派发是一条持久化的 A2A Task 风格 Assignment；文件、工具和模型密钥留在节点，控制事实、任务状态、报告和通知统一回到 Portal。</p>
+    <div class="thesis">目标是让一个人在主会话里并行推进多个任务：系统负责分派、排队、等待输入、报告与恢复；人只处理需要决定和验收的事。Assignment 是系统内部账本，不是用户要管理的明细表。</div>
+    <div class="draft-note">v37 单节点目标基线已锁定（2026-12-24）；多节点部分仍为后续版本目标</div>
   </header>
 
   <section id="overview">
     <div class="section-head">
       <span class="eyebrow">01 · 全链路</span>
-      <h2>控制面共享事实，执行节点拥有现场</h2>
+      <h2>控制面持有 A2A Task 账本，执行节点拥有现场</h2>
     </div>
     <figure class="diagram-card">
       <div class="svg-wrap">
-        <svg viewBox="0 0 1180 760" role="img" aria-label="Moss 多节点架构：Portal 控制面包含 MAIN、Control PG、调度路由、DSH 代理和 Outbox；远端执行节点与本地 Mac 节点通过出站 WSS 接入，节点各自拥有 Worker 会话、项目文件和本地能力。">
+        <svg viewBox="0 0 1180 760" role="img" aria-label="Moss 多节点架构：Portal 控制面包含 MAIN、Control A2A Task 账本、调度路由、DSH 代理和 Outbox；远端执行节点与本地 Mac 节点通过出站 WSS 接入，节点各自拥有 Worker 会话、项目文件和本地能力。">
           <defs>
             <marker id="arch-arrow-c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-control"/></marker>
             <marker id="arch-arrow-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-moss"/></marker>
@@ -367,9 +380,9 @@
           <text x="260" y="140" class="dg-sub">Projects · Sessions 索引</text>
 
           <rect x="458" y="84" width="238" height="70" rx="10" class="dg-box-control"/>
-          <text x="474" y="106" class="dg-title">Control PG</text>
-          <text x="474" y="124" class="dg-text">Assignment · Report · Attention</text>
-          <text x="474" y="140" class="dg-sub">Node Registry · Outbox</text>
+          <text x="474" y="106" class="dg-title">Control · A2A Task 账本</text>
+          <text x="474" y="124" class="dg-text">Assignments · Deliveries · Reports</text>
+          <text x="474" y="140" class="dg-sub">Attention · Node Registry</text>
 
           <rect x="714" y="84" width="248" height="70" rx="10" class="dg-box"/>
           <text x="730" y="106" class="dg-title">调度与路由</text>
@@ -478,7 +491,7 @@
           <text x="40" y="730" class="dg-sub">元数据在控制面 · 文件 / 运行态 / 密钥在节点 · 跨节点代码走 git · 产物走 Node 文件 RPC</text>
         </svg>
       </div>
-      <figcaption>控制面与执行面分开：主会话和调度在 Portal，节点只负责自己的 DSH Host、会话和文件；本地 Mac 通过出站 WSS 成为节点，不需要公网端口。</figcaption>
+      <figcaption>控制面与执行面分开：控制面持有 A2A Task 账本（委托、投递、回执与待处理关联），执行节点只负责自己的 DSH Host、会话和文件；聊天内容与消息卡仍从节点上的 DSH JSONL 读取。</figcaption>
     </figure>
     <div class="legend">
       <span><i class="swatch sw-control"></i>控制面 / 服务器</span>
@@ -508,7 +521,7 @@
       <article class="card">
         <span class="index">C · 数据</span>
         <h3>共享控制数据，不共享文件系统</h3>
-        <p>身份、项目/会话索引、Assignment、Report、Attention、Outbox 和节点注册表在 Portal PG；仓库、产物、DSH JSONL、运行态和密钥留在所属节点。项目绑定节点，不能悄悄改派；代码走 git，文件走 Node RPC。</p>
+        <p>身份、项目/会话索引、Assignment、Delivery、Report、Attention 和节点注册表在 Portal PG；仓库、产物、DSH JSONL、运行态和密钥留在所属节点。控制事实 ≠ 会话内容：PG 只记委托和回执，不存完整聊天。</p>
       </article>
     </div>
 
@@ -518,8 +531,9 @@
           <tr><th>数据 / 对象</th><th>权威与位置</th><th>跨节点规则</th></tr>
         </thead>
         <tbody>
-          <tr><td>身份 / 权限、项目 / 会话索引、Assignment、Report、Attention、Outbox、节点注册表</td><td>Portal 中央 PG</td><td>共享，唯一工作台事实源</td></tr>
-          <tr><td>仓库、项目目录、产物、DSH JSONL、运行态、本地 skills / keys</td><td>所属节点本地</td><td>默认不出节点；按 <code>Principal × Node</code> 绑定 workspace</td></tr>
+          <tr><td>身份 / 权限、项目 / 会话索引、Assignment / Delivery / Report、Attention、节点注册表</td><td>Portal 中央 PG</td><td>共享控制事实；不含聊天正文</td></tr>
+          <tr><td>会话消息、prompt、思考、工具调用、聊天卡片内容</td><td>所属节点的 DSH JSONL / 上下文</td><td>聊天流与消息卡从 DSH 读，不从 PG 重建</td></tr>
+          <tr><td>仓库、项目目录、产物、运行态、本地 skills / keys</td><td>所属节点本地</td><td>默认不出节点；按 <code>Principal × Node</code> 绑定 workspace</td></tr>
           <tr><td>Worker 会话、工具、Subagent、浏览器</td><td>节点上的 DSH Host</td><td>仍由 stock DSH 执行，节点自己管理能力与模型连接</td></tr>
           <tr><td>跨节点代码 / 文件</td><td>git 远端 / Node 文件 RPC</td><td>不做自动双向同步，也不把同一目录挂载给多台机器同时改</td></tr>
         </tbody>
@@ -527,12 +541,70 @@
     </div>
   </section>
 
+  <section id="protocol">
+    <div class="section-head">
+      <span class="eyebrow">03 · 产品与协议</span>
+      <h2>Assignment 是 A2A Task 账本，不是用户明细</h2>
+    </div>
+    <p class="small muted">Assignment 不局限于 MAIN → Worker：任何有权限的委托方和被委托方都可以围绕一笔 Assignment 协作。Control 不是 Agent，而是确定性的控制面代码（<code>MossWebControl</code>、应用服务、Portal 控制面 + PG）；它校验归属、幂等落库、投递并路由。委托方看状态，被委托方更新进度，双方通过 <code>assignmentId</code> 对齐同一份账本。</p>
+
+    <div class="boundary-grid" style="margin-top:14px">
+      <article class="card">
+        <span class="index">用户看到</span>
+        <h3>会话与结论，不是账本明细</h3>
+        <p>用户看项目/会话状态、待处理、结果和通知；不暴露 <code>assignment_id</code>、<code>lease</code>、<code>attempt</code> 等内部字段。要看过程，点进会话读 DSH 对话。</p>
+      </article>
+      <article class="card">
+        <span class="index">MAIN 看到</span>
+        <h3>系统投影的只读摘要</h3>
+        <p>MAIN 通过 Control 的只读接口看「哪些在跑、哪些已回执、哪些等决定」，拿到摘要与引用；幂等、投递、取消、恢复由系统代码完成，不由模型猜。</p>
+      </article>
+      <article class="card">
+        <span class="index">前端看到</span>
+        <h3>聊天面与任务面分开</h3>
+        <p>聊天消息和消息卡来自节点的 DSH JSONL / 上下文；任务面（状态、待处理、摘要）以后读 PG 聚合视图。PG 不负责渲染聊天记录。</p>
+      </article>
+    </div>
+
+    <div class="cards-2" style="margin-top:14px">
+      <article class="card">
+        <span class="index">内部消息</span>
+        <h3><code>Moss Agent Envelope v1</code></h3>
+        <p>Agent 之间走结构化信封；系统侧的归属、幂等与受信任元数据不依赖正文前缀（可读正文为兼容模型与既有提示词仍保留旧前缀，但不可信）。人类消息保持普通文本，不带 envelope；信封元数据由受信任的插件/Control 写入，前端按 schema 渲染卡片。</p>
+        <pre class="codeblock">{
+  "schema": "moss.agent.v1",
+  "messageId": "msg_...",
+  "kind": "ASSIGNMENT | REPORT",
+  "parts": [{ "type": "text", "text": "..." }],
+  "metadata": {
+    "assignmentId": "asg_...",
+    "requestId": "req_...",
+    "fromSessionId": "main",
+    "toSessionId": "worker",
+    "nodeId": "server",
+    "source": "MAIN_ASSIGNMENT"
+  }
+}</pre>
+      </article>
+      <article class="card">
+        <span class="index">协议边界</span>
+        <h3>内部 A2A 风格，外部 A2A 兼容</h3>
+        <p>内部先用对齐 A2A 语义的轻量信封：<code>Assignment ↔ Task</code>、<code>Message ↔ Message</code>、<code>Report/Artifact ↔ Artifact</code>、<code>Attention ↔ INPUT_REQUIRED / AUTH_REQUIRED</code>。完整 A2A 的 AgentCard、HTTP/gRPC、流式与认证留给外部 Gateway，不把跨组织协议复杂度塞进内部。</p>
+        <p class="small muted" style="margin-top:10px">当前 v37 不改聊天 UI；信封先保证归属、幂等与后续卡片渲染有稳定元数据。</p>
+      </article>
+    </div>
+
+    <div class="callout">
+      <strong>人类直接推进不建 Assignment：</strong>用户直接在子会话里聊天，不进入派发账本；子会话用 best-effort 的「人工活动摘要」（会话 + 轮次区间）通知 MAIN，丢了也可接受。MAIN 需要细节时再查对应会话或请子会话总结；聊天内容不复制进 PG。
+    </div>
+  </section>
+
   <section id="flow">
     <div class="section-head">
-      <span class="eyebrow">03 · 派发</span>
+      <span class="eyebrow">04 · 派发与账本</span>
       <h2>一次 Assignment 怎么走</h2>
     </div>
-    <p class="small muted">Assignment 是「主会话发起的一笔任务」的持久记录：绑定 <code>requestId</code>、目标 Session、所属 Node、来源工具、状态、Report 与取消原因。Session 仍然是上下文容器；同一 Session 可以先后或排队收到多个 Assignment，上下文不拆。</p>
+    <p class="small muted">Assignment 是一笔持久的 A2A Task 风格委托：绑定 <code>requestId</code>、委托方/被委托方、所属 Node、Report 与取消事实。Session 仍然是上下文容器；同一 Session 可以先后或排队收到多个 Assignment，上下文不拆。</p>
     <figure class="diagram-card">
       <div class="svg-wrap seq-wrap">
         <svg viewBox="0 0 1180 500" role="img" aria-label="Assignment 时序：MAIN 在 Control 创建 Assignment；调度派发到目标节点；Node Agent 通过本机 DSH Host 启动 Worker Session；Worker 回报 Report 和 Attention；Control 唤醒 MAIN 并在工作台展示；人回答或审核；跟进在同一 Session 上创建新的 Assignment。">
@@ -553,7 +625,7 @@
           <rect x="8" y="18" width="124" height="34" rx="10" class="seq-box-control"/>
           <text x="70" y="40" class="dg-title" text-anchor="middle">MAIN（服务器）</text>
           <rect x="208" y="18" width="164" height="34" rx="10" class="seq-box-control"/>
-          <text x="290" y="40" class="dg-title" text-anchor="middle">Control / Scheduler</text>
+          <text x="290" y="40" class="dg-title" text-anchor="middle">Control · 账本</text>
           <rect x="456" y="18" width="128" height="34" rx="10" class="seq-box-signal"/>
           <text x="520" y="40" class="dg-title" text-anchor="middle">人 / 工作台</text>
           <rect x="670" y="18" width="140" height="34" rx="10" class="seq-box-moss"/>
@@ -563,44 +635,82 @@
 
           <!-- 1 -->
           <line x1="76" y1="92" x2="282" y2="92" class="dg-arrow-control" marker-end="url(#seq-arrow-c)"/>
-          <text x="179" y="82" class="dg-label" text-anchor="middle">① 建 Assignment（requestId · Session · Node）</text>
+          <text x="179" y="82" class="dg-label" text-anchor="middle">① 建 Assignment + Envelope（requestId · assignmentId）</text>
           <!-- 2 -->
           <line x1="296" y1="136" x2="732" y2="136" class="dg-arrow-control" marker-end="url(#seq-arrow-c)"/>
-          <text x="514" y="126" class="dg-label" text-anchor="middle">② 派发到节点（槽位 + lease）</text>
+          <text x="514" y="126" class="dg-label" text-anchor="middle">② 派发 / prompt（assignmentId 随信封）</text>
           <!-- 3 -->
           <line x1="746" y1="178" x2="952" y2="178" class="dg-arrow-moss" marker-end="url(#seq-arrow-m)"/>
-          <text x="849" y="168" class="dg-label" text-anchor="middle">③ prompt / wake（本机 loopback，stock DSH）</text>
+          <text x="849" y="168" class="dg-label" text-anchor="middle">③ ack / turn 事件（source=MAIN_ASSIGNMENT）</text>
           <!-- 4 -->
           <line x1="954" y1="222" x2="298" y2="222" class="dg-arrow-moss" marker-end="url(#seq-arrow-m)"/>
-          <text x="626" y="212" class="dg-label" text-anchor="middle">④ Report / Attention → 落库（经 Node bridge）</text>
+          <text x="626" y="212" class="dg-label" text-anchor="middle">④ Report / Attention 落库（assignmentId + messageId）</text>
           <!-- 5 -->
           <line x1="284" y1="266" x2="78" y2="266" class="dg-arrow-control" marker-end="url(#seq-arrow-c)"/>
-          <text x="181" y="256" class="dg-label" text-anchor="middle">⑤ 唤醒 MAIN（Outbox · 幂等）</text>
+          <text x="181" y="256" class="dg-label" text-anchor="middle">⑤ 摘要 / 唤醒 MAIN（v39 Outbox）</text>
           <!-- 6 -->
           <line x1="296" y1="310" x2="512" y2="310" class="dg-arrow-control" marker-end="url(#seq-arrow-c)"/>
-          <text x="404" y="300" class="dg-label" text-anchor="middle">⑥ 工作台：Assignment 状态 / 待处理</text>
+          <text x="404" y="300" class="dg-label" text-anchor="middle">⑥ 工作台任务面：状态 / 待处理（不渲染聊天）</text>
           <!-- 7 -->
           <line x1="514" y1="354" x2="298" y2="354" class="dg-arrow-signal" marker-end="url(#seq-arrow-s)"/>
           <text x="406" y="344" class="dg-label" text-anchor="middle">⑦ 回答 / 审核 / 取消（Input）</text>
           <!-- 8 -->
           <line x1="76" y1="404" x2="282" y2="404" class="dg-arrow-control" marker-end="url(#seq-arrow-c)"/>
-          <text x="179" y="394" class="dg-label" text-anchor="middle">⑧ 返工 / 跟进 = 同一 Session 的新 Assignment</text>
+          <text x="179" y="394" class="dg-label" text-anchor="middle">⑧ 返工 / 跟进 = 同 Session 新 Assignment</text>
         </svg>
       </div>
-      <figcaption>派发在 prompt 之前落账；Report 先持久化再唤醒主会话。审核或返工不重建 Session，而是在同一 Session 上创建新的 Assignment，保留原上下文。</figcaption>
+      <figcaption>派发在 prompt 之前落账；Report 先持久化，再按 v39 Outbox 唤醒。审核或返工不重建 Session，而是在同一 Session 上创建新的 Assignment；聊天内容仍从 DSH JSONL 读取。</figcaption>
     </figure>
 
-    <div class="flowline" aria-label="Assignment 状态">
-      <span class="pill pill-control">QUEUED</span><span class="flow-arrow">→</span>
-      <span class="pill pill-moss">RUNNING</span><span class="flow-arrow">⇄</span>
-      <span class="pill pill-signal">WAITING_INPUT</span><span class="flow-arrow">→</span>
-      <span class="pill">REPORTED</span>
-      <span class="flow-arrow">/</span>
-      <span class="pill">CANCELLED(reason)</span>
-      <span class="flow-arrow">/</span>
-      <span class="pill">UNKNOWN → 对账</span>
+    <div class="flowline" aria-label="写入的控制事实">
+      <span class="pill pill-control">Assignment 创建</span><span class="flow-arrow">→</span>
+      <span class="pill">delivery 发送 / ack</span><span class="flow-arrow">→</span>
+      <span class="pill pill-moss">turn 开始 / 结束</span><span class="flow-arrow">→</span>
+      <span class="pill pill-signal">Report / Attention / Cancel</span>
     </div>
-    <p class="small muted"><strong>REPORTED</strong> 结束的是这次 Assignment，不是 Session；Report 可以是 <code>ready / blocked / failed / dropped</code>（M1 先从 turn/end 映射，M3 再做结构化提交）。<strong>UNKNOWN</strong> 用于 Host/节点中断后无法确认的状态，只做对账，不自动重跑。</p>
+    <div class="flowline" aria-label="读取时派生的阶段">
+      <span class="pill">QUEUED</span>
+      <span class="pill">DISPATCHING</span>
+      <span class="pill">RUNNING</span>
+      <span class="pill">WAITING_INPUT</span>
+      <span class="pill">REPORTED</span>
+      <span class="pill">CANCELLED</span>
+      <span class="pill">UNKNOWN</span>
+    </div>
+    <p class="small muted"><strong>状态不落库：</strong>上面的 stage 是读取时由事实派生的只读模型，不是一套要求每次写入都走转换的持久状态机。Report 结束的是这次 Assignment，不是 Session；<code>ready / blocked / failed / dropped</code> 是 Report 事实，<code>UNKNOWN</code> 表示 lease 过期或失联后待 probe，不自动重跑。</p>
+
+    <h3 style="margin-top:2rem">账本最小表</h3>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr><th>表</th><th>关键字段</th><th>约束 / 作用</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="mono">assignments</td><td><code>assignment_id</code>、<code>tenant_id</code>、<code>principal_id</code>、<code>workspace_id</code>、<code>node_id</code>、<code>dispatcher_session_id</code>、<code>target_session_id</code>、<code>request_id</code>、<code>mode</code>、<code>title</code>、<code>brief_message_id</code>、<code>created_at</code>、<code>cancel_requested_at</code>、<code>cancelled_at</code>、<code>cancel_reason</code></td><td><code>UNIQUE(tenant_id, principal_id, request_id)</code>；不存 <code>status</code>/<code>stage</code></td></tr>
+          <tr><td class="mono">assignment_deliveries</td><td><code>delivery_id</code>、<code>assignment_id</code>、<code>node_id</code>、<code>attempt_no</code>、<code>lease_id</code>、<code>dispatched_at</code>、<code>acked_at</code>、<code>lease_expires_at</code>、<code>failed_at</code>、<code>failure_code</code>、<code>reconciled_at</code></td><td><code>UNIQUE(assignment_id, attempt_no)</code>；v37 内置节点一条、立即 ack</td></tr>
+          <tr><td class="mono">assignment_reports</td><td><code>report_id</code>、<code>assignment_id</code>、<code>kind</code>、<code>summary</code>、<code>artifact_refs</code>、<code>reported_at</code>、<code>source_session_id</code>、<code>source_turn_id</code>、<code>message_id</code></td><td><code>UNIQUE(assignment_id, message_id)</code>；按 Assignment 存，不按 Session 覆盖</td></tr>
+          <tr><td class="mono">attention_items</td><td>+ <code>assignment_id</code>（可空）</td><td>复用现有待处理收件箱；只加关联，不另造表</td></tr>
+          <tr><td class="mono">session_events</td><td>+ <code>assignment_id</code>、<code>source</code>、<code>message_id</code></td><td>归因与时间线；不存 turn 内容</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin-top:2rem">谁消费这些事实</h3>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr><th>消费方</th><th>读什么</th><th>做什么</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>系统代码 · Control</td><td><code>assignments</code>、<code>assignment_deliveries</code></td><td>幂等创建、投递、ack、取消、lease / 对账；权威写入</td></tr>
+          <tr><td>系统代码 · Report 入口</td><td><code>assignments</code> + <code>assignment_reports</code></td><td>校验归属、幂等写 Report、关联 Attention</td></tr>
+          <tr><td>MAIN agent</td><td>Control 提供的只读摘要</td><td>看谁在跑、谁已回执、谁等决定；决定验收 / 返工</td></tr>
+          <tr><td>前端（v39 起）</td><td>聚合读模型 + 待处理</td><td>任务面状态、徽标、摘要；聊天内容另读 DSH JSONL</td></tr>
+          <tr><td>恢复 / 调度</td><td>delivery 的 lease / ack / delivery 事实</td><td>重启对账、节点离线排队、probe；不自动重发</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted"><strong>不记的东西：</strong>完整 prompt / 回复 / 思考 / 工具输出、完整 Report 正文与产物内容、<code>session_dispatch</code> 临时 plan、人工活动摘要、派生 stage；这些留在 DSH JSONL / artifact / 内存或 best-effort 消息里。</p>
 
     <div class="callout">
       <strong>为什么不再加一层 WorkItem：</strong>Session 已经是自然的上下文与执行容器，Project 是共享目录与项目配置。现在需要的是「一笔派发」的持久身份（Assignment），而不是把所有任务塞进一个工单层级；编码 worktree 由 coding skill 按需创建，不成为每工单的架构约束。
@@ -609,7 +719,7 @@
 
   <section id="milestones">
     <div class="section-head">
-      <span class="eyebrow">04 · 规划</span>
+      <span class="eyebrow">05 · 规划</span>
       <h2>四个里程碑，先把路打通再并行</h2>
     </div>
     <p class="small muted">版本号是建议映射，可按实际发布节奏调整。M1 是共同前提；M2 / M3 在 M1 之后可以并行开发，下面是推荐顺序。</p>
@@ -624,17 +734,17 @@
           <div>
             <h4>范围</h4>
             <ul>
-              <li><strong>领域与存储</strong>：内置 <code>server</code> 节点；<code>Project/Session.node_id</code>；<code>Assignment</code>（requestId、主会话、目标 Session、nodeId、source tool、status、report、取消/未知、时间戳）；PG 迁移 + 内存契约。</li>
-              <li><strong>写路径</strong>：<code>session_continue</code> / <code>session_spawn</code> / <code>session_dispatch</code> 在 prompt 前创建 Assignment；同 requestId 幂等；停止、清队、投递失败落 <code>CANCELLED</code>。</li>
-              <li><strong>报告与恢复</strong>：Report 按 Assignment 保存，不覆盖同 Session 的其它结果；Attention 记录关联；Host 重启后 <code>UNKNOWN</code> / 迟到报告对账；只加读接口，不改 UI。</li>
+              <li><strong>领域与存储</strong>：内置 <code>server</code> 节点；<code>Project/Session.node_id</code>；<code>assignments</code> / <code>assignment_deliveries</code> / <code>assignment_reports</code>；<code>attention_items.assignment_id</code>；<code>session_events</code> 增加 <code>assignment_id</code> / <code>source</code> / <code>message_id</code>。事实 + 派生 stage，不落 <code>status</code> 状态机。</li>
+              <li><strong>协议与写路径</strong>：内部 <code>Moss Agent Envelope v1</code>（A2A 风格）；<code>session_continue / spawn / dispatch</code> 在 prompt 前建 Assignment；同 requestId 幂等；停止/清队/投递失败写 cancel 事实；Report 按 Assignment 幂等保存。</li>
+              <li><strong>报告与恢复</strong>：Report 不覆盖同 Session 其它委托；Attention 关联；Host 重启后按 delivery / report / session_events 对账；只加 Control 读接口，不改 UI。</li>
             </ul>
           </div>
           <div>
             <h4>完成判据</h4>
             <ul>
-              <li>同 Session 两笔 Assignment 报告互不覆盖。</li>
-              <li>重复 requestId、重复 turn/end、重启对账用例通过。</li>
-              <li>旧 v27/v33/v34/v35 读面与回归保持；无 WorkItem、无工单目录。</li>
+              <li>同 Session 两笔 Assignment 报告互不覆盖；重复 requestId / messageId / turn 事件幂等。</li>
+              <li>取消/清队写对原因；重启后 delivery / report / 迟到事件对账通过。</li>
+              <li>旧 v27/v33/v34/v35 读面与回归保持；无 WorkItem、无工单目录、无 Assignment 明细 UI。</li>
             </ul>
           </div>
         </div>
@@ -679,7 +789,7 @@
             <ul>
               <li><strong>调度</strong>：持久化 Assignment 队列；每节点容量 + 每 Principal 并发预算；人工交互优先槽；同一 Session 同时只有一个 active turn；节点离线时按规则排队/标未知。</li>
               <li><strong>总台</strong>：MAIN 只做协调，不跑长任务、不阻塞等待；方案确认；结构化 Report（<code>ready / blocked / failed / dropped</code>）与 Attention；Outbox 先落库再唤醒。</li>
-              <li><strong>工作台</strong>：活跃 Assignment 视图、本地/远端筛选、等待回答/待审核、审核与返工；返工在同一 Session 建新 Assignment。</li>
+              <li><strong>工作台</strong>：任务面聚合视图（活跃状态、待处理、回执摘要、节点筛选）；不暴露 Assignment 明细页；聊天卡片仍从 DSH JSONL 渲染；返工在同一 Session 建新 Assignment。</li>
               <li><strong>隔离</strong>：coding skill 按需在项目内创建 git worktree；核心不建「工单工作区」，也不强制所有任务 worktree。</li>
             </ul>
           </div>
@@ -704,7 +814,7 @@
           <div>
             <h4>范围</h4>
             <ul>
-              <li><strong>可靠语义</strong>：跨节点公平与容量；节点离线时区分「未投递的 QUEUED」与「已投递不确定的 UNKNOWN」；绝不静默迁移 Session。</li>
+              <li><strong>可靠语义</strong>：跨节点公平与容量；节点离线时区分「尚未投递、派生为排队」与「已投递不确定、派生为待对账」；绝不静默迁移 Session。</li>
               <li><strong>文件与代码</strong>：Node 文件 RPC 读取/下载/预览跨节点产物；代码通过 git 远端/分支流转；明确不做自动双向同步。</li>
               <li><strong>多端</strong>：Outbox / Android 通知覆盖本地与远端任务；通知去重、已读、待处理提醒。</li>
               <li><strong>运维</strong>：节点协议版本/最低版本、升级策略、审计、指标、恢复演练；<code>moss web</code> 单机兜底边界写清。</li>
@@ -725,7 +835,7 @@
 
   <section id="research">
     <div class="section-head">
-      <span class="eyebrow">05 · 调研</span>
+      <span class="eyebrow">06 · 调研</span>
       <h2>外部参考给出的共同结论</h2>
     </div>
     <div class="research-grid">
@@ -761,7 +871,7 @@
 
   <section id="decisions">
     <div class="section-head">
-      <span class="eyebrow">06 · 待定</span>
+      <span class="eyebrow">07 · 待定</span>
       <h2>落技术设计前需要一起定的六件事</h2>
     </div>
     <div class="decisions">
@@ -778,7 +888,7 @@
       <div class="decision">
         <span class="num">03</span>
         <h3>节点离线怎么算</h3>
-        <p>尚未真正投递的 Assignment 可以留在 <code>QUEUED</code> 等节点上线；已投递但无法确认的落 <code>UNKNOWN</code> 对账。绝不自动改派到别的节点。</p>
+        <p>尚未真正投递的 Assignment 派生为排队，等节点上线；已投递但无法确认的派生为待对账（UNKNOWN）。绝不自动改派到别的节点。</p>
       </div>
       <div class="decision">
         <span class="num">04</span>
@@ -805,16 +915,19 @@
       <span class="redline">不提供任意远程 shell</span>
       <span class="redline">模型密钥与仓库留在节点</span>
       <span class="redline">Principal UID + POSIX 隔离不变</span>
+      <span class="redline">不把 Assignment 明细暴露给用户</span>
+      <span class="redline">不把聊天正文复制进 PG</span>
     </div>
   </section>
 
   <footer>
-    <p><strong>配套深潜设计：</strong><a href="node-architecture-deep-dive.html">Moss 节点架构深潜</a>（Ollama / Kubernetes / Nomad / Ray / Temporal 等调研对比、节点协议、Assignment 状态机与失败矩阵）。</p>
+    <p><strong>配套深潜设计：</strong><a href="node-architecture-deep-dive.html">Moss 节点架构深潜</a>（Ollama / Kubernetes / Nomad / Ray / Temporal 等调研对比、节点协议、A2A Task 账本、数据模型、消费与失败矩阵）。</p>
     <strong>参考来源</strong>
     <ul>
       <li><a href="https://github.com/deepseek-ai/dsh-superagent-prototype">deepseek-ai/dsh-superagent-prototype</a> — <a href="https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/001-domain.md">001 Domain</a> · <a href="https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/003-execution.md">003 Execution</a></li>
       <li><a href="https://code.claude.com/docs/en/agents">Claude Code · Run agents in parallel</a> · <a href="https://code.claude.com/docs/en/worktrees">Run parallel sessions with worktrees</a></li>
       <li><a href="https://orca.dev/docs/remote-servers">Orca · Remote Orca Servers</a> · <a href="https://orca.dev/docs/ways-to-run">Ways to run Orca</a></li>
+      <li><a href="https://a2a-protocol.org/latest/specification/">A2A Protocol Specification</a> · <a href="https://aaif.io/blog/a2a-v1-0-a-builder-s-guide-part-1-discovery-tasks-and-clients">A2A v1.0 Builder's Guide</a></li>
       <li><a href="https://docs.devin.ai/work-with-devin/advanced-capabilities">Devin · Advanced capabilities</a> · <a href="https://help.openai.com/zh-hans-cn/articles/20001545-using-codex-cloud">OpenAI Help · Using Codex Cloud</a></li>
       <li>Moss 现有实现：<code>core/portal</code> HostManager / Proxy、<code>core/harness</code> MossWebControl、<code>web/src/moss-main-dispatch.mjs</code>、<code>docs/architecture/overview.md</code>；以及 2026-12-24 本地 / 远端节点讨论。</li>
     </ul>

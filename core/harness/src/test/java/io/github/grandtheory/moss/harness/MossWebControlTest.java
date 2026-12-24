@@ -2206,11 +2206,18 @@ class MossWebControlTest {
         assertThat(post("/moss/web/assignments/" + assignmentId + "/reports",
                 "{\"messageId\":\"msg_api_report\",\"kind\":\"ready\","
                         + "\"summary\":\"完成\",\"sourceSessionId\":\"s_worker_asg_api\","
+                        + "\"artifacts\":[\"files/a.md\",\"files/b.md\"],"
                         + "\"sourceTurnId\":\"1\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/reports",
+                "{\"messageId\":\"msg_api_bad\",\"kind\":\"progress\","
+                        + "\"summary\":\"坏产物\",\"artifactRefs\":\"[not-json]\","
+                        + "\"sourceSessionId\":\"s_worker_asg_api\"}")
+                .statusCode()).isEqualTo(400);
         HttpResponse<String> detail = get("/moss/web/assignments/" + assignmentId);
         assertThat(detail.statusCode()).isEqualTo(200);
         assertThat(detail.body()).contains("\"stage\":\"REPORTED\"")
                 .contains("\"kind\":\"ready\"")
+                .contains("\"artifactRefs\":[\"files/a.md\",\"files/b.md\"]")
                 .contains("\"messageId\":\"msg_api_report\"");
         HttpResponse<String> sessionDetail = get(
                 "/moss/web/session/s_worker_asg_api/detail?actorSessionId=s_main_asg_api");
@@ -2297,6 +2304,12 @@ class MossWebControlTest {
                         + "\"eventId\":\"evt_attr_bad_source\",\"source\":\"NOPE\","
                         + "\"payload\":{\"turn\":3}}")
                 .statusCode()).isEqualTo(400);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_unknown_assignment\","
+                        + "\"assignmentId\":\"asg_missing\",\"source\":\"MAIN_ASSIGNMENT\","
+                        + "\"payload\":{\"turn\":4}}")
+                .statusCode()).isEqualTo(400);
         stored = assembly.workbenchEventService().listAfter("s_worker_asg_attr", 0, 50);
         assertThat(stored).anySatisfy(event -> {
             assertThat(event.eventId()).isEqualTo("evt_attr_human");
@@ -2316,14 +2329,13 @@ class MossWebControlTest {
                 + field(humanAttention.body(), "attentionId") + "/transition",
                 "{\"to\":\"RESOLVED\",\"by\":\"user\"}").statusCode()).isEqualTo(200);
 
-        // session_stop 停当前轮写 stopped；清队列写 queue-cleared；不伪造 Report。
-        assertThat(post("/moss/web/session/s_worker_asg_attr/stop",
-                "{\"actorSessionId\":\"s_main_asg_attr\",\"taskId\":\"" + taskId + "\","
-                        + "\"stopped\":true}").statusCode()).isEqualTo(200);
-        HttpResponse<String> stoppedDetail = get("/moss/web/assignments/" + assignmentId);
-        assertThat(stoppedDetail.body())
-                .contains("\"stage\":\"CANCELLED\"")
-                .contains("\"cancelReason\":\"stopped\"");
+        // 当前轮重新由 Assignment 触发；排队中的 B 不应被“只停当前轮”误取消。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_assignment_running\",\"assignmentId\":\""
+                        + assignmentId + "\",\"messageId\":\"msg_attr_1\","
+                        + "\"source\":\"MAIN_ASSIGNMENT\",\"payload\":{\"turn\":3}}")
+                .statusCode()).isEqualTo(200);
         String queuedId = field(post("/moss/web/assignments",
                 "{\"requestId\":\"req_attr_2\",\"actorSessionId\":\"s_main_asg_attr\","
                         + "\"targetSessionId\":\"s_worker_asg_attr\",\"mode\":\"continue\","
@@ -2331,9 +2343,22 @@ class MossWebControlTest {
                 "assignmentId");
         assertThat(post("/moss/web/assignments/" + queuedId + "/delivery",
                 "{\"action\":\"dispatched\"}").statusCode()).isEqualTo(200);
+
+        // session_stop 停当前轮写 stopped；清队列按 clearedRequestIds 写 queue-cleared；不伪造 Report。
         assertThat(post("/moss/web/session/s_worker_asg_attr/stop",
                 "{\"actorSessionId\":\"s_main_asg_attr\",\"taskId\":\"" + taskId + "\","
-                        + "\"stopped\":false,\"clearQueue\":true,\"clearedQueue\":1}")
+                        + "\"stopped\":true}").statusCode()).isEqualTo(200);
+        HttpResponse<String> stoppedDetail = get("/moss/web/assignments/" + assignmentId);
+        assertThat(stoppedDetail.body())
+                .contains("\"stage\":\"CANCELLED\"")
+                .contains("\"cancelReason\":\"stopped\"");
+        assertThat(get("/moss/web/assignments/" + queuedId).body())
+                .doesNotContain("\"stage\":\"CANCELLED\"")
+                .contains("\"stage\":\"DISPATCHING\"");
+        assertThat(post("/moss/web/session/s_worker_asg_attr/stop",
+                "{\"actorSessionId\":\"s_main_asg_attr\",\"taskId\":\"" + taskId + "\","
+                        + "\"stopped\":false,\"clearQueue\":true,\"clearedQueue\":1,"
+                        + "\"clearedRequestIds\":[\"req_attr_2\"]}")
                 .statusCode()).isEqualTo(200);
         assertThat(get("/moss/web/assignments/" + queuedId).body())
                 .contains("\"stage\":\"CANCELLED\"")
