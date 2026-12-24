@@ -126,17 +126,17 @@
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
   .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; display: inline-block; background: #8c968e; }
-  .dot.online { background: #239b6a; box-shadow: 0 0 0 2.5px rgba(35,155,106,.13); }
-  .dot.offline { background: #939c95; }
-  .dot.incompat { background: #d48c17; box-shadow: 0 0 0 2.5px rgba(212,140,23,.14); }
-  .dot.revoked { background: var(--dsw-error); box-shadow: 0 0 0 2.5px rgba(180,35,24,.12); }
-  .dot.unknown { background: transparent; border: 1.5px dashed #939c95; }
+  .dot.online { background: #2e7d5e; box-shadow: 0 0 0 2.5px rgba(46,125,94,.13); }
+  .dot.offline { background: #75807a; }
+  .dot.incompat { background: #8f641f; box-shadow: 0 0 0 2.5px rgba(143,100,31,.14); }
+  .dot.revoked { background: #75807a; box-shadow: 0 0 0 2.5px rgba(117,128,122,.12); }
+  .dot.unknown { background: transparent; border: 1.5px dashed #75807a; }
   .status-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; flex: none; }
-  .status-pill.online { background: #e7f5ee; color: #176b4b; }
-  .status-pill.offline { background: #eef1ed; color: #68736b; }
-  .status-pill.incompat { background: #fff3df; color: #9a6200; }
-  .status-pill.revoked { background: #fdecea; color: var(--dsw-error); }
-  .status-pill.unknown { background: #f0f2f0; color: #7d877f; }
+  .status-pill.online { background: #eaf3ee; color: #2e7d5e; }
+  .status-pill.offline { background: #eef1ed; color: #66716b; }
+  .status-pill.incompat { background: #f7efe1; color: #8f641f; }
+  .status-pill.revoked { background: #eef1ed; color: #66716b; }
+  .status-pill.unknown { background: #f0f2f0; color: #6f7a74; }
 
   /* ============ workbench shell ============ */
   .wb { display: flex; height: 100%; min-height: 0; background: var(--dsw-bg-main); position: relative; }
@@ -172,11 +172,11 @@
   .proj-line { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; }
   .proj-icon { color: var(--dsw-label-tertiary); display: inline-flex; flex: none; }
   .proj-icon.active { color: var(--dsw-business); }
-  .proj-icon.online { color: #1b7f5a; }
-  .proj-icon.offline { color: #8c968e; }
-  .proj-icon.incompat { color: #a56600; }
-  .proj-icon.revoked { color: var(--dsw-error); }
-  .proj-icon.unknown { color: #8c968e; }
+  .proj-icon.online { color: #2e7d5e; }
+  .proj-icon.offline { color: #75807a; }
+  .proj-icon.incompat { color: #8f641f; }
+  .proj-icon.revoked { color: #75807a; }
+  .proj-icon.unknown { color: #75807a; }
   .proj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; }
   .proj-acts { display: flex; align-items: center; gap: 0; padding-top: 4px; opacity: 0; visibility: hidden; flex: none; }
   .proj-row:hover .proj-acts, .proj-row.selected .proj-acts { opacity: 1; visibility: visible; }
@@ -442,15 +442,15 @@
   .fine { font-size: 11.5px; line-height: 17px; color: var(--page-faint); margin-top: 9px; }
   .badge-tip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: #f1f5f1; border: 1px solid var(--page-line); font-size: 10.5px; color: var(--page-muted); }
   .st-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; }
-  .st-ic.online { color: #1b7f5a; }
-  .st-ic.offline { color: #8c968e; }
-  .st-ic.incompat { color: #a56600; }
-  .st-ic.revoked { color: var(--dsw-error); }
-  .st-ic.unknown { color: #8c968e; }
-  .chip-ctl.active .st-ic.online { color: #176b4b; }
-  .chip-ctl.active .st-ic.incompat { color: #8a5600; }
-  .chip-ctl.active .st-ic.revoked { color: #9d2a1f; }
-  .chip-ctl.active .st-ic.offline, .chip-ctl.active .st-ic.unknown { color: #5f6b63; }
+  .st-ic.online { color: #2e7d5e; }
+  .st-ic.offline { color: #75807a; }
+  .st-ic.incompat { color: #8f641f; }
+  .st-ic.revoked { color: #75807a; }
+  .st-ic.unknown { color: #75807a; }
+  .chip-ctl.active .st-ic.online { color: #25664d; }
+  .chip-ctl.active .st-ic.incompat { color: #754f17; }
+  .chip-ctl.active .st-ic.revoked { color: #5f6a64; }
+  .chip-ctl.active .st-ic.offline, .chip-ctl.active .st-ic.unknown { color: #5f6a64; }
   .legend-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 
   /* ============ embedded local session (inside workbench main) ============ */
@@ -690,13 +690,14 @@ function icon(name, size = 16, style = '') {
   return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${style ? ` style="${style}"` : ''}>${ICON[name] || ''}</svg>`;
 }
 
+const DEVICE_BASE = '<path d="M5 7a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7z"/><path d="M3 19h18"/>';
 const NODE_ICON = {
-  // Tabler Icons (MIT): folder-check / off / exclamation / x / question
-  online: '<path d="M11 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v4m-6 6l2 2l4-4"/>',
-  offline: '<path d="M8 4h1l3 3h7a2 2 0 0 1 2 2v8m-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 1.189-1.829M3 3l18 18"/>',
-  incompat: '<path d="M15 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v3.5M19 16v3m0 3v.01"/>',
-  revoked: '<path d="M13.5 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v4m1 9l-5-5m0 5l5-5"/>',
-  unknown: '<path d="M15 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v2.5M19 22v.01"/><path d="M19 19a2.003 2.003 0 0 0 .914-3.782a1.98 1.98 0 0 0-2.414.483"/>'
+  // 本地项目：设备图标 + 状态角标；在线无角标，离线斜杠，角标与配色共同表达状态
+  online: DEVICE_BASE,
+  offline: DEVICE_BASE + '<path d="M4 4l16 16"/>',
+  incompat: DEVICE_BASE + '<path d="M12 9v4m0 2.5v.5"/>',
+  revoked: DEVICE_BASE + '<path d="M9.5 10l5 5m0-5l-5 5"/>',
+  unknown: DEVICE_BASE + '<path d="M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3"/>'
 };
 function nodeStatusIcon(st, size = 16) {
   return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NODE_ICON[st] || NODE_ICON.unknown}</svg>`;

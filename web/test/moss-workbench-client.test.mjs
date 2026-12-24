@@ -2937,7 +2937,8 @@ test('confirmation cards accept lowercase statuses and anchor to the latest turn
 })
 
 test('server projects share the online folder color without a local status mark', async t => {
-  assert.match(source, /\.mw-node-folder\.is-server\{color:var\(--dsw-alias-state-success-primary\)\}/)
+  assert.match(source, /\.mw-node-folder\.is-server\{color:color-mix\(in srgb,var\(--dsw-alias-state-success-primary\) 56%,var\(--dsw-alias-label-secondary\)\)\}/)
+  assert.match(source, /\.mw-node-folder\.is-revoked\{color:var\(--dsw-alias-label-tertiary\)\}/)
   const fixed = await activeSidebarFixture()
   t.after(() => disposeEffects(fixed.fake))
   const tree = fixed.render()
@@ -2950,4 +2951,39 @@ test('server projects share the online folder color without a local status mark'
   assert.equal(folder.props['aria-label'], '运行节点：服务器（内置） · 在线')
   const paths = collectElements(folder).filter(node => node.type === 'path')
   assert.equal(paths.length, 1)
+})
+
+test('local projects use laptop icons with online/offline marks', async t => {
+  const fixture = await activeSidebarFixture({
+    workbenchValue: {
+      mainSessionId: 's_main',
+      tasks: [
+        {
+          taskId: 't_local_on', title: '在线本地', nodeId: 'nd-on',
+          node: { nodeId: 'nd-on', name: '我的 Mac', status: 'online' },
+          sessions: [], results: [],
+        },
+        {
+          taskId: 't_local_off', title: '离线本地', nodeId: 'nd-off',
+          node: { nodeId: 'nd-off', name: '旧 Mac', status: 'offline' },
+          sessions: [], results: [],
+        },
+      ],
+      attention: [],
+    },
+    statuses: new Map(),
+  })
+  t.after(() => disposeEffects(fixture.fake))
+  const tree = fixture.render()
+  const elements = collectElements(tree).filter(node =>
+    typeof node.type === 'function' && node.type.name === 'ProjectFolderIcon')
+  assert.equal(elements.length, 2)
+  const byTask = Object.fromEntries(elements.map(element =>
+    [element.props.task.taskId, element.type(element.props)]))
+  assert.equal(classHas(byTask.t_local_on, 'is-online'), true)
+  assert.equal(byTask.t_local_on.props['aria-label'], '运行节点：我的 Mac · 在线')
+  assert.equal(collectElements(byTask.t_local_on).filter(node => node.type === 'path').length, 2)
+  assert.equal(classHas(byTask.t_local_off, 'is-offline'), true)
+  assert.ok(byTask.t_local_off.props['aria-label'].startsWith('运行节点：旧 Mac · 离线'))
+  assert.equal(collectElements(byTask.t_local_off).filter(node => node.type === 'path').length, 3)
 })

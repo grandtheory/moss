@@ -115,23 +115,48 @@ window.__ModuleLoader__.load({
       const info = nodeInfoOf(task)
       const status = info.status
       const label = nodeFolderTitle(task)
-      const base = 'M6 4h4l2 2h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z'
-      let mark = null
-      if (!info.builtin) {
-        if (status === 'online') {
-          mark = h('path', { key: 'mark', d: 'M9 12.5l2 2 4-4.5', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })
-        } else if (status === 'offline') {
-          mark = h('path', { key: 'mark', d: 'M8.5 15.5l7-7', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })
-        } else if (status === 'incompatible') {
-          mark = h('path', { key: 'mark', d: 'M12 9v4m0 2.5v.5', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' })
-        } else if (status === 'revoked') {
-          mark = h('path', { key: 'mark', d: 'M9.5 10l5 5m0-5l-5 5', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' })
-        } else {
-          mark = h('path', { key: 'mark', d: 'M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' })
+      const folderPath = 'M6 4h4l2 2h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z'
+      const screenPath = 'M5 7a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7z'
+      const basePath = 'M3 19h18'
+      const children = []
+      if (info.builtin) {
+        children.push(h('path', {
+          key: 'folder', d: folderPath, fill: 'none', stroke: 'currentColor',
+          strokeWidth: 1.6, strokeLinejoin: 'round',
+        }))
+      } else {
+        children.push(h('path', {
+          key: 'screen', d: screenPath, fill: 'none', stroke: 'currentColor',
+          strokeWidth: 1.6, strokeLinejoin: 'round',
+        }))
+        children.push(h('path', {
+          key: 'base', d: basePath, fill: 'none', stroke: 'currentColor',
+          strokeWidth: 1.6, strokeLinecap: 'round',
+        }))
+        let mark = null
+        if (status === 'offline') {
+          mark = { d: 'M4 4l16 16', strokeWidth: 1.8 }
+        } else if (status !== 'online') {
+          if (status === 'incompatible') {
+            mark = { d: 'M12 9v4m0 2.5v.5', strokeWidth: 2 }
+          } else if (status === 'revoked') {
+            mark = { d: 'M9.5 10l5 5m0-5l-5 5', strokeWidth: 2 }
+          } else {
+            mark = {
+              d: 'M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3',
+              strokeWidth: 1.8,
+            }
+          }
+        }
+        if (mark) {
+          children.push(h('path', {
+            key: 'mark', d: mark.d, fill: 'none', stroke: 'currentColor',
+            strokeWidth: mark.strokeWidth, strokeLinecap: 'round', strokeLinejoin: 'round',
+          }))
         }
       }
       return h('svg', {
-        key: 'project-folder',
+        key: 'project-node',
         className: `mw-node-folder is-${info.builtin ? 'server' : status}${active ? ' is-active' : ''}`,
         width: 16,
         height: 16,
@@ -141,10 +166,7 @@ window.__ModuleLoader__.load({
         'aria-label': label,
         'data-node-status': info.builtin ? 'server' : status,
         'data-node-id': info.nodeId,
-      }, [
-        h('path', { key: 'folder', d: base, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round', opacity: status === 'revoked' ? 0.6 : 1 }),
-        mark,
-      ])
+      }, children)
     }
 
     /** 通知点击带来的目标会话查询参数；读取后由首次导航决定打开还是回退。 */
@@ -5822,20 +5844,20 @@ button[aria-label="选择工作区"]{pointer-events:none;cursor:default}
 button[aria-label="选择工作区"]>svg:last-child{display:none}
 /* v38 节点状态图标、节点设置、本地会话面板与确认卡片 */
 .mw-node-folder{display:block}
-.mw-node-folder.is-online{color:var(--dsw-alias-state-success-primary)}
+.mw-node-folder.is-online{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 56%,var(--dsw-alias-label-secondary))}
 .mw-node-folder.is-offline,.mw-node-folder.is-unknown{color:var(--dsw-alias-label-tertiary)}
-.mw-node-folder.is-incompatible{color:var(--dsw-alias-state-warn-primary)}
-.mw-node-folder.is-revoked{color:var(--dsw-alias-state-error-primary)}
+.mw-node-folder.is-incompatible{color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 62%,var(--dsw-alias-label-secondary))}
+.mw-node-folder.is-revoked{color:var(--dsw-alias-label-tertiary)}
 .mw-field-select{height:34px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
 .mw-node-list{display:flex;flex-direction:column;gap:10px}
 .mw-node-card{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-card-fill)}
 .mw-node-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mw-node-card-name{font-weight:500;min-width:0;overflow-wrap:anywhere}
 .mw-node-status-text{font-size:12px;line-height:18px;padding:1px 8px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 14%,transparent);color:var(--dsw-alias-label-secondary)}
-.mw-node-status-text.is-online{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent);color:var(--dsw-alias-state-success-primary)}
+.mw-node-status-text.is-online{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 11%,transparent);color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 56%,var(--dsw-alias-label-secondary))}
 .mw-node-status-text.is-offline,.mw-node-status-text.is-unknown{background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 16%,transparent);color:var(--dsw-alias-label-secondary)}
-.mw-node-status-text.is-incompatible{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 18%,transparent);color:var(--dsw-alias-state-warn-primary)}
-.mw-node-status-text.is-revoked{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 14%,transparent);color:var(--dsw-alias-state-error-primary)}
+.mw-node-status-text.is-incompatible{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 62%,var(--dsw-alias-label-secondary))}
+.mw-node-status-text.is-revoked{background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 16%,transparent);color:var(--dsw-alias-label-secondary)}
 .mw-node-card-meta{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
 .mw-node-pair-code{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);margin-bottom:8px}
 .mw-node-pair-code code{font-size:16px;letter-spacing:.06em;font-weight:600;color:var(--dsw-alias-label-primary)}
@@ -5966,12 +5988,12 @@ button[aria-label="选择工作区"]>svg:last-child{display:none}
 }
 
 /* v38 审计修订：状态点、节点设置、本地会话与确认卡片暖色样式 */
-.mw-node-folder.is-server{color:var(--dsw-alias-state-success-primary)}
+.mw-node-folder.is-server{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 56%,var(--dsw-alias-label-secondary))}
 .mw-node-folder.is-active{filter:drop-shadow(0 0 2px color-mix(in srgb,currentColor 35%,transparent))}
 .mw-node-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary);flex:none}
-.mw-node-dot.is-online{background:var(--dsw-alias-state-success-primary)}
-.mw-node-dot.is-incompatible{background:var(--dsw-alias-state-warn-primary)}
-.mw-node-dot.is-revoked{background:var(--dsw-alias-state-error-primary)}
+.mw-node-dot.is-online{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 56%,var(--dsw-alias-label-secondary))}
+.mw-node-dot.is-incompatible{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 62%,var(--dsw-alias-label-secondary))}
+.mw-node-dot.is-revoked{background:var(--dsw-alias-label-tertiary)}
 .mw-node-status-text{display:inline-flex;align-items:center;gap:5px}
 .mw-node-card-detail{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .mw-node-card-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -420,7 +420,7 @@ v37 的 `/moss/web/assignments...`、`/moss/web/events`、`/moss/web/session/...
   - 其余节点列表/设置/偏好走浏览器直连 `/portal/api/nodes/**`（OIDC cookie + 同源 fetch，不走 DSH remote）。
   - 既有 `getWorkbench`/`getTask`/`createTask`/`updateTask`/`linkTaskSession` 等保持；`createTask` 请求增加 `nodeId?`（`projectDir` 由服务端按项目名称自动生成，不接受用户输入），由 Host remote 转 Control（无 `actorSessionId`，人工路径）。
 - **工作台客户端 `web/src/moss-workbench-client/client.js`**：
-  - 侧栏项目行复用的前置文件夹图标：`ProjectFolderIcon` 按 `nodeId/nodeStatus` 映射 Tabler 文件夹状态 SVG（同上 interface §2.1），`server` 使用在线绿色文件夹但不加本地状态角标；不新增行内徽标；tooltip/aria-label 输出完整节点名/状态/原因；`status` 来自 `getWorkbench` overview 增量。
+  - 侧栏项目行复用的前置文件夹图标：`ProjectFolderIcon` 按 `nodeId/nodeStatus` 渲染：`server` 用绿色文件夹无角标，本地项目用设备（笔记本）图标 + 状态角标（在线无角标、离线斜杠、不兼容 !、已撤销 ×、未知 ?，颜色取柔和语义色 token，同上 interface §2.1）；不新增行内徽标；tooltip/aria-label 输出完整节点名/状态/原因；`status` 来自 `getWorkbench` overview 增量。
   - 设置新增 `settings.section` id `moss-nodes`（order 30，位于通知后账户前）：加载 `/portal/api/nodes`，渲染节点卡片（Moss 主目录、版本、状态）、配对卡片（POST pairing-codes）、撤销内联确认（POST revoke）、默认节点偏好（GET/PUT preference）；打开时 5s 轮询 + 手动刷新（页面隐藏停止）。错误/空态按 interface 文案。
   - 新建项目弹窗 `TaskCreateDialog`（`web/src/moss-workbench-client/client.js`）：加载 `/portal/api/nodes`；新增运行节点下拉（默认按偏好/服务器；不可用展示警告）；不显示项目目录输入/提示，项目目录由服务端按项目名称自动生成；`createTask` 仅提交现有项目名称/描述与 `nodeId`（不提交项目提示词/目录字段）；提交中禁用；错误映射 interface §5.2。
   - 项目详情 `TaskDetailPage`：读取 `getTask` 的 node 信息展示运行节点/版本/Moss 主目录/项目目录；不变更节点；无文件区。

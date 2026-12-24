@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v38 本地在线/离线图标方案对比</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 30px 26px 46px; background: #ecece8; color: #1b221d;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+  }
+  .head { max-width: 1150px; margin: 0 auto 20px; }
+  .head h1 { margin: 0 0 7px; font-size: 21px; font-weight: 600; }
+  .head p { margin: 0; font-size: 13px; line-height: 20px; color: #5d6860; max-width: 82ch; }
+  .grid { max-width: 1150px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .option { border-radius: 14px; overflow: hidden; background: #1b1c1b; border: 1px solid #303330; box-shadow: 0 10px 28px rgba(0,0,0,.22); }
+  .option-head { padding: 13px 15px 11px; border-bottom: 1px solid #2b2e2c; }
+  .option-head h2 { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; color: #e8ece8; }
+  .option-head p { margin: 0; font-size: 11.5px; line-height: 17px; color: #8f988f; }
+  .option-head .tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 500; background: rgba(121,173,145,.14); color: #93c2a7; vertical-align: 1px; }
+  .side { padding: 12px 10px 16px; }
+  .row { display: flex; align-items: center; gap: 8px; height: 35px; padding: 0 8px; border-radius: 8px; margin-bottom: 1px; color: #e5e9e5; }
+  .row.selected { background: #292b29; }
+  .ico { width: 17px; height: 17px; flex: none; color: var(--state-color); }
+  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .lbl { flex: none; font-size: 10.5px; line-height: 15px; padding: 1px 7px; border-radius: 999px; color: var(--state-color); background: var(--state-bg); }
+  .acts { flex: none; font-size: 12px; color: #6e7670; letter-spacing: 2px; }
+  /* muted semantic palette — dark */
+  .online { --state-color: #79ad91; --state-bg: rgba(121,173,145,.13); }
+  .offline { --state-color: #7c8580; --state-bg: rgba(124,133,128,.13); }
+  .warn { --state-color: #c09a5e; --state-bg: rgba(192,154,94,.13); }
+  .revoked { --state-color: #7c8580; --state-bg: rgba(124,133,128,.13); }
+  .unknown { --state-color: #7c8580; --state-bg: rgba(124,133,128,.13); }
+  .notes { max-width: 1150px; margin: 18px auto 0; padding: 14px 16px; border-radius: 12px; border: 1px solid #d4dbd4; background: #fff; font-size: 12.5px; line-height: 21px; color: #4f5c53; }
+  .notes b { color: #253129; }
+  .notes code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+</style>
+</head>
+<body>
+<div class="head">
+  <h1>本地在线 / 离线：图标方案对比</h1>
+  <p>同一套柔和配色（deep theme 预览）。重点看本地项目的「在线 / 离线」是否能一眼与服务器项目区分，同时不压过项目名。</p>
+</div>
+
+<div class="grid">
+  <div class="option">
+    <div class="option-head">
+      <h2>A · 本地项目用设备图标 <span class="tag">推荐</span></h2>
+      <p>服务器 = 绿文件夹（无角标）；本地 = 笔记本/设备。绿色=在线，灰色+斜杠=离线，形状直接表达「跑在本机」。</p>
+    </div>
+    <div class="side" data-option="device"></div>
+  </div>
+  <div class="option">
+    <div class="option-head">
+      <h2>B · 文件夹 + 连接符号</h2>
+      <p>统一文件夹轮廓；本地在线用连接/Wi-Fi 小角标，离线用断开符号。语义更贴「入网」，但 16px 下角标更细。</p>
+    </div>
+    <div class="side" data-option="wifi"></div>
+  </div>
+  <div class="option">
+    <div class="option-head">
+      <h2>C · 文件夹 + 对勾 / 斜杠（现行）</h2>
+      <p>统一文件夹；在线带对勾、离线带斜杠。与「任务完成对勾」容易混，对勾与离线斜杠的区分也依赖颜色。</p>
+    </div>
+    <div class="side" data-option="check"></div>
+  </div>
+</div>
+
+<div class="notes">
+  <b>我的判断：</b>推荐 <b>A</b>。它把「服务器项目（文件夹） vs 本地项目（设备）」和「在线（绿色） vs 离线（灰色+斜杠）」拆成两个视觉维度，16px 下也不靠细节辨认；不兼容仍用琥珀 <code>!</code>、已撤销用灰 <code>×</code>、未知用灰 <code>?</code>。<br>
+  <b>说明：</b>若本地项目用设备图标，A 方案可选「在线不加角标」或「在线加小对勾」；上图先展示不带角标的简洁版。
+</div>
+
+<script>
+const ICON = {
+  folder: '<path d="M6 4h4l2 2h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+  laptop: '<path d="M5 7a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3 19h18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  laptopOff: '<path d="M5 7a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3 19h18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  check: '<path d="M9 12.5l2 2 4-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  slash: '<path d="M8.5 15.5l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  bang: '<path d="M12 9v4m0 2.5v.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  x: '<path d="M9.5 10l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  q: '<path d="M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  wifi: '<path d="M12 18l.01 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M9.3 15.2a4 4 0 0 1 5.4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M6.5 12.4a8 8 0 0 1 11 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3.8 9.6c4.4-4.2 12-4.2 16.4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  wifiOff: '<path d="M12 18l.01 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M9.3 15.2a4 4 0 0 1 5.4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M6.5 12.4a8 8 0 0 1 4.2-2.1m4.2.2a8 8 0 0 1 2.7 1.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3.8 9.6a12 12 0 0 1 5-3m4.7-.2a12 12 0 0 1 6.7 3.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3.5 3.5l17 17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
+};
+const baseRows = [
+  { name: '官网改版调研', state: 'online', label: '服务器 · 在线' },
+  { name: '个人笔记', state: 'online', label: '本地 · 在线', selected: true },
+  { name: '季度数据整理', state: 'offline', label: '本地 · 离线' },
+  { name: '版本待升级的 Mac 项目', state: 'warn', label: '版本不兼容' },
+  { name: '旧项目归档', state: 'revoked', label: '已撤销' },
+  { name: '尚未确认的 Mac 项目', state: 'unknown', label: '状态未知' }
+];
+function svg(inner) {
+  return `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+}
+function iconHtml(option, row, index) {
+  const local = index > 0;
+  if (option === 'device') {
+    if (!local) return svg(ICON.folder);
+    if (row.state === 'offline') return svg(ICON.laptopOff);
+    if (row.state === 'online') return svg(ICON.laptop);
+    const mark = row.state === 'warn' ? ICON.bang : row.state === 'revoked' ? ICON.x : ICON.q;
+    return svg(ICON.laptop + mark);
+  }
+  if (option === 'wifi') {
+    if (!local) return svg(ICON.folder);
+    if (row.state === 'online') return svg(ICON.folder + ICON.wifi);
+    if (row.state === 'offline') return svg(ICON.folder + ICON.wifiOff);
+    const mark = row.state === 'warn' ? ICON.bang : row.state === 'revoked' ? ICON.x : ICON.q;
+    return svg(ICON.folder + mark);
+  }
+  if (!local) return svg(ICON.folder);
+  const mark = row.state === 'online' ? ICON.check : row.state === 'offline' ? ICON.slash
+    : row.state === 'warn' ? ICON.bang : row.state === 'revoked' ? ICON.x : ICON.q;
+  return svg(ICON.folder + mark);
+}
+const stateClass = { online: 'online', offline: 'offline', warn: 'warn', revoked: 'revoked', unknown: 'unknown' };
+function rowsHtml(option) {
+  return baseRows.map((row, index) => {
+    const cls = stateClass[row.state];
+    const name = index === 0 ? row.name : row.name;
+    return `<div class="row ${cls}${row.selected ? ' selected' : ''}">
+      ${iconHtml(option, row, index)}
+      <span class="name">${name}</span>
+      <span class="lbl">${row.label}</span>
+      <span class="acts">＋ ▤ ⋯</span>
+    </div>`;
+  }).join('');
+}
+document.querySelectorAll('.side').forEach(el => {
+  el.innerHTML = rowsHtml(el.dataset.option);
+});
+</script>
+</body>
+</html>
