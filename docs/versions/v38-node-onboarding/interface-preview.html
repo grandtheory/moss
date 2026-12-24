@@ -173,8 +173,7 @@
   .proj-icon { color: var(--dsw-label-tertiary); display: inline-flex; flex: none; }
   .proj-icon.active { color: var(--dsw-business); }
   .proj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; }
-  .proj-node-inline { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 18px; padding: 0 5px; border-radius: 5px; background: #eef1ed; color: #68736b; font-size: 10.5px; line-height: 18px; white-space: nowrap; }
-  .proj-node-inline .ic { flex: none; }
+  .proj-node-inline { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; border-radius: 5px; background: #eef1ed; color: #68736b; }
   .proj-node-inline.online { background: #e7f5ee; color: #176b4b; }
   .proj-node-inline.incompat { background: #fff3df; color: #9a6200; }
   .proj-node-inline.revoked { background: #fdecea; color: var(--dsw-error); }
@@ -648,6 +647,17 @@ function icon(name, size = 16, style = '') {
   return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${style ? ` style="${style}"` : ''}>${ICON[name] || ''}</svg>`;
 }
 
+const NODE_ICON = {
+  online: '<rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4"/><path d="m8.7 10 2.2 2.2 4.4-4.4"/>',
+  offline: '<rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4"/><path d="m7.2 7 9.6 9.6"/>',
+  incompat: '<rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4"/><path d="M12 7.6v3.8M12 13.4v.2"/>',
+  revoked: '<rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4"/><path d="m8.8 8.2 6.4 6.4M15.2 8.2l-6.4 6.4"/>',
+  unknown: '<rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4"/><path d="M9.9 9.2a2.2 2.2 0 1 1 3.4 1.8c-.7.5-1.3 1-1.3 1.8M12 14.6v.1"/>'
+};
+function nodeStatusIcon(st, size = 14) {
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NODE_ICON[st] || NODE_ICON.unknown}</svg>`;
+}
+
 const NODES = {
   server: { id: 'server', name: '服务器（内置）', builtin: true, version: 'Moss 托管', roots: [] },
   myMac: { id: 'myMac', name: '我的 Mac', version: '0.1.0', roots: ['/Users/me/work'] },
@@ -1051,7 +1061,7 @@ function projectNodeBadge(p) {
   let title = `运行节点：${n.name} · ${STATUS_TEXT[st]}`;
   if (st === 'offline' && nodeLastSeen(p.nodeId)) title += `，上次在线 ${nodeLastSeen(p.nodeId)}`;
   if (st === 'incompat') title += '，请升级 moss node';
-  return `<span class="proj-node-inline ${st}" title="${esc(title)}" aria-label="${esc(title)}">${icon('device', 11)}<span>${esc(STATUS_TEXT[st])}</span></span>`;
+  return `<span class="proj-node-inline ${st}" title="${esc(title)}" aria-label="${esc(title)}" role="img">${nodeStatusIcon(st, 14)}</span>`;
 }
 
 function sidebarHtml() {
