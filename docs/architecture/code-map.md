@@ -38,7 +38,9 @@ AgentDefinition.java  ModelProvider.java  ProviderModel.java  ModelSelection.jav
 Task.java  SessionRole.java
 PromptPreferences.java  ResponseStyle.java  PromptLanguage.java  FormattingStyle.java
 AttentionItem.java  AttentionPolicy.java  AttentionKinds.java  AttentionState.java
-ResultPack.java  SessionEvent.java  SessionEventType.java
+ResultPack.java  SessionEvent.java  SessionEventType.java  SessionEventSource.java
+Assignment.java  AssignmentDelivery.java  AssignmentReport.java
+AssignmentMode.java  AssignmentReportKind.java  AssignmentStage.java
 NotificationDevice.java  NotificationPairing.java  NotificationEvent.java  NotificationDelivery.java
 NotificationDeviceStatus.java  NotificationPairingStatus.java  NotificationEventKind.java
 NotificationDeliveryState.java  NotificationTargetType.java
@@ -80,6 +82,9 @@ PromptPreferencesDraft.java   偏好保存请求（枚举 + 五段文本）
 AttentionService.java         待处理 inbox：投递、去重、列表、迁移、到期、审计
 AttentionPolicyService.java   默认策略 + Principal 覆盖；producer 注册
 ResultPackService.java        Worker 结果包（按 session 覆盖）
+AssignmentService.java        Assignment 账本：幂等创建、投递/Report/取消事实、派生阶段、对账
+AssignmentException.java      Assignment 领域错误码（NOT_FOUND/CONFLICT/INVALID/ACCESS_DENIED 等）
+AssignmentStageProjector.java 从事实派生 Assignment 阶段（纯函数）
 WorkbenchEventService.java    session_events 追加与去重
 NotificationService.java      v35 设备配对/设备状态/完成事件入库、投递与 24h 清理
 SessionStateProjector.java    独立读模型：七态状态判定与 counts（纯函数）
@@ -93,7 +98,7 @@ port/
   TaskStore.java  AttentionStore.java  AttentionPolicyStore.java
   PromptPreferencesStore.java  偏好按 Principal 读取/保存
   AttentionQuery.java  ArchivedFilter.java
-  ResultPackStore.java  SessionEventStore.java
+  ResultPackStore.java  SessionEventStore.java  AssignmentStore.java
   NotificationStore.java  NotificationDeliveryPort.java  v35 设备/事件/投递存储与在线投递端口
   TaskFiles.java                Task 目录与 files/
   AgentRuntimeConfig.java  AgentRuntimeLookup.java  启动 Runtime 的已解析配置
@@ -173,6 +178,7 @@ JdbcAgentDefinitionCatalog.java / JdbcSessionModelSelectionStore.java
 JdbcTaskStore.java / JdbcAttentionStore.java / JdbcAttentionPolicyStore.java
 JdbcPromptPreferencesStore.java  principal_prompt_preferences 读写
 JdbcResultPackStore.java / JdbcSessionEventStore.java
+JdbcAssignmentStore.java      assignments / assignment_deliveries / assignment_reports
 JdbcNotificationStore.java    v35 notification_* 四表 JDBC 实现
 JdbcToolPermissionStore.java  principal_roles / principal_tool_grants 读取
 JdbcToolGuardStore.java       授权 + 审批同事务写入、单次派发
@@ -188,6 +194,7 @@ db/migration/V9__prompt_preferences_and_task_instructions.sql  Principal 偏好�
 db/migration/V10__task_description.sql  tasks.description + goal/acceptance 回填 + 长度约束
 db/migration/V11__session_dormant.sql   sessions.status CHECK 扩到 DORMANT
 db/migration/V12__android_notifications.sql  notification_pairings/devices/events/deliveries
+db/migration/V13__assignments.sql  assignments 账本 + delivery/report 事实 + node_id 与事件归因列
 ```
 
 ### 当前已实现（v10 门户）
@@ -244,7 +251,7 @@ harness/
 MossHarness.java               一次性 CLI：账号 → 归属链 → 一轮 DSH
 MossServe.java                 长驻宿主：装配、信号、health 日志
 MossWeb.java                   v9 Web 入口：Control + profile + stock DSH Host 生命周期
-MossWebControl.java            回环 Control：runtime/session/turn/tool 授权与审计；v33 report-context 与 lastTurn 派生；v34 DORMANT 生命周期、session detail/overview state+counts、unresumable、stop clearQueue、派发/待处理审计事件；v35 完成事件通知钩子
+MossWebControl.java            回环 Control：runtime/session/turn/tool 授权与审计；v33 report-context 与 lastTurn 派生；v34 DORMANT 生命周期、session detail/overview state+counts、unresumable、stop clearQueue、派发/待处理审计事件；v35 完成事件通知钩子；v37 Assignment API、latestAssignment/nodeId 读面、stop 取消落账、事件归因与 Attention 关联
 MossWebConfig.java             Web 入口参数（--web-* / --file-isolation）
 MossAssembly.java              唯一组合根（CLI/serve/web 共用）
 MossServer.java                在途计数、idle reaper、stop/end、优雅停机、health
@@ -260,7 +267,7 @@ UuidIdGenerator.java           生产 id
 AtomicUidAllocator.java        进程内 UID 分配（无数据库时用；v4 用于文件隔离）
 StaticModelProviderCatalog.java 构建期内置只读 Provider 目录（K1 只有 Xiaomi）
 logback.xml                    生命周期日志输出到 stderr
-memory/                        内存 stores（含 InMemoryPromptPreferencesStore / InMemoryNotificationStore）与 ImmediateTransactions（开发/回退）
+memory/                        内存 stores（含 InMemoryPromptPreferencesStore / InMemoryNotificationStore / InMemoryAssignmentStore）与 ImmediateTransactions（开发/回退）
 
 ArchitectureTest.java          依赖方向守门
 HeadlessWalkingSkeletonTest.java
@@ -315,25 +322,27 @@ harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly`
 ### `web/`（v9 起，v14 扩展的 Node 运行时资产）
 
 ```text
-web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）；依赖对齐 DSH 0.2.3-alpha.3，overrides 写在 pnpm-workspace.yaml 为 visualize 补 peer（pnpm 11+ 不读 package.json#pnpm）；从 dsh --dump-default-config 生成 preset-standard override：关 skill-filesystem 默认根，并给 compaction-basic 注入 xiaomi/mimo-v2.6-flash 的 modelPolicies（保留预算与摘要上限见脚本内 COMPACTION_POLICY）；缺源/缺行/该行已有 config 时 fail-closed
+web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）；依赖对齐 DSH 0.2.3-alpha.3，overrides 写在 pnpm-workspace.yaml 为 visualize 补 peer（pnpm 11+ 不读 package.json#pnpm）；从 dsh --dump-default-config 生成 preset-standard override：关 skill-filesystem 默认根，并给 compaction-basic 注入 xiaomi/mimo-v2.6-flash 的 modelPolicies（保留预算与摘要上限见脚本内 COMPACTION_POLICY）；缺源/缺行/该行已有 config 时 fail-closed；v37 把共享 helper（moss-envelope.mjs / moss-assignment-client.mjs）随单文件插件复制
+web/src/moss-envelope.mjs     v37 Moss Agent Envelope v1 构造/序列化/解析 helper
+web/src/moss-assignment-client.mjs v37 派发工具共享的 Assignment Control 客户端（create/dispatched/acked/failed/cancel/按 requestId 查询）
 web/src/cordis.patch.yml      MiMo provider（Anthropic Messages 端点）、禁用 DeepSeek、插入 Moss 插件；tool-web 在子代理 preset 显式开 search
 web/src/moss-web-search.mjs   DSH ctx.web 的 search provider（id `moss`，火山引擎）；返回来源，不生成答案；不 import DSH 内部包
-web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计、停止后用户插话接续、v33 mossMainDispatch 来源登记与子会话完成/失败回传唤醒、偏好/项目 Remote 与提示词缓存写回
+web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计、停止后用户插话接续、v33 mossMainDispatch 来源登记与子会话完成/失败回传唤醒、偏好/项目 Remote 与提示词缓存写回；v37 信封发送/REPORT 归属、重启后按 requestId 恢复 origin、事件归因与 Report 先落账
 web/src/moss-tool-guard.mjs   tools/execute allow/deny、root session 归并、派发标记
 web/src/moss-role-tools.mjs   角色工具面 + ctx.provide('mossRole') 角色信号
 web/src/moss-session-prompt.mjs 提示词五层（公共/角色/固定事实/项目/个人）+ ctx.provide('mossPromptData') 缓存
 web/src/moss-attention.mjs    待处理服务插件：ctx.provide('mossAttention')
-web/src/moss-main-dispatch.mjs v34 独立插件：session_dispatch（plan/execute 方案级派发、进程内草稿 TTL、并发池、审计事件）
+web/src/moss-main-dispatch.mjs v34 独立插件：session_dispatch（plan/execute 方案级派发、进程内草稿 TTL、并发池、审计事件）；v37 execute 每目标创建 Assignment 并带信封派发
 web/src/moss-pending-interactions.mjs v34 独立插件：mossPendingInteractions 桥 + attention_answer / attention_decide（原生确认）
 web/src/moss-attention-hooks.mjs  原生提问适配（ask_user_question → ASK_QUESTION）；v34 接桥并透传 interactionId/questions、外部答案与原生先到先得
 web/src/moss-attention-approvals.mjs 原生工具 / 沙箱审批适配（approval/request → TOOL_APPROVAL）；v34 接桥并跳过 attention_decide
-web/src/moss-task-tools.mjs   task_* / session_spawn / result_* / attention_list、项目提示词与缓存写回；v33 spawn 派发来源登记
+web/src/moss-task-tools.mjs   task_* / session_spawn / result_* / attention_list、项目提示词与缓存写回；v33 spawn 派发来源登记；v37 spawn 前建 Assignment 与失败清理
 web/src/moss-agent-tools.mjs  subagent_spawn / subagent_list / subagent_message / subagent_stop（只操作子代理）
-web/src/moss-session-tools.mjs MAIN 的 session_overview / session_detail / session_continue / session_stop；Control 判定归属，DSH 执行 prompt/cancel/updateQueue；DORMANT 可续、clearQueue、v33 continue 派发来源登记
+web/src/moss-session-tools.mjs MAIN 的 session_overview / session_detail / session_continue / session_stop；Control 判定归属，DSH 执行 prompt/cancel/updateQueue；DORMANT 可续、clearQueue、v33 continue 派发来源登记；v37 continue 前建 Assignment 并带信封、stop 回传 clearedRequestIds
 web/src/moss-skillmaster.mjs  固定事实层 SkillMaster 守则（官方五条，第二句补加载）；pre-step 给 DSH skill catalog 提醒补通道边界；Session 沙箱写权限；把 Principal key 写到 skillmaster/api.key 供 skmr wrapper
 web/src/moss-skillmaster-cards/  按 bash 命令渲染 skmr search / invoke 卡片（client-capable package）
 web/src/moss-skillmaster-panel/  侧栏 SkillMaster 控制台 iframe（client-capable package）
-web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区 / v34 侧栏「全部 / 活跃 N」切换与活跃列表 / v35 通知深链打开（client-capable package）
+web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区 / v34 侧栏「全部 / 活跃 N」切换与活跃列表 / v35 通知深链打开 / v37 聊天流信封 ASSIGNMENT·REPORT block 展示（折叠、复制、产物预览；client-capable package）
 web/src/moss-notifications-client/ v35 设置“通知”分区、配对/测试/解绑与 standalone presence 上报（client-capable package）
 web/test/                     插件的 node:test 契约测试（假 Control）
 ```

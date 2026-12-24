@@ -8,6 +8,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentDefinitionCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcAssignmentStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAttentionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcNotificationStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
@@ -24,6 +25,7 @@ import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
 import io.github.grandtheory.moss.adapter.postgres.PostgresSettings;
 import io.github.grandtheory.moss.application.port.AgentCatalog;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
+import io.github.grandtheory.moss.application.port.AssignmentStore;
 import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.application.port.NotificationStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
@@ -64,6 +66,7 @@ class PostgresStoreContractTest extends StoreContractTest {
                 new JdbcSessionModelSelectionStore(connections);
         TaskStore tasks = new JdbcTaskStore(connections);
         PromptPreferencesStore promptPreferences = new JdbcPromptPreferencesStore(connections);
+        AssignmentStore assignments = new JdbcAssignmentStore(connections);
         AttentionStore attention = new JdbcAttentionStore(connections);
         ResultPackStore results = new JdbcResultPackStore(connections);
         NotificationStore notifications = new JdbcNotificationStore(connections);
@@ -118,6 +121,11 @@ class PostgresStoreContractTest extends StoreContractTest {
             @Override
             public PromptPreferencesStore promptPreferences() {
                 return promptPreferences;
+            }
+
+            @Override
+            public AssignmentStore assignments() {
+                return assignments;
             }
 
             @Override

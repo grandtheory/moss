@@ -2157,6 +2157,214 @@ class MossWebControlTest {
         assertThat(assembly.notificationService().pendingForDevice(deviceId)).hasSize(2);
     }
 
+    @Test
+    void assignmentControlApiIsIdempotentAndStageDerived() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_asg_api\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"Assignment API\",\"actorSessionId\":\"s_main_asg_api\"}").body(),
+                "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_asg_api\","
+                        + "\"parentSessionId\":\"s_main_asg_api\",\"label\":\"worker\"}")
+                .statusCode()).isEqualTo(200);
+        HttpResponse<String> created = post("/moss/web/assignments",
+                "{\"requestId\":\"req_api_1\",\"actorSessionId\":\"s_main_asg_api\","
+                        + "\"targetSessionId\":\"s_worker_asg_api\",\"mode\":\"continue\","
+                        + "\"title\":\"调研\",\"briefMessageId\":\"msg_api_1\"}");
+        assertThat(created.statusCode()).isEqualTo(200);
+        assertThat(created.body()).contains("\"created\":true");
+        String assignmentId = field(created.body(), "assignmentId");
+        assertThat(assignmentId).isNotBlank();
+        assertThat(created.body()).contains("\"stage\":\"QUEUED\"");
+        HttpResponse<String> duplicate = post("/moss/web/assignments",
+                "{\"requestId\":\"req_api_1\",\"actorSessionId\":\"s_main_asg_api\","
+                        + "\"targetSessionId\":\"s_worker_asg_api\",\"mode\":\"continue\","
+                        + "\"title\":\"调研\",\"briefMessageId\":\"msg_api_1\"}");
+        assertThat(duplicate.statusCode()).isEqualTo(200);
+        assertThat(duplicate.body()).contains("\"created\":false")
+                .contains("\"assignmentId\":\"" + assignmentId + "\"");
+        assertThat(post("/moss/web/assignments",
+                "{\"requestId\":\"req_api_1\",\"actorSessionId\":\"s_main_asg_api\","
+                        + "\"targetSessionId\":\"s_worker_asg_api\",\"mode\":\"continue\","
+                        + "\"title\":\"不同标题\",\"briefMessageId\":\"msg_api_1\"}")
+                .statusCode()).isEqualTo(409);
+        assertThat(post("/moss/web/assignments",
+                "{\"requestId\":\"req_api_2\",\"actorSessionId\":\"s_main_asg_api\","
+                        + "\"targetSessionId\":\"s_main_asg_api\",\"mode\":\"continue\"}")
+                .statusCode()).isEqualTo(400);
+
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/delivery",
+                "{\"action\":\"dispatched\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"DISPATCHING\"");
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/delivery",
+                "{\"action\":\"acked\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"RUNNING\"");
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/reports",
+                "{\"messageId\":\"msg_api_report\",\"kind\":\"ready\","
+                        + "\"summary\":\"完成\",\"sourceSessionId\":\"s_worker_asg_api\","
+                        + "\"artifacts\":[\"files/a.md\",\"files/b.md\"],"
+                        + "\"sourceTurnId\":\"1\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/reports",
+                "{\"messageId\":\"msg_api_bad\",\"kind\":\"progress\","
+                        + "\"summary\":\"坏产物\",\"artifactRefs\":\"[not-json]\","
+                        + "\"sourceSessionId\":\"s_worker_asg_api\"}")
+                .statusCode()).isEqualTo(400);
+        HttpResponse<String> detail = get("/moss/web/assignments/" + assignmentId);
+        assertThat(detail.statusCode()).isEqualTo(200);
+        assertThat(detail.body()).contains("\"stage\":\"REPORTED\"")
+                .contains("\"kind\":\"ready\"")
+                .contains("\"artifactRefs\":[\"files/a.md\",\"files/b.md\"]")
+                .contains("\"messageId\":\"msg_api_report\"");
+        HttpResponse<String> sessionDetail = get(
+                "/moss/web/session/s_worker_asg_api/detail?actorSessionId=s_main_asg_api");
+        assertThat(sessionDetail.statusCode()).isEqualTo(200);
+        assertThat(sessionDetail.body())
+                .contains("\"latestAssignment\"")
+                .contains("\"assignmentId\":\"" + assignmentId + "\"")
+                .contains("\"stage\":\"REPORTED\"")
+                .contains("\"latestReport\"");
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_asg_api").body())
+                .contains("\"latestAssignment\"")
+                .contains("\"assignmentId\":\"" + assignmentId + "\"");
+        // 已有终态 Report 不被取消覆盖。
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/cancel",
+                "{\"reason\":\"stopped\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"REPORTED\"");
+        assertThat(get("/moss/web/assignments?requestId=req_api_1").body())
+                .contains("\"assignmentId\":\"" + assignmentId + "\"");
+    }
+
+    @Test
+    void assignmentAttachesEventsAttentionAndStopCancellation() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_asg_attr\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"Assignment 归因\",\"actorSessionId\":\"s_main_asg_attr\"}").body(),
+                "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_asg_attr\","
+                        + "\"parentSessionId\":\"s_main_asg_attr\",\"label\":\"worker\"}")
+                .statusCode()).isEqualTo(200);
+        String assignmentId = field(post("/moss/web/assignments",
+                "{\"requestId\":\"req_attr_1\",\"actorSessionId\":\"s_main_asg_attr\","
+                        + "\"targetSessionId\":\"s_worker_asg_attr\",\"mode\":\"continue\","
+                        + "\"title\":\"调研\",\"briefMessageId\":\"msg_attr_1\"}").body(),
+                "assignmentId");
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/delivery",
+                "{\"action\":\"dispatched\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/delivery",
+                "{\"action\":\"acked\"}").statusCode()).isEqualTo(200);
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_assignment\",\"assignmentId\":\""
+                        + assignmentId + "\",\"messageId\":\"msg_attr_1\","
+                        + "\"source\":\"MAIN_ASSIGNMENT\","
+                        + "\"payload\":{\"turn\":1}}")
+                .statusCode()).isEqualTo(200);
+        List<io.github.grandtheory.moss.domain.SessionEvent> stored =
+                assembly.workbenchEventService().listAfter("s_worker_asg_attr", 0, 50);
+        assertThat(stored).anySatisfy(event -> {
+            assertThat(event.eventId()).isEqualTo("evt_attr_assignment");
+            assertThat(event.assignmentId()).isEqualTo(assignmentId);
+            assertThat(event.messageId()).isEqualTo("msg_attr_1");
+            assertThat(event.source())
+                    .isEqualTo(io.github.grandtheory.moss.domain.SessionEventSource.MAIN_ASSIGNMENT);
+        });
+
+        // 主会话触发的轮次里产生 Attention：关联到当前轮 Assignment。
+        HttpResponse<String> attention = post("/moss/web/attention",
+                "{\"producer\":\"moss.tools\",\"kind\":\"ASK_QUESTION\","
+                        + "\"title\":\"等待选择\",\"refs\":{\"taskId\":\"" + taskId
+                        + "\",\"sessionId\":\"s_worker_asg_attr\"}}");
+        assertThat(attention.statusCode()).isEqualTo(201);
+        assertThat(attention.body()).contains("\"assignmentId\":\"" + assignmentId + "\"");
+        String attentionId = field(attention.body(), "attentionId");
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"WAITING_INPUT\"");
+        assertThat(post("/moss/web/attention/" + attentionId + "/transition",
+                "{\"to\":\"RESOLVED\",\"by\":\"user\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"RUNNING\"");
+
+        // 人类直接轮次即使同 Session 还有历史 active Assignment，也不能伪造关联。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_human\",\"source\":\"HUMAN\","
+                        + "\"payload\":{\"turn\":2}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_bad_source\",\"source\":\"NOPE\","
+                        + "\"payload\":{\"turn\":3}}")
+                .statusCode()).isEqualTo(400);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_unknown_assignment\","
+                        + "\"assignmentId\":\"asg_missing\",\"source\":\"MAIN_ASSIGNMENT\","
+                        + "\"payload\":{\"turn\":4}}")
+                .statusCode()).isEqualTo(400);
+        stored = assembly.workbenchEventService().listAfter("s_worker_asg_attr", 0, 50);
+        assertThat(stored).anySatisfy(event -> {
+            assertThat(event.eventId()).isEqualTo("evt_attr_human");
+            assertThat(event.source())
+                    .isEqualTo(io.github.grandtheory.moss.domain.SessionEventSource.HUMAN);
+            assertThat(event.assignmentId()).isNull();
+        });
+        HttpResponse<String> humanAttention = post("/moss/web/attention",
+                "{\"producer\":\"moss.tools\",\"kind\":\"ASK_QUESTION\","
+                        + "\"title\":\"人类轮次提问\",\"refs\":{\"taskId\":\"" + taskId
+                        + "\",\"sessionId\":\"s_worker_asg_attr\"}}");
+        assertThat(humanAttention.statusCode()).isEqualTo(201);
+        assertThat(humanAttention.body()).contains("\"assignmentId\":null");
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"RUNNING\"");
+        assertThat(post("/moss/web/attention/"
+                + field(humanAttention.body(), "attentionId") + "/transition",
+                "{\"to\":\"RESOLVED\",\"by\":\"user\"}").statusCode()).isEqualTo(200);
+
+        // 当前轮重新由 Assignment 触发；排队中的 B 不应被“只停当前轮”误取消。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_assignment_running\",\"assignmentId\":\""
+                        + assignmentId + "\",\"messageId\":\"msg_attr_1\","
+                        + "\"source\":\"MAIN_ASSIGNMENT\",\"payload\":{\"turn\":3}}")
+                .statusCode()).isEqualTo(200);
+        String queuedId = field(post("/moss/web/assignments",
+                "{\"requestId\":\"req_attr_2\",\"actorSessionId\":\"s_main_asg_attr\","
+                        + "\"targetSessionId\":\"s_worker_asg_attr\",\"mode\":\"continue\","
+                        + "\"title\":\"排队任务\",\"briefMessageId\":\"msg_attr_2\"}").body(),
+                "assignmentId");
+        assertThat(post("/moss/web/assignments/" + queuedId + "/delivery",
+                "{\"action\":\"dispatched\"}").statusCode()).isEqualTo(200);
+
+        // session_stop 停当前轮写 stopped；清队列按 clearedRequestIds 写 queue-cleared；不伪造 Report。
+        assertThat(post("/moss/web/session/s_worker_asg_attr/stop",
+                "{\"actorSessionId\":\"s_main_asg_attr\",\"taskId\":\"" + taskId + "\","
+                        + "\"stopped\":true}").statusCode()).isEqualTo(200);
+        HttpResponse<String> stoppedDetail = get("/moss/web/assignments/" + assignmentId);
+        assertThat(stoppedDetail.body())
+                .contains("\"stage\":\"CANCELLED\"")
+                .contains("\"cancelReason\":\"stopped\"");
+        assertThat(get("/moss/web/assignments/" + queuedId).body())
+                .doesNotContain("\"stage\":\"CANCELLED\"")
+                .contains("\"stage\":\"DISPATCHING\"");
+        assertThat(post("/moss/web/session/s_worker_asg_attr/stop",
+                "{\"actorSessionId\":\"s_main_asg_attr\",\"taskId\":\"" + taskId + "\","
+                        + "\"stopped\":false,\"clearQueue\":true,\"clearedQueue\":1,"
+                        + "\"clearedRequestIds\":[\"req_attr_2\"]}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/assignments/" + queuedId).body())
+                .contains("\"stage\":\"CANCELLED\"")
+                .contains("\"cancelReason\":\"queue-cleared\"");
+    }
+
     private void startWorkbench() throws IOException {
         startWorkbench(true);
     }
@@ -2170,7 +2378,7 @@ class MossWebControlTest {
                 assembly.attentionService(), assembly.resultPackService(),
                 assembly.workbenchEventService(), assembly.sessionService(),
                 assembly.attentionPolicyService(), assembly.promptPreferencesService(),
-                assembly.notificationService());
+                assembly.notificationService(), assembly.assignmentService());
         PrincipalContext identity = assembly.server().resolve(
                 "t_default", "cli", "owner", "Owner");
         workbenchWorkspace = assembly.provisionWorkspace(identity).workspaceRoot();

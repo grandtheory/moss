@@ -9,6 +9,7 @@ import java.util.Optional;
 
 import io.github.grandtheory.moss.application.port.SessionEventStore;
 import io.github.grandtheory.moss.domain.SessionEvent;
+import io.github.grandtheory.moss.domain.SessionEventSource;
 import io.github.grandtheory.moss.domain.SessionEventType;
 
 /** session_events 表的 append-only 实现；event_id 幂等。 */
@@ -26,8 +27,8 @@ public final class JdbcSessionEventStore implements SessionEventStore {
             try (var statement = connection.prepareStatement("""
                     INSERT INTO session_events (
                         event_id, tenant_id, principal_id, task_id, session_id,
-                        type, payload, occurred_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?)
+                        type, payload, occurred_at, assignment_id, source, message_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)
                     ON CONFLICT (event_id) DO NOTHING
                     """)) {
                 statement.setString(1, event.eventId());
@@ -38,6 +39,9 @@ public final class JdbcSessionEventStore implements SessionEventStore {
                 statement.setString(6, event.type().name());
                 statement.setString(7, event.payload());
                 statement.setTimestamp(8, Timestamp.from(event.occurredAt()));
+                statement.setString(9, event.assignmentId());
+                statement.setString(10, event.source().name());
+                statement.setString(11, event.messageId());
                 statement.executeUpdate();
                 return null;
             }
@@ -49,7 +53,7 @@ public final class JdbcSessionEventStore implements SessionEventStore {
         return connections.with(connection -> {
             try (var statement = connection.prepareStatement("""
                     SELECT seq, event_id, tenant_id, principal_id, task_id, session_id,
-                           type, payload, occurred_at
+                           type, payload, occurred_at, assignment_id, source, message_id
                     FROM session_events
                     WHERE session_id = ? AND seq > ?
                     ORDER BY seq
@@ -61,16 +65,7 @@ public final class JdbcSessionEventStore implements SessionEventStore {
                 try (ResultSet rows = statement.executeQuery()) {
                     List<SessionEvent> result = new ArrayList<>();
                     while (rows.next()) {
-                        result.add(new SessionEvent(
-                                rows.getLong("seq"),
-                                rows.getString("event_id"),
-                                rows.getString("tenant_id"),
-                                rows.getString("principal_id"),
-                                rows.getString("task_id"),
-                                rows.getString("session_id"),
-                                SessionEventType.valueOf(rows.getString("type")),
-                                rows.getString("payload"),
-                                rows.getTimestamp("occurred_at").toInstant()));
+                        result.add(map(rows));
                     }
                     return result;
                 }
@@ -83,7 +78,7 @@ public final class JdbcSessionEventStore implements SessionEventStore {
         return connections.with(connection -> {
             try (var statement = connection.prepareStatement("""
                     SELECT seq, event_id, tenant_id, principal_id, task_id, session_id,
-                           type, payload, occurred_at
+                           type, payload, occurred_at, assignment_id, source, message_id
                     FROM session_events
                     WHERE session_id = ? AND type = ?
                     ORDER BY seq DESC
@@ -92,21 +87,25 @@ public final class JdbcSessionEventStore implements SessionEventStore {
                 statement.setString(1, sessionId);
                 statement.setString(2, type.name());
                 try (ResultSet rows = statement.executeQuery()) {
-                    if (!rows.next()) {
-                        return Optional.empty();
-                    }
-                    return Optional.of(new SessionEvent(
-                            rows.getLong("seq"),
-                            rows.getString("event_id"),
-                            rows.getString("tenant_id"),
-                            rows.getString("principal_id"),
-                            rows.getString("task_id"),
-                            rows.getString("session_id"),
-                            SessionEventType.valueOf(rows.getString("type")),
-                            rows.getString("payload"),
-                            rows.getTimestamp("occurred_at").toInstant()));
+                    return rows.next() ? Optional.of(map(rows)) : Optional.empty();
                 }
             }
         });
+    }
+
+    private static SessionEvent map(ResultSet rows) throws SQLException {
+        return new SessionEvent(
+                rows.getLong("seq"),
+                rows.getString("event_id"),
+                rows.getString("tenant_id"),
+                rows.getString("principal_id"),
+                rows.getString("task_id"),
+                rows.getString("session_id"),
+                SessionEventType.valueOf(rows.getString("type")),
+                rows.getString("payload"),
+                rows.getTimestamp("occurred_at").toInstant(),
+                rows.getString("assignment_id"),
+                SessionEventSource.valueOf(rows.getString("source")),
+                rows.getString("message_id"));
     }
 }

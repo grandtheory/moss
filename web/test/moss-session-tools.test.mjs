@@ -54,6 +54,7 @@ function fakeControl() {
     },
     stopStopped: true,
     eventsFails: false,
+    assignmentCreated: true,
   }
   const server = createServer((request, response) => {
     let body = ''
@@ -68,7 +69,16 @@ function fakeControl() {
         body: parsed,
       })
       response.setHeader('Content-Type', 'application/json')
-      if (request.method === 'GET' && request.url.startsWith('/moss/web/overview')) {
+      if (request.method === 'POST' && request.url === '/moss/web/assignments') {
+        response.end(JSON.stringify({
+          assignment: { assignmentId: 'asg_test_1' },
+          created: state.assignmentCreated !== false,
+        }))
+      } else if (request.method === 'POST' && request.url.startsWith('/moss/web/assignments/')) {
+        response.end(JSON.stringify({ accepted: true }))
+      } else if (request.method === 'GET' && request.url.startsWith('/moss/web/assignments?')) {
+        response.end(JSON.stringify({ assignments: [] }))
+      } else if (request.method === 'GET' && request.url.startsWith('/moss/web/overview')) {
         response.end(JSON.stringify(OVERVIEW))
       } else if (request.method === 'GET' && /\/detail\?/.test(request.url)) {
         response.end(JSON.stringify(state.detail))
@@ -281,6 +291,10 @@ test('session_continue wakes the target and records SESSION_CONTINUED', async ()
   assert.equal(events[0].body.payload.targetTaskId, 't_1')
   assert.equal(events[0].body.payload.targetSessionId, 's_worker')
   assert.equal(events[0].body.payload.requestId, prompt.requestId)
+  assert.equal(events[0].body.payload.assignmentId, 'asg_test_1')
+  assert.equal(events[0].body.assignmentId, 'asg_test_1')
+  assert.equal(events[0].body.source, 'MAIN_ASSIGNMENT')
+  assert.equal(typeof events[0].body.messageId, 'string')
   assert.equal(events[0].body.payload.basis, 'STRONG')
   assert.equal(events[0].body.payload.queued, false)
   assert.equal(events[0].body.payload.reason, ARGS.reason)
@@ -394,6 +408,54 @@ test('session_continue truncates messagePreview by code point', async () => {
   const preview = eventRequests(fake.control)[0].body.payload.messagePreview
   assert.equal(preview, '😀'.repeat(200))
   assert.equal(Array.from(preview).length, 200)
+})
+
+test('session_continue creates the assignment and dispatches before waking the target', async () => {
+  const fake = await configured()
+  const controller = fake.services.get('sessionController')
+  const originalPrompt = controller.prompt.bind(controller)
+  let beforePrompt
+  controller.prompt = async (request, signal) => {
+    beforePrompt = fake.control.requests.map(entry => ({
+      method: entry.method, path: entry.path, body: entry.body,
+    }))
+    return originalPrompt(request, signal)
+  }
+  const result = await tool(fake.tools, 'session_continue').execute(ARGS, exec())
+  assert.equal(Object.hasOwn(result, 'assignmentId'), false)
+  const create = beforePrompt.find(entry =>
+    entry.method === 'POST' && entry.path === '/moss/web/assignments')
+  assert.ok(create, 'assignment must be created before prompt')
+  const prompt = fake.prompted[0].request
+  assert.equal(create.body.requestId, prompt.requestId)
+  assert.equal(create.body.actorSessionId, 's_main')
+  assert.equal(create.body.targetSessionId, 's_worker')
+  assert.equal(create.body.mode, 'continue')
+  assert.equal(create.body.title, '定价收集')
+  const envelope = JSON.parse(prompt.content[1].text)
+  assert.equal(envelope.metadata.assignmentId, 'asg_test_1')
+  assert.equal(create.body.briefMessageId, envelope.messageId)
+  const dispatched = beforePrompt.find(entry =>
+    entry.path === '/moss/web/assignments/asg_test_1/delivery'
+    && entry.body?.action === 'dispatched')
+  assert.ok(dispatched, 'dispatch fact must be written before prompt')
+  assert.ok(Date.parse(dispatched.body.leaseExpiresAt) > Date.now())
+  assert.equal(beforePrompt.some(entry => entry.body?.action === 'acked'), false)
+  await waitFor(() => fake.control.requests.some(entry =>
+    entry.path === '/moss/web/assignments/asg_test_1/delivery'
+    && entry.body?.action === 'acked'), 'acked delivery fact')
+})
+
+test('session_continue does not re-prompt when the assignment already exists', async () => {
+  const fake = await configured()
+  fake.control.state.assignmentCreated = false
+  const result = await tool(fake.tools, 'session_continue').execute(ARGS, exec())
+  assert.equal(Object.hasOwn(result, 'assignmentId'), false)
+  assert.equal(result.duplicate, true)
+  assert.equal(fake.prompted.length, 0)
+  assert.equal(fake.control.requests.some(entry =>
+    entry.path.startsWith('/moss/web/assignments/asg_test_1/')), false)
+  assert.equal(eventRequests(fake.control).length, 0)
 })
 
 test('session_continue validates its arguments before calling Control', async () => {
@@ -541,6 +603,8 @@ test('session_continue registers main dispatch provenance and cancels on failure
   const entry = calls[0][1]
   assert.equal(entry.sessionId, 's_worker')
   assert.equal(entry.requestId, fake.prompted[0].request.requestId)
+  assert.equal(entry.assignmentId, 'asg_test_1')
+  assert.match(entry.messageId, /^msg_/)
   assert.equal(entry.mainSessionId, 's_main')
   assert.equal(entry.tool, 'session_continue')
   assert.equal(entry.taskId, 't_1')
@@ -567,6 +631,13 @@ test('session_continue registers main dispatch provenance and cancels on failure
   assert.equal(cancels.length, 1)
   assert.equal(cancels[0].sessionId, 's_worker')
   assert.equal(cancels[0].requestId, failing.prompted[0].request.requestId)
+  assert.ok(failing.control.requests.some(entry =>
+    entry.path === '/moss/web/assignments/asg_test_1/delivery'
+    && entry.body?.action === 'failed'
+    && entry.body?.failureCode === 'delivery-failed'))
+  assert.ok(failing.control.requests.some(entry =>
+    entry.path === '/moss/web/assignments/asg_test_1/cancel'
+    && entry.body?.reason === 'delivery-failed'))
 
   const missing = await configured()
   await tool(missing.tools, 'session_continue').execute(ARGS, exec())
@@ -706,7 +777,7 @@ test('session_stop clearQueue removes queued and steering items before cancellin
     request.method === 'POST' && request.path.endsWith('/stop'))
   assert.deepEqual(stopRequest.body, {
     actorSessionId: 's_main', taskId: 't_1', stopped: true,
-    clearQueue: true, clearedQueue: 2,
+    clearQueue: true, clearedQueue: 2, clearedRequestIds: ['r1'],
   })
 })
 

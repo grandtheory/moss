@@ -1,24 +1,24 @@
 # Moss · 多任务 Assignment 与多节点 · 全局路线图
 
 > 仓库位置：`docs/architecture/multi-node-assignment/`
-> 本地全局副本：`/Users/lijinzhao/Developer/moss-roadmap/`
+> 本地工作镜像：`/Users/lijinzhao/Developer/moss-roadmap/`（本文件仓库版为权威，镜像滞后时以仓库为准）
 > 建立：2026-12-24
-> 状态：草案（待评审）；不改变现有 `docs/architecture/overview.md` 的架构基线。
+> 状态：已评审并作为 v37 目标基线；服从现有 `docs/architecture/overview.md` 的架构基线。
 > 用途：跨版本的全局路线图与设计记录；版本 PRD / 技术设计 / 测试方案仍在各自的 `docs/versions/vN-*`。
 
 ## 当前状态
 
 - **产品目标**：一个主会话管理所有项目、任务与会话；支持服务器与本地 Mac 等多个 Node 接入；用户只处理决定与验收。
-- **架构方向**：Session-centric + 持久化 Assignment；**不建 WorkItem 层级，不建工单级工作区**；项目/会话/Assignment 绑定 `node_id`；本地 Node 主动出站 WSS；files/DSH JSONL/模型 key 留在节点。
-- **当前阶段**：架构调研与设计完成，**v37 需求尚未锁定**。旧 v37 PRD（Delegation/Report 单节点版）需要按本路线图重写后再进第 1 关确认。
-- **下一步建议**：先做 S1 连通性 Spike（可与 v37 并行），再重写 v37 PRD；不要按旧草案直接开工。
+- **架构方向**：Session-centric + Control 持有的 A2A Task 风格 Assignment 账本；**不建 WorkItem 层级，不建工单级工作区**；项目/会话/Assignment 绑定 `node_id`；本地 Node 主动出站 WSS；files/DSH JSONL/模型 key 留在节点。**只存控制事实，不存聊天正文**；Assignment 是内部账本，不暴露为用户明细。
+- **当前阶段**：架构调研与设计完成；**v37 需求与界面已于 2026-12-24 锁定**，v37-A/B/C/D 单节点账本、Control API、Envelope、插件接入与 v37-E 聊天流信封 block 展示层已实现并提交 PR #73（OPEN）；S1 连通性 Spike 已提交 PR #74（OPEN）。
+- **下一步建议**：v37 PR #73 复审/合并并做预发 UI 走查；并行评审 S1 PR #74。
 
 ## 全局架构与设计文档
 
 | 文件 | 内容 |
 |---|---|
 | [`architecture-target.html`](architecture-target.html) | 总览版：目标架构、数据边界、一次 Assignment 时序、四阶段里程碑 |
-| [`node-architecture-deep-dive.html`](node-architecture-deep-dive.html) | 深潜版：Ollama / Kubernetes / Nomad / Ray / Temporal / GitHub Actions / Buildkite / Coder / Orca / Super-agent / Claude Code 对比；节点协议、调度、Assignment 状态机、失败矩阵、M1–M4 路线图 |
+| [`node-architecture-deep-dive.html`](node-architecture-deep-dive.html) | 深潜版：Ollama / Kubernetes / Nomad / Ray / Temporal / GitHub Actions / Buildkite / Coder / Orca / Super-agent / Claude Code 对比；节点协议、调度、A2A Task 账本（事实 / 派生状态 / 消费 / 数据模型）、失败矩阵、M1–M4 路线图 |
 
 打开：
 
@@ -38,20 +38,20 @@ open docs/architecture/multi-node-assignment/node-architecture-deep-dive.html
   - Portal 反代一个本地会话的 DSH HTTP/WS/SSE，浏览器能打开并交互；
   - 本地 SQLite 交付账本 + 重连 probe 一次。
 - **闸门**：DSH 前端多 Host 切换、WS/SSE 反代与背压可用；否则先定 Portal 工作台壳 + 单 Host 视图方案，再动调度器。
-- **状态**：未开始。
+- **状态**：已提交 PR #74（OPEN，本地 `spike/s1-local-node`）；待评审。
 - **关联**：深潜页 `S1 · Spike` 章节。
 
 ### [ ] v37 · M1 · Assignment 地基
 
 - **对应**：M1；单节点（内置 `server` 节点）先跑通全部语义。
-- **前置**：S1 可并行；v37 需求按新架构重写并锁定第 1 关。
+- **前置**：S1 可并行；v37 需求已按新架构重写并锁定第 1 关（2026-12-24）。
 - **范围**：
-  - Node-aware 模型：内置 `server` 节点；`Project/Session.node_id`；`Assignment`（requestId、session、node、lease/status、report、cancel/unknown、timestamps）；PG 迁移 + 内存契约。
-  - `session_continue` / `session_spawn` / `session_dispatch` 在 prompt 前创建 Assignment；同 requestId 幂等；停止/清队/投递失败落 `CANCELLED`；Report 按 Assignment 保存，不覆盖同 Session 其它委托；Attention 关联。
-  - 状态机：`QUEUED → DISPATCHING → RUNNING ⇄ WAITING_INPUT → REPORTED / CANCELLED / UNKNOWN`；单节点内置适配器可立即 ack；重启对账；读接口；不改 UI。
-- **完成判据**：同 Session 两笔 Assignment 报告互不覆盖；重复 requestId / turn/end 幂等；取消原因正确；UNKNOWN 对账；旧 v27/v33/v34/v35 行为回归；无 WorkItem、无工单目录。
-- **当前工作区（临时）**：`/Users/lijinzhao/Developer/moss-v37-delegation-core`，分支 `feat/v37-delegation-core`；PRD 是旧草案，待重写。
-- **状态**：草案存在但**未锁定**；技术设计与实现未开始。
+  - Node-aware 模型：内置 `server` 节点；`Project/Session.node_id`；`assignments` / `assignment_deliveries` / `assignment_reports`；`attention_items.assignment_id`；`session_events` 加 `assignment_id` / `source` / `message_id`；PG 迁移 + 内存契约。
+  - 内部 `Moss Agent Envelope v1`（A2A 风格）；`session_continue` / `session_spawn` / `session_dispatch` 在 prompt 前建 Assignment；同 requestId 幂等；停止/清队/投递失败写 cancel 事实；Report 按 Assignment 幂等保存，不覆盖同 Session 其它委托；Attention 关联。
+  - 事实 + 读取时派生 stage（不落 `status` 状态机）：QUEUED / DISPATCHING / RUNNING / WAITING_INPUT / REPORTED / CANCELLED / UNKNOWN；单节点内置适配器可立即 ack；重启对账；Control 读写接口；**v37-E 聊天流信封 block 展示层**（只见于既有聊天流，不新增页面/侧栏入口/引用回复）。
+- **完成判据**：同 Session 两笔 Assignment 报告互不覆盖；重复 requestId / messageId / turn 事件幂等；取消事实正确；重启后 delivery / report / 迟到事件对账；旧 v27/v33/v34/v35 行为回归；聊天流仅对「旧前缀 + 末尾 canonical 信封」渲染 ASSIGNMENT/REPORT 卡片并隐藏内部 ID；无 WorkItem、无工单目录、无 Assignment 明细 UI。
+- **当前工作区（临时）**：`/Users/lijinzhao/Developer/moss-v37-delegation-core`，分支 `feat/v37-delegation-core`。
+- **状态**：PRD 与界面已锁定（2026-12-24）；v37-A/B/C/D/E 已实现并提交 PR #73（OPEN），第 6 关循环审计修复与全量验证见 PR。
 
 ### [ ] v38 · M2 · Node 入网与本地执行
 
@@ -95,6 +95,8 @@ open docs/architecture/multi-node-assignment/node-architecture-deep-dive.html
 6. **stock DSH**：节点仍跑原版 DSH Host；Node Bridge 只绑定回环地址；Portal 不改 DSH 内核。
 7. **Control 拆两半**：Portal 管控制状态；节点管 DSH 会话/本地文件/运行事件；节点不直连 PG，Portal 不读节点磁盘。
 8. **文件与密钥不出节点**：代码走 git，产物走 Node 文件 RPC；不做共享文件系统或自动双向同步。
+9. **A2A Task 账本归 Control**：Control 是确定性系统代码，不是 Agent；委托方看状态、被委托方更新进度，双方经 Control 写同一份账本。内部信封 A2A 风格，外部 A2A Gateway 以后再做。
+10. **内容与账本分离**：PG 只存 Assignment / Delivery / Report 等控制事实与摘要引用；聊天内容、消息卡和完整 Report 正文留在 DSH JSONL / artifact。人类直接聊天不建 Assignment，人工活动摘要 best-effort。
 
 ## 仍需拍板的细节
 
@@ -110,13 +112,13 @@ open docs/architecture/multi-node-assignment/node-architecture-deep-dive.html
 - 每个正式版本 **一个 worktree / 分支 / PR**；开工前从 `origin/main` 建工作区，并在开工单写明路径。
 - 版本 PRD、技术设计、测试方案随该 worktree 开发；合并后进入仓库 `docs/`，工作区回收。
 - 合并、部署、审计、工作区回收都完成后，才在本文把对应项勾成 `[x]`，补日期与 PR 号。
-- 本文件、`architecture/`、`archive/` 始终保留在全局目录 `/Users/lijinzhao/Developer/moss-roadmap/`，不随 worktree 删除。
+- 本文件与 `architecture/` 的仓库权威副本在 `docs/architecture/multi-node-assignment/`；全局目录 `/Users/lijinzhao/Developer/moss-roadmap/` 作为工作镜像保留，镜像滞后时以仓库为准。
 - 工作区删除必须经所有者确认（`git worktree remove`）。
 
 ## 备注
 
-- `v36` 目前被本地空分支/工作区 `feat/v36-workspace-files-export` 占用（无提交、无 PR、无远端分支）；`v38` 也有本地空分支 `feat/v38-local-deployment`（无提交）；本路线图版本号按实际发布节奏可调整，是否回收这些空分支由所有者决定。
-- 旧 v37 PRD 草稿里的单节点 Delegation 状态机仍可参考，但需按新架构补 `node_id`、`DISPATCHING/lease`、Assignment 口径与本地节点边界，不能直接按旧稿开工。旧稿仅本地存档于 `/Users/lijinzhao/Developer/moss-roadmap/archive/v37-prd-draft-2026-12-24.md`，不入库。
+- `v36` 目前被本地分支 `feat/v36-workspace-files-export` 占用（无独有提交、无 PR、无远端分支；指向已在 `origin/main` 的提交）；`v38` 也有本地分支 `feat/v38-local-deployment`（领先 `origin/main` 多笔本地方案/实现提交，尚无 PR）；本路线图版本号按实际发布节奏可调整，是否继续或回收这些分支由所有者决定。
+- 旧 v37 PRD 草稿（单节点 Delegation / 显式状态机）已被新的 A2A Task 账本设计取代；仅作历史参考，不能按旧稿开工。旧稿仅本地存档于 `/Users/lijinzhao/Developer/moss-roadmap/archive/v37-prd-draft-2026-12-24.md`，不入库。
 - 在线 Artifact 发布受当前会话认证限制，未生成公网链接；本地 HTML 已完整可用。
 
 ## 调研参考
@@ -132,3 +134,4 @@ open docs/architecture/multi-node-assignment/node-architecture-deep-dive.html
 - [Orca · Remote Orca Servers](https://orca.dev/docs/remote-servers) · [Ways to run Orca](https://orca.dev/docs/ways-to-run)
 - [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype)
 - [Claude Code · Run agents in parallel](https://code.claude.com/docs/en/agents) · [Worktrees](https://code.claude.com/docs/en/worktrees)
+- [A2A Protocol Specification](https://a2a-protocol.org/latest/specification/) · [A2A v1.0 Builder's Guide](https://aaif.io/blog/a2a-v1-0-a-builder-s-guide-part-1-discovery-tasks-and-clients)

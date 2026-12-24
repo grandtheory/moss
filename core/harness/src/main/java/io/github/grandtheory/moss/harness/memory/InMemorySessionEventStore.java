@@ -27,7 +27,8 @@ public final class InMemorySessionEventStore implements SessionEventStore {
         byEventId.put(event.eventId(), new SessionEvent(
                 seq, event.eventId(), event.tenantId(), event.principalId(),
                 event.taskId(), event.sessionId(), event.type(),
-                event.payload(), event.occurredAt()));
+                event.payload(), event.occurredAt(),
+                event.assignmentId(), event.source(), event.messageId()));
     }
 
     @Override

@@ -97,7 +97,7 @@ public final class AttentionService {
                 envelope.producer(), envelope.kind(), AttentionState.OPEN,
                 envelope.title(), envelope.body(), envelope.payload(), envelope.actions(),
                 envelope.dismissible(), envelope.dedupeKey(), expiresAt,
-                now, now, null, null);
+                now, now, null, null, envelope.assignmentId());
         AttentionItem created = items.create(draft);
         boolean deduped = !created.attentionId().equals(attentionId);
         if (!deduped) {
