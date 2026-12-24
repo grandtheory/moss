@@ -46,7 +46,7 @@ public final class InMemoryNodePairingStore implements NodePairingStore {
     }
 
     @Override
-    public boolean claim(String pairingId, java.time.Instant now, String nodeId) {
+    public boolean claim(String pairingId, java.time.Instant now) {
         synchronized (byId) {
             NodePairingCode existing = byId.get(pairingId);
             if (existing == null || existing.usedAt() != null
@@ -55,7 +55,7 @@ public final class InMemoryNodePairingStore implements NodePairingStore {
             }
             byId.put(pairingId, new NodePairingCode(existing.pairingId(), existing.tenantId(),
                     existing.principalId(), existing.workspaceId(), existing.codeHash(),
-                    existing.expiresAt(), now, nodeId, existing.createdAt()));
+                    existing.expiresAt(), now, null, existing.createdAt()));
             return true;
         }
     }

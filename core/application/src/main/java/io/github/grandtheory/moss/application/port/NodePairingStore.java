@@ -18,5 +18,5 @@ public interface NodePairingStore {
     void update(NodePairingCode code);
 
     /** 原子占用未使用且未过期的配对码；并发配对只有一个能成功。 */
-    boolean claim(String pairingId, Instant now, String nodeId);
+    boolean claim(String pairingId, Instant now);
 }

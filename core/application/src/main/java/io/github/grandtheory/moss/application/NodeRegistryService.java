@@ -158,7 +158,7 @@ public final class NodeRegistryService {
         }
         String nodeId = generateNodeId();
         String token = generateToken();
-        if (!pairings.claim(pairing.pairingId(), now, nodeId)) {
+        if (!pairings.claim(pairing.pairingId(), now)) {
             record(pairing.tenantId(), pairing.principalId(), null,
                     PortalEventType.NODE_PAIRING_DENIED, "{\"reason\":\"invalid_or_expired\"}");
             throw new NodeHandshakeException(NodeHandshakeException.PAIRING_INVALID,
@@ -180,6 +180,9 @@ public final class NodeRegistryService {
             throw new NodeHandshakeException(NodeHandshakeException.BINDING_CONFLICT,
                     "节点绑定冲突");
         }
+        pairings.update(new NodePairingCode(pairing.pairingId(), pairing.tenantId(),
+                pairing.principalId(), pairing.workspaceId(), pairing.codeHash(),
+                pairing.expiresAt(), now, nodeId, pairing.createdAt()));
         requireCompatible(request.agentVersion(), request.dshVersion(), request.protocol(), node);
         record(pairing.tenantId(), pairing.principalId(), nodeId,
                 PortalEventType.NODE_PAIRED, "{\"nodeName\":\"" + jsonEscape(node.nodeName()) + "\"}");

@@ -12,8 +12,18 @@ import io.github.grandtheory.moss.adapter.postgres.JdbcNodeBindingStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcNodePairingStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcNodePreferenceStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcNodeStore;
+import io.github.grandtheory.moss.application.NodePolicy;
+import io.github.grandtheory.moss.application.NodeRegistryService;
+import io.github.grandtheory.moss.application.port.Clock;
 import io.github.grandtheory.moss.domain.MainWakeup;
 import io.github.grandtheory.moss.domain.MainWakeupStatus;
+import io.github.grandtheory.moss.domain.Principal;
+import io.github.grandtheory.moss.domain.PrincipalKind;
+import io.github.grandtheory.moss.domain.PrincipalStatus;
+import io.github.grandtheory.moss.domain.Workspace;
+import io.github.grandtheory.moss.domain.WorkspaceStatus;
+import io.github.grandtheory.moss.harness.NodeConnectionHub;
+import io.github.grandtheory.moss.harness.UuidIdGenerator;
 
 /** v38 新增 PG store 的 SQL 冒烟；完整契约仍由既有 StoreContractTest 覆盖旧 store。 */
 class PostgresV38StoresTest extends PostgresTestSupport {
@@ -118,6 +128,64 @@ class PostgresV38StoresTest extends PostgresTestSupport {
             assertThat(listed.getFirst().wakeupId()).isEqualTo("wk_v38");
             assertThat(listed.getFirst().assignmentId()).isEqualTo("as_v38");
             assertThat(listed.getFirst().createdAt()).isEqualTo(createdAt);
+        }
+    }
+
+    @Test
+    void pairingClaimsCodeBeforeNodeRowAndLinksNodeAfterCreateOnPostgres() {
+        try (var database = open()) {
+            var connections = database.connections();
+            connections.with(connection -> {
+                try (var statement = connection.prepareStatement("""
+                        INSERT INTO tenants (tenant_id, name, status)
+                        VALUES ('t_v38p', 'v38p', 'ACTIVE')
+                        """)) {
+                    statement.executeUpdate();
+                }
+                try (var statement = connection.prepareStatement("""
+                        INSERT INTO principals
+                            (principal_id, tenant_id, kind, display_name, os_uid, status)
+                        VALUES ('p_v38p', 't_v38p', 'HUMAN', 'v38p', 38002, 'ACTIVE')
+                        """)) {
+                    statement.executeUpdate();
+                }
+                try (var statement = connection.prepareStatement("""
+                        INSERT INTO workspaces
+                            (workspace_id, tenant_id, principal_id, relative_path, status)
+                        VALUES ('ws_v38p', 't_v38p', 'p_v38p',
+                                'tenants/t_v38p/principals/p_v38p', 'ACTIVE')
+                        """)) {
+                    statement.executeUpdate();
+                }
+                return null;
+            });
+
+            var pairings = new JdbcNodePairingStore(connections);
+            var registry = new NodeRegistryService(
+                    new JdbcNodeStore(connections),
+                    new JdbcNodeBindingStore(connections),
+                    pairings,
+                    new NodeConnectionHub(),
+                    (Clock) Instant::now,
+                    new UuidIdGenerator(),
+                    NodePolicy.defaults());
+            Principal principal = new Principal("p_v38p", "t_v38p", PrincipalKind.HUMAN,
+                    null, "v38p", 38002, PrincipalStatus.ACTIVE);
+            Workspace workspace = new Workspace("ws_v38p", "t_v38p", "p_v38p",
+                    Workspace.relativePathFor("t_v38p", "p_v38p"), WorkspaceStatus.ACTIVE);
+
+            var created = registry.createPairingCode(principal, workspace);
+            var ack = registry.authenticate(new NodeRegistryService.HelloRequest(
+                    "moss.node.v1", created.code(), null, null, "我的 Mac",
+                    "0.1.0", "0.2.3-alpha.3", "/Users/me/Moss", "{\"maxSlots\":1}", 0L));
+
+            assertThat(ack.nodeId()).startsWith("nd");
+            var stored = pairings.listByPrincipal("t_v38p", "p_v38p").getFirst();
+            assertThat(stored.usedAt()).isNotNull();
+            assertThat(stored.usedNodeId()).isEqualTo(ack.nodeId());
+            assertThat(registry.listNodes("t_v38p", "p_v38p"))
+                    .anyMatch(view -> view.nodeId().equals(ack.nodeId())
+                            && view.name().equals("我的 Mac"));
         }
     }
 }
