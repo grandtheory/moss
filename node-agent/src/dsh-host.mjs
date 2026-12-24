@@ -90,10 +90,30 @@ export class DshHost {
     this.restartAttempt = 0;
     this.onReady = options.onReady || (() => {});
     this.onDown = options.onDown || (() => {});
+    this.onVersion = options.onVersion || (() => {});
   }
 
   binary() {
     return this.config.dshBinary || this.env.DSH_BIN || 'dsh';
+  }
+
+  detectVersion() {
+    try {
+      const out = execFileSync(this.binary(), ['--version'], {
+        encoding: 'utf8',
+        timeout: 5000,
+        env: this.env,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const match = String(out || '').match(/\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b/);
+      return match ? match[0] : null;
+    } catch {
+      return null;
+    }
+  }
+
+  bridgeConfigPath() {
+    return path.join(this.dshHome, 'profiles', this.profile, 'bridge.json');
   }
 
   async start() {
@@ -104,6 +124,15 @@ export class DshHost {
       logger: this.logger,
     });
     this.dshHome = prepared.dshHome;
+    const version = this.detectVersion();
+    this.onVersion(version);
+    await fsp.writeFile(this.bridgeConfigPath(), `${JSON.stringify({
+      url: this.bridgeUrl,
+      token: this.bridgeToken,
+    })}\n`, { mode: 0o600 });
+    try {
+      await fsp.chmod(this.bridgeConfigPath(), 0o600);
+    } catch { /* ignore */ }
     try {
       this.spawnChild();
     } catch (err) {
@@ -116,11 +145,12 @@ export class DshHost {
     const env = {
       ...this.env,
       DSH_HOME: this.dshHome,
-      MOSS_NODE_BRIDGE_URL: this.bridgeUrl,
-      MOSS_NODE_BRIDGE_TOKEN: this.bridgeToken,
+      MOSS_NODE_BRIDGE_CONFIG: this.bridgeConfigPath(),
       MOSS_NODE_PROFILE: this.profile,
       MOSS_NODE_MOSS_HOME: this.config.mossHome,
     };
+    delete env.MOSS_NODE_BRIDGE_TOKEN;
+    delete env.MOSS_NODE_BRIDGE_URL;
     const args = [
       '--profile', this.profile,
       '--no-open',
@@ -178,6 +208,12 @@ export class DshHost {
     });
     child.on('error', (err) => {
       this.logger({ type: 'dsh_error', message: err?.message });
+      if (this.child !== child) return;
+      this.child = null;
+      this.hostReady = false;
+      this.target = null;
+      this.onDown({ code: -1, signal: null, error: err?.message });
+      if (!this.stopping) this.scheduleRestart();
     });
   }
 

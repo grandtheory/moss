@@ -195,6 +195,7 @@ db/migration/V10__task_description.sql  tasks.description + goal/acceptance 回�
 db/migration/V11__session_dormant.sql   sessions.status CHECK 扩到 DORMANT
 db/migration/V12__android_notifications.sql  notification_pairings/devices/events/deliveries
 db/migration/V13__assignments.sql  assignments 账本 + delivery/report 事实 + node_id 与事件归因列
+db/migration/V14__nodes.sql  nodes / node_bindings / node_pairing_codes / principal_node_preferences / confirmation_proposals / main_wakeups + tasks.project_dir
 ```
 
 ### 当前已实现（v10 门户）
@@ -222,7 +223,8 @@ portal/                        v10 Web 入口（Spring Boot，一个 JVM）
   config/                      moss.portal.* 配置、MossAssembly 生命周期
   security/                    OAuth2 client、PKCE、token 校验、会话/刷新/登出
   host/                        HostManager、HostRuntime、ProxyTarget、HostLauncher、DshHostLauncher、DshCookieJar
-  web/                         PortalController（含 host-status）、ProxyController/Service、WS 桥；PortalOpenController、NotificationApiController、NotificationDeviceController、NotificationExceptionHandler、PortalNotificationDelivery（v35）
+  web/                         PortalController（含 host-status）、ProxyController/Service、WS 桥；PortalOpenController、NotificationApiController、NotificationDeviceController、NotificationExceptionHandler、PortalNotificationDelivery（v35）；NodeApiController、NodeApiExceptionHandler（v38）
+  node/                        NodeGatewayHandler/Service、NodeFrontDoorFilter/Service、NodeFrontDoorWebSocketHandler、NodeProxyTunnel、NodeOriginResolver、NodeAwareHandshakeInterceptor、NodeEmbedTicketService、NodeAssetCache（v38）
   templates/portal/            Thymeleaf 页面与 fragments
   static/portal.css            设计源 token
 ```
@@ -235,6 +237,23 @@ application/port/
 
 harness/
   LeaseContractTest.java
+```
+
+### `node-agent/`（v38 本地节点运行时）
+
+```text
+bin/moss.mjs                   CLI 入口（`node` / `node status`）
+src/config.mjs                 ~/.moss/node 配置/凭据（0600）、单实例锁
+src/node-agent.mjs             节点主循环：出站 Gateway、命令分派、ledger/outbox、目录/会话/文件 RPC
+src/gateway-client.mjs         出站 WSS 客户端：hello/心跳/重连/帧分派
+src/dsh-host.mjs               独立 DSH_HOME 与 moss-node profile、stock dsh 子进程生命周期
+src/bridge-server.mjs          仅 127.0.0.1 的回环 Bridge（Bearer 鉴权）
+src/ledger.mjs                 SQLite commands/events/probes/meta 账本
+src/project-dirs.mjs           项目相对目录规则与原子创建
+src/file-rpc.mjs               只读文件列表/流式下载
+src/tunnel-proxy.mjs           proxy.http/ws 隧道：压缩/ETag/分片/取消
+plugins/moss-node-bridge.mjs   本地 DSH Bridge 插件（派发→session/prompt、turn→Report）
+plugins/moss-node-embed-client/client.js  内嵌会话右侧只读文件面板（sidebarRightTabs）
 ```
 
 ### `adapters/` 的职责（已实现适配器同样适用）
@@ -251,16 +270,17 @@ harness/
 MossHarness.java               一次性 CLI：账号 → 归属链 → 一轮 DSH
 MossServe.java                 长驻宿主：装配、信号、health 日志
 MossWeb.java                   v9 Web 入口：Control + profile + stock DSH Host 生命周期
-MossWebControl.java            回环 Control：runtime/session/turn/tool 授权与审计；v33 report-context 与 lastTurn 派生；v34 DORMANT 生命周期、session detail/overview state+counts、unresumable、stop clearQueue、派发/待处理审计事件；v35 完成事件通知钩子；v37 Assignment API、latestAssignment/nodeId 读面、stop 取消落账、事件归因与 Attention 关联
+MossWebControl.java            回环 Control：runtime/session/turn/tool 授权与审计；v33 report-context 与 lastTurn 派生；v34 DORMANT 生命周期、session detail/overview state+counts、unresumable、stop clearQueue、派发/待处理审计事件；v35 完成事件通知钩子；v37 Assignment API、latestAssignment/nodeId 读面、stop 取消落账、事件归因与 Attention 关联；v38 节点 API/node_list、确认方案执行认领/续租/结果、本地派发与本地项目/会话创建
 MossWebConfig.java             Web 入口参数（--web-* / --file-isolation）
-MossAssembly.java              唯一组合根（CLI/serve/web 共用）
+MossAssembly.java              唯一组合根（CLI/serve/web 共用）；v38 装配 Node Registry/Preference/Directory/LocalFile/Confirmation/MainWakeup/NodeAssignment 服务与 NodeConnectionHub
+NodeConnectionHub.java         实现 NodeConnectionPort；节点连接 attach/detach、请求 future 与文件流关联（Portal NodeGatewayService 适配）
 MossServer.java                在途计数、idle reaper、stop/end、优雅停机、health
 MossConfig.java                CLI/serve/web 共用参数、时长解析、DB 预检
 ToolGuardSettings.java         guard 开关、approvalsEnabled、审批超时、租户审批人
 ToolGuardHttpServer.java       只绑回环的 /moss/tools/* 端点
 ToolGuardTokenRegistry.java    每 Runtime 一个绑定身份的 token
 StaticToolCatalog.java         构建期只读工具目录；baseline() 读 tool-catalog.json
-resources/tool-catalog.json    60 个工具：42 个 DSH 实际工具 + 18 个 Moss 工作台工具，及 scope/risk/path 基线
+resources/tool-catalog.json    61 个工具：42 个 DSH 实际工具 + 19 个 Moss 工作台工具（v38 增 node_list），及 scope/risk/path 基线
 StoreToolResourceLookup.java   用现有 stores 校验跨 Principal 资源
 IdleRuntimeReaper.java         周期性调用 SessionKernelRegistry.reapIdle
 UuidIdGenerator.java           生产 id
@@ -344,7 +364,8 @@ web/src/moss-skillmaster-cards/  按 bash 命令渲染 skmr search / invoke 卡�
 web/src/moss-skillmaster-panel/  侧栏 SkillMaster 控制台 iframe（client-capable package）
 web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区 / v34 侧栏「全部 / 活跃 N」切换与活跃列表 / v35 通知深链打开 / v37 聊天流信封 ASSIGNMENT·REPORT block 展示（折叠、复制、产物预览；client-capable package）
 web/src/moss-notifications-client/ v35 设置“通知”分区、配对/测试/解绑与 standalone presence 上报（client-capable package）
-web/test/                     插件的 node:test 契约测试（假 Control）
+web/test/                     插件的 node:test 契约测试（假 Control）；v38 增 moss-confirmations/moss-envelope 等
+node-agent/test/              节点运行时 node:test 契约测试（ledger/bridge/project-dirs/tunnel-proxy）
 ```
 
 `web/` 不 in-process 依赖 Java；它通过回环 HTTP + service token 调 `MossWebControl`。V1 的 `moss-session-controller.ts` / `moss-workspace-controller.ts` 已不被安装流程引用，待 v1 清理单元删除。

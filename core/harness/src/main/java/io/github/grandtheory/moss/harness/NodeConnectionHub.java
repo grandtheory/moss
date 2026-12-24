@@ -35,6 +35,7 @@ public final class NodeConnectionHub implements NodeConnectionPort {
             pending.clear();
             streams.values().forEach(s -> {
                 s.failed = true;
+                s.done.complete(null);
                 try {
                     s.sink.onError(code, message);
                 } catch (RuntimeException ignored) {

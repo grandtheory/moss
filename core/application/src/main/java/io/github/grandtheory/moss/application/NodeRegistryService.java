@@ -140,10 +140,6 @@ public final class NodeRegistryService {
             throw deny(NodeHandshakeException.HELLO_INVALID,
                     "pairingCode 与 nodeId+nodeToken 必须二选一", null, null);
         }
-        if (!policy.protocols().contains(request.protocol())) {
-            throw deny(NodeHandshakeException.PROTOCOL_UNSUPPORTED,
-                    "不支持的协议版本: " + request.protocol(), null, null);
-        }
         validateHelloFields(request);
         return hasCode ? pair(request) : reconnect(request);
     }
@@ -160,9 +156,14 @@ public final class NodeRegistryService {
             throw new NodeHandshakeException(NodeHandshakeException.PAIRING_INVALID,
                     "配对码无效、已使用或已过期");
         }
-        requireCompatible(request.agentVersion(), request.dshVersion(), null);
         String nodeId = generateNodeId();
         String token = generateToken();
+        if (!pairings.claim(pairing.pairingId(), now, nodeId)) {
+            record(pairing.tenantId(), pairing.principalId(), null,
+                    PortalEventType.NODE_PAIRING_DENIED, "{\"reason\":\"invalid_or_expired\"}");
+            throw new NodeHandshakeException(NodeHandshakeException.PAIRING_INVALID,
+                    "配对码无效、已使用或已过期");
+        }
         Node node = new Node(nodeId, request.nodeName().trim(), sha256(token),
                 request.agentVersion(), request.protocol(), request.dshVersion(),
                 request.mossHome(), blankToDefault(request.capabilitiesJson(), "{}"),
@@ -172,12 +173,14 @@ public final class NodeRegistryService {
             bindings.create(new NodeBinding(nodeId, pairing.tenantId(),
                     pairing.principalId(), pairing.workspaceId(), now));
         } catch (RuntimeException conflict) {
+            try {
+                pairings.update(pairing);
+            } catch (RuntimeException ignored) {
+            }
             throw new NodeHandshakeException(NodeHandshakeException.BINDING_CONFLICT,
                     "节点绑定冲突");
         }
-        pairings.update(new NodePairingCode(pairing.pairingId(), pairing.tenantId(),
-                pairing.principalId(), pairing.workspaceId(), pairing.codeHash(),
-                pairing.expiresAt(), now, nodeId, pairing.createdAt()));
+        requireCompatible(request.agentVersion(), request.dshVersion(), request.protocol(), node);
         record(pairing.tenantId(), pairing.principalId(), nodeId,
                 PortalEventType.NODE_PAIRED, "{\"nodeName\":\"" + jsonEscape(node.nodeName()) + "\"}");
         return new HelloAck(nodeId, token, false, policy.heartbeatInterval().toMillis(),
@@ -209,7 +212,7 @@ public final class NodeRegistryService {
                 blankToDefault(request.capabilitiesJson(), node.capabilitiesJson()))
                 .withSeen(now);
         nodes.update(updated);
-        requireCompatible(request.agentVersion(), request.dshVersion(), updated);
+        requireCompatible(request.agentVersion(), request.dshVersion(), request.protocol(), updated);
         return new HelloAck(node.nodeId(), null, true, policy.heartbeatInterval().toMillis(),
                 policy.offlineAfter().toMillis(), policy.minAgentVersion(), policy.minDshVersion());
     }
@@ -232,7 +235,12 @@ public final class NodeRegistryService {
         }
     }
 
-    private void requireCompatible(String agentVersion, String dshVersion, Node recorded) {
+    private void requireCompatible(String agentVersion, String dshVersion,
+                                   String protocol, Node recorded) {
+        if (protocol == null || !policy.protocols().contains(protocol)) {
+            throw new NodeHandshakeException(NodeHandshakeException.PROTOCOL_UNSUPPORTED,
+                    "不支持的协议版本: " + protocol, null, null);
+        }
         boolean agentOk = compareSemver(agentVersion, policy.minAgentVersion()) >= 0;
         boolean dshOk = compareSemver(dshVersion, policy.minDshVersion()) >= 0;
         if (!agentOk || !dshOk) {
@@ -247,6 +255,26 @@ public final class NodeRegistryService {
         Node seen = node.withSeen(clock.now());
         nodes.update(seen);
         return seen;
+    }
+
+    /** 心跳同时维护版本/主目录/能力；缺省字段保持重连 hello 写入的值。 */
+    public Node touchHeartbeat(String nodeId, String agentVersion, String dshVersion,
+                               String mossHome, String capabilitiesJson) {
+        Node node = nodes.find(nodeId)
+                .orElseThrow(() -> new NodeException(NodeException.NOT_FOUND, "节点不存在: " + nodeId));
+        String nextAgent = agentVersion == null || agentVersion.isBlank()
+                ? node.agentVersion() : agentVersion;
+        String nextDsh = dshVersion == null || dshVersion.isBlank()
+                ? node.dshVersion() : dshVersion;
+        String nextHome = mossHome == null || mossHome.isBlank()
+                || !mossHome.startsWith("/") || mossHome.indexOf('\0') >= 0
+                ? node.mossHome() : mossHome;
+        String nextCapabilities = capabilitiesJson == null || capabilitiesJson.isBlank()
+                ? node.capabilitiesJson() : capabilitiesJson;
+        Node updated = node.withVersions(nextAgent, node.protocolVersion(), nextDsh, nextHome,
+                nextCapabilities).withSeen(clock.now());
+        nodes.update(updated);
+        return updated;
     }
 
     public Node revoke(String tenantId, String principalId, String nodeId) {
@@ -300,7 +328,14 @@ public final class NodeRegistryService {
         if (!compatible(node)) {
             return NodeStatus.INCOMPATIBLE;
         }
-        return connections.isConnected(node.nodeId()) ? NodeStatus.ONLINE : NodeStatus.OFFLINE;
+        if (!connections.isConnected(node.nodeId())) {
+            return NodeStatus.OFFLINE;
+        }
+        if (node.lastSeenAt() == null
+                || node.lastSeenAt().plus(policy.offlineAfter()).isBefore(clock.now())) {
+            return NodeStatus.OFFLINE;
+        }
+        return NodeStatus.ONLINE;
     }
 
     public NodeStatus statusOfNode(String tenantId, String principalId, String nodeId) {

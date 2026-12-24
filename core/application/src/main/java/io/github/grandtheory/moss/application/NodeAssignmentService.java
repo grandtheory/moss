@@ -298,6 +298,7 @@ public final class NodeAssignmentService {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("assignmentId", assignment.assignmentId());
         metadata.put("requestId", assignment.requestId());
+        metadata.put("messageId", assignment.briefMessageId());
         metadata.put("fromSessionId", fromSessionId);
         metadata.put("toSessionId", toSessionId);
         metadata.put("nodeId", assignment.nodeId());
@@ -418,9 +419,29 @@ public final class NodeAssignmentService {
         if (type == null) {
             return new EventResult(true, eventId);
         }
-        String payload = "{\"turn\":" + jsonString(String.valueOf(event.get("turn")))
-                + ",\"reasonKind\":" + jsonString(String.valueOf(event.get("reasonKind")))
-                + ",\"nodeId\":" + jsonString(nodeId) + "}";
+        Object rawReason = event.get("reasonKind");
+        String reasonKind = rawReason == null ? null : rawReason.toString();
+        if (reasonKind != null && (reasonKind.isBlank() || "null".equals(reasonKind))) {
+            reasonKind = null;
+        }
+        String turnValue = String.valueOf(event.get("turn"));
+        String turnJson;
+        try {
+            turnJson = String.valueOf(Integer.parseInt(turnValue.trim()));
+        } catch (NumberFormatException notNumber) {
+            turnJson = jsonString(turnValue);
+        }
+        String payload;
+        if (type == SessionEventType.TURN_ENDED) {
+            String kind = reasonKind == null ? "completed" : reasonKind;
+            payload = "{\"turn\":" + turnJson
+                    + ",\"reason\":{\"kind\":" + jsonString(kind) + "}"
+                    + ",\"reasonKind\":" + jsonString(kind)
+                    + ",\"nodeId\":" + jsonString(nodeId) + "}";
+        } else {
+            payload = "{\"turn\":" + turnJson
+                    + ",\"nodeId\":" + jsonString(nodeId) + "}";
+        }
         events.append(new SessionEvent(0, "evt_node_" + nodeId + "_" + eventId,
                 assignment.tenantId(), assignment.principalId(), target.taskId(),
                 target.sessionId(), type, payload, clock.now(), assignment.assignmentId(),
@@ -481,6 +502,43 @@ public final class NodeAssignmentService {
         return new EventResult(true, eventId);
     }
 
+    /** 重连后由 Portal 发起的对账 probe；只包含仍未 ack/未失败/未对账的本地 delivery。 */
+    public Map<String, Object> probeForNode(String tenantId, String principalId, String nodeId) {
+        if (tenantId == null || principalId == null || nodeId == null || nodeId.isBlank()) {
+            return null;
+        }
+        List<Map<String, Object>> entries = new ArrayList<>();
+        for (Task task : tasks.listByNode(tenantId, principalId, nodeId)) {
+            for (Assignment assignment : assignments.listByTask(tenantId, principalId,
+                    task.taskId(), 100)) {
+                if (!nodeId.equals(assignment.nodeId())) {
+                    continue;
+                }
+                for (AssignmentDelivery delivery : assignments.deliveries(assignment.assignmentId())) {
+                    if (delivery.dispatchedAt() != null && delivery.failedAt() == null
+                            && delivery.reconciledAt() == null
+                            && delivery.ackedAt() == null) {
+                        Map<String, Object> entry = new LinkedHashMap<>();
+                        entry.put("assignmentId", assignment.assignmentId());
+                        entry.put("requestId", assignment.requestId());
+                        entry.put("commandId", "cmd_" + assignment.assignmentId() + "_1");
+                        entries.add(entry);
+                        break;
+                    }
+                }
+            }
+        }
+        if (entries.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> frame = new LinkedHashMap<>();
+        frame.put("type", "probe");
+        frame.put("probeId", ids.next("pr_"));
+        frame.put("nodeId", nodeId);
+        frame.put("assignments", entries);
+        return frame;
+    }
+
     private void handleProbe(String nodeId, Map<String, Object> frame) {
         Object raw = frame.get("entries");
         if (!(raw instanceof List<?> entries)) {
@@ -494,7 +552,7 @@ public final class NodeAssignmentService {
             if (assignmentId == null) {
                 continue;
             }
-            assignments.find(byTenant(frame), byPrincipal(frame), assignmentId.toString())
+            assignments.findById(assignmentId.toString())
                     .ifPresent(a -> {
                         if (a.nodeId().equals(nodeId)) {
                             assignments.reconcileDelivery(a.tenantId(), a.principalId(),

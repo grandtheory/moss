@@ -925,6 +925,10 @@ function startMainWakeupLoop(ctx, options) {
             },
             5000)
         } catch { /* next poll retries */ }
+        if (!delivered) {
+          const attempt = Number.isFinite(wakeup.attempts) ? wakeup.attempts : 1
+          await sleep(Math.min(30_000, 1000 * Math.max(1, attempt)))
+        }
       } catch (error) {
         failures += 1
         await sleep(Math.min(10_000, 1000 * 2 ** Math.min(3, failures)))

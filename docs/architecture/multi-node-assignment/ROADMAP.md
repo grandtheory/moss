@@ -10,8 +10,8 @@
 
 - **产品目标**：一个主会话管理所有项目、任务与会话；支持服务器与本地 Mac 等多个 Node 接入；用户只处理决定与验收。
 - **架构方向**：Session-centric + Control 持有的 A2A Task 风格 Assignment 账本；**不建 WorkItem 层级，不建工单级工作区**；项目/会话/Assignment 绑定 `node_id`；本地 Node 主动出站 WSS；files/DSH JSONL/模型 key 留在节点。**只存控制事实，不存聊天正文**；Assignment 是内部账本，不暴露为用户明细。
-- **当前阶段**：架构调研与设计完成；**v37 需求与界面已于 2026-12-24 锁定**，v37-A/B/C/D 单节点账本、Control API、Envelope、插件接入与 v37-E 聊天流信封 block 展示层已实现并提交 PR #73（OPEN）；S1 连通性 Spike 已提交 PR #74（OPEN）。
-- **下一步建议**：v37 PR #73 复审/合并并做预发 UI 走查；并行评审 S1 PR #74。
+- **当前阶段**：v37 已合并并上线生产（main `9c0e3ef`，PR #73）；v38（M2）实现与第 6 关循环审计进行中（本地分支 `feat/v38-local-deployment`，待 PR）；S1 连通性 Spike（PR #74）作为设计证据保留。
+- **下一步建议**：完成 v38 循环审计/关卡后提 PR、走预发与生产；再按队列推进 v39/v40。
 
 ## 全局架构与设计文档
 
@@ -37,11 +37,11 @@ open docs/architecture/multi-node-assignment/node-architecture-deep-dive.html
   - 本地 stock DSH Host（`127.0.0.1`）+ Node Bridge；Portal 能把 Prompt 经隧道送入本地会话并收到 turn 事件；
   - Portal 反代一个本地会话的 DSH HTTP/WS/SSE，浏览器能打开并交互；
   - 本地 SQLite 交付账本 + 重连 probe 一次。
-- **闸门**：DSH 前端多 Host 切换、WS/SSE 反代与背压可用；否则先定 Portal 工作台壳 + 单 Host 视图方案，再动调度器。
+- **闸门**：DSH 前端多 Host 切换、WS/SSE 反代与取消可用（v38 不做应用层 pause/resume/credit）；否则先定 Portal 工作台壳 + 单 Host 视图方案，再动调度器。
 - **状态**：已提交 PR #74（OPEN，本地 `spike/s1-local-node`）；待评审。
 - **关联**：深潜页 `S1 · Spike` 章节。
 
-### [ ] v37 · M1 · Assignment 地基
+### [x] v37 · M1 · Assignment 地基
 
 - **对应**：M1；单节点（内置 `server` 节点）先跑通全部语义。
 - **前置**：S1 可并行；v37 需求已按新架构重写并锁定第 1 关（2026-12-24）。
@@ -50,19 +50,18 @@ open docs/architecture/multi-node-assignment/node-architecture-deep-dive.html
   - 内部 `Moss Agent Envelope v1`（A2A 风格）；`session_continue` / `session_spawn` / `session_dispatch` 在 prompt 前建 Assignment；同 requestId 幂等；停止/清队/投递失败写 cancel 事实；Report 按 Assignment 幂等保存，不覆盖同 Session 其它委托；Attention 关联。
   - 事实 + 读取时派生 stage（不落 `status` 状态机）：QUEUED / DISPATCHING / RUNNING / WAITING_INPUT / REPORTED / CANCELLED / UNKNOWN；单节点内置适配器可立即 ack；重启对账；Control 读写接口；**v37-E 聊天流信封 block 展示层**（只见于既有聊天流，不新增页面/侧栏入口/引用回复）。
 - **完成判据**：同 Session 两笔 Assignment 报告互不覆盖；重复 requestId / messageId / turn 事件幂等；取消事实正确；重启后 delivery / report / 迟到事件对账；旧 v27/v33/v34/v35 行为回归；聊天流仅对「旧前缀 + 末尾 canonical 信封」渲染 ASSIGNMENT/REPORT 卡片并隐藏内部 ID；无 WorkItem、无工单目录、无 Assignment 明细 UI。
-- **当前工作区（临时）**：`/Users/lijinzhao/Developer/moss-v37-delegation-core`，分支 `feat/v37-delegation-core`。
-- **状态**：PRD 与界面已锁定（2026-12-24）；v37-A/B/C/D/E 已实现并提交 PR #73（OPEN），第 6 关循环审计修复与全量验证见 PR。
+- **状态**：已合并 main `9c0e3ef`（PR #73）并部署生产（Online Deploy 51605747236）。
 
-### [ ] v38 · M2 · Node 入网与本地执行
+### [~] v38 · M2 · Node 入网与本地执行
 
 - **对应**：M2；把 S1 生产化，本地 Mac 正式可用。
 - **范围**：
-  - 配对码、node token（只存哈希）、Node Registry、心跳、能力/版本/允许根上报、撤销；出站 WSS Node Gateway。
+  - 配对码、node token（只存哈希）、Node Registry、心跳、能力/版本/`Moss 主目录`上报、撤销；出站 WSS Node Gateway。
   - Node Agent + SQLite 交付账本/outbox；Node Bridge（本地回环兼容层）；stock DSH Host；本地 keys/tools/skills/浏览器。
   - `Principal × Node` workspace binding；Project/Session/Assignment `node_id`；Portal 经 Node Gateway 派发；Portal DSH Proxy 按 Session 路由。
-  - 基础文件能力：只读列出/读取/下载允许根内项目与产物；不做自动同步。
+  - 基础文件能力：只读列出/读取/下载 `Moss 主目录` 内项目与产物；不做自动同步。
 - **完成判据**：Mac 配对后创建本地项目；服务端 MAIN 向本地 Session 派发并收到 Report；文件不出 Mac；浏览器从 Portal 打开本地会话；断线重连/撤销/内置 server 节点回归；版本不兼容 fail closed；越界路径拒绝并审计。
-- **状态**：未开始。
+- **状态**：PRD/界面/技术设计/测试方案已锁定；实现与第 6 关循环审计进行中（本地分支 `feat/v38-local-deployment`，待 PR）。
 
 ### [ ] v39 · M3 · 并行调度与主会话总台
 
@@ -117,7 +116,7 @@ open docs/architecture/multi-node-assignment/node-architecture-deep-dive.html
 
 ## 备注
 
-- `v36` 目前被本地分支 `feat/v36-workspace-files-export` 占用（无独有提交、无 PR、无远端分支；指向已在 `origin/main` 的提交）；`v38` 也有本地分支 `feat/v38-local-deployment`（领先 `origin/main` 多笔本地方案/实现提交，尚无 PR）；本路线图版本号按实际发布节奏可调整，是否继续或回收这些分支由所有者决定。
+- `v36` 目前被本地分支 `feat/v36-workspace-files-export` 占用（无独有提交、无 PR、无远端分支；指向已在 `origin/main` 的提交）；本路线图版本号按实际发布节奏可调整，是否继续或回收这些分支由所有者决定。
 - 旧 v37 PRD 草稿（单节点 Delegation / 显式状态机）已被新的 A2A Task 账本设计取代；仅作历史参考，不能按旧稿开工。旧稿仅本地存档于 `/Users/lijinzhao/Developer/moss-roadmap/archive/v37-prd-draft-2026-12-24.md`，不入库。
 - 在线 Artifact 发布受当前会话认证限制，未生成公网链接；本地 HTML 已完整可用。
 

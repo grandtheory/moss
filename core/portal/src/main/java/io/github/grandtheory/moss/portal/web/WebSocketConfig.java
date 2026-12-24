@@ -60,13 +60,15 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
     private static String originPattern(MossPortalProperties properties) {
         String template = properties.nodes().nodeOriginTemplate();
-        if (!template.contains("{nodeKey}")) {
+        if (template == null || template.isBlank()) {
             return null;
         }
         java.net.URI base = java.net.URI.create(properties.baseUrl());
         String baseHost = base.getPort() == -1
                 ? base.getHost() : base.getHost() + ":" + base.getPort();
-        return template.replace("{nodeKey}", "*").replace("{baseHost}", baseHost);
+        String pattern = template.replace("{nodeKey}", "*").replace("{baseHost}", baseHost);
+        // 本地共享 origin 模板可能不含 {nodeKey}；仍允许该模板作为来源。
+        return pattern;
     }
 
     /**

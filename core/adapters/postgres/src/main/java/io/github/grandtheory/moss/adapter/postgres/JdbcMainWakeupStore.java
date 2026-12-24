@@ -122,6 +122,7 @@ public final class JdbcMainWakeupStore implements MainWakeupStore {
             try (PreparedStatement select = connection.prepareStatement("""
                     SELECT wakeup_id FROM main_wakeups
                     WHERE tenant_id = ? AND principal_id = ? AND main_session_id = ?
+                      AND attempts < ?
                       AND (status = 'PENDING'
                            OR (status = 'CLAIMED' AND lease_until IS NOT NULL AND lease_until <= ?))
                     ORDER BY created_at, wakeup_id
@@ -131,7 +132,8 @@ public final class JdbcMainWakeupStore implements MainWakeupStore {
                 select.setString(1, tenantId);
                 select.setString(2, principalId);
                 select.setString(3, mainSessionId);
-                select.setTimestamp(4, Timestamp.from(now));
+                select.setInt(4, MainWakeup.MAX_ATTEMPTS);
+                select.setTimestamp(5, Timestamp.from(now));
                 try (ResultSet rows = select.executeQuery()) {
                     if (!rows.next()) {
                         return Optional.empty();

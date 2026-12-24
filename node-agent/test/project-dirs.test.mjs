@@ -21,6 +21,8 @@ test('slug keeps CJK/letters/digits and normalizes punctuation', () => {
   assert.equal(slug(''), 'project');
   assert.equal(autoDir('周报整理'), 'projects/周报整理');
   assert.equal([...slug('x'.repeat(60))].length, 40);
+  assert.ok([...slug('a '.repeat(30))].length <= 40);
+  assert.equal([...slug('a '.repeat(20))].reduce((n, ch) => n + (ch === '-' ? 1 : 0), 0), 19);
 });
 
 test('validateRelative rejects absolute, traversal, NUL and too many segments', () => {

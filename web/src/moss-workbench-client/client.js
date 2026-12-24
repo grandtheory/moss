@@ -59,41 +59,90 @@ window.__ModuleLoader__.load({
         name: builtin ? (node.name ?? '服务器（内置）') : (node.name ?? nodeId),
         status,
         reason: node.reason ?? task?.nodeReason ?? null,
+        lastSeenAt: node.lastSeenAt ?? task?.lastSeenAt ?? null,
         version: node.version ?? node.agentVersion ?? null,
+        agentVersion: node.agentVersion ?? node.version ?? null,
         dshVersion: node.dshVersion ?? null,
         mossHome: node.mossHome ?? null,
         builtin,
       }
     }
+    function formatLastSeen(value) {
+      if (value === null || value === undefined || value === '') return '尚未连接'
+      const time = typeof value === 'number' ? value : Date.parse(String(value))
+      if (!Number.isFinite(time)) return String(value)
+      const diffMs = Math.max(0, Date.now() - time)
+      const minutes = Math.floor(diffMs / 60000)
+      if (minutes < 1) return '刚刚'
+      if (minutes < 60) return `${minutes} 分钟前`
+      const hours = Math.floor(minutes / 60)
+      if (hours < 24) return `${hours} 小时前`
+      const days = Math.floor(hours / 24)
+      if (days < 30) return `${days} 天前`
+      try {
+        return new Date(time).toLocaleDateString('zh-CN')
+      } catch {
+        return String(value)
+      }
+    }
+    function nodeStatusDetail(info) {
+      if (info.builtin) return '在线'
+      switch (info.status) {
+        case 'online': return '在线 · 刚刚活跃'
+        case 'offline': return info.lastSeenAt
+          ? `离线 · 上次在线 ${formatLastSeen(info.lastSeenAt)}`
+          : '离线 · 尚未连接'
+        case 'incompatible': return '版本不兼容，请升级 moss node 后重试。'
+        case 'revoked': return '已撤销'
+        case 'unknown': return info.reason ?? '暂时无法确认节点状态，请稍后重试。'
+        default: return info.reason ?? '暂时无法确认节点状态，请稍后重试。'
+      }
+    }
+    function nodeFolderTitle(task) {
+      const info = nodeInfoOf(task)
+      if (info.builtin) return '运行节点：服务器（内置） · 在线'
+      switch (info.status) {
+        case 'online': return `运行节点：${info.name} · 在线`
+        case 'offline': return info.lastSeenAt
+          ? `运行节点：${info.name} · 离线，上次在线 ${formatLastSeen(info.lastSeenAt)}`
+          : `运行节点：${info.name} · 离线，尚未连接`
+        case 'incompatible': return `运行节点：${info.name} · 版本不兼容，请升级 moss node 后重试。`
+        case 'revoked': return `运行节点：${info.name} · 已撤销`
+        default: return `运行节点：${info.name} · 状态未知${info.reason ? `：${info.reason}` : ''}`
+      }
+    }
     function ProjectFolderIcon({ task, active }) {
       const info = nodeInfoOf(task)
       const status = info.status
-      const label = `${info.name} · ${nodeStatusLabel(status)}${
-        info.reason ? ` · ${info.reason}` : ''}`
+      const label = nodeFolderTitle(task)
       const base = 'M6 4h4l2 2h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z'
       let mark = null
-      if (status === 'online') {
-        mark = h('path', { key: 'mark', d: 'M9 12.5l2 2 4-4.5', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })
-      } else if (status === 'offline') {
-        mark = h('path', { key: 'mark', d: 'M8.5 13.5h7', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' })
-      } else if (status === 'incompatible') {
-        mark = h('path', { key: 'mark', d: 'M12 9v4m0 2.5v.5', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' })
-      } else if (status === 'revoked') {
-        mark = h('path', { key: 'mark', d: 'M9.5 10l5 5m0-5l-5 5', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' })
+      if (!info.builtin) {
+        if (status === 'online') {
+          mark = h('path', { key: 'mark', d: 'M9 12.5l2 2 4-4.5', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })
+        } else if (status === 'offline') {
+          mark = h('path', { key: 'mark', d: 'M8.5 15.5l7-7', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })
+        } else if (status === 'incompatible') {
+          mark = h('path', { key: 'mark', d: 'M12 9v4m0 2.5v.5', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' })
+        } else if (status === 'revoked') {
+          mark = h('path', { key: 'mark', d: 'M9.5 10l5 5m0-5l-5 5', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' })
+        } else {
+          mark = h('path', { key: 'mark', d: 'M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' })
+        }
       }
       return h('svg', {
         key: 'project-folder',
-        className: `mw-node-folder is-${status}`,
+        className: `mw-node-folder is-${info.builtin ? 'server' : status}${active ? ' is-active' : ''}`,
         width: 16,
         height: 16,
         viewBox: '0 0 24 24',
         role: 'img',
         title: label,
         'aria-label': label,
-        'data-node-status': status,
+        'data-node-status': info.builtin ? 'server' : status,
         'data-node-id': info.nodeId,
       }, [
-        h('path', { key: 'folder', d: base, fill: status === 'online' || info.builtin ? 'currentColor' : 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round', opacity: status === 'revoked' ? 0.5 : 1 }),
+        h('path', { key: 'folder', d: base, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round', opacity: status === 'revoked' ? 0.6 : 1 }),
         mark,
       ])
     }
@@ -1772,7 +1821,10 @@ window.__ModuleLoader__.load({
         const archived = task.archived === true
         const busy = snapshot.creatingTaskId !== null
         const creating = snapshot.creatingTaskId === task.taskId
-        const creatable = !archived && snapshot.mainSessionId !== null
+        const taskNode = nodeInfoOf(task)
+        const localNodeBlocked = !taskNode.builtin && taskNode.status !== 'online'
+        const showNew = !archived && snapshot.mainSessionId !== null
+        const creatable = showNew && !localNodeBlocked
         rows.push(h('div', {
           key: `task-${task.taskId}`,
           className: `mw-task-row${isSelected ? ' selected' : ''}${
@@ -1787,17 +1839,18 @@ window.__ModuleLoader__.load({
             h('span', {
               key: 'icon',
               className: `mw-icon${containsFocused ? ' mw-icon-active' : ''}`,
-              title: `${nodeInfoOf(task).name} · ${nodeStatusLabel(nodeInfoOf(task).status)}`,
-              'aria-label': `${nodeInfoOf(task).name} · ${nodeStatusLabel(nodeInfoOf(task).status)}`,
+              title: nodeFolderTitle(task),
+              'aria-label': nodeFolderTitle(task),
             }, h(ProjectFolderIcon, { task, active: containsFocused })),
             h('span', { key: 'title', className: 'mw-title' }, task.title),
           ]),
           h('span', { key: 'actions', className: 'mw-actions' }, [
-            creatable ? h(IconButton, {
+            showNew ? h(IconButton, {
               key: 'new',
-              title: creating ? '正在新建会话…' : busy ? '正在新建另一个会话…' : '新建会话',
-              disabled: busy,
-              onClick: () => { void actions.createTaskSession(task.taskId) },
+              title: localNodeBlocked ? nodeStatusDetail(taskNode)
+                : creating ? '正在新建会话…' : busy ? '正在新建另一个会话…' : '新建会话',
+              disabled: busy || !creatable,
+              onClick: () => { if (creatable) void actions.createTaskSession(task.taskId) },
             }, creating
               ? h('span', { className: 'mw-spinner' })
               : h(IconNewChatOutlineRegular, { size: 14 })) : null,
@@ -2371,19 +2424,20 @@ window.__ModuleLoader__.load({
       const availableNodes = localNodes.filter(node => node.status === 'online')
       const choiceNodes = [
         { nodeId: 'server', name: '服务器（内置）', status: 'online', builtin: true },
-        ...localNodes,
+        ...(availableNodes.length > 0 ? localNodes : []),
       ]
       const pref = preference?.defaultNodeId ?? null
       let preferenceWarning = null
       if (preference?.unavailable) {
-        preferenceWarning = `默认节点「${preference.unavailable.name ?? preference.unavailable.nodeId}」不可用：${
-          nodeStatusLabel(preference.unavailable.status)}。请选择本次运行的节点。`
+        const unavailable = preference.unavailable
+        const reason = unavailable.reason ?? nodeStatusLabel(unavailable.status)
+        preferenceWarning = `默认节点「${unavailable.name ?? unavailable.nodeId}」${reason}；新建项目时需要另选节点或等它上线。`
       } else if (pref !== null && pref !== 'server'
           && !availableNodes.some(node => node.nodeId === pref)) {
         const target = localNodes.find(node => node.nodeId === pref)
         preferenceWarning = target
-          ? `默认节点「${target.name}」不可用：${nodeStatusLabel(target.status)}。请选择本次运行的节点。`
-          : '默认节点不可用，请选择本次运行的节点。'
+          ? `默认节点「${target.name}」${target.reason ?? nodeStatusLabel(target.status)}；新建项目时需要另选节点或等它上线。`
+          : '默认节点不可用；新建项目时需要另选节点或等它上线。'
       }
 
       useEffect(() => {
@@ -2409,6 +2463,8 @@ window.__ModuleLoader__.load({
             if (cancelled) return
             if (!response.ok) {
               setNodesError(true)
+              setNodes([{ nodeId: 'server', name: '服务器（内置）', status: 'online', builtin: true }])
+              setSelectedNode('')
               setNodesLoading(false)
               return
             }
@@ -2427,7 +2483,11 @@ window.__ModuleLoader__.load({
             }
             setSelectedNode(initial)
           } catch {
-            if (!cancelled) setNodesError(true)
+            if (!cancelled) {
+              setNodesError(true)
+              setNodes([{ nodeId: 'server', name: '服务器（内置）', status: 'online', builtin: true }])
+              setSelectedNode('')
+            }
           } finally {
             if (!cancelled) setNodesLoading(false)
           }
@@ -2442,13 +2502,17 @@ window.__ModuleLoader__.load({
         if (code === 'E_WORKSPACE_UNAVAILABLE' || code === 'E_TASK_CWD') {
           return '项目目录还没有准备好，请刷新后重试。'
         }
-        if (code === 'E_NODE_OFFLINE') return '运行节点离线，请确认 Mac 上的 moss node 正在运行后重试。'
-        if (code === 'E_NODE_INCOMPATIBLE') return '运行节点版本不兼容，请升级节点后重试。'
-        if (code === 'E_NODE_REVOKED') return '运行节点已撤销，请重新添加节点。'
-        if (code === 'E_DEFAULT_NODE_UNAVAILABLE') return '默认运行节点不可用，请选择其他节点。'
+        if (code === 'E_NODE_OFFLINE') return '节点离线，暂时无法创建本地项目。'
+        if (code === 'E_NODE_INCOMPATIBLE') return '节点版本不兼容，请先升级 moss node 后重试。'
+        if (code === 'E_NODE_REVOKED') return '节点已撤销，无法创建本地项目。'
+        if (code === 'E_NODE_UNKNOWN_STATUS' || code === 'E_NODE_UNKNOWN') return '暂时无法确认节点状态，请稍后重试。'
+        if (code === 'E_DEFAULT_NODE_UNAVAILABLE') return '默认节点不可用；新建项目时需要另选节点或等它上线。'
         if (code === 'E_PROJECT_DIR_INVALID' || code === 'E_PROJECT_DIR_CREATE_FAILED'
-            || code === 'E_PROJECT_DIR_SYMLINK' || code === 'E_PROJECT_DIR_NOT_DIRECTORY') {
-          return '项目目录创建失败，请检查节点上的 Moss 主目录。'
+            || code === 'E_PROJECT_DIR_SYMLINK' || code === 'E_PROJECT_DIR_NOT_DIRECTORY'
+            || code === 'E_PROJECT_DIR_TRAVERSAL' || code === 'E_PROJECT_DIR_OUTSIDE_HOME'
+            || code === 'E_PROJECT_DIR_ABSOLUTE' || code === 'E_PROJECT_DIR_CONFLICT'
+            || code === 'E_PROJECT_DIR_IN_USE' || code === 'E_PROJECT_DIR_NOT_DIRECTORY') {
+          return '目录存在同名文件或无法访问'
         }
         return '创建失败，请重试。'
       }
@@ -2490,7 +2554,8 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const canSubmit = !saving && title.trim() !== '' && selectedNode !== '' && !descriptionTooLong
+      const canSubmit = !saving && !nodesLoading && !nodesError && title.trim() !== '' && selectedNode !== '' && !descriptionTooLong
+      const noAvailableLocal = !nodesLoading && !nodesError && availableNodes.length === 0
       return h(Modal, {
         open,
         onClose,
@@ -2527,6 +2592,44 @@ window.__ModuleLoader__.load({
             onKeyDown: submitOnShortcut,
           }),
         ]),
+        h('div', { key: 'node', className: 'mw-field mw-task-node-field' }, [
+          h('label', {
+            key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-node',
+          }, '运行节点'),
+          nodesLoading
+            ? h('div', { key: 'loading', className: 'mw-field-hint' }, '正在加载节点…')
+            : h('select', {
+              key: 'select',
+              id: 'mw-task-node',
+              className: 'mw-field-input mw-field-select',
+              value: selectedNode,
+              disabled: saving,
+              onChange: event => setSelectedNode(event.target.value),
+            }, [
+              selectedNode === '' ? h('option', { key: 'placeholder', value: '' }, '请选择运行节点') : null,
+              ...choiceNodes.map(node => {
+                const usable = node.builtin === true || node.status === 'online'
+                return h('option', {
+                  key: node.nodeId,
+                  value: node.nodeId,
+                  disabled: !usable,
+                  title: node.reason ?? undefined,
+                }, node.builtin === true
+                  ? '服务器（始终可用）'
+                  : `${node.name ?? node.nodeId} · ${nodeStatusLabel(node.status)}${usable ? '' : '（不可选）'}`)
+              }),
+            ]),
+          preferenceWarning !== null
+            ? h('div', { key: 'pref-warning', className: 'mw-field-hint mw-prefs-error-text', role: 'alert' }, preferenceWarning)
+            : null,
+          noAvailableLocal
+            ? h('div', { key: 'no-local', className: 'mw-field-hint' },
+              '还没有可用的本地节点，先到 设置 → 节点 配对。')
+            : null,
+          nodesError
+            ? h('div', { key: 'nodes-error', className: 'mw-field-hint mw-prefs-error-text', role: 'alert' }, '节点列表加载失败，请稍后重试。')
+            : null,
+        ]),
         h('div', { key: 'description', className: 'mw-field' }, [
           h('label', {
             key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-description',
@@ -2555,40 +2658,6 @@ window.__ModuleLoader__.load({
               ? 'mw-field-hint mw-prefs-error-text'
               : 'mw-field-hint',
           }, descriptionTooLong ? '最多 8000 字符' : '可选'),
-        ]),
-        h('div', { key: 'node', className: 'mw-field mw-task-node-field' }, [
-          h('label', {
-            key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-node',
-          }, '运行节点'),
-          nodesLoading
-            ? h('div', { key: 'loading', className: 'mw-field-hint' }, '正在加载节点…')
-            : h('select', {
-              key: 'select',
-              id: 'mw-task-node',
-              className: 'mw-field-input mw-field-select',
-              value: selectedNode,
-              disabled: saving,
-              onChange: event => setSelectedNode(event.target.value),
-            }, [
-              selectedNode === '' ? h('option', { key: 'placeholder', value: '' }, '请选择运行节点') : null,
-              ...choiceNodes.map(node => {
-                const usable = node.builtin === true || node.status === 'online'
-                return h('option', {
-                  key: node.nodeId,
-                  value: node.nodeId,
-                  disabled: !usable,
-                }, node.builtin === true
-                  ? '服务器（内置）'
-                  : `${node.name ?? node.nodeId} · ${nodeStatusLabel(node.status)}${usable ? '' : '（不可选）'}`)
-              }),
-            ]),
-          preferenceWarning !== null
-            ? h('div', { key: 'pref-warning', className: 'mw-field-hint mw-prefs-error-text', role: 'alert' }, preferenceWarning)
-            : nodesError
-              ? h('div', { key: 'nodes-error', className: 'mw-field-hint mw-prefs-error-text', role: 'alert' }, '节点列表加载失败，请稍后重试。')
-              : null,
-          h('div', { key: 'hint', className: 'mw-field-hint' },
-            '本地节点的项目目录由服务端按项目名称自动生成。'),
         ]),
         error === null
           ? null
@@ -2779,7 +2848,10 @@ window.__ModuleLoader__.load({
         ])
       }
       const archived = task.archived === true
+      const taskNode = nodeInfoOf(task)
+      const localNodeBlocked = !taskNode.builtin && taskNode.status !== 'online'
       const creatable = !archived && snapshot.mainSessionId !== null
+      const canCreateSession = creatable && !localNodeBlocked
       const busy = snapshot.creatingTaskId !== null
       const creating = snapshot.creatingTaskId === task.taskId
       const newSessionButton = creatable
@@ -2787,7 +2859,8 @@ window.__ModuleLoader__.load({
           key: 'new-session',
           type: 'button',
           className: 'mw-button',
-          disabled: busy,
+          disabled: busy || !canCreateSession,
+          title: localNodeBlocked ? nodeStatusDetail(taskNode) : undefined,
           onClick: () => { void actions.createTaskSession(task.taskId) },
         }, creating ? '正在新建…' : '新建会话')
         : null
@@ -2882,7 +2955,7 @@ window.__ModuleLoader__.load({
         ]
         : [
           // 移动端项目详情只读；项目提示词不提供移动编辑入口。
-          { id: 'new-session', label: '新建会话', disabled: !creatable || busy },
+          { id: 'new-session', label: '新建会话', disabled: !canCreateSession || busy },
           { id: 'archive', label: '归档项目' },
           { id: 'main', label: '回到主会话' },
           { id: 'refresh', label: '刷新' },
@@ -2890,7 +2963,7 @@ window.__ModuleLoader__.load({
 
       function selectMobileAction(id) {
         setMenuOpen(false)
-        if (id === 'new-session' && creatable && !busy) {
+        if (id === 'new-session' && canCreateSession && !busy) {
           void actions.createTaskSession(task.taskId)
         } else if (id === 'archive') {
           requestArchive()
@@ -2951,42 +3024,54 @@ window.__ModuleLoader__.load({
           : null,
         h('section', { key: 'node-info', className: 'mw-section mw-task-node-info' }, [
           h('h2', { key: 'h' }, '运行节点'),
-          h('div', { key: 'grid', className: 'mw-node-info-grid' }, [
-            h('div', { key: 'name', className: 'mw-node-info-row' }, [
-              h('span', { key: 'label', className: 'mw-node-info-label' }, '节点'),
-              h('span', { key: 'value', className: 'mw-node-info-value' },
-                `${nodeInfoOf(task).name} · ${nodeStatusLabel(nodeInfoOf(task).status)}`),
-            ]),
-            h('div', { key: 'pdir', className: 'mw-node-info-row' }, [
-              h('span', { key: 'label', className: 'mw-node-info-label' }, '项目目录'),
-              h('span', { key: 'value', className: 'mw-node-info-value' },
-                task.projectDir ?? (isLocalTask(task) ? '—' : (task.cwd ?? '—'))),
-            ]),
-            isLocalTask(task)
-              ? h('div', { key: 'home', className: 'mw-node-info-row' }, [
+          taskNode.builtin
+            ? h('div', { key: 'server', className: 'mw-node-info-row' },
+              '服务器（内置） · 在线')
+            : h('div', { key: 'grid', className: 'mw-node-info-grid' }, [
+              h('div', { key: 'name', className: 'mw-node-info-row mw-node-info-status' }, [
+                h('span', {
+                  key: 'dot',
+                  className: `mw-node-dot is-${taskNode.status}`,
+                  'aria-hidden': 'true',
+                }),
+                h('span', { key: 'value', className: `mw-node-info-value is-${taskNode.status}` },
+                  `${taskNode.name} · ${nodeStatusLabel(taskNode.status)}`),
+              ]),
+              h('div', { key: 'seen', className: 'mw-node-info-row' }, [
+                h('span', { key: 'label', className: 'mw-node-info-label' }, '上次在线'),
+                h('span', { key: 'value', className: 'mw-node-info-value' },
+                  formatLastSeen(taskNode.lastSeenAt)),
+              ]),
+              taskNode.agentVersion
+                ? h('div', { key: 'ver', className: 'mw-node-info-row' }, [
+                  h('span', { key: 'label', className: 'mw-node-info-label' }, '版本'),
+                  h('span', { key: 'value', className: 'mw-node-info-value' }, taskNode.agentVersion),
+                ])
+                : null,
+              h('div', { key: 'home', className: 'mw-node-info-row' }, [
                 h('span', { key: 'label', className: 'mw-node-info-label' }, 'Moss 主目录'),
-                h('span', { key: 'value', className: 'mw-node-info-value' },
-                  nodeInfoOf(task).mossHome ?? '—'),
-              ])
-              : null,
-            isLocalTask(task)
-              ? h('div', { key: 'ver', className: 'mw-node-info-row' }, [
-                h('span', { key: 'label', className: 'mw-node-info-label' }, '节点版本'),
-                h('span', { key: 'value', className: 'mw-node-info-value' },
-                  [nodeInfoOf(task).version, nodeInfoOf(task).dshVersion
-                    ? `DSH ${nodeInfoOf(task).dshVersion}` : null]
-                    .filter(Boolean).join(' · ') || '—'),
-              ])
-              : null,
-            isLocalTask(task) && nodeInfoOf(task).reason
-              ? h('div', { key: 'reason', className: 'mw-node-info-row' }, [
-                h('span', { key: 'label', className: 'mw-node-info-label' }, '状态说明'),
-                h('span', { key: 'value', className: 'mw-node-info-value mw-prefs-error-text' },
-                  nodeInfoOf(task).reason),
-              ])
-              : null,
-          ]),
-          h('p', { key: 'hint', className: 'mw-hint' }, '项目运行节点创建后不可更换。'),
+                h('span', {
+                  key: 'value',
+                  className: 'mw-node-info-value mw-ellipsis',
+                  title: taskNode.mossHome ?? '',
+                }, taskNode.mossHome ?? '—'),
+              ]),
+              h('div', { key: 'pdir', className: 'mw-node-info-row' }, [
+                h('span', { key: 'label', className: 'mw-node-info-label' }, '项目目录'),
+                h('span', {
+                  key: 'value',
+                  className: 'mw-node-info-value mw-ellipsis',
+                  title: task.projectDir ?? '',
+                }, task.projectDir ?? '—'),
+              ]),
+              taskNode.reason
+                ? h('div', { key: 'reason', className: 'mw-node-info-row' }, [
+                  h('span', { key: 'label', className: 'mw-node-info-label' }, '状态说明'),
+                  h('span', { key: 'value', className: 'mw-node-info-value mw-prefs-error-text' },
+                    taskNode.reason),
+                ])
+                : null,
+            ]),
         ]),
         h('section', { key: 'description', className: 'mw-section' }, [
           h('h2', { key: 'h' }, '项目描述'),
@@ -3730,14 +3815,26 @@ window.__ModuleLoader__.load({
       }, 'moss-workbench: PWA head')
     }
 
-    function localOpenErrorMessage(code) {
+    function localOpenError(code) {
       switch (code) {
-        case 'E_NODE_OFFLINE': return '节点离线，暂时无法打开本地会话。请确认 Mac 上的 moss node 正在运行。'
-        case 'E_NODE_INCOMPATIBLE': return '节点版本不兼容，请升级后重试。'
-        case 'E_NODE_REVOKED': return '节点已撤销，请重新添加节点。'
-        case 'E_DEFAULT_NODE_UNAVAILABLE': return '默认运行节点不可用。'
-        case 'E_SESSION_NOT_FOUND': return '这个会话不可用，可能已被归档或无权访问。'
-        default: return '暂时无法打开本地会话，请重试。'
+        case 'E_NODE_OFFLINE':
+          return { code, title: '节点离线，暂时无法打开这个会话。', detail: '请确认 Mac 上的 moss node 正在运行后重试。', retry: true }
+        case 'E_NODE_INCOMPATIBLE':
+          return { code, title: '节点版本不兼容，暂时无法打开这个会话。', detail: '请升级 moss node 后重试。', retry: true }
+        case 'E_NODE_REVOKED':
+          return { code, title: '节点已撤销，无法访问这个本地会话。', detail: '', retry: false }
+        case 'E_SESSION_NOT_FOUND':
+        case 'E_NOT_FOUND':
+          return { code, title: '这个会话不可用，可能已被归档或无权访问。', detail: '', retry: false }
+        case 'E_ACCESS_DENIED':
+          return { code, title: '没有权限打开这个会话。', detail: '', retry: false }
+        case 'E_NODE_UNKNOWN_STATUS':
+        case 'E_NODE_UNKNOWN':
+          return { code, title: '暂时无法确认节点状态，请稍后重试。', detail: '', retry: true }
+        case 'E_NODE_CONNECTION':
+          return { code, title: '与本地节点的连接中断。', detail: '', retry: true }
+        default:
+          return { code: code ?? 'E_NODE_CONNECTION', title: '与本地节点的连接中断。', detail: '', retry: true }
       }
     }
 
@@ -3745,20 +3842,32 @@ window.__ModuleLoader__.load({
       const { workbench, actions } = props
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const active = snapshot.activeLocalSession
-      const [embed, setEmbed] = useState({ status: 'idle', url: null, error: null, expiresAt: null })
+      const [embed, setEmbed] = useState({ key: '', status: 'idle', url: null, error: null, expiresAt: null })
+      const [retryNonce, setRetryNonce] = useState(0)
       const iframeRef = useRef(null)
       const task = snapshot.tasks.find(item => item.taskId === active?.taskId)
       const nodeInfo = nodeInfoOf(task ?? { nodeId: active?.nodeId })
+      const activeKey = active ? `${active.nodeId}:${active.sessionId}` : ''
+      const nodeStatus = task === undefined ? 'unknown' : nodeInfo.status
       useEffect(() => {
         if (!active || !active.sessionId) {
-          setEmbed({ status: 'idle', url: null, error: null, expiresAt: null })
+          setEmbed({ key: '', status: 'idle', url: null, error: null, expiresAt: null })
+          return undefined
+        }
+        if (nodeStatus !== 'online') {
+          setEmbed({ key: activeKey, status: 'idle', url: null, error: null, expiresAt: null })
           return undefined
         }
         let cancelled = false
-        setEmbed({ status: 'loading', url: null, error: null, expiresAt: null })
+        setEmbed({ key: activeKey, status: 'loading', url: null, error: null, expiresAt: null })
         const issue = async () => {
           if (typeof fetch !== 'function') {
-            if (!cancelled) setEmbed({ status: 'error', url: null, error: '暂时无法打开本地会话，请重试。', code: null })
+            if (!cancelled) {
+              setEmbed({
+                key: activeKey, status: 'error', url: null, expiresAt: null,
+                error: localOpenError('E_NODE_CONNECTION'),
+              })
+            }
             return
           }
           try {
@@ -3772,20 +3881,28 @@ window.__ModuleLoader__.load({
             const data = await response.json().catch(() => ({}))
             if (cancelled) return
             if (!response.ok || typeof data.url !== 'string') {
+              const code = typeof data.error === 'string' && data.error !== ''
+                ? data.error
+                : (response.status >= 500 ? 'E_NODE_CONNECTION' : 'E_NODE_CONNECTION')
               setEmbed({
-                status: 'error', url: null, expiresAt: null,
-                error: localOpenErrorMessage(data.error), code: data.error ?? null,
+                key: activeKey, status: 'error', url: null, expiresAt: null,
+                error: localOpenError(code),
               })
               return
             }
-            setEmbed({ status: 'ready', url: data.url, error: null, expiresAt: data.expiresAt ?? null })
+            setEmbed({ key: activeKey, status: 'ready', url: data.url, error: null, expiresAt: data.expiresAt ?? null })
           } catch {
-            if (!cancelled) setEmbed({ status: 'error', url: null, error: localOpenErrorMessage('E_NODE_OFFLINE'), code: 'E_NODE_OFFLINE' })
+            if (!cancelled) {
+              setEmbed({
+                key: activeKey, status: 'error', url: null, expiresAt: null,
+                error: localOpenError('E_NODE_CONNECTION'),
+              })
+            }
           }
         }
         void issue()
         return () => { cancelled = true }
-      }, [active?.sessionId, active?.taskId, active?.nodeId])
+      }, [activeKey, nodeStatus, retryNonce])
 
       useEffect(() => {
         if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
@@ -3799,11 +3916,23 @@ window.__ModuleLoader__.load({
           if (!data || typeof data !== 'object') return
           if (data.type === 'moss:embed-ready' && active) {
             actions.rememberSessions?.([active.sessionId])
+          } else if (data.type === 'moss:embed-error') {
+            if (data.code === 'E_EMBED_TICKET_EXPIRED') {
+              // view cookie 过期：重新申请一次性 embed ticket 并重建 iframe。
+              setRetryNonce(value => value + 1)
+              return
+            }
+            setEmbed(prev => prev.key === activeKey
+              ? {
+                key: activeKey, status: 'error', url: null, expiresAt: null,
+                error: localOpenError(typeof data.code === 'string' ? data.code : 'E_NODE_CONNECTION'),
+              }
+              : prev)
           }
         }
         window.addEventListener('message', onMessage)
         return () => window.removeEventListener('message', onMessage)
-      }, [embed.url, active?.sessionId])
+      }, [embed.url, active?.sessionId, activeKey])
 
       if (!active) {
         return h('div', { className: 'mw-page' }, [
@@ -3811,100 +3940,161 @@ window.__ModuleLoader__.load({
           h('div', { key: 'empty', className: 'mw-hint' }, '请从项目里打开本地会话。'),
         ])
       }
+
+      const retry = () => setRetryNonce(value => value + 1)
+      let stateView = null
+      if (task === undefined || nodeStatus !== 'online') {
+        const error = task === undefined
+          ? localOpenError('E_NODE_UNKNOWN_STATUS')
+          : nodeStatus === 'offline'
+            ? localOpenError('E_NODE_OFFLINE')
+            : nodeStatus === 'incompatible'
+              ? localOpenError('E_NODE_INCOMPATIBLE')
+              : nodeStatus === 'revoked'
+                ? localOpenError('E_NODE_REVOKED')
+                : localOpenError('E_NODE_UNKNOWN_STATUS')
+        stateView = {
+          title: error.title,
+          detail: error.detail,
+          retry: error.retry,
+          label: '重试',
+        }
+      } else if (embed.key === activeKey && embed.status === 'error' && embed.error) {
+        stateView = {
+          title: embed.error.title,
+          detail: embed.error.detail,
+          retry: embed.error.retry,
+          label: embed.error.code === 'E_NODE_CONNECTION' ? '重新连接' : '重试',
+        }
+      }
+      const ready = nodeStatus === 'online' && embed.key === activeKey && embed.status === 'ready' && embed.url
+      const current = nodeInfoOf(task ?? { nodeId: active.nodeId })
       return h('div', { className: 'mw-local-session', 'data-local-session': active.sessionId }, [
         h('div', { key: 'context', className: 'mw-local-session-bar' }, [
-          h('button', {
-            key: 'back', type: 'button', className: 'mw-button mw-button-ghost',
-            onClick: () => actions.openMain(),
-          }, '回到主会话'),
-          h('div', { key: 'title', className: 'mw-local-session-title', title: task?.title ?? '' },
-            task?.title ?? '本地会话'),
           h('div', {
             key: 'node',
             className: 'mw-local-session-node',
-            title: `${nodeInfo.name} · ${nodeStatusLabel(nodeInfo.status)}`,
+            title: `运行节点：${current.name} · ${nodeStatusLabel(nodeStatus)}（${nodeStatusDetail({ ...current, status: nodeStatus })}）`,
           }, [
-            h(ProjectFolderIcon, { key: 'icon', task: task ?? { nodeId: active.nodeId } }),
-            h('span', { key: 'name' }, nodeInfo.name),
-            h('span', { key: 'status', className: `mw-node-status-text is-${nodeInfo.status}` },
-              nodeStatusLabel(nodeInfo.status)),
+            h('span', { key: 'dot', className: `mw-node-dot is-${nodeStatus}`, 'aria-hidden': 'true' }),
+            h('span', { key: 'text' }, `${current.name} · ${nodeStatusLabel(nodeStatus)}`),
           ]),
+          h('div', { key: 'kind', className: 'mw-local-session-kind' }, '本地会话'),
         ]),
         h('div', { key: 'body', className: 'mw-local-session-body' }, [
-          embed.status === 'loading' || embed.status === 'idle'
-            ? h('div', { key: 'loading', className: 'mw-local-session-state', role: 'status' },
-              h('span', { className: 'mw-spinner' }), '正在连接节点…')
-            : embed.status === 'error'
-              ? h('div', { key: 'error', className: 'mw-local-session-state mw-error', role: 'alert' }, [
-                h('span', { key: 'text' }, embed.error),
-                h('div', { key: 'actions', className: 'mw-local-session-actions' }, [
-                  h('button', {
+          stateView !== null
+            ? h('div', { key: 'state', className: 'mw-local-session-state mw-error', role: 'alert' }, [
+              h('div', { key: 'title', className: 'mw-local-session-state-title' }, stateView.title),
+              stateView.detail
+                ? h('div', { key: 'detail', className: 'mw-local-session-state-detail' }, stateView.detail)
+                : null,
+              h('div', { key: 'actions', className: 'mw-local-session-actions' }, [
+                stateView.retry
+                  ? h('button', {
                     key: 'retry', type: 'button', className: 'mw-button',
-                    onClick: () => {
-                      const next = { ...active }
-                      workbench.update({ activeLocalSession: null })
-                      queueMicrotask(() => workbench.update({ activeLocalSession: next }))
-                    },
-                  }, '重试'),
-                  h('button', {
-                    key: 'back', type: 'button', className: 'mw-button mw-button-ghost',
-                    onClick: () => actions.openMain(),
-                  }, '回到主会话'),
-                ]),
-              ])
-              : h('iframe', {
+                    onClick: retry,
+                  }, stateView.label)
+                  : null,
+                h('button', {
+                  key: 'back', type: 'button', className: 'mw-button mw-button-ghost',
+                  onClick: () => actions.openMain(),
+                }, '回到主会话'),
+              ]),
+            ])
+            : ready
+              ? h('iframe', {
                 key: `iframe-${embed.url}`,
                 ref: iframeRef,
                 className: 'mw-local-session-frame',
                 src: embed.url,
                 title: `${task?.title ?? '本地会话'} 本地会话`,
                 sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads',
-              }),
+              })
+              : h('div', { key: 'loading', className: 'mw-local-session-state', role: 'status' }, [
+                h('span', { key: 'spinner', className: 'mw-spinner' }),
+                `正在打开 ${current.name} 上的本地会话…`,
+              ]),
         ]),
       ])
     }
 
     function NodesSection() {
       const [state, setState] = useState({ status: 'loading', error: null, nodes: [], preference: {}, pairing: {}, defaults: {} })
+      const [refreshing, setRefreshing] = useState(false)
+      const [refreshError, setRefreshError] = useState(null)
       const [pairing, setPairing] = useState(null)
       const [pairingBusy, setPairingBusy] = useState(false)
       const [pairingError, setPairingError] = useState(null)
+      const [copied, setCopied] = useState(false)
       const [revoking, setRevoking] = useState(null)
       const [busyNode, setBusyNode] = useState(null)
+      const [revokeError, setRevokeError] = useState(null)
       const [prefBusy, setPrefBusy] = useState(false)
       const [prefError, setPrefError] = useState(null)
-      const load = async () => {
+      const [tick, setTick] = useState(() => Date.now())
+      const copiedTimer = useRef(null)
+      const stateRef = useRef(state)
+      stateRef.current = state
+      const load = async (silent = false) => {
         if (typeof fetch !== 'function') {
-          setState({ status: 'error', error: '节点列表加载失败，请稍后重试。', nodes: [], preference: {}, pairing: {}, defaults: {} })
+          if (!silent) setState({ status: 'error', error: '无法加载节点。你的登录仍然有效。', nodes: [], preference: {}, pairing: {}, defaults: {} })
           return
         }
         try {
           const response = await fetch('/portal/api/nodes', { credentials: 'same-origin', cache: 'no-store' })
           const data = await response.json().catch(() => ({}))
-          if (!response.ok) throw new Error(data.error ?? 'E_NODE_LOAD')
+          if (!response.ok) {
+            if (response.status === 403) {
+              if (!silent) setState({ status: 'error', error: '没有权限管理节点。', nodes: [], preference: {}, pairing: {}, defaults: {} })
+              else setRefreshError('刷新失败，请重试。')
+              return
+            }
+            throw new Error(data.error ?? 'E_NODE_LOAD')
+          }
+          setRefreshError(null)
+          const nextPairing = data.pairing ?? {}
+          if (nextPairing.active !== true) setPairing(null)
           setState({
             status: 'ready', error: null,
             nodes: Array.isArray(data.nodes) ? data.nodes : [],
             preference: data.preference ?? {},
-            pairing: data.pairing ?? {},
+            pairing: nextPairing,
             defaults: data.defaults ?? {},
           })
         } catch {
-          setState(prev => ({ ...prev, status: 'error', error: '节点列表加载失败，请稍后重试。' }))
+          if (stateRef.current.status === 'ready' || silent) {
+            setRefreshError('刷新失败，请重试。')
+          } else {
+            setState({ status: 'error', error: '无法加载节点。你的登录仍然有效。', nodes: [], preference: {}, pairing: {}, defaults: {} })
+          }
         }
       }
       useEffect(() => {
         void load()
         const timer = setInterval(() => {
           if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-          void load()
+          void load(true)
         }, 5000)
         return () => clearInterval(timer)
       }, [])
+      useEffect(() => {
+        const timer = setInterval(() => setTick(Date.now()), 1000)
+        return () => clearInterval(timer)
+      }, [])
+      useEffect(() => () => {
+        if (copiedTimer.current !== null) clearTimeout(copiedTimer.current)
+      }, [])
+
+      const now = Date.now()
+      const generated = pairing && Date.parse(pairing.expiresAt) > now ? pairing : null
+      const serverPairingExpiresAt = state.pairing?.active === true ? state.pairing.expiresAt : null
+      const serverPairingActive = serverPairingExpiresAt && Date.parse(serverPairingExpiresAt) > now
+
       const createPairing = async () => {
         if (pairingBusy) return
         setPairingBusy(true)
         setPairingError(null)
+        setCopied(false)
         try {
           const response = await fetch('/portal/api/nodes/pairing-codes', {
             method: 'POST', credentials: 'same-origin',
@@ -3913,14 +4103,31 @@ window.__ModuleLoader__.load({
           const data = await response.json().catch(() => ({}))
           if (!response.ok) throw new Error(data.error ?? 'E_PAIRING')
           setPairing(data)
-          await load()
+          setTick(Date.now())
+          await load(true)
         } catch {
           setPairingError('生成配对码失败，请重试。')
         } finally { setPairingBusy(false) }
       }
+      const copyPairing = async () => {
+        if (!generated) return
+        let ok = false
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(generated.code)
+            ok = true
+          }
+        } catch { ok = false }
+        if (ok) {
+          setCopied(true)
+          if (copiedTimer.current !== null) clearTimeout(copiedTimer.current)
+          copiedTimer.current = setTimeout(() => { copiedTimer.current = null; setCopied(false) }, 2000)
+        }
+      }
       const revokeNode = async (nodeId) => {
         if (busyNode !== null) return
         setBusyNode(nodeId)
+        setRevokeError(null)
         try {
           const response = await fetch(`/portal/api/nodes/${encodeURIComponent(nodeId)}/revoke`, {
             method: 'POST', credentials: 'same-origin',
@@ -3928,9 +4135,9 @@ window.__ModuleLoader__.load({
           })
           if (!response.ok) throw new Error('E_REVOKE')
           setRevoking(null)
-          await load()
+          await load(true)
         } catch {
-          setState(prev => ({ ...prev, error: '撤销节点失败，请重试。' }))
+          setRevokeError({ nodeId, message: '撤销失败，请重试。' })
         } finally { setBusyNode(null) }
       }
       const savePreference = async (value) => {
@@ -3946,151 +4153,508 @@ window.__ModuleLoader__.load({
           const data = await response.json().catch(() => ({}))
           if (!response.ok) throw new Error(data.error ?? 'E_PREF')
           setState(prev => ({ ...prev, preference: data, error: null }))
-        } catch (failure) {
-          const code = failure instanceof Error ? failure.message : ''
-          setPrefError(code === 'E_NODE_UNAVAILABLE'
-            ? '该节点当前不可用，不能设为默认节点。' : '保存默认节点失败，请重试。')
+        } catch {
+          setPrefError('保存默认节点失败，请重试。')
         } finally { setPrefBusy(false) }
       }
       const selectedDefault = state.preference?.defaultNodeId ?? ''
       const localNodes = state.nodes.filter(node => node.builtin !== true && node.nodeId !== 'server')
+      const serverNode = state.nodes.find(node => node.builtin === true || node.nodeId === 'server')
+        ?? { nodeId: 'server', name: '服务器（内置）', status: 'online', builtin: true }
+      const unavailableDefault = state.preference?.unavailable
+      const unavailableReason = unavailableDefault
+        ? (unavailableDefault.reason ?? nodeStatusLabel(unavailableDefault.status))
+        : null
       return h('div', { className: 'mw-page mw-nodes-page' }, [
         h(PageHeader, {
           key: 'header',
           title: '节点',
-          subtitle: '管理本账号可用的运行节点与默认节点偏好。',
+          subtitle: '把本地 Mac 接入 Moss，让项目和会话在你的电脑上运行。',
           actions: [
             h('button', {
               key: 'refresh', type: 'button', className: 'mw-button mw-button-ghost',
-              onClick: () => { void load() },
-            }, '刷新'),
+              disabled: refreshing || state.status === 'loading',
+              onClick: () => { setRefreshing(true); void load(true).finally(() => setRefreshing(false)) },
+            }, refreshing ? '刷新中…' : '刷新'),
           ],
         }),
-        state.error === null
+        refreshError === null
           ? null
-          : h('div', { key: 'error', className: 'mw-hint mw-error', role: 'alert' }, state.error),
-        h('section', { key: 'pairing', className: 'mw-section' }, [
-          h('h2', { key: 'h' }, '添加本地节点'),
-          h('p', { key: 'desc', className: 'mw-hint' },
-            '在 Mac 上运行 moss node 并输入一次性配对码。配对码 15 分钟内有效。'),
-          pairing !== null
-            ? h('div', { key: 'code', className: 'mw-node-pair-code', 'data-pairing-code': pairing.code }, [
-              h('span', { key: 'label' }, '配对码'),
-              h('code', { key: 'value' }, pairing.code),
-              h('span', { key: 'expires', className: 'mw-hint' }, `有效期至 ${pairing.expiresAt}`),
-            ])
-            : state.pairing?.active === true
-              ? h('div', { key: 'active', className: 'mw-hint' }, `已有有效配对码，有效期至 ${state.pairing.expiresAt}`)
-              : null,
-          h('div', { key: 'actions', className: 'mw-actions' }, [
-            h('button', {
-              key: 'pair', type: 'button', className: 'mw-button', disabled: pairingBusy,
-              onClick: () => { void createPairing() },
-            }, pairingBusy ? '生成中…' : '生成配对码'),
-          ]),
-          pairingError === null
-            ? null
-            : h('div', { key: 'pair-error', className: 'mw-hint mw-error', role: 'alert' }, pairingError),
-        ]),
-        h('section', { key: 'nodes', className: 'mw-section' }, [
-          h('h2', { key: 'h' }, '运行节点'),
-          state.status === 'loading'
+          : h('div', { key: 'refresh-error', className: 'mw-hint mw-error', role: 'alert' }, refreshError),
+        state.status === 'error'
+          ? h('div', { key: 'error', className: 'mw-hint mw-error', role: 'alert' }, [
+            h('span', { key: 'text' }, state.error ?? '无法加载节点。你的登录仍然有效。'),
+            state.error === '没有权限管理节点。'
+              ? null
+              : h('button', {
+                key: 'retry', type: 'button', className: 'mw-button',
+                onClick: () => { setState(prev => ({ ...prev, status: 'loading' })); void load() },
+              }, '重试'),
+          ])
+          : state.status === 'loading'
             ? h('div', { key: 'loading', className: 'mw-hint' }, '正在加载节点…')
-            : h('div', { key: 'list', className: 'mw-node-list' }, state.nodes.map(node => {
-              const builtin = node.builtin === true || node.nodeId === 'server'
-              return h('div', {
-                key: node.nodeId, className: 'mw-node-card', 'data-node-id': node.nodeId,
-              }, [
-                h('div', { key: 'head', className: 'mw-node-card-head' }, [
-                  h('span', { key: 'name', className: 'mw-node-card-name' }, node.name ?? node.nodeId),
-                  h('span', {
-                    key: 'status', className: `mw-node-status-text is-${node.status ?? 'unknown'}`,
-                  }, nodeStatusLabel(node.status)),
-                ]),
-                h('div', { key: 'meta', className: 'mw-node-card-meta' }, [
-                  node.mossHome ? h('span', { key: 'home' }, `Moss 主目录：${node.mossHome}`) : null,
-                  node.agentVersion || node.version
-                    ? h('span', { key: 'ver' }, `版本：${node.agentVersion ?? node.version}`)
-                    : null,
-                  node.dshVersion ? h('span', { key: 'dsh' }, `DSH：${node.dshVersion}`) : null,
-                  node.reason ? h('span', { key: 'reason', className: 'mw-prefs-error-text' }, node.reason) : null,
-                ]),
-                builtin
-                  ? h('div', { key: 'builtin', className: 'mw-hint' }, '内置节点，始终在线。')
-                  : node.status === 'revoked'
-                    ? h('div', { key: 'revoked', className: 'mw-hint' }, '已撤销，请移除后重新配对。')
-                    : revoking === node.nodeId
-                      ? h('div', { key: 'confirm', className: 'mw-node-revoke-confirm', role: 'alertdialog' }, [
-                        h('span', { key: 'warn' }, `确定撤销节点「${node.name ?? node.nodeId}」？撤销后需重新配对。`),
-                        h('div', { key: 'btns', className: 'mw-actions' }, [
+            : h('div', { key: 'content' }, [
+              h('section', { key: 'nodes', className: 'mw-section' }, [
+                h('h2', { key: 'h' }, '本机节点'),
+                localNodes.length === 0
+                  ? h('div', { key: 'empty', className: 'mw-hint' }, '还没有本地节点。生成配对码，把 Mac 接入 Moss。')
+                  : null,
+                h('div', { key: 'list', className: 'mw-node-list' }, [serverNode, ...localNodes].map(node => {
+                  const builtin = node.builtin === true || node.nodeId === 'server'
+                  const info = nodeInfoOf({ nodeId: node.nodeId, node })
+                  const fullName = builtin ? '服务器（内置）' : (node.name ?? node.nodeId)
+                  return h('div', {
+                    key: node.nodeId,
+                    className: `mw-node-card${builtin ? ' is-builtin' : ''}`,
+                    'data-node-id': node.nodeId,
+                    'data-node-status': builtin ? 'server' : info.status,
+                  }, [
+                    h('div', { key: 'head', className: 'mw-node-card-head' }, [
+                      h('span', { key: 'name', className: 'mw-node-card-name', title: fullName }, fullName),
+                      h('span', { key: 'status', className: `mw-node-status-text is-${builtin ? 'online' : info.status}` }, [
+                        h('span', { key: 'dot', className: `mw-node-dot is-${builtin ? 'online' : info.status}`, 'aria-hidden': 'true' }),
+                        nodeStatusLabel(builtin ? 'online' : info.status),
+                      ]),
+                    ]),
+                    builtin
+                      ? h('div', { key: 'detail', className: 'mw-node-card-detail' }, '服务器节点，始终由 Moss 托管。')
+                      : h('div', { key: 'detail', className: 'mw-node-card-detail' }, nodeStatusDetail(info)),
+                    builtin
+                      ? null
+                      : h('div', { key: 'meta', className: 'mw-node-card-meta' }, [
+                        h('span', { key: 'ver', className: 'mw-node-card-line' },
+                          `版本 ${node.agentVersion ?? node.version ?? '—'}`),
+                        h('span', {
+                          key: 'home', className: 'mw-node-card-line mw-ellipsis',
+                          title: node.mossHome ?? '',
+                        }, `Moss 主目录：${node.mossHome ?? '—'}`),
+                        h('span', { key: 'home-note', className: 'mw-node-card-note' },
+                          'Moss 主目录由本机 moss node 配置并上报。'),
+                      ]),
+                    builtin
+                      ? null
+                      : node.status === 'revoked'
+                        ? h('div', { key: 'revoked', className: 'mw-hint' }, '此节点已失效，项目和会话不可访问。')
+                        : revoking === node.nodeId
+                          ? h('div', { key: 'confirm', className: 'mw-node-revoke-confirm', role: 'alertdialog' }, [
+                            h('p', { key: 'warn', className: 'mw-node-revoke-text' },
+                              '撤销后，这台 Mac 上的项目和会话将无法继续从 Moss 访问；已派发的任务不会自动改派。'),
+                            h('div', { key: 'btns', className: 'mw-actions' }, [
+                              h('button', {
+                                key: 'no', type: 'button', className: 'mw-button mw-button-ghost',
+                                disabled: busyNode === node.nodeId,
+                                onClick: () => { setRevoking(null); setRevokeError(null) },
+                              }, '取消'),
+                              h('button', {
+                                key: 'yes', type: 'button', className: 'mw-button mw-button-danger',
+                                disabled: busyNode === node.nodeId,
+                                onClick: () => { void revokeNode(node.nodeId) },
+                              }, busyNode === node.nodeId ? '撤销中…' : '确认撤销'),
+                            ]),
+                          ])
+                          : h('div', { key: 'actions', className: 'mw-actions' }, [
+                            h('button', {
+                              key: 'revoke', type: 'button', className: 'mw-button mw-button-danger-ghost',
+                              onClick: () => { setRevoking(node.nodeId); setRevokeError(null) },
+                            }, '撤销'),
+                          ]),
+                    revokeError !== null && revokeError.nodeId === node.nodeId
+                      ? h('div', { key: 'revoke-error', className: 'mw-hint mw-error', role: 'alert' },
+                        revokeError.message)
+                      : null,
+                  ])
+                })),
+              ]),
+              h('section', { key: 'pairing', className: 'mw-section' }, [
+                h('h2', { key: 'h' }, '添加本地节点'),
+                h('p', { key: 'desc', className: 'mw-hint' }, '生成一次性配对码，在本机运行 moss node 完成配对。'),
+                generated !== null
+                  ? h('div', { key: 'code', className: 'mw-node-pair-card', 'data-pairing-code': generated.code }, [
+                    h('div', { key: 'row', className: 'mw-node-pair-row' }, [
+                      h('span', { key: 'label', className: 'mw-hint' }, '配对码'),
+                      h('code', { key: 'value', className: 'mw-node-pair-code' }, generated.code),
+                      h('button', {
+                        key: 'copy', type: 'button', className: 'mw-button', onClick: () => { void copyPairing() },
+                      }, copied ? '已复制' : '复制配对码'),
+                    ]),
+                    h('div', { key: 'expires', className: 'mw-hint' }, '15 分钟内有效，仅可使用一次。'),
+                    h('ol', { key: 'steps', className: 'mw-node-pair-steps' }, [
+                      h('li', { key: 's1' }, '1. 在 Mac 打开终端，运行 moss node'),
+                      h('li', { key: 's2' }, '2. 输入上面的配对码'),
+                      h('li', { key: 's3' }, '3. 本页节点出现并变为「在线」即完成'),
+                    ]),
+                    h('div', { key: 'actions', className: 'mw-actions' }, [
+                      h('button', {
+                        key: 'regen', type: 'button', className: 'mw-button', disabled: pairingBusy,
+                        onClick: () => { void createPairing() },
+                      }, pairingBusy ? '生成中…' : '重新生成配对码'),
+                    ]),
+                  ])
+                  : pairing !== null
+                    ? h('div', { key: 'expired', className: 'mw-node-pair-card' }, [
+                      h('div', { key: 'expired-text', className: 'mw-hint mw-error' }, '配对码已过期，请重新生成。'),
+                      h('div', { key: 'actions', className: 'mw-actions' }, [
+                        h('button', {
+                          key: 'regen', type: 'button', className: 'mw-button', disabled: pairingBusy,
+                          onClick: () => { void createPairing() },
+                        }, pairingBusy ? '生成中…' : '重新生成配对码'),
+                      ]),
+                    ])
+                    : serverPairingActive
+                      ? h('div', { key: 'active', className: 'mw-node-pair-card' }, [
+                        h('div', { key: 'active-text', className: 'mw-hint' }, '已有有效配对码，仅可使用一次。'),
+                        h('div', { key: 'actions', className: 'mw-actions' }, [
                           h('button', {
-                            key: 'yes', type: 'button', className: 'mw-button',
-                            disabled: busyNode === node.nodeId,
-                            onClick: () => { void revokeNode(node.nodeId) },
-                          }, busyNode === node.nodeId ? '撤销中…' : '确认撤销'),
-                          h('button', {
-                            key: 'no', type: 'button', className: 'mw-button mw-button-ghost',
-                            onClick: () => setRevoking(null),
-                          }, '取消'),
+                            key: 'regen', type: 'button', className: 'mw-button', disabled: pairingBusy,
+                            onClick: () => { void createPairing() },
+                          }, pairingBusy ? '生成中…' : '重新生成配对码'),
                         ]),
                       ])
                       : h('div', { key: 'actions', className: 'mw-actions' }, [
                         h('button', {
-                          key: 'revoke', type: 'button', className: 'mw-button mw-button-ghost',
-                          onClick: () => setRevoking(node.nodeId),
-                        }, '撤销'),
+                          key: 'pair', type: 'button', className: 'mw-button', disabled: pairingBusy,
+                          onClick: () => { void createPairing() },
+                        }, pairingBusy ? '生成中…' : '生成配对码'),
                       ]),
-              ])
-            })),
-        ]),
-        h('section', { key: 'preference', className: 'mw-section' }, [
-          h('h2', { key: 'h' }, '默认节点'),
-          h('p', { key: 'desc', className: 'mw-hint' }, '新建项目时默认使用的运行节点；仍可在创建时修改。'),
-          state.preference?.unavailable
-            ? h('div', { key: 'unavailable', className: 'mw-hint mw-prefs-error-text', role: 'alert' },
-              `已保存的默认节点「${state.preference.unavailable.name ?? state.preference.unavailable.nodeId}」不可用：${
-                state.preference.unavailable.reason ?? nodeStatusLabel(state.preference.unavailable.status)}`)
-            : null,
-          h('select', {
-            key: 'select',
-            className: 'mw-field-input mw-field-select',
-            value: selectedDefault,
-            disabled: prefBusy || state.status !== 'ready',
-            'aria-label': '默认节点',
-            onChange: event => { void savePreference(event.target.value) },
-          }, [
-            h('option', { key: 'unset', value: '' }, '未设置（默认服务器）'),
-            h('option', { key: 'server', value: 'server' }, '服务器（内置）'),
-            ...localNodes.map(node => {
-              const usable = node.status === 'online'
-              return h('option', {
-                key: node.nodeId, value: node.nodeId, disabled: !usable,
-              }, `${node.name ?? node.nodeId} · ${nodeStatusLabel(node.status)}${usable ? '' : '（不可选）'}`)
-            }),
-          ]),
-          prefError === null
-            ? null
-            : h('div', { key: 'pref-error', className: 'mw-hint mw-error', role: 'alert' }, prefError),
-        ]),
+                pairingError === null
+                  ? null
+                  : h('div', { key: 'pair-error', className: 'mw-hint mw-error', role: 'alert' }, pairingError),
+              ]),
+              h('section', { key: 'preference', className: 'mw-section mw-node-pref-card' }, [
+                h('div', { key: 'head', className: 'mw-node-pref-head' }, [
+                  h('div', { key: 'title', className: 'mw-node-pref-title' }, '新建项目默认节点'),
+                  h('select', {
+                    key: 'select',
+                    className: 'mw-field-input mw-field-select',
+                    value: selectedDefault,
+                    disabled: prefBusy || state.status !== 'ready',
+                    'aria-label': '新建项目默认节点',
+                    onChange: event => { void savePreference(event.target.value) },
+                  }, [
+                    h('option', { key: 'unset', value: '' }, '未设置（默认服务器）'),
+                    h('option', { key: 'server', value: 'server' }, '服务器'),
+                    ...localNodes.map(node => {
+                      const usable = node.status === 'online'
+                      return h('option', {
+                        key: node.nodeId, value: node.nodeId, disabled: !usable,
+                      }, `${node.name ?? node.nodeId} · ${nodeStatusLabel(node.status)}${usable ? '' : '（不可选）'}`)
+                    }),
+                  ]),
+                ]),
+                h('p', { key: 'desc', className: 'mw-hint' },
+                  '只影响新建项目；已有项目绑定的节点不会改变。新建项目时若未显式指定节点，先参考这里。'),
+                unavailableDefault
+                  ? h('div', { key: 'unavailable', className: 'mw-hint mw-prefs-error-text', role: 'alert' },
+                    `默认节点「${unavailableDefault.name ?? unavailableDefault.nodeId}」${unavailableReason}；新建项目时需要另选节点或等它上线。`)
+                  : null,
+                prefError === null
+                  ? null
+                  : h('div', { key: 'pref-error', className: 'mw-hint mw-error', role: 'alert' }, prefError),
+              ]),
+              h('p', { key: 'footnote', className: 'mw-hint mw-nodes-footnote' },
+                '节点状态会定期刷新；节点模型密钥和本地文件不会上传到 Moss。'),
+            ]),
       ])
     }
 
+    const EMPTY_CONFIRMATION_FEED = Object.freeze({ proposals: [], nodes: [] })
+    const confirmationFeed = {
+      key: null,
+      proposals: [],
+      nodes: [],
+      data: EMPTY_CONFIRMATION_FEED,
+      signature: '',
+      listeners: new Set(),
+      timer: null,
+      inFlight: false,
+      lastNodesAt: 0,
+      remote: null,
+    }
+    function notificationHidden() {
+      return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+    }
+    function publishConfirmationFeed(proposals, nodes) {
+      const nextData = { proposals, nodes }
+      const signature = JSON.stringify(nextData)
+      confirmationFeed.proposals = proposals
+      confirmationFeed.nodes = nodes
+      if (signature === confirmationFeed.signature) return
+      confirmationFeed.signature = signature
+      confirmationFeed.data = nextData
+      for (const listener of [...confirmationFeed.listeners]) {
+        try { listener() } catch { /* ignore */ }
+      }
+    }
+    async function fetchConfirmationList(mainSessionId, remote) {
+      if (typeof fetch !== 'function' && !remote) return null
+      try {
+        if (remote && typeof remote.listConfirmations === 'function') {
+          const result = await remote.listConfirmations({ mainSessionId })
+          const data = resultValue(result)
+          return Array.isArray(data?.proposals) ? data.proposals : []
+        }
+        const response = await fetch(
+          `/portal/api/confirmations?mainSessionId=${encodeURIComponent(mainSessionId)}`,
+          { credentials: 'same-origin', cache: 'no-store' })
+        if (!response.ok) return null
+        const data = await response.json().catch(() => ({}))
+        return Array.isArray(data.proposals) ? data.proposals : []
+      } catch {
+        return null
+      }
+    }
+    async function fetchConfirmationNodes() {
+      if (typeof fetch !== 'function') return null
+      try {
+        const response = await fetch('/portal/api/nodes', { credentials: 'same-origin', cache: 'no-store' })
+        if (!response.ok) return null
+        const data = await response.json().catch(() => ({}))
+        return Array.isArray(data.nodes) ? data.nodes : []
+      } catch {
+        return null
+      }
+    }
+    async function pollConfirmationFeed(force = false) {
+      const key = confirmationFeed.key
+      if (!key || confirmationFeed.inFlight) return
+      confirmationFeed.inFlight = true
+      try {
+        const remote = confirmationFeed.remote
+        const proposals = await fetchConfirmationList(key, remote)
+        let nodes = confirmationFeed.nodes
+        if (force || Date.now() - confirmationFeed.lastNodesAt > 4900) {
+          const fetchedNodes = await fetchConfirmationNodes()
+          if (fetchedNodes !== null) {
+            nodes = fetchedNodes
+            confirmationFeed.lastNodesAt = Date.now()
+          }
+        }
+        if (confirmationFeed.key !== key) return
+        if (proposals !== null) {
+          publishConfirmationFeed(proposals, nodes)
+        } else if (nodes !== confirmationFeed.nodes) {
+          publishConfirmationFeed(confirmationFeed.proposals, nodes)
+        }
+      } finally {
+        confirmationFeed.inFlight = false
+      }
+    }
+    function stopConfirmationFeed() {
+      if (confirmationFeed.timer !== null) clearInterval(confirmationFeed.timer)
+      confirmationFeed.timer = null
+    }
+    function ensureConfirmationFeed(mainSessionId, remote) {
+      if (remote) confirmationFeed.remote = remote
+      if (confirmationFeed.key !== mainSessionId) {
+        stopConfirmationFeed()
+        confirmationFeed.key = mainSessionId
+        confirmationFeed.proposals = []
+        confirmationFeed.nodes = []
+        confirmationFeed.signature = ''
+        confirmationFeed.data = EMPTY_CONFIRMATION_FEED
+        confirmationFeed.lastNodesAt = 0
+        confirmationFeed.inFlight = false
+      }
+      if (confirmationFeed.timer === null) {
+        void pollConfirmationFeed(true)
+        confirmationFeed.timer = setInterval(() => {
+          if (notificationHidden()) return
+          void pollConfirmationFeed(false)
+        }, 2000)
+      }
+    }
+    function subscribeConfirmationFeed(mainSessionId, remote, listener) {
+      ensureConfirmationFeed(mainSessionId, remote)
+      confirmationFeed.listeners.add(listener)
+      return () => {
+        confirmationFeed.listeners.delete(listener)
+        if (confirmationFeed.listeners.size === 0) stopConfirmationFeed()
+      }
+    }
+    async function refreshConfirmationFeed() {
+      if (confirmationFeed.inFlight) {
+        await new Promise(resolve => setTimeout(resolve, 120))
+      }
+      await pollConfirmationFeed(true)
+    }
+    function selectLatestAssistantMessageId(snapshot) {
+      const nodes = snapshot?.nodes
+      const lookup = id => (nodes && typeof nodes.get === 'function' ? nodes.get(id)
+        : (nodes && id in nodes ? nodes[id] : undefined))
+      const messageIdOf = node => {
+        if (!node) return null
+        const id = node.data?.finalNode?.messageId ?? node.data?.messageId
+          ?? node.finalNode?.messageId ?? node.messageId
+        return typeof id === 'string' && id !== '' ? id : null
+      }
+      const order = Array.isArray(snapshot?.order) ? snapshot.order : []
+      for (let index = order.length - 1; index >= 0; index -= 1) {
+        const node = lookup(order[index])
+        const kind = node?.kind ?? node?.type ?? node?.role
+        if (kind === 'assistant-step' || kind === 'assistant') {
+          const id = messageIdOf(node)
+          if (id !== null) return id
+        }
+      }
+      const entries = Array.isArray(nodes) ? nodes
+        : (nodes instanceof Map ? [...nodes.values()] : Object.values(nodes ?? {}))
+      for (let index = entries.length - 1; index >= 0; index -= 1) {
+        const node = entries[index]
+        const kind = node?.kind ?? node?.type ?? node?.role
+        if (kind === 'assistant-step' || kind === 'assistant') {
+          const id = messageIdOf(node)
+          if (id !== null) return id
+        }
+      }
+      return null
+    }
+    function confirmationErrorText(code, kind) {
+      const create = kind === 'create_project'
+      switch (code) {
+        case 'E_NODE_OFFLINE':
+          return create
+            ? '节点离线，暂时无法创建本地项目。请确认 Mac 上的 moss node 正在运行后重试。'
+            : '节点不可用，暂时无法创建会话。'
+        case 'E_NODE_INCOMPATIBLE':
+          return '节点版本不兼容，请先升级 moss node 后重试。'
+        case 'E_NODE_REVOKED':
+          return create ? '节点已撤销，无法创建本地项目。' : '节点不可用，暂时无法创建会话。'
+        case 'E_NODE_UNAVAILABLE':
+          return create
+            ? '节点离线，暂时无法创建本地项目。请确认 Mac 上的 moss node 正在运行后重试。'
+            : '节点不可用，暂时无法创建会话。'
+        case 'E_TASK_ARCHIVED':
+          return '项目已归档，无法创建会话。'
+        case 'E_NODE_UNKNOWN_STATUS':
+        case 'E_NODE_UNKNOWN':
+          return '暂时无法确认节点状态，请稍后重试。'
+        case 'E_DEFAULT_NODE_UNAVAILABLE':
+          return create
+            ? '节点离线，暂时无法创建本地项目。请确认 Mac 上的 moss node 正在运行后重试。'
+            : '节点不可用，暂时无法创建会话。'
+        case 'E_PROJECT_DIR_NOT_DIRECTORY':
+        case 'E_PROJECT_DIR_INVALID':
+        case 'E_PROJECT_DIR_TRAVERSAL':
+        case 'E_PROJECT_DIR_SYMLINK':
+        case 'E_PROJECT_DIR_OUTSIDE_HOME':
+        case 'E_PROJECT_DIR_ABSOLUTE':
+        case 'E_PROJECT_DIR_CREATE_FAILED':
+        case 'E_PROJECT_DIR_CONFLICT':
+        case 'E_PROJECT_DIR_IN_USE':
+          return '目录存在同名文件或无法访问'
+        case 'E_TITLE_REQUIRED':
+        case 'E_CONFIRMATION_TITLE_REQUIRED':
+          return '项目名称不能为空'
+        case 'E_DESCRIPTION_TOO_LONG':
+        case 'E_CONFIRMATION_DESCRIPTION_TOO_LONG':
+          return '项目描述最多 8000 字符'
+        case 'E_TASK_REQUIRED':
+        case 'E_CONFIRMATION_TASK_REQUIRED':
+          return '请选择项目。'
+        case 'E_BRIEF_REQUIRED':
+          return '请填写本次任务。'
+        case 'E_BRIEF_TOO_LONG':
+          return '本次任务最多 4000 字。'
+        case 'E_CONFIRMATION_NODE_FIXED':
+          return '运行节点随项目绑定，不能单独更换。'
+        case 'E_CONFIRMATION_EXPIRED':
+          return '方案已过期，请让主会话重新生成。'
+        case 'E_CONFIRMATION_BUSY':
+          return '方案正在执行，请稍候。'
+        case 'E_ASSIGNMENT_CANCELLED':
+          return create ? '确认失败，请重试。' : '上次执行未完成，已清理，请重新确认重试。'
+        case 'E_ACCESS_DENIED':
+          return create ? '没有权限创建项目。' : '没有权限创建会话。'
+        case 'E_NOT_FOUND':
+        case 'E_CONFIRMATION_NOT_FOUND':
+          return '方案不存在或无权访问。'
+        default:
+          return '确认失败，请重试。'
+      }
+    }
+    const TURN_ANCHOR_KEY = 'moss.confirmations.turnAnchors'
+    const proposalTurnAnchor = (() => {
+      try {
+        if (typeof localStorage === 'undefined') return new Map()
+        const parsed = JSON.parse(localStorage.getItem(TURN_ANCHOR_KEY) || '{}')
+        return new Map(parsed && typeof parsed === 'object' ? Object.entries(parsed) : [])
+      } catch { return new Map() }
+    })()
+    function saveTurnAnchors() {
+      try {
+        if (typeof localStorage === 'undefined') return
+        localStorage.setItem(TURN_ANCHOR_KEY, JSON.stringify(Object.fromEntries(proposalTurnAnchor)))
+      } catch { /* ignore */ }
+    }
     function ConfirmationCards(props) {
       const { workbench, remote } = props
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const mainSessionId = snapshot.mainSessionId
       const scopeSession = props.sessionId ?? props.scope?.sessionId ?? null
       const visible = scopeSession === null || scopeSession === mainSessionId
-      const [proposals, setProposals] = useState([])
+      const turn = typeof props.turn === 'number' ? props.turn
+        : (typeof props.turn?.turn === 'number' ? props.turn.turn : null)
+      const latestTurn = typeof props.latestTurnOf === 'function'
+        ? props.latestTurnOf(scopeSession) : null
+      const subscribe = React.useCallback(listener => {
+        if (!visible || !mainSessionId) return () => {}
+        return subscribeConfirmationFeed(mainSessionId, remote, listener)
+      }, [visible, mainSessionId, remote])
+      const getSnapshot = React.useCallback(() => (
+        visible && mainSessionId && confirmationFeed.key === mainSessionId
+          ? confirmationFeed.data
+          : EMPTY_CONFIRMATION_FEED
+      ), [visible, mainSessionId])
+      const feed = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
       const [tokens, setTokens] = useState({})
       const [edits, setEdits] = useState({})
-      const [nodes, setNodes] = useState([])
       const [busy, setBusy] = useState({})
       const [errors, setErrors] = useState({})
       const tokensRef = useRef({})
       const loadingTokensRef = useRef(new Set())
       tokensRef.current = tokens
-      const issueToken = async (proposalId) => {
+      const allProposals = feed.proposals
+      const proposals = useMemo(() => {
+        if (!visible) return []
+        if (turn === null) return allProposals
+        return allProposals.filter(proposal => {
+          const key = `${scopeSession ?? ''}:${proposal.proposalId}`
+          const anchored = proposalTurnAnchor.get(key)
+          if (anchored !== undefined) return anchored === turn
+          const status = String(proposal.status ?? '').toLowerCase()
+          if (status !== 'pending' && status !== 'executing') return false
+          // 无持久锚点的历史终态提案不堆到最新轮；待确认提案由最新 closed turn 的 tail 认领。
+          if (latestTurn !== null && latestTurn !== turn) return false
+          proposalTurnAnchor.set(key, turn)
+          saveTurnAnchors()
+          return true
+        })
+      }, [visible, allProposals, turn, latestTurn, scopeSession])
+      const tasks = snapshot.tasks ?? []
+      const nodes = feed.nodes
+      const visibleIds = proposals.map(proposal => proposal.proposalId).join(',')
+      useEffect(() => {
+        setEdits(prev => {
+          let changed = false
+          const next = { ...prev }
+          for (const proposal of proposals) {
+            if (next[proposal.proposalId] !== undefined) continue
+            changed = true
+            next[proposal.proposalId] = proposal.kind === 'create_project'
+              ? {
+                title: proposal.title ?? '',
+                description: proposal.description ?? '',
+                nodeId: proposal.nodeId ?? '',
+              }
+              : {
+                taskId: proposal.taskId ?? '',
+                brief: proposal.brief ?? '',
+              }
+          }
+          return changed ? next : prev
+        })
+      }, [visibleIds])
+      const issueToken = async (proposalId, kind = 'create_project') => {
         if (loadingTokensRef.current.has(proposalId)) return null
         loadingTokensRef.current.add(proposalId)
         try {
@@ -4101,80 +4665,34 @@ window.__ModuleLoader__.load({
           const data = await response.json().catch(() => ({}))
           if (!response.ok || typeof data.confirmToken !== 'string') {
             const code = data.error ?? 'E_CONFIRMATION_TOKEN'
-            setErrors(prev => ({ ...prev, [proposalId]: code === 'E_CONFIRMATION_EXPIRED'
-              ? '确认已过期，请让主会话重新生成。'
-              : code === 'E_CONFIRMATION_BUSY' ? '方案正在执行，请稍候。'
-                : '无法获取确认凭证，请重试。' }))
+            setErrors(prev => ({
+              ...prev,
+              [proposalId]: code === 'E_CONFIRMATION_EXPIRED'
+                ? '方案已过期，请让主会话重新生成。'
+                : code === 'E_CONFIRMATION_BUSY' ? '确认中…'
+                  : confirmationErrorText(code, kind),
+            }))
             return null
           }
           setTokens(prev => ({ ...prev, [proposalId]: data.confirmToken }))
           return data.confirmToken
         } catch {
-          setErrors(prev => ({ ...prev, [proposalId]: '无法获取确认凭证，请重试。' }))
+          setErrors(prev => ({ ...prev, [proposalId]: '确认失败，请重试。' }))
           return null
         } finally {
           loadingTokensRef.current.delete(proposalId)
         }
       }
-      const loadProposals = async () => {
-        if (!mainSessionId || typeof fetch !== 'function') return
-        try {
-          let data = null
-          if (remote && typeof remote.listConfirmations === 'function') {
-            const result = await remote.listConfirmations({ mainSessionId })
-            data = resultValue(result)
-          } else {
-            const response = await fetch(
-              `/portal/api/confirmations?mainSessionId=${encodeURIComponent(mainSessionId)}`,
-              { credentials: 'same-origin', cache: 'no-store' })
-            data = await response.json().catch(() => ({}))
-          }
-          const list = Array.isArray(data?.proposals) ? data.proposals : []
-          setProposals(list)
-          setEdits(prev => {
-            const next = { ...prev }
-            for (const proposal of list) {
-              if (next[proposal.proposalId] !== undefined) continue
-              next[proposal.proposalId] = proposal.kind === 'create_project'
-                ? {
-                  title: proposal.title ?? '',
-                  description: proposal.description ?? '',
-                  nodeId: proposal.nodeId ?? '',
-                }
-                : {
-                  taskId: proposal.taskId ?? '',
-                  brief: proposal.brief ?? '',
-                }
-            }
-            return next
-          })
-          for (const proposal of list) {
-            if (proposal.status === 'PENDING' && tokensRef.current[proposal.proposalId] === undefined) {
-              void issueToken(proposal.proposalId)
-            }
-          }
-        } catch { /* 下一轮重试 */ }
-      }
-      useEffect(() => {
-        if (!visible || !mainSessionId) return undefined
-        void loadProposals()
-        const timer = setInterval(() => { void loadProposals() }, 2000)
-        return () => clearInterval(timer)
-      }, [visible, mainSessionId])
-      useEffect(() => {
-        if (!visible || typeof fetch !== 'function') return undefined
-        let cancelled = false
-        fetch('/portal/api/nodes', { credentials: 'same-origin', cache: 'no-store' })
-          .then(response => response.json())
-          .then(data => { if (!cancelled) setNodes(Array.isArray(data.nodes) ? data.nodes : []) })
-          .catch(() => {})
-        return () => { cancelled = true }
-      }, [visible])
       if (!visible || proposals.length === 0) return null
-      const tasks = snapshot.tasks ?? []
       const updateEdit = (proposalId, patch) => setEdits(prev => ({
         ...prev, [proposalId]: { ...(prev[proposalId] ?? {}), ...patch },
       }))
+      const clearToken = (id) => setTokens(prev => {
+        if (!(id in prev)) return prev
+        const next = { ...prev }
+        delete next[id]
+        return next
+      })
       const confirm = async (proposal) => {
         const id = proposal.proposalId
         if (busy[id]) return
@@ -4188,17 +4706,21 @@ window.__ModuleLoader__.load({
             setErrors(prev => ({ ...prev, [id]: '项目描述最多 8000 字符' }))
             return
           }
+          if (String(edit.nodeId ?? '') === '') {
+            setErrors(prev => ({ ...prev, [id]: '暂时无法确认节点状态，请稍后重试。' }))
+            return
+          }
         } else {
           if (String(edit.taskId ?? '') === '') {
-            setErrors(prev => ({ ...prev, [id]: '请选择项目' }))
+            setErrors(prev => ({ ...prev, [id]: '请选择项目。' }))
             return
           }
           if (String(edit.brief ?? '').trim() === '') {
-            setErrors(prev => ({ ...prev, [id]: '本次任务不能为空' }))
+            setErrors(prev => ({ ...prev, [id]: '请填写本次任务。' }))
             return
           }
           if (charCount(edit.brief ?? '') > 4000) {
-            setErrors(prev => ({ ...prev, [id]: '本次任务最多 4000 字' }))
+            setErrors(prev => ({ ...prev, [id]: '本次任务最多 4000 字。' }))
             return
           }
         }
@@ -4206,7 +4728,7 @@ window.__ModuleLoader__.load({
         setErrors(prev => ({ ...prev, [id]: null }))
         try {
           let token = tokensRef.current[id]
-          if (!token) token = await issueToken(id)
+          if (!token) token = await issueToken(id, proposal.kind)
           if (!token) return
           const body = proposal.kind === 'create_project'
             ? {
@@ -4226,24 +4748,21 @@ window.__ModuleLoader__.load({
             body: JSON.stringify(body),
           })
           const data = await response.json().catch(() => ({}))
+          clearToken(id)
           if (!response.ok) {
             const code = data.error ?? 'E_CONFIRMATION_INVALID'
+            const mapped = confirmationErrorText(code, proposal.kind)
             setErrors(prev => ({
-              ...prev, [id]: code === 'E_CONFIRMATION_TOKEN' ? '确认凭证已失效，正在重新获取，请重试。'
-                : code === 'E_CONFIRMATION_NODE_FIXED' ? '运行节点随项目绑定，不能单独更换。'
-                  : code === 'E_BRIEF_REQUIRED' ? '本次任务不能为空。'
-                    : code === 'E_BRIEF_TOO_LONG' ? '本次任务最多 4000 字。'
-                      : data.message ?? '确认失败，请重试。',
+              ...prev,
+              [id]: mapped === '确认失败，请重试。' && typeof data.message === 'string'
+                && data.message !== '' ? data.message : mapped,
             }))
-            if (code === 'E_CONFIRMATION_TOKEN') {
-              setTokens(prev => { const next = { ...prev }; delete next[id]; return next })
-            }
             return
           }
-          setTokens(prev => { const next = { ...prev }; delete next[id]; return next })
-          await loadProposals()
+          await refreshConfirmationFeed()
           await actionRefresh(workbench, props)
         } catch {
+          clearToken(id)
           setErrors(prev => ({ ...prev, [id]: '确认失败，请重试。' }))
         } finally {
           setBusy(prev => ({ ...prev, [id]: false }))
@@ -4261,127 +4780,193 @@ window.__ModuleLoader__.load({
             body: JSON.stringify({ confirmToken: tokensRef.current[id] }),
           })
           const data = await response.json().catch(() => ({}))
+          clearToken(id)
           if (!response.ok) {
             setErrors(prev => ({ ...prev, [id]: data.error === 'E_CONFIRMATION_BUSY'
-              ? '方案正在执行，不能取消。' : '取消失败，请重试。' }))
+              ? '确认中…' : '确认失败，请重试。' }))
             return
           }
-          await loadProposals()
+          await refreshConfirmationFeed()
         } catch {
-          setErrors(prev => ({ ...prev, [id]: '取消失败，请重试。' }))
+          clearToken(id)
+          setErrors(prev => ({ ...prev, [id]: '确认失败，请重试。' }))
         } finally {
           setBusy(prev => ({ ...prev, [id]: false }))
         }
       }
-      const statusText = (proposal) => {
-        switch (proposal.status) {
-          case 'pending': return '等待确认'
-          case 'executing': return '确认中…'
-          case 'confirmed': return proposal.kind === 'create_project' ? '已创建项目' : '已创建并派发会话'
-          case 'cancelled': return '已取消'
-          case 'expired': return '已过期'
-          default: return proposal.status
-        }
-      }
-      const nodeOptions = nodes.length > 0
+      const serverNodes = nodes.length > 0
         ? nodes
         : [{ nodeId: 'server', name: '服务器（内置）', status: 'online', builtin: true }]
+      const serverOption = serverNodes.find(node => node.builtin === true || node.nodeId === 'server')
+        ?? { nodeId: 'server', name: '服务器（内置）', status: 'online', builtin: true }
+      const projectNodeOptions = [serverOption, ...serverNodes.filter(node => node.builtin !== true && node.nodeId !== 'server')]
       return h('div', { className: 'mw-confirmations' }, proposals.map(proposal => {
         const id = proposal.proposalId
         const edit = edits[id] ?? {}
-        const pending = proposal.status === 'pending'
-        const executing = proposal.status === 'executing'
-        const title = proposal.kind === 'create_project' ? '新建项目' : '新建并派发会话'
+        const status = proposal.status
+        const pending = status === 'pending'
+        const executing = status === 'executing'
         const create = proposal.kind === 'create_project'
+        const kindLabel = create ? '新建项目' : '新建会话'
         const selectedTask = create ? null : tasks.find(task => task.taskId === edit.taskId)
         const selectedInfo = selectedTask ? nodeInfoOf(selectedTask) : null
+        const currentOption = create
+          ? projectNodeOptions.find(node => node.nodeId === edit.nodeId)
+            ?? (edit.nodeId && edit.nodeId !== 'server' && edit.nodeId === proposal.nodeId
+              ? { nodeId: proposal.nodeId, name: proposal.nodeName, status: proposal.nodeStatus, reason: proposal.nodeReason }
+              : null)
+          : null
+        const mappedServerError = proposal.errorCode
+          ? confirmationErrorText(proposal.errorCode, proposal.kind)
+          : null
+        const serverError = mappedServerError === '确认失败，请重试。'
+          && typeof proposal.errorMessage === 'string' && proposal.errorMessage !== ''
+          ? proposal.errorMessage : mappedServerError
+        const errorText = errors[id] ?? serverError
+        const header = h('div', { key: 'head', className: 'mw-confirm-head' }, [
+          h('span', { key: 'eyebrow', className: 'mw-confirm-eyebrow' }, '待你确认'),
+          h('span', { key: 'kind', className: 'mw-confirm-kind' }, kindLabel),
+        ])
+        if (status === 'confirmed') {
+          const projectName = create ? (proposal.title ?? '') : (proposal.taskTitle ?? proposal.title ?? '')
+          const nodeName = proposal.nodeName ?? '服务器'
+          const text = create
+            ? `已确认 · 项目《${projectName}》已创建。`
+            : `已确认 · 会话已在《${projectName}》创建并派发到「${nodeName}」。`
+          return h('div', {
+            key: id, className: 'mw-confirm-card is-confirmed',
+            'data-proposal-id': id, 'data-kind': proposal.kind,
+          }, [h('div', { key: 'result', className: 'mw-confirm-result' }, text)])
+        }
+        if (status === 'cancelled') {
+          return h('div', {
+            key: id, className: 'mw-confirm-card is-cancelled',
+            'data-proposal-id': id, 'data-kind': proposal.kind,
+          }, [h('div', { key: 'cancelled', className: 'mw-confirm-result' }, '已取消，没有创建或派发任何内容。')])
+        }
+        if (status === 'expired') {
+          return h('div', {
+            key: id, className: 'mw-confirm-card is-expired',
+            'data-proposal-id': id, 'data-kind': proposal.kind,
+          }, [h('div', { key: 'expired', className: 'mw-confirm-result' }, '方案已过期，请让主会话重新生成。')])
+        }
+        const titleText = create ? null : `在《${selectedTask?.title ?? proposal.taskTitle ?? proposal.title ?? ''}》新建会话`
+        const selectableTasks = tasks.filter(task => {
+          const info = nodeInfoOf(task)
+          return !task.archived && (info.builtin || info.status === 'online')
+        })
+        const tasksAvailable = selectableTasks.length > 0
         return h('div', {
-          key: id, className: `mw-confirm-card is-${proposal.status}`,
+          key: id, className: `mw-confirm-card is-${status}`,
           'data-proposal-id': id, 'data-kind': proposal.kind,
         }, [
-          h('div', { key: 'head', className: 'mw-confirm-head' }, [
-            h('span', { key: 'title', className: 'mw-confirm-title' }, title),
-            h('span', { key: 'status', className: 'mw-confirm-status' }, statusText(proposal)),
-          ]),
-          pending || executing
-            ? create
-              ? h('div', { key: 'fields', className: 'mw-confirm-fields' }, [
-                h('div', { key: 'title', className: 'mw-field' }, [
-                  h('label', { key: 'label', className: 'mw-field-label', htmlFor: `mw-confirm-title-${id}` }, '项目名称'),
-                  h('input', {
-                    key: 'input', id: `mw-confirm-title-${id}`, className: 'mw-field-input',
-                    value: edit.title ?? '', disabled: executing || busy[id],
-                    onChange: event => updateEdit(id, { title: event.target.value }),
-                  }),
-                ]),
-                h('div', { key: 'node', className: 'mw-field' }, [
-                  h('label', { key: 'label', className: 'mw-field-label', htmlFor: `mw-confirm-node-${id}` }, '运行节点'),
+          header,
+          titleText !== null
+            ? h('div', { key: 'title', className: 'mw-confirm-card-title' }, titleText)
+            : null,
+          h('div', { key: 'intro', className: 'mw-confirm-intro' },
+            create
+              ? '请确认下面的新建项目方案；确认前不会创建项目。'
+              : '请确认下面的新建会话方案；确认前不会创建会话或派发任务。'),
+          create
+            ? h('div', { key: 'fields', className: 'mw-confirm-fields' }, [
+              h('div', { key: 'title', className: 'mw-field' }, [
+                h('label', { key: 'label', className: 'mw-field-label', htmlFor: `mw-confirm-title-${id}` }, '项目名称'),
+                h('input', {
+                  key: 'input', id: `mw-confirm-title-${id}`, className: 'mw-field-input',
+                  value: edit.title ?? '', disabled: executing || busy[id],
+                  onChange: event => updateEdit(id, { title: event.target.value }),
+                }),
+              ]),
+              h('div', { key: 'node', className: 'mw-field' }, [
+                h('label', { key: 'label', className: 'mw-field-label', htmlFor: `mw-confirm-node-${id}` }, '运行节点'),
+                h('div', { key: 'row', className: 'mw-confirm-node-row' }, [
+                  currentOption
+                    ? h(ProjectFolderIcon, {
+                      key: 'icon',
+                      task: { nodeId: currentOption.nodeId, node: currentOption },
+                    })
+                    : null,
                   h('select', {
                     key: 'select', id: `mw-confirm-node-${id}`, className: 'mw-field-input mw-field-select',
                     value: edit.nodeId ?? '', disabled: executing || busy[id],
                     onChange: event => updateEdit(id, { nodeId: event.target.value }),
-                  }, nodeOptions.map(node => {
-                    const usable = node.builtin === true || node.nodeId === 'server' || node.status === 'online'
-                    return h('option', {
-                      key: node.nodeId, value: node.nodeId, disabled: !usable,
-                    }, node.builtin === true || node.nodeId === 'server'
-                      ? '服务器（内置）'
-                      : `${node.name ?? node.nodeId} · ${nodeStatusLabel(node.status)}${usable ? '' : '（不可选）'}`)
-                  })),
-                  proposal.nodeReason
-                    ? h('div', { key: 'reason', className: 'mw-field-hint mw-prefs-error-text' }, proposal.nodeReason)
-                    : null,
+                  }, [
+                    String(edit.nodeId ?? '') === ''
+                      ? h('option', { key: 'placeholder', value: '' }, '请选择运行节点')
+                      : null,
+                    ...projectNodeOptions.map(node => {
+                      const builtin = node.builtin === true || node.nodeId === 'server'
+                      const usable = builtin || node.status === 'online'
+                      return h('option', {
+                        key: node.nodeId, value: node.nodeId, disabled: !usable,
+                        title: node.reason ?? undefined,
+                      }, builtin
+                        ? '服务器'
+                        : `${node.name ?? node.nodeId} · ${nodeStatusLabel(node.status)}${usable ? '' : '（不可选）'}`)
+                    }),
+                  ]),
                 ]),
-                h('div', { key: 'desc', className: 'mw-field' }, [
-                  h('label', { key: 'label', className: 'mw-field-label', htmlFor: `mw-confirm-desc-${id}` }, '项目描述'),
-                  h('textarea', {
-                    key: 'input', id: `mw-confirm-desc-${id}`, className: 'mw-field-textarea', rows: 3,
-                    value: edit.description ?? '', disabled: executing || busy[id],
-                    onChange: event => updateEdit(id, { description: event.target.value }),
-                  }),
-                ]),
-              ])
-              : h('div', { key: 'fields', className: 'mw-confirm-fields' }, [
-                h('div', { key: 'task', className: 'mw-field' }, [
-                  h('label', { key: 'label', className: 'mw-field-label', htmlFor: `mw-confirm-task-${id}` }, '项目'),
-                  h('select', {
+                currentOption && !currentOption.builtin && currentOption.status !== 'online'
+                  ? h('div', { key: 'reason', className: 'mw-field-hint mw-prefs-error-text', role: 'alert' },
+                    confirmationErrorText(currentOption.status === 'offline' ? 'E_NODE_OFFLINE'
+                      : currentOption.status === 'incompatible' ? 'E_NODE_INCOMPATIBLE'
+                        : currentOption.status === 'revoked' ? 'E_NODE_REVOKED' : 'E_NODE_UNKNOWN_STATUS',
+                    'create_project'))
+                  : null,
+              ]),
+              h('div', { key: 'desc', className: 'mw-field' }, [
+                h('label', { key: 'label', className: 'mw-field-label', htmlFor: `mw-confirm-desc-${id}` }, '项目描述'),
+                h('textarea', {
+                  key: 'input', id: `mw-confirm-desc-${id}`, className: 'mw-field-textarea', rows: 3,
+                  value: edit.description ?? '', disabled: executing || busy[id],
+                  placeholder: '这个项目要解决什么、做到什么算完成。',
+                  onChange: event => updateEdit(id, { description: event.target.value }),
+                }),
+              ]),
+            ])
+            : h('div', { key: 'fields', className: 'mw-confirm-fields' }, [
+              h('div', { key: 'task', className: 'mw-field' }, [
+                h('label', { key: 'label', className: 'mw-field-label', htmlFor: `mw-confirm-task-${id}` }, '项目'),
+                tasksAvailable
+                  ? h('select', {
                     key: 'select', id: `mw-confirm-task-${id}`, className: 'mw-field-input mw-field-select',
                     value: edit.taskId ?? '', disabled: executing || busy[id],
                     onChange: event => updateEdit(id, { taskId: event.target.value }),
-                  }, tasks.map(task => {
-                    const info = nodeInfoOf(task)
-                    const usable = !task.archived && (info.builtin || info.status === 'online')
-                    return h('option', {
-                      key: task.taskId, value: task.taskId, disabled: !usable,
-                    }, `${task.title} · ${info.name} · ${nodeStatusLabel(info.status)}${usable ? '' : '（不可选）'}`)
-                  })),
-                  selectedInfo !== null
-                    ? h('div', {
-                      key: 'bound-node', className: 'mw-confirm-bound-node',
-                      title: '随项目绑定，不可更换', 'aria-label': '运行节点随项目绑定，不可更换',
-                    }, `运行节点：${selectedInfo.name} · ${nodeStatusLabel(selectedInfo.status)}（随项目绑定，不可更换）`)
-                    : null,
-                ]),
-                h('div', { key: 'brief', className: 'mw-field' }, [
-                  h('label', { key: 'label', className: 'mw-field-label', htmlFor: `mw-confirm-brief-${id}` }, '本次任务'),
-                  h('textarea', {
-                    key: 'input', id: `mw-confirm-brief-${id}`, className: 'mw-field-textarea', rows: 4,
-                    value: edit.brief ?? '', disabled: executing || busy[id],
-                    onChange: event => updateEdit(id, { brief: event.target.value }),
-                  }),
-                ]),
-              ])
-            : null,
-          h('div', { key: 'meta', className: 'mw-confirm-meta' },
-            proposal.expiresAt ? `有效期至 ${proposal.expiresAt}` : ''),
-          errors[id]
-            ? h('div', { key: 'error', className: 'mw-confirm-error', role: 'alert' }, errors[id])
-            : null,
-          proposal.status === 'confirmed' && proposal.result?.projectDir
-            ? h('div', { key: 'result', className: 'mw-confirm-result' }, `项目目录：${proposal.result.projectDir}`)
-            : null,
-          proposal.status === 'confirmed' && proposal.result?.nodeId
-            ? h('div', { key: 'result-node', className: 'mw-confirm-result' }, `运行节点：${proposal.nodeName ?? proposal.result.nodeId}`)
+                    title: '运行节点随项目绑定，不可更换',
+                    'aria-label': '项目（运行节点随项目绑定，不可更换）',
+                  }, [
+                    String(edit.taskId ?? '') === ''
+                      ? h('option', { key: 'placeholder', value: '' }, '请选择项目')
+                      : null,
+                    ...tasks.map(task => {
+                      const info = nodeInfoOf(task)
+                      const usable = !task.archived && (info.builtin || info.status === 'online')
+                      return h('option', {
+                        key: task.taskId, value: task.taskId, disabled: !usable,
+                        title: info.reason ?? undefined,
+                      }, `${task.title} · ${info.name} · ${nodeStatusLabel(info.status)}${usable ? '' : '（不可选）'}`)
+                    }),
+                  ])
+                  : h('div', { key: 'no-projects', className: 'mw-hint' }, '还没有项目，请先创建项目。'),
+                selectedInfo !== null
+                  ? h('div', {
+                    key: 'bound-node', className: 'mw-confirm-bound-node',
+                    title: '随项目绑定，不可更换', 'aria-label': '运行节点随项目绑定，不可更换',
+                  }, `${selectedTask?.title ?? ''} · ${selectedInfo.name} · ${nodeStatusLabel(selectedInfo.status)}`)
+                  : null,
+              ]),
+              h('div', { key: 'brief', className: 'mw-field' }, [
+                h('label', { key: 'label', className: 'mw-field-label', htmlFor: `mw-confirm-brief-${id}` }, '本次任务'),
+                h('textarea', {
+                  key: 'input', id: `mw-confirm-brief-${id}`, className: 'mw-field-textarea', rows: 4,
+                  value: edit.brief ?? '', disabled: executing || busy[id],
+                  onChange: event => updateEdit(id, { brief: event.target.value }),
+                }),
+              ]),
+            ]),
+          errorText
+            ? h('div', { key: 'error', className: 'mw-confirm-error', role: 'alert' }, errorText)
             : null,
           executing
             ? h('div', { key: 'executing', className: 'mw-confirm-executing', role: 'status' }, [
@@ -4395,9 +4980,10 @@ window.__ModuleLoader__.load({
                 disabled: busy[id], onClick: () => { void cancel(proposal) },
               }, '取消'),
               h('button', {
-                key: 'confirm', type: 'button', className: 'mw-button',
-                disabled: busy[id], onClick: () => { void confirm(proposal) },
-              }, busy[id] ? '确认中…' : '确认'),
+                key: 'confirm', type: 'button', className: 'mw-button mw-button-primary',
+                disabled: busy[id] || (!create && !tasksAvailable),
+                onClick: () => { void confirm(proposal) },
+              }, busy[id] ? '确认中…' : (create ? '确认创建项目' : '确认创建会话')),
             ])
             : null,
         ])
@@ -4505,6 +5091,14 @@ window.__ModuleLoader__.load({
             return '这次创建已取消，请重试。'
           case 'E_TASK_NOT_FOUND':
             return '项目不存在或你没有权限，请刷新后重试。'
+          case 'E_NODE_OFFLINE':
+            return '节点离线，暂时无法创建本地项目。请确认 Mac 上的 moss node 正在运行后重试。'
+          case 'E_NODE_INCOMPATIBLE':
+            return '节点版本不兼容，请先升级 moss node 后重试。'
+          case 'E_NODE_REVOKED':
+            return '节点已撤销，无法创建本地项目。'
+          case 'E_NODE_UNKNOWN_STATUS':
+            return '暂时无法确认节点状态，请稍后重试。'
           case 'E_ACCESS_DENIED':
             return '没有权限在这个项目里新建会话。'
           case 'E_UNAVAILABLE':
@@ -4618,7 +5212,7 @@ window.__ModuleLoader__.load({
             return
           }
           seenDone.add(state.mainSessionId)
-          store.update({ seenDone: [...seenDone] })
+          store.update({ seenDone: [...seenDone], activeLocalSession: null })
           ctx.layout.selectPanel(null)
           ctx.uiWorkspace.openSession(state.mainSessionId)
         },
@@ -4677,7 +5271,7 @@ window.__ModuleLoader__.load({
           } else {
             expanded.add(taskId)
           }
-          store.update({ selectedTaskId: taskId, expanded: [...expanded] })
+          store.update({ selectedTaskId: taskId, expanded: [...expanded], activeLocalSession: null })
           ctx.layout.selectPanel(TASK_PANEL)
         },
         expandTask(taskId) {
@@ -4864,6 +5458,17 @@ window.__ModuleLoader__.load({
         contextMenus: ctx.contextMenus,
         focusedSessionId,
         searchSessions: (query, signal) => ctx.sessions.search(query, signal),
+        latestTurnOf: (sessionId) => {
+          try {
+            const binding = ctx.sessions?.binding?.(sessionId)
+            if (!binding) return null
+            const chat = ctx.uiConversation?.binding?.(binding)?.target?.('chat')
+            const snapshot = chat?.getSnapshot?.()
+            // 取包含 open turn 的最新 turn：open turn 尚未发布 turn-tail，旧 tail 不得抢认领新提案。
+            const order = snapshot?.timeline?.turnOrder
+            return Array.isArray(order) && order.length > 0 ? order[order.length - 1] : null
+          } catch { return null }
+        },
       }
       ctx.effect(() => {
         void refresh()
@@ -4972,9 +5577,9 @@ window.__ModuleLoader__.load({
         inject: () => injected,
       }, LocalSessionPanel))
 
-      ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register({
-        name: 'conversation.chat.assistant-actions',
-        key: 'moss-confirmations',
+      ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
+        name: 'conversation.chat.turnTail',
+        id: 'moss-confirmations',
         priority: 100,
         inject: () => ({ ...injected, remote }),
       }, ConfirmationCards))
@@ -5358,6 +5963,69 @@ button[aria-label="选择工作区"]>svg:last-child{display:none}
 }
 @media (prefers-reduced-motion:reduce){
   .mw-envelope-block,.mw-envelope-copy,.mw-envelope-artifact,.mw-envelope-toggle svg{transition:none}
+}
+
+/* v38 审计修订：状态点、节点设置、本地会话与确认卡片暖色样式 */
+.mw-node-folder.is-server{color:var(--dsw-alias-label-tertiary)}
+.mw-node-folder.is-active{filter:drop-shadow(0 0 2px color-mix(in srgb,currentColor 35%,transparent))}
+.mw-node-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary);flex:none}
+.mw-node-dot.is-online{background:var(--dsw-alias-state-success-primary)}
+.mw-node-dot.is-incompatible{background:var(--dsw-alias-state-warn-primary)}
+.mw-node-dot.is-revoked{background:var(--dsw-alias-state-error-primary)}
+.mw-node-status-text{display:inline-flex;align-items:center;gap:5px}
+.mw-node-card-detail{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.mw-node-card-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-node-card-line{display:block;min-width:0}
+.mw-node-card-note{display:block;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
+.mw-ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mw-node-revoke-confirm{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-sm);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 5%,var(--dsw-alias-bg-base))}
+.mw-node-revoke-text{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.mw-node-pair-card{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);margin-bottom:8px}
+.mw-node-pair-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mw-node-pair-card .mw-node-pair-code{display:inline-block;margin:0;padding:2px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-card-fill);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px;line-height:24px;letter-spacing:.06em;font-weight:600;color:var(--dsw-alias-label-primary)}
+.mw-node-pair-steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+.mw-node-pref-card{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-card-fill)}
+.mw-node-pref-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mw-node-pref-title{font-size:14px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.mw-node-pref-head .mw-field-select{min-width:220px;max-width:100%}
+.mw-nodes-footnote{margin-top:16px}
+.mw-button-primary{background:var(--dsw-alias-state-business-primary);border-color:transparent;color:#fff}
+.mw-button-primary:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 88%,#000)}
+.mw-button-primary:disabled{opacity:.55;cursor:default}
+.mw-button-danger{background:var(--dsw-alias-state-error-primary);border-color:transparent;color:#fff}
+.mw-button-danger:disabled{opacity:.55;cursor:default}
+.mw-button-danger-ghost{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,var(--dsw-alias-border-l2));background:transparent;color:var(--dsw-alias-state-error-primary)}
+.mw-local-session-bar{min-height:36px;height:36px;padding:0 12px;justify-content:space-between;flex-wrap:nowrap}
+.mw-local-session-node{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-local-session-node span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-local-session-kind{font-size:12px;color:var(--dsw-alias-label-tertiary);flex:none}
+.mw-local-session-state-title{font-size:14px;line-height:22px;font-weight:500;color:var(--dsw-alias-label-primary)}
+.mw-local-session-state-detail{font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+.mw-local-session-state.mw-error .mw-local-session-state-title{color:var(--dsw-alias-label-primary)}
+.mw-confirm-card{width:min(620px,100%);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 38%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 5%,var(--dsw-alias-card-fill))}
+.mw-confirm-card.is-confirmed{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 40%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 5%,var(--dsw-alias-card-fill))}
+.mw-confirm-card.is-cancelled,.mw-confirm-card.is-expired{background:var(--dsw-alias-card-fill);border-color:var(--dsw-alias-border-l2)}
+.mw-confirm-head{justify-content:flex-start;gap:8px;align-items:center}
+.mw-confirm-eyebrow{font-size:12px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.mw-confirm-kind{font-size:11px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));color:var(--dsw-alias-label-secondary)}
+.mw-confirm-card-title{font-size:14px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+.mw-confirm-intro{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.mw-confirm-node-row{display:flex;align-items:center;gap:6px;min-width:0}
+.mw-confirm-node-row .mw-field-select{flex:1;min-width:0}
+.mw-confirm-result{font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary)}
+@media (max-width:767px){
+  .mw-node-pref-head{flex-direction:column;align-items:stretch}
+  .mw-node-pref-head .mw-field-select{width:100%;min-width:0}
+  .mw-node-card-head{flex-wrap:wrap}
+  .mw-node-card .mw-actions .mw-button{flex:1 1 auto}
+  .mw-node-pair-row .mw-button{flex:1 1 auto}
+  .mw-local-session-actions{flex-direction:column;align-items:stretch;width:min(280px,100%)}
+  .mw-local-session-actions .mw-button{width:100%}
+  .mw-confirm-card{width:100%;padding:12px}
+  .mw-confirm-actions .mw-button{flex:1 1 auto;min-height:44px}
+  .mw-confirm-card .mw-field-input,.mw-confirm-card .mw-field-textarea{min-height:44px}
+  .mw-field-input,.mw-field-select{min-height:44px}
+  .mw-node-pref-head .mw-field-select,.mw-task-dialog .mw-field-select,.mw-task-dialog .mw-field-input{min-height:44px}
 }
 `,
       },

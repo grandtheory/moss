@@ -37,7 +37,8 @@ export class NodeAgent {
     this.pairingCode = options.pairingCode || null;
     this.nodeName = options.nodeName || options.config.nodeName || 'Moss 本地节点';
     this.agentVersion = options.agentVersion || AGENT_VERSION;
-    this.dshVersion = options.dshVersion || DEFAULT_DSH_VERSION;
+    this.dshVersion = options.dshVersion || this.config.dshVersion || DEFAULT_DSH_VERSION;
+    this.dshVersionExplicit = Boolean(options.dshVersion || this.config.dshVersion);
     this.logger = options.logger || (() => {});
     this.WebSocketImpl = options.WebSocketImpl;
     this.spawnImpl = options.spawnImpl;
@@ -82,6 +83,14 @@ export class NodeAgent {
         bridgeToken: this.bridgeToken,
         logger: this.logger,
         spawnImpl: this.spawnImpl,
+        onVersion: (version) => {
+          if (typeof version === 'string' && version !== '') {
+            this.dshVersionValue = version;
+          } else if (!this.dshVersionExplicit) {
+            // 无法探测真实 DSH 版本时 fail closed，不冒充兼容版本。
+            this.dshVersionValue = '0.0.0';
+          }
+        },
       });
       await this.dshHost.start();
     }
@@ -103,6 +112,12 @@ export class NodeAgent {
         hostReady: this.hostReady(),
         ledger: this.ledger.stats(),
         bufferedAmount: 0,
+      }),
+      metadataProvider: () => ({
+        agentVersion: this.agentVersion,
+        dshVersion: this.dshVersionValue,
+        mossHome: this.config.mossHome,
+        capabilities: { maxSlots: 1 },
       }),
       lastEventSeqProvider: () => this.ledger.lastEventSeq(),
     });
@@ -172,7 +187,7 @@ export class NodeAgent {
 
   flushOutbox() {
     if (!this.gateway?.isOpen()) return;
-    for (const frame of this.ledger.pendingEvents()) {
+    for (const frame of this.ledger.pendingEvents(100_000)) {
       if (this.gateway.sendFrame(frame)) {
         this.ledger.markEventSent(frame.eventId);
       }
@@ -239,7 +254,7 @@ export class NodeAgent {
       let kind = event.kind;
       if (!kind) {
         if (reasonKind === 'completed') kind = 'ready';
-        else if (reasonKind === 'aborted') kind = 'dropped';
+        else if (reasonKind === 'aborted' || reasonKind === 'user') kind = 'dropped';
         else kind = 'failed';
       }
       if (type !== 'assignment.failed') {
@@ -428,6 +443,9 @@ export class NodeAgent {
       duplicate: false,
       persistedAt: persisted.persistedAt,
     });
+    if (frame.createSession !== false && frame.sessionId) {
+      this.ledger.setMeta(`session:${frame.sessionId}`, '1');
+    }
     try {
       await this.bridge.submitCommand({
         commandId: frame.commandId,
@@ -521,18 +539,21 @@ export class NodeAgent {
 
   async handleProjectPrepare(frame) {
     try {
+      const projectKey = frame.projectId ? `projectDir:${frame.projectId}` : null
+      const mappedDir = projectKey ? this.ledger.getMeta(projectKey) : null
       const prepared = await prepareProjectDir({
         mossHome: this.config.mossHome,
         projectName: frame.projectName,
-        requestedDir: frame.projectDir,
-        auto: frame.auto !== false,
+        requestedDir: mappedDir || frame.projectDir,
+        auto: !mappedDir && frame.auto !== false,
       });
+      if (projectKey) this.ledger.setMeta(projectKey, prepared.projectDir)
       this.send({
         type: 'project.prepare.result',
         requestId: frame.requestId,
         ok: true,
         projectDir: prepared.projectDir,
-        created: prepared.created,
+        created: prepared.created && !mappedDir,
       });
     } catch (err) {
       const code = err instanceof ProjectDirError ? err.code : 'E_PROJECT_DIR_CREATE_FAILED';

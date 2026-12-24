@@ -664,11 +664,14 @@ public final class MossWebControl implements AutoCloseable {
         } catch (AttentionTransitionException failure) {
             error(exchange, 409, "E_ATTENTION_TRANSITION");
         } catch (AssignmentException failure) {
-            error(exchange, assignmentStatus(failure.code()), failure.code());
+            error(exchange, assignmentStatus(failure.code()), failure.code(),
+                    failure.getMessage(), null);
         } catch (ConfirmationException failure) {
-            error(exchange, confirmationStatus(failure.code()), failure.code());
+            error(exchange, confirmationStatus(failure.code()), failure.code(),
+                    failure.getMessage(), failure.field());
         } catch (NodeException failure) {
-            error(exchange, nodeStatus(failure.code()), failure.code());
+            error(exchange, nodeStatus(failure.code()), failure.code(),
+                    failure.getMessage(), failure.field());
         } catch (IllegalStateException failure) {
             error(exchange, 503, "E_UNAVAILABLE");
         } catch (IllegalArgumentException failure) {
@@ -1416,20 +1419,42 @@ public final class MossWebControl implements AutoCloseable {
         }
         String description = target.description();
         String nodeId = target.nodeId();
+        String proposedTaskId = target.proposedTaskId() == null || target.proposedTaskId().isBlank()
+                ? "t_" + UUID.randomUUID() : target.proposedTaskId();
+        Task existing = tasks.find(proposedTaskId).orElse(null);
+        if (existing != null) {
+            if (!existing.tenantId().equals(tenantId)
+                    || !existing.principalId().equals(principalId)
+                    || !existing.workspaceId().equals(who.workspace().workspaceId())) {
+                throw new ConfirmationException(ConfirmationException.INVALID,
+                        "确认方案预分配的项目 id 已被占用");
+            }
+            if (!existing.nodeId().equals(nodeId == null || nodeId.isBlank()
+                    ? Task.DEFAULT_NODE : nodeId)) {
+                throw new ConfirmationException(ConfirmationException.INVALID,
+                        "确认方案预分配的项目与节点不一致");
+            }
+            ObjectNode payload = taskView(existing);
+            payload.put("proposalId", proposal.proposalId());
+            payload.put("planId", proposal.planId());
+            payload.put("batchId", proposal.batchId());
+            payload.put("targetIndex", proposal.targetIndex());
+            json(exchange, 200, payload);
+            return;
+        }
         Task task;
         if (Task.DEFAULT_NODE.equals(nodeId)) {
-            task = tasks.create(who.principal(), who.workspace(), title, description, null);
+            task = tasks.createWithId(who.principal(), who.workspace(), proposedTaskId,
+                    title, description, null);
         } else {
             if (nodeDirectories == null || nodeRegistry == null) {
                 error(exchange, 503, "E_UNAVAILABLE");
                 return;
             }
             nodeRegistry.requireUsable(tenantId, principalId, nodeId);
-            String taskId = target.proposedTaskId() == null || target.proposedTaskId().isBlank()
-                    ? "t_" + UUID.randomUUID() : target.proposedTaskId();
             NodeDirectoryService.PreparedDir prepared = nodeDirectories.prepare(
-                    tenantId, principalId, nodeId, taskId, title, null);
-            task = tasks.createLocal(who.principal(), who.workspace(), taskId, title,
+                    tenantId, principalId, nodeId, proposedTaskId, title, null);
+            task = tasks.createLocal(who.principal(), who.workspace(), proposedTaskId, title,
                     description, null, nodeId, prepared.projectDir());
         }
         ObjectNode payload = taskView(task);
@@ -4019,10 +4044,12 @@ public final class MossWebControl implements AutoCloseable {
         boolean local = !Task.DEFAULT_NODE.equals(target.nodeId());
         if (!local) {
             response.put("nodeStatus", "online");
+            response.putNull("nodeName");
             response.put("canDispatch", true);
             response.putNull("nodeError");
         } else if (nodeRegistry == null) {
             response.put("nodeStatus", "unknown");
+            response.putNull("nodeName");
             response.put("canDispatch", false);
             response.put("nodeError", "暂时无法确认节点状态，请稍后重试。");
         } else {
@@ -4031,10 +4058,15 @@ public final class MossWebControl implements AutoCloseable {
                 var ref = nodeRegistry.requireUsable(who.tenant().tenantId(),
                         who.principal().principalId(), target.nodeId());
                 response.put("nodeStatus", ref.status().wire());
+                response.put("nodeName", ref.name());
                 response.put("canDispatch", true);
                 response.putNull("nodeError");
             } catch (NodeException failure) {
+                PrincipalContext owner = identity();
                 response.put("nodeStatus", nodeStatusWire(failure.code()));
+                response.put("nodeName", nodeRegistry.nodeName(
+                        owner.tenant().tenantId(), owner.principal().principalId(),
+                        target.nodeId()));
                 response.put("canDispatch", false);
                 response.put("nodeError", failure.getMessage());
             }
@@ -4948,8 +4980,19 @@ public final class MossWebControl implements AutoCloseable {
     }
 
     private void error(HttpExchange exchange, int status, String code) throws IOException {
+        error(exchange, status, code, null, null);
+    }
+
+    private void error(HttpExchange exchange, int status, String code,
+                       String message, String fieldError) throws IOException {
         ObjectNode body = JsonNodeFactory.instance.objectNode();
         body.put("error", code);
+        if (message != null && !message.isBlank()) {
+            body.put("message", message);
+        }
+        if (fieldError != null && !fieldError.isBlank()) {
+            body.put("fieldError", fieldError);
+        }
         json(exchange, status, body);
     }
 }

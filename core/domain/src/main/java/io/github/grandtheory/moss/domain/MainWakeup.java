@@ -19,6 +19,9 @@ public record MainWakeup(
         Instant createdAt,
         Instant deliveredAt) {
 
+    /** 单条唤醒最多认领次数；超过后不再阻塞后续唤醒。 */
+    public static final int MAX_ATTEMPTS = 5;
+
     public MainWakeup {
         DomainChecks.requireId(wakeupId, "wakeupId");
         DomainChecks.requireId(tenantId, "tenantId");

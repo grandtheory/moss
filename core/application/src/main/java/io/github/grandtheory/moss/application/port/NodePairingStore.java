@@ -1,5 +1,6 @@
 package io.github.grandtheory.moss.application.port;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,4 +16,7 @@ public interface NodePairingStore {
     List<NodePairingCode> listByPrincipal(String tenantId, String principalId);
 
     void update(NodePairingCode code);
+
+    /** 原子占用未使用且未过期的配对码；并发配对只有一个能成功。 */
+    boolean claim(String pairingId, Instant now, String nodeId);
 }

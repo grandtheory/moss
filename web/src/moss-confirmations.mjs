@@ -6,6 +6,7 @@ import {
   ackAssignment,
   beginAssignment,
   failAssignment,
+  fetchAssignmentByRequestId,
 } from './moss-assignment-client.mjs'
 import { assignmentEnvelope, messageIdFor, promptContent } from './moss-envelope.mjs'
 
@@ -20,21 +21,48 @@ function configured() {
   return Boolean(controlUrl() && controlToken())
 }
 
-async function request(method, path, body, timeoutMs = 5000) {
-  const response = await fetch(`${controlUrl()}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${controlToken()}`,
-      'Content-Type': 'application/json',
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  })
+async function withTimeout(promise, ms, message) {
+  let timer = null
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error(message), {
+          code: 'E_CONFIRMATION_TIMEOUT',
+        })), ms)
+        if (typeof timer.unref === 'function') timer.unref()
+      }),
+    ])
+  } finally {
+    if (timer !== null) clearTimeout(timer)
+  }
+}
+
+async function request(method, path, body, timeoutMs = 60_000) {
+  let response
+  try {
+    response = await fetch(`${controlUrl()}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${controlToken()}`,
+        'Content-Type': 'application/json',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+  } catch (failure) {
+    const timeout = failure?.name === 'TimeoutError' || failure?.name === 'AbortError'
+      || /timeout|aborted/iu.test(String(failure?.message ?? ''))
+    throw Object.assign(
+      new Error(timeout ? 'Control 响应超时，结果未知' : 'Control 连接失败，结果未知'),
+      { code: timeout ? 'E_CONFIRMATION_TIMEOUT' : 'E_CONFIRMATION_UNKNOWN' },
+    )
+  }
   if (response.status === 204) return null
   let parsed = null
   try { parsed = await response.json() } catch { parsed = null }
   if (!response.ok) {
-    const error = new Error(parsed?.error ?? `E_CONFIRMATION_${response.status}`)
+    const error = new Error(parsed?.message || parsed?.error || `E_CONFIRMATION_${response.status}`)
     error.code = parsed?.error ?? 'E_CONTROL'
     error.statusCode = response.status
     throw error
@@ -82,7 +110,10 @@ export function apply(ctx) {
           : {
               claimToken,
               status: 'FAILED',
-              errorCode: error?.code ?? 'E_CONFIRMATION_FAILED',
+              errorCode: typeof error?.code === 'string' && error.code !== ''
+                ? error.code
+                : (error?.name === 'TimeoutError' || error?.name === 'AbortError'
+                  ? 'E_CONFIRMATION_TIMEOUT' : 'E_CONFIRMATION_FAILED'),
               errorMessage: error?.message ?? '执行确认方案失败',
               ...(result === undefined ? {} : { result }),
             },
@@ -181,6 +212,10 @@ export function apply(ctx) {
     if (!ctrl || typeof ctrl.create !== 'function' || typeof ctrl.prompt !== 'function') {
       throw Object.assign(new Error('sessionController 不可用'), { code: 'E_NO_SESSION_CONTROLLER' })
     }
+    const requestId = claim.target.requestId
+      ?? claim.proposal.requestId ?? randomUUID()
+    const messageId = claim.target.messageId
+      ?? claim.proposal.messageId ?? messageIdFor('msg')
     await request('POST', '/moss/web/task/reserve', {
       taskId,
       sessionId,
@@ -188,25 +223,85 @@ export function apply(ctx) {
       label,
       cwd,
     })
-    const created = await ctrl.create({ workspaceId, sessionId })
-    if (created?.sessionId !== sessionId) {
-      throw Object.assign(new Error('项目会话 id 不一致'), { code: 'E_SPAWN_ID_MISMATCH' })
-    }
-    const requestId = claim.target.requestId
-      ?? claim.proposal.requestId ?? randomUUID()
-    const messageId = claim.target.messageId
-      ?? claim.proposal.messageId ?? messageIdFor('msg')
-    const begun = await beginAssignment({
-      request: (method, path, body, signal) => request(method, path, body, 10000),
-      actorSessionId: mainId,
-      targetSessionId: sessionId,
-      requestId,
-      mode: 'spawn',
-      title: label,
-      messageId,
-    })
-    const assignmentId = begun?.assignmentId
+    let assignmentId = null
+    let ownsAssignment = false
+    let freshAttempt = false
+    let promptPhase = false
+    const ctlRequest = (method, path, body, signal) => request(method, path, body, 10000)
     try {
+      const existingBefore = await fetchAssignmentByRequestId({
+        request: ctlRequest,
+        requestId,
+      })
+      if (existingBefore === undefined) {
+        freshAttempt = true
+        try {
+          const created = await withTimeout(
+            ctrl.create({ workspaceId, sessionId }), 60_000, '创建项目会话超时',
+          )
+          if (created?.sessionId !== sessionId) {
+            throw Object.assign(new Error('项目会话 id 不一致'), { code: 'E_SPAWN_ID_MISMATCH' })
+          }
+        } catch (error) {
+          const message = error?.message ?? String(error)
+          const code = String(error?.code ?? '')
+          const alreadyExists = /already exists|already created|already present|已存在|重复创建/u.test(message)
+            || /exists|duplicate/iu.test(code)
+          if (!alreadyExists) {
+            const nextCode = code === 'E_CONFIRMATION_TIMEOUT' || code === 'E_SPAWN_ID_MISMATCH'
+              ? code : 'E_SESSION_CREATE_FAILED'
+            throw Object.assign(new Error(message || '创建项目会话失败'), { code: nextCode })
+          }
+        }
+        const begun = await beginAssignment({
+          request: ctlRequest,
+          actorSessionId: mainId,
+          targetSessionId: sessionId,
+          requestId,
+          mode: 'spawn',
+          title: label,
+          messageId,
+        })
+        assignmentId = begun?.assignmentId ?? null
+        ownsAssignment = begun?.created !== false
+      } else {
+        // 已有 Assignment 说明此前 ctrl.create 已成功；跳过 create（避免 DSH mint 新会话）。
+        assignmentId = existingBefore.assignmentId
+      }
+      if (!assignmentId) {
+        throw Object.assign(new Error('缺少 Assignment id'), { code: 'E_ASSIGNMENT_INVALID' })
+      }
+      const existing = existingBefore ?? await fetchAssignmentByRequestId({
+        request: ctlRequest,
+        requestId,
+      })
+      if (existing?.stage === 'CANCELLED') {
+        throw Object.assign(new Error('已有 Assignment 已取消，请重新确认'), {
+          code: 'E_ASSIGNMENT_CANCELLED',
+        })
+      }
+      const detail = await request(
+        'GET', `/moss/web/assignments/${encodeURIComponent(assignmentId)}`, undefined, 10000,
+      )
+      const delivery = Array.isArray(detail?.deliveries) ? detail.deliveries[0] : null
+      if (delivery?.ackedAt) {
+        return {
+          taskId,
+          sessionId,
+          assignmentId,
+          projectDir: null,
+          nodeId: 'server',
+          message: '已创建并派发会话',
+        }
+      }
+      if (!delivery?.dispatchedAt) {
+        await request('POST', `/moss/web/assignments/${encodeURIComponent(assignmentId)}/delivery`, {
+          action: 'dispatched',
+          nodeId: 'server',
+          leaseExpiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+        }, 10000)
+      }
+      promptPhase = true
       const envelope = assignmentEnvelope({
         assignmentId,
         requestId,
@@ -216,25 +311,43 @@ export function apply(ctx) {
         toSessionId: sessionId,
         nodeId: 'server',
       })
-      await ctrl.prompt({
+      await withTimeout(ctrl.prompt({
         sessionId,
         requestId,
         mode: 'queue',
         content: promptContent(brief, envelope),
-      }, new AbortController().signal)
+      }, new AbortController().signal), 120_000, '发送任务超时')
       await ackAssignment({
-        request: (method, path, body, signal) => request(method, path, body, 10000),
+        request: ctlRequest,
         assignmentId,
       }).catch(() => {})
     } catch (error) {
-      if (assignmentId) {
-        await failAssignment({
-          request: (method, path, body, signal) => request(method, path, body, 10000),
-          assignmentId,
-          failureCode: 'delivery-failed',
-        }).catch(() => {})
+      const promptTimeout = promptPhase && error?.code === 'E_CONFIRMATION_TIMEOUT'
+      // 只清理本次调用新建的 Assignment，或已确认此前不存在 Assignment 的新尝试
+      // 留下的预留会话；恢复已有 Assignment 或查询自身失败时，上一轮任务可能仍在
+      // 执行，绝不能取消或结束会话。
+      const freshReserved = freshAttempt && assignmentId === null
+      if (!promptTimeout && (ownsAssignment || freshReserved)) {
+        if (ownsAssignment) {
+          await failAssignment({
+            request: ctlRequest,
+            assignmentId,
+            failureCode: 'delivery-failed',
+          }).catch(() => {})
+        }
+        await request('POST', '/moss/web/task/spawn-failed', { sessionId }).catch(() => {})
+        // 本次创建的 Assignment/Session 已被清理，重试必须换一套派发与
+        // 会话标识；否则服务端会按旧 requestId 命中刚取消的 Assignment。
+        if (error && typeof error === 'object') {
+          if (error.code !== 'E_SPAWN_ID_MISMATCH') {
+            error.code = 'E_ASSIGNMENT_CANCELLED'
+          }
+        } else {
+          error = Object.assign(new Error(String(error)), {
+            code: 'E_ASSIGNMENT_CANCELLED',
+          })
+        }
       }
-      await request('POST', '/moss/web/task/spawn-failed', { sessionId }).catch(() => {})
       throw error
     }
     return {
@@ -274,7 +387,17 @@ export function apply(ctx) {
     if (!proposalId || !claimToken) return
     const mainId = await ensureMain()
     if (!mainId) return
+    let renewTimer = null
     try {
+      renewTimer = setInterval(() => {
+        void request(
+          'POST',
+          `/moss/web/confirmations/${encodeURIComponent(proposalId)}/execution-renew`,
+          { claimToken },
+          5000,
+        ).catch(() => {})
+      }, 20_000)
+      if (typeof renewTimer.unref === 'function') renewTimer.unref()
       const result = proposal.kind === 'create_project'
         ? await executeCreateProject(claim)
         : await executeNewSession(claim, mainId)
@@ -283,6 +406,8 @@ export function apply(ctx) {
       ctx.logger?.warn?.(
         `moss-confirmations: proposal ${proposalId} failed: ${error?.code ?? error?.message ?? error}`)
       await finish(proposalId, claimToken, false, undefined, error)
+    } finally {
+      if (renewTimer) clearInterval(renewTimer)
     }
   }
 

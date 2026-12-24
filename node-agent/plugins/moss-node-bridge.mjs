@@ -1,11 +1,32 @@
 // DSH Host 插件：作为 Node Agent 与本地 DSH 之间的桥（只走回环 Bridge + Bearer）。
+import fs from 'node:fs';
 import { join } from 'node:path';
 
 export const name = 'moss-node-bridge';
 export const inject = ['workspaceRegistry', 'sessionController'];
 
-const bridgeUrl = () => (process.env.MOSS_NODE_BRIDGE_URL || '').replace(/\/+$/u, '');
-const bridgeToken = () => process.env.MOSS_NODE_BRIDGE_TOKEN || '';
+let loadedConfig = null;
+function bridgeConfig() {
+  if (loadedConfig !== null) return loadedConfig;
+  const configPath = process.env.MOSS_NODE_BRIDGE_CONFIG || '';
+  if (configPath !== '') {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      loadedConfig = {
+        url: typeof parsed?.url === 'string' ? parsed.url : '',
+        token: typeof parsed?.token === 'string' ? parsed.token : '',
+      };
+      return loadedConfig;
+    } catch { /* fall through to env */ }
+  }
+  loadedConfig = {
+    url: process.env.MOSS_NODE_BRIDGE_URL || '',
+    token: process.env.MOSS_NODE_BRIDGE_TOKEN || '',
+  };
+  return loadedConfig;
+}
+const bridgeUrl = () => bridgeConfig().url.replace(/\/+$/u, '');
+const bridgeToken = () => bridgeConfig().token;
 const mossHome = () => process.env.MOSS_NODE_MOSS_HOME || '';
 
 function headers() {
@@ -59,10 +80,24 @@ export function apply(ctx) {
     ctx.logger?.warn?.('moss-node-bridge: MOSS_NODE_BRIDGE_URL/TOKEN missing; bridge disabled');
     return;
   }
-  const sessions = new Map(); // sessionId -> assignment binding
+  const pending = new Map(); // sessionId -> 排队中的 Assignment binding（FIFO）
+  const activeByTurn = new Map(); // `${sessionId}:${turn}` -> binding
   const lastAssistant = new Map();
   const abortByCommand = new Map();
   let stopped = false;
+
+  function enqueueBinding(sessionId, binding) {
+    const list = pending.get(sessionId) || [];
+    list.push(binding);
+    pending.set(sessionId, list);
+  }
+
+  function removeBinding(sessionId, commandId) {
+    const list = pending.get(sessionId) || [];
+    const next = list.filter(item => item.commandId !== commandId);
+    if (next.length === 0) pending.delete(sessionId);
+    else pending.set(sessionId, next);
+  }
 
   const postEvent = async (event) => {
     try {
@@ -115,7 +150,9 @@ export function apply(ctx) {
       return { created: true, sessionId: created?.sessionId ?? sessionId };
     } catch (error) {
       const message = error?.message ?? String(error);
-      if (/exist|already|重复/u.test(message)) {
+      const code = String(error?.code ?? '');
+      if (/already exists|already created|already present|已存在|重复创建/u.test(message)
+          || /exists|duplicate/iu.test(code)) {
         return { created: false, sessionId };
       }
       throw Object.assign(new Error(message), { code: 'E_SESSION_CREATE_FAILED' });
@@ -144,11 +181,11 @@ export function apply(ctx) {
     if (payload.createSession === true) {
       await ensureSession(payload.sessionId, workspaceId);
     }
-    sessions.set(payload.sessionId, binding);
     const ctrl = controller();
     if (!ctrl || typeof ctrl.prompt !== 'function') {
       throw Object.assign(new Error('sessionController.prompt 不可用'), { code: 'E_SESSION_NOT_FOUND' });
     }
+    enqueueBinding(payload.sessionId, binding);
     const abort = new AbortController();
     abortByCommand.set(payload.commandId, abort);
     try {
@@ -158,6 +195,9 @@ export function apply(ctx) {
         mode: 'queue',
         content: readableText(payload.envelope),
       }, abort.signal);
+    } catch (error) {
+      removeBinding(payload.sessionId, payload.commandId);
+      throw error;
     } finally {
       abortByCommand.delete(payload.commandId);
     }
@@ -238,11 +278,15 @@ export function apply(ctx) {
       return;
     }
     if (event.type !== 'turn/start' && event.type !== 'turn/end') return;
-    const binding = sessions.get(session.id);
-    if (!binding) return;
     const turn = event.data?.turn ?? 1;
+    const turnKey = `${session.id}:${turn}`;
     const time = typeof event.time === 'number' ? new Date(event.time).toISOString() : new Date().toISOString();
     if (event.type === 'turn/start') {
+      const queue = pending.get(session.id) || [];
+      const binding = queue.shift();
+      if (queue.length === 0) pending.delete(session.id);
+      if (!binding) return; // 人类手动发起的轮次不归属任何 Assignment
+      activeByTurn.set(turnKey, binding);
       await postEvent({
         type: 'turn/start',
         ...binding,
@@ -253,6 +297,9 @@ export function apply(ctx) {
       });
       return;
     }
+    const binding = activeByTurn.get(turnKey);
+    if (!binding) return; // 未知/人类轮次不产生 Assignment 事件
+    activeByTurn.delete(turnKey);
     const reasonKind = event.data?.reason?.kind ?? event.data?.reasonKind
       ?? (event.data?.status === 'aborted' ? 'aborted' : 'completed');
     const summary = lastAssistant.get(session.id) ?? '';

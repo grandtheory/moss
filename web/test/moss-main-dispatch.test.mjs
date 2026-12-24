@@ -511,7 +511,7 @@ test('pure continue local session uses local-dispatch instead of local prompt', 
   assert.equal(local.body.actorSessionId, 's_main')
   assert.equal(local.body.targetSessionId, 's_local')
   assert.equal(local.body.mode, 'continue')
-  assert.equal(local.body.brief, '【来自主会话｜关联：继续】\n\n补一个文件')
+  assert.equal(local.body.brief, '补一个文件')
   assert.equal(fake.controller.prompts.length, 0)
   assert.equal(fake.control.requests.some(request =>
     request.path === '/moss/web/assignments'), false)

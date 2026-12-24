@@ -34,6 +34,7 @@ public final class ProjectDirRules {
             } else if (!lastDash && out.length() > 0) {
                 out.append('-');
                 lastDash = true;
+                codePoints++;
             }
         }
         String cleaned = out.toString();

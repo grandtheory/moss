@@ -731,7 +731,7 @@ const state = {
   nodeState: 'online',
   extraRevoked: {},
   settingsMode: 'normal',
-  pairing: { active: true, code: 'MOSS-7F2K', seconds: 15 * 60 - 28, expired: false, copied: false },
+  pairing: { active: true, code: 'MOSS-7F2K3Q9X2A', seconds: 15 * 60 - 28, expired: false, copied: false },
   revokeConfirm: null,
   create: { name: '本地资料库', nodeId: 'server', selectOpen: false, error: '', fieldError: '', submitting: false },
   projects: BASE_PROJECTS.map(p => ({ ...p })),
@@ -788,8 +788,8 @@ function nodeBadgeClass(st) {
 function nodeVersion(id) { return NODES[id]?.version || ''; }
 function nodeMossHome(id) { return NODES[id]?.mossHome || ''; }
 function slugProject(name) {
-  const s = String(name || '').trim().replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '');
-  return (s || 'project').slice(0, 40);
+  const s = String(name || '').trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+  return (Array.from(s).slice(0, 40).join('').replace(/-+$/g, '') || 'project');
 }
 function autoProjectDir(name) { return `projects/${slugProject(name)}`; }
 function resolveProjectDir(nodeId, dir) {
@@ -1119,7 +1119,7 @@ function resetDemo() {
   state.nodeState = 'online';
   state.extraRevoked = {};
   state.settingsMode = 'normal';
-  state.pairing = { active: true, code: 'MOSS-7F2K', seconds: 15 * 60 - 28, expired: false, copied: false };
+  state.pairing = { active: true, code: 'MOSS-7F2K3Q9X2A', seconds: 15 * 60 - 28, expired: false, copied: false };
   state.revokeConfirm = null;
   state.create = { name: '本地资料库', nodeId: 'server', selectOpen: false, error: '', fieldError: '', submitting: false };
   state.projects = BASE_PROJECTS.map(p => ({ ...p }));
@@ -1176,7 +1176,7 @@ function newSessionForProject(id) {
 
 /* pairing */
 function generatePairing() {
-  const codes = ['MOSS-7F2K', 'MOSS-3Q9D', 'MOSS-9H4A'];
+  const codes = ['MOSS-7F2K3Q9X2A', 'MOSS-3Q9D8H2M4B', 'MOSS-9H4A6T7P2C'];
   state.pairing = { active: true, code: codes[Math.floor(Math.random() * codes.length)], seconds: 15 * 60, expired: false, copied: false };
   state.settingsMode = 'normal';
   render();

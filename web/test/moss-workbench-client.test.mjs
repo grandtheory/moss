@@ -2840,3 +2840,98 @@ test('v37: envelope CSS resets the user bubble shell and keeps card semantics', 
   assert.match(source, /@media \(prefers-reduced-motion:reduce\)\{/)
   assert.doesNotMatch(source, /\.mw-envelope-badge\{/)
 })
+
+test('confirmation cards accept lowercase statuses and anchor to the latest turn', async t => {
+  const baseHooks = effectHooks()
+  const unsubscribes = []
+  const hooks = {
+    ...baseHooks,
+    useCallback(callback) { return callback },
+    useSyncExternalStore(subscribe, getSnapshot) {
+      if (typeof subscribe === 'function') {
+        const unsubscribe = subscribe(() => {})
+        if (typeof unsubscribe === 'function') unsubscribes.push(unsubscribe)
+      }
+      return typeof getSnapshot === 'function' ? getSnapshot() : undefined
+    },
+  }
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ nodes: [] }) })
+  t.after(async () => {
+    if (originalFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = originalFetch
+    for (const unsubscribe of unsubscribes.splice(0)) unsubscribe()
+    await disposeEffects(fake)
+    await baseHooks.unmount()
+  })
+
+  const { module } = loadClient({}, hooks)
+  const fake = fakeContext()
+  fake.ctx.remote.mossWorkbench.listConfirmations = async () => ({
+    ok: true,
+    value: {
+      proposals: [
+        {
+          proposalId: 'cp_pending', kind: 'create_project', status: 'pending',
+          title: '周报整理', description: '旧描述', nodeId: 'server',
+          nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-24T00:00:00Z', expiresAt: '2026-12-24T00:15:00Z',
+        },
+        {
+          proposalId: 'cp_exec', kind: 'create_project', status: 'executing',
+          title: '官网改版', description: '描述', nodeId: 'server',
+          nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-24T00:00:00Z', expiresAt: '2026-12-24T00:15:00Z',
+        },
+        {
+          proposalId: 'cp_old', kind: 'create_project', status: 'confirmed',
+          title: '旧项目已确认', description: '', nodeId: 'server',
+          nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-23T00:00:00Z', expiresAt: '2026-12-23T00:15:00Z',
+        },
+      ],
+    },
+  })
+  let turnOrder = [2, 5, 9]
+  fake.ctx.sessions.binding = sessionId => ({ sessionId })
+  fake.ctx.uiConversation.binding = () => ({
+    target: name => name === 'chat'
+      ? { getSnapshot: () => ({ timeline: { turnOrder } }) }
+      : null,
+  })
+  await module.apply(fake.ctx)
+  await settle()
+
+  const card = fake.registrations.find(entry =>
+    entry.options.name === 'conversation.chat.turnTail'
+    && entry.options.id === 'moss-confirmations')
+  assert.ok(card, 'confirmation tail slot was not registered')
+  assert.equal(card.options.priority, 100)
+  const injected = card.options.inject()
+  assert.equal(injected.latestTurnOf('s_main'), 9)
+  assert.equal(injected.workbench.getSnapshot().mainSessionId, 's_main')
+
+  const props = { ...injected, sessionId: 's_main', turn: { turn: 9 } }
+  let tree = null
+  for (let attempt = 0; attempt < 50 && tree === null; attempt += 1) {
+    tree = await hooks.render(card.component, props)
+    if (tree === null) await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.ok(tree, 'pending confirmation cards did not render')
+  const cards = collectElements(tree).filter(node => classHas(node, 'mw-confirm-card'))
+  assert.deepEqual(cards.map(node => node.props['data-proposal-id']), ['cp_pending', 'cp_exec'])
+  assert.equal(classHas(cards[0], 'is-pending'), true)
+  assert.equal(classHas(cards[1], 'is-executing'), true)
+  const text = textOf(tree)
+  assert.ok(text.includes('待你确认'))
+  assert.ok(text.includes('确认创建项目'))
+  assert.ok(text.includes('确认中…'))
+  assert.equal(text.includes('旧项目已确认'), false)
+
+  // 待确认提案锚定到 turn 9 后，不会重复认领到其它 turn。
+  turnOrder = [2, 3]
+  const otherTurn = await hooks.render(card.component, {
+    ...props, turn: 3,
+  })
+  assert.equal(otherTurn, null)
+})

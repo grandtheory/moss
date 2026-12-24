@@ -68,6 +68,14 @@ function fakeControl() {
         response.end(JSON.stringify({ accepted: true }))
       } else if (request.method === 'GET' && request.url.startsWith('/moss/web/assignments?')) {
         response.end(JSON.stringify({ assignments: [] }))
+      } else if (request.method === 'GET' && request.url.startsWith('/moss/web/nodes')) {
+        response.end(JSON.stringify({
+          nodes: [
+            { nodeId: 'server', name: '服务器（内置）', status: 'online', builtin: true },
+            { nodeId: 'nd_local1', name: '我的 Mac', status: 'online', mossHome: '/Users/me/Moss' },
+          ],
+          preference: { defaultNodeId: 'nd_local1', unavailable: null },
+        }))
       } else if (request.method === 'GET' && request.url.startsWith('/moss/web/tasks?')) {
         response.end(JSON.stringify({
           tasks: [{ taskId: 't_1', title: '竞品分析', archived: false,
@@ -305,6 +313,10 @@ test('reads projects, attention and results; submits structured results', async 
 
   const list = await tool(tools, 'task_list').execute({}, exec())
   assert.equal(list.tasks[0].taskId, 't_1')
+
+  const nodes = await tool(tools, 'node_list').execute({}, exec())
+  assert.equal(nodes.nodes[1].name, '我的 Mac')
+  assert.equal(nodes.preference.defaultNodeId, 'nd_local1')
 
   const detail = await tool(tools, 'task_get').execute({ taskId: 't_1' }, exec())
   assert.equal(detail.title, '竞品分析')

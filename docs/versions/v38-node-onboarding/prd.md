@@ -4,7 +4,7 @@
 >
 > 设计依据：`docs/architecture/multi-node-assignment/`（`ROADMAP.md`、`architecture-target.html`、`node-architecture-deep-dive.html`）。
 >
-> 前置：v37（M1）Assignment 账本地基合并（PR #73）；S1 本地节点连通性 Spike 结论与证据（PR #74 / `docs/spikes/s1-local-node/`）。本版把 S1 验证过的链路生产化：本地 Mac 成为正式执行节点；不做 v39 调度器/队列/槽位与完整任务总台，不做外部 A2A Gateway。
+> 前置：v37（M1）Assignment 账本地基合并（PR #73）；S1 本地节点连通性 Spike 结论与证据（PR #74 / 分支 `spike/s1-local-node`（证据待合并入档））。本版把 S1 验证过的链路生产化：本地 Mac 成为正式执行节点；不做 v39 调度器/队列/槽位与完整任务总台，不做外部 A2A Gateway。
 
 ## 用户与场景
 
@@ -35,23 +35,23 @@
 ### 做
 
 1. **Node Registry、配对、凭证、心跳与撤销**
-   - PG 持久化节点注册表：`nodeId`、所属 `tenant/principal`、节点名、在线状态（online / offline / incompatible / revoked）、节点/协议/DSH 版本、能力（含最大槽位报告）、`Moss 主目录`（节点本地配置并上报，Portal 只读展示，不允许远程改写）、`lastSeen`、创建/撤销时间等；内置 `server` 节点在同一契约下有对应表示/行为。
+   - PG 持久化节点注册表：`nodeId`、所属 `tenant/principal`、节点名、节点/协议/DSH 版本（在线状态 online / offline / incompatible / revoked 为实时派生视图，不落状态列）、能力（含最大槽位报告）、`Moss 主目录`（节点本地配置并上报，Portal 只读展示，不允许远程改写）、`lastSeen`、创建/撤销时间等；内置 `server` 节点在同一契约下有对应表示/行为。
    - 已认证 Principal 可生成一次性、短 TTL 配对码；`moss node` 用配对码主动出站 WSS 完成 `node.hello` 配对，换取 `nodeId` + `nodeToken`；Portal 只保存 token 哈希；Node 将凭据保存在本机 0600 文件。
    - Portal 可查询节点、撤销节点：撤销立即断开当前连接并拒绝后续连接；配对码过期、重复使用、错误 token 均拒绝；日志/响应脱敏。
    - Node 周期心跳，上报在线状态、DSH/Agent/协议版本、`Moss 主目录`、能力与最后事件序号；Portal 维护在线/离线/lastSeen；支持主动断开/重连探测。
-   - 版本兼容策略：Portal 配置最低协议/Agent/DSH 版本，不兼容时 hello 拒绝或标记 `incompatible`（fail closed），不允许派发；首版采用手动升级 + 最低版本拒绝，不自动升级。
+   - 版本兼容策略：Portal 配置协议允许集合（精确匹配）与最低 Agent/DSH 版本，不兼容时 hello 拒绝并保留标记 `incompatible`（fail closed），不允许派发；首版采用手动升级 + 最低版本拒绝，不自动升级。
 
 2. **本地 Node Agent 与 stock DSH 运行时（`moss node`）**
    - 提供本地启动/入网命令（`moss node` 或等价最小入口）：读取/写入本机凭据与本地配置（`Moss 主目录`，默认 `~/Moss`，仅节点本地可改，Portal 只读），连接 Portal Node Gateway、断线重连与心跳。
-   - Node Agent 启动并管理 stock DSH Host（仅绑定 `127.0.0.1`），建立回环 Node Bridge；Bridge 需本地鉴权（短期秘密或权限受控的本地通道），不允许同机任意进程注入 Prompt。
+   - Node Agent 启动并管理 stock DSH Host（仅绑定 `127.0.0.1`），建立回环 Node Bridge；Bridge 需本地鉴权（每次节点运行生成的随机 Bearer 秘密，配置文件 0600），拒绝未鉴权请求与其他 OS 用户；同 UID 进程共享本机用户权限边界，v38 不做同 UID 防注入（安全边界见 ADR 0001/0039）。
    - 本地模型密钥、skills、tools、浏览器、DSH JSONL、项目文件留在 Mac；不向 Portal 上传密钥；不修改 DSH 内核，不引入新的执行队列。
    - 本地 SQLite 交付账本/outbox：记录命令、投递状态、待 Portal ack 的事件、probe；命令先落账再 ack/交给 Bridge；同一 `assignmentId + commandId`（或等价幂等键）重复命令返回已接受但不重复执行；事件收到 `event.ack` 后才标记完成，重连补传未 ack 事件。
    - 节点只接受固定白名单命令（配对/心跳、派发、探针、DSH 代理、只读文件 RPC 等），不开放任意远程 shell。
 
 3. **Principal × Node 绑定、Node-aware 项目/会话与派发**
    - 持久化 `Principal × Node` workspace binding；本地节点首版只绑定一个 Principal。节点本地配置单一 `Moss 主目录`（默认 `~/Moss`），作为该节点全部本地项目的唯一根。
-   - Project（Task）、Session、Assignment 使用 `node_id`：本地项目存储相对 `Moss 主目录` 的 `projectDir`（如 `projects/notes`），由服务端按 `projects/<项目名称 slug>` 自动生成（保留中文/字母/数字，空白与标点转 `-`，去掉首尾 `-`，最长 40 字符，空则 `project`；同节点冲突追加 `-2`、`-3`…），不提供用户目录输入；Node 校验路径在 `Moss 主目录` 内（拒绝绝对路径、`.`/`..` 段与符号链接逃逸）并自动创建；Project/Session/Assignment 的 node 归属一致，绑定后不自动迁移；跨 Principal/节点不匹配请求拒绝。
-   - 派发路径：服务器 MAIN 通过现有派发工具/Control 创建 v37 Assignment（含 `node_id`、`requestId`、`messageId`、Envelope v1）；Portal 经 Node Gateway 下发 `assignment.dispatch`；Node 落账并 `assignment.accepted`；本地 DSH 执行；turn 事件/Report 经节点 outbox 回传 Portal，写入 v37 Assignment/Report/事件归因，重复 `requestId`/`messageId`/命令幂等、不重复执行/不重复报告。
+   - Project（Task）、Session、Assignment 使用 `node_id`：本地项目存储相对 `Moss 主目录` 的 `projectDir`（如 `projects/notes`），由服务端按 `projects/<项目名称 slug>` 自动生成（保留中文/字母/数字，空白与标点转 `-` 且连续合并，去掉首尾 `-`，最长 40 字符，空则 `project`；同节点冲突追加 `-2`、`-3`…），不提供用户目录输入；Node 校验路径在 `Moss 主目录` 内（拒绝绝对路径、`.`/`..` 段与符号链接逃逸）并自动创建；Project/Session/Assignment 的 node 归属一致，绑定后不自动迁移；跨 Principal/节点不匹配请求拒绝。
+   - 派发路径：服务器 MAIN 通过现有派发工具/Control 创建 v37 Assignment（含 `node_id`、`requestId`、`messageId`、Envelope v1）；Portal 经 Node Gateway 下发 `assignment.dispatch`；Node 落账并 `assignment.accepted`；本地 DSH 执行；turn 事件/Report 经节点 outbox 回传 Portal，写入 v37 Assignment/Report/事件归因，重复 `requestId`/`messageId`/命令幂等、不重复执行/不重复报告。本地用户在 DSH 界面直接停止当前轮导致 `aborted`/`user` 时，作为 v38 明确例外以终态 `dropped` Report 收口本地 Assignment；v37 服务端 `aborted/user` 仍只写 cancel 事实、不产生正常 Report。
    - 本版只做**在线定向派发**：目标节点离线、不兼容、已撤销或校验失败时返回明确错误，不创建等待执行的排队 Assignment、不改派（离线队列/槽位属 v39）；派发中节点断线时，不静默丢单，重连后通过 probe 与迟到 Report 对账（按 v37 事实派生 `UNKNOWN`/`REPORTED`）。
    - **主会话创建项目/创建会话强制用户确认**：MAIN 只能先给出待确认方案（新建项目卡片展示项目名称/描述与运行节点；新建会话卡片展示所属项目/运行节点与本次任务；本地项目目录自动生成，不提供目录输入）；确认前不得创建项目、会话或 Assignment；用户点击确认后凭服务端一次性确认凭证执行，模型不能自行确认；新建项目卡片内可在确认前修改项目名称、描述与运行节点（项目提示词创建后在项目详情编辑）；新建会话卡片内可在确认前更换所属项目（运行节点合并在项目行只读随项目变化、不可单独更换）并修改/补充本次任务；确认时再次校验节点在线、项目归属、自动生成目录与项目属性/任务内容合法；新建项目确认只创建项目，不创建会话或派发任务；取消/过期无副作用、不可重放。
    - **新建项目默认节点偏好**：`设置 → 节点` 支持 Principal 级默认节点偏好（未设置/服务器/本地节点）；新建项目节点优先级为「本次显式指定/填写 > 默认节点偏好 > 服务器」；偏好节点不可用时显示警告并要求另选节点或服务器，不静默回退；已有项目/会话节点不变。
@@ -59,7 +59,7 @@
 
 4. **Portal DSH Proxy、单 Host 视图与浏览器交互**
    - Portal 按 `sessionId → nodeId`（或明确节点上下文）反代本地会话的 DSH HTTP / WebSocket / SSE；不再使用全局 active-node cookie；仅已认证且有权访问该 Principal/会话的浏览器可访问；节点离线返回明确错误。
-   - Proxy 支持真实隧道下的流式 SSE、WebSocket（含 DSH `/api/remote.mux`）、大响应、背压/暂停恢复与取消；不向浏览器暴露节点 token、DSH launch token/cookie；按请求/流清理资源。
+   - Proxy 支持真实隧道下的流式 SSE、WebSocket（含 DSH `/api/remote.mux`）、大响应与取消（v38 不做应用层 pause/resume/credit 或并发流上限，依赖传输层帧/缓冲上限）；不向浏览器暴露节点 token、DSH launch token/cookie；按请求/流清理资源。
    - 浏览器从 Portal 打开本地项目会话并交互（加载 UI、查看会话、在 composer 发 Prompt 并收到回复）；Portal 提供明确节点上下文与单 Host 视图/工作台壳（最小实现）：打开本地会话时进入该节点的单 Host 视图；在 server/本地节点或不同本地节点间切换时，不因 stock DSH 同源 `localStorage`（如 `dsh.sessions.current`）出现错开前一个 Host 会话、落到欢迎页或串用状态；必要时由 Portal 隔离/重置视图状态或在独立 origin 承载。
    - **前端节点在线状态**：Portal 在节点入口、绑定到该节点的项目/会话入口以及本地会话视图显示节点状态——在线 / 离线 / 不兼容 / 已撤销，并显示上次在线时间或不可用原因（如版本不兼容、已撤销、从未连接）；节点心跳/断开/版本变化/撤销后状态及时更新（轮询或推送均可，技术设计定）。离线/不兼容/已撤销时相关入口明确禁用或给出可读错误（不隐藏节点、不假装可用）；状态展示按 Principal/绑定权限隔离，不向无权用户暴露节点信息。
    - DSH 前端静态资源（JS/CSS/字体/图标等）通过 Portal 代理时支持 ETag/条件请求、gzip/br 压缩与按节点/DSH 版本隔离的缓存；重复打开同一本地节点 UI 不重复经隧道传输完整前端 bundle，DSH 版本变化时缓存失效；记录首屏字节/耗时与缓存命中指标。
@@ -116,12 +116,12 @@
 
 | 操作 | Portal Web UI | `moss node` / 本地 Node Agent | Control API / Node Gateway | 本地 DSH Host / Bridge / File RPC |
 |---|---|---|---|---|
-| 生成配对码、配对本地节点 | 节点设置/最小节点入口（或既有 Portal 表单）显示一次性配对码与节点列表 | `moss node` 读取/输入配对码，出站 WSS `node.hello`，保存凭据（0600） | `POST /moss/web/nodes/pairing-codes`、`GET/DELETE /moss/web/nodes...`；Node Gateway `/node-gateway` | Bridge 收到就绪/启动 DSH Host；不上传密钥 |
+| 生成配对码、配对本地节点 | 节点设置/最小节点入口（或既有 Portal 表单）显示一次性配对码与节点列表 | `moss node` 读取/输入配对码，出站 WSS `node.hello`，保存凭据（0600） | `POST /portal/api/nodes/pairing-codes`、`GET /portal/api/nodes`、`POST /portal/api/nodes/{id}/revoke`（浏览器 API，OIDC + 同源 Origin）；Node Gateway `/node-gateway`（模型可通过 `node_list` 读 `/moss/web/nodes`） | Bridge 收到就绪/启动 DSH Host；不上传密钥 |
 | 查看在线状态/能力/版本、撤销节点 | 最小节点列表 + 绑定项目/会话入口 + 本地会话视图的在线状态（在线/离线/不兼容/已撤销、上次在线/原因）与撤销操作（不新增 Assignment 明细/任务总台）；节点卡片只读展示 `Moss 主目录` | 心跳、版本/能力/`Moss 主目录` 上报；`moss node` 本地配置并校验 `Moss 主目录`；撤销后断开、清理连接 | 节点查询/撤销 API；hello 校验、心跳超时、fail closed | 停止/拒绝本地命令；不暴露入站端口 |
-| 创建/绑定本地项目 | 创建/选择本地节点与相对 `Moss 主目录` 的项目目录（可留空自动生成）；显示节点归属与相对路径 | 校验相对路径在 `Moss 主目录` 内并自动创建缺失目录；提供项目/文件元数据（只读） | 绑定 `Principal × Node` 与 Project.node_id，存储相对 `projectDir`；拒绝绝对路径/`..`/离开主目录/跨节点 | 本地目录可读；不自动同步 |
+| 创建/绑定本地项目 | 新建项目时选择运行节点；本地项目目录由系统按项目名称自动生成（`projects/<slug>`，冲突追加 `-2` 等），不提供用户目录输入；显示节点归属与相对路径 | 校验相对路径在 `Moss 主目录` 内并自动创建缺失目录；提供项目/文件元数据（只读） | 绑定 `Principal × Node` 与 Project.node_id，存储相对 `projectDir`；拒绝绝对路径/`..`/离开主目录/跨节点 | 本地目录可读；不自动同步 |
 | MAIN 向本地 Session 派发 Assignment | 不改变现有聊天主流程；可看到派发结果/失败提示（按 v37 既有读面） | 接收 `assignment.dispatch`，先落 SQLite 再 ack，经 Bridge `controller.prompt` 执行；outbox 回传 turn/Report | 按 nodeId 下发命令；接收 accepted/started/report/probe；写 v37 Assignment/Report 事实并幂等 | stock DSH 执行 turn 并产生事件；本地执行记录留在 Mac |
-| 浏览器打开本地会话并交互 | Portal 单 Host 视图/工作台壳：按节点/会话进入，隔离切换状态，加载 stock DSH UI，可输入 Prompt | 通过同一出站 WSS 承载 `proxy.*` 隧道，转发到本地 127.0.0.1 DSH | DSH Proxy 鉴权并按 sessionId→nodeId 路由；SSE/WS/大响应/背压/取消；静态资源压缩与缓存 | stock DSH Host 127.0.0.1；launch token/cookie 不出节点 |
-| 只读查看/下载本地项目文件 | 项目/产物只读入口（最小）；越界/无权限提示 | 本地文件 RPC：列目录/读/流式下载；realpath/项目目录校验 | 校验 Principal/项目/会话/node 归属；记录审计 | 只读访问项目目录（`Moss 主目录` + 相对 `projectDir`）内路径；拒绝越界/符号链接逃逸；不写入 |
+| 浏览器打开本地会话并交互 | Portal 单 Host 视图/工作台壳：按节点/会话进入，隔离切换状态，加载 stock DSH UI，可输入 Prompt | 通过同一出站 WSS 承载 `proxy.*` 隧道，转发到本地 127.0.0.1 DSH | DSH Proxy 鉴权并按 sessionId→nodeId 路由；SSE/WS/大响应/取消；静态资源压缩与缓存 | stock DSH Host 127.0.0.1；launch token/cookie 不出节点 |
+| 只读查看/下载本地项目文件 | 本地会话右侧只读文件面板（项目详情不新增文件区）；越界/无权限提示 | 本地文件 RPC：列目录/读/流式下载；realpath/项目目录校验 | 校验 Principal/项目/会话/node 归属；记录审计 | 只读访问项目目录（`Moss 主目录` + 相对 `projectDir`）内路径；拒绝越界/符号链接逃逸；不写入 |
 | 断线重连/恢复/对账 | 节点状态与失败原因可见；浏览器错误清晰 | token 重连、outbox 补传、回答 probe、持久化重试 | 标记在线/离线、自动 probe、按 v37 事实派生/对账；不自动重发/改派 | 重启后 DSH/凭据/账本保持；不重复执行 |
 | 版本不兼容/撤销/越权 | 明确状态/错误提示；无权限不泄露节点/文件内容 | 收到拒绝后停止重试/断开；本地日志脱敏 | 最低版本/协议拒绝、撤销立即断开、审计 | 不执行未授权/越界命令 |
 
@@ -132,9 +132,9 @@
 | # | 验收标准 | 怎么判定 | 用例 |
 |---|---|---|---|
 | A1 | 已认证 Principal 可生成一次性、短 TTL 配对码；本地 `moss node` 通过真实出站 WSS 完成配对；Portal 只保存 node token 哈希，Node 凭据文件权限为 0600；心跳能维护 online/offline/lastSeen/mossHome/版本/能力 | API/节点契约测试 + 真实 WSS 集成测试 + 文件权限/存储断言 | T1、T2、T3 |
-| A2 | 过期/重复使用配对码、错误/缺失 token、已撤销节点均拒绝连接；撤销立即断开当前连接并拒绝后续连接；协议/最低版本不兼容时 fail closed（不进入可派发状态）；内置 `server` 节点不受影响 | 负向认证/撤销/版本测试 + 回归测试 | T4、T5、T6 |
+| A2 | 过期/重复使用配对码、错误/缺失 token、已撤销节点均拒绝连接；撤销立即断开当前连接并拒绝后续连接；协议允许集合/最低版本不兼容时 fail closed（不进入可派发状态，首次配对不兼容保留 incompatible 节点行）；内置 `server` 节点不受影响 | 负向认证/撤销/版本测试 + 回归测试 | T4、T5、T6 |
 | A3 | 本地 `moss node` 启动 stock DSH Host 仅监听 `127.0.0.1`；回环 Bridge 有本地鉴权（无鉴权请求被拒）；DSH 未 fork/patch；本地密钥/skills/JSONL 不出现在 Portal 存储或日志；本地进程无非回环监听端口 | 进程/监听端口断言 + Bridge 鉴权测试 + 日志/存储扫描 + 真实 Host 冒烟 | T7、T8、T9 |
-| A4 | `Principal × Node` workspace binding 生效；本地节点首版仅绑定一个 Principal；节点本地配置 `Moss 主目录`（默认 `~/Moss`）上报并只读展示；本地项目存储相对 `Moss 主目录` 的 `projectDir`，留空按 `projects/<项目名 slug>` 自动生成（冲突追加 `-2` 等），显式相对路径也由 Node 在主目录内自动创建；绝对路径、`.`/`..`、符号链接逃逸、跨 Principal/跨节点与主目录外路径创建/访问被拒绝；本地 Project/Session/Assignment 的 `node_id` 一致且不自动迁移 | 领域/Control 契约测试 + 相对路径/自动创建/越界/跨租户负向测试 | T10、T11、T12 |
+| A4 | `Principal × Node` workspace binding 生效；本地节点首版仅绑定一个 Principal；节点本地配置 `Moss 主目录`（默认 `~/Moss`）上报并只读展示；本地项目存储相对 `Moss 主目录` 的 `projectDir`，留空按 `projects/<项目名 slug>` 自动生成（冲突追加 `-2` 等），项目目录由 Node 在主目录内自动创建（不提供用户输入）；绝对路径、`.`/`..`、符号链接逃逸、跨 Principal/跨节点与主目录外路径创建/访问被拒绝；本地 Project/Session/Assignment 的 `node_id` 一致且不自动迁移 | 领域/Control 契约测试 + 相对路径/自动创建/越界/跨租户负向测试 | T10、T11、T12 |
 | A5 | 服务端 MAIN/Control 派发本地 Assignment：prompt 前创建 v37 Assignment，经 Node Gateway 下发，Node 先落 SQLite 再 ack，本地 DSH 执行，turn 事件/Report 回传并写入 v37 事实；同 `requestId`/`messageId`/命令重试幂等，不重复执行、不重复报告；同 Session 两笔 Assignment Report 互不覆盖 | 真实本地节点端到端 + PG/内存契约 + 插件/Node 幂等测试 | T13、T14、T15、T16 |
 | A6 | 节点离线/不兼容/已撤销时派发返回明确错误且不排队/不改派；派发中断线后重连，Portal 自动 probe，Node 返回本地账本状态，按 v37 派生 `UNKNOWN`/`REPORTED`，不静默丢失、不重复执行；未 ack outbox 重传；Node Agent 重启后凭据/账本/outbox 仍在并可对账 | 断线/重连/重启集成测试 + outbox/probe 幂等测试 | T17、T18、T19、T20 |
 | A7 | Portal 按 `sessionId → nodeId` 反代本地 DSH HTTP/WS/SSE；未认证或跨 Principal 访问返回 401/403；SSE 流式、大响应、WebSocket（含 `/api/remote.mux`）与取消可用；节点离线返回清晰错误；不泄露 node token/DSH cookie；不依赖全局 active-node cookie | Portal 代理集成测试 + 真实浏览器会话 + 未授权测试 | T21、T22、T23、T24 |
@@ -146,7 +146,7 @@
 | A13 | 本版边界符合：无 v39 队列/槽位/离线排队/完整任务总台、无外部 A2A Gateway、无自动文件同步、无 DSH fork、无公网入站端口；节点状态/失败原因/缓存与 outbox 指标可观测且日志脱敏 | 范围/架构审查 + 指标/日志断言 | T38 |
 | A14 | 前端节点在线状态可见且准确：节点入口、绑定项目/会话入口、本地会话视图显示「在线/离线/不兼容/已撤销」及上次在线时间或不可用原因；心跳超时/断开、版本不兼容、撤销后状态更新；离线/不可用入口给出可读原因且不假装可用；跨 Principal 不泄露节点信息 | 真实浏览器状态测试 + 断线/撤销/版本不兼容集成测试 + 未授权测试 | T39、T40、T41 |
 
-| A15 | MAIN 创建项目与创建会话均必须经过用户确认：提案阶段不创建项目/会话/Assignment；用户点击确认并携带一次性确认凭证后才执行，模型无法绕过或自行确认；取消/过期/重复确认无副作用或幂等拒绝；确认前新建项目可修改项目名称、描述与运行节点（项目名称非空、描述 ≤8000 字；项目提示词创建后在项目详情编辑；本地项目目录由系统按最终项目名称自动生成，不提供目录输入），新建项目确认只创建项目、不创建会话或派发任务；新建会话可更换所属项目且运行节点合并在项目行只读不可单独更换，并可修改/补充本次任务（非空、≤4000 字）；确认时节点离线/不兼容/撤销、所选项目节点不可用、自动生成目录离开 `Moss 主目录`/符号链接逃逸或项目属性/任务内容非法时拒绝且不排队/不改派 | 插件/Control 契约测试 + 前端确认卡片交互测试 + 断线负向测试 | T42、T43、T44 |
+| A15 | MAIN 创建项目与创建会话均必须经过用户确认：提案阶段不创建项目/会话/Assignment；用户点击确认并携带一次性确认凭证后才执行，模型无法绕过或自行确认；取消/过期/重复确认无副作用或幂等拒绝；确认前新建项目可修改项目名称、描述与运行节点（项目名称非空、描述 ≤8000 字；项目提示词创建后在项目详情编辑；本地项目目录由系统按最终项目名称自动生成，不提供目录输入），新建项目确认只创建项目、不创建会话或派发任务；新建会话可更换所属项目且运行节点合并在项目行只读不可单独更换，并可修改/补充本次任务（非空、≤4000 字）；确认时校验规则并拒绝节点离线/不兼容/撤销、所选项目不可用或项目属性/任务内容非法（不排队/不改派）；真实目录创建与符号链接/同名文件/主目录逃逸检查在 Host `project.prepare` 阶段失败后回 PENDING、不创建 Task/Assignment | 插件/Control 契约测试 + 前端确认卡片交互测试 + 断线负向测试 | T42、T43、T44 |
 | A16 | `设置 → 节点` 可保存/读取当前 Principal 的「新建项目默认节点」偏好；新建项目节点优先级为显式指定 > 默认节点偏好 > 服务器；偏好节点不可用时提示并要求另选、不静默回退服务器；已有项目/会话/Assignment 节点不受偏好变化影响；跨 Principal 不可读/改他人偏好 | Control/偏好 API 契约测试 + 浏览器走查 + 未授权负向测试 | T45、T46 |
 
 **观测指标（不设数字门槛，只看可追踪）**：配对成功/失败数、在线/离线切换数、心跳延迟、派发接受/拒绝数、重复 requestId/messageId/命令命中数、outbox 待补传数、probe 对账结果（UNKNOWN/REPORTED 等）、DSH Proxy 请求/字节/SSE/WS 流/缓存命中/压缩比、文件 RPC 允许/拒绝数、鉴权失败数。

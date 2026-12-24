@@ -235,7 +235,8 @@ public final class ConfirmationService {
         ProposalEdits safeEdits = edits == null ? ProposalEdits.none() : edits;
         ConfirmationTarget nextTarget = proposal.kind() == ConfirmationKind.CREATE_PROJECT
                 ? applyCreateProjectEdits(principal, workspace, current, safeEdits)
-                : applyNewSessionEdits(principal, workspace, current, safeEdits);
+                : applyNewSessionEdits(principal, workspace, current, safeEdits,
+                proposal.errorCode());
         String claimSeed = ids.next("clm_");
         ConfirmationProposal next = copy(proposal, ConfirmationStatus.EXECUTING,
                 codec.encodeTarget(nextTarget), null, proposal.createdAt(), now,
@@ -461,9 +462,25 @@ public final class ConfirmationService {
                 null, null, current.anchorMessageId());
     }
 
+    /** 只有确定在派发前/被节点明确拒绝的失败才换新 requestId；结果未知（超时/内部错误）保留原 ID 幂等重试。 */
+    private static boolean definitiveFailure(String errorCode) {
+        if (errorCode == null || errorCode.isBlank()) {
+            return false;
+        }
+        return switch (errorCode) {
+            // 结果未知（可能已派发/已执行）时保留原 requestId 幂等重试；其余失败换新 ID。
+            case "E_NODE_TIMEOUT", "E_NODE_DISPATCH_TIMEOUT", "E_NODE_CONNECTION",
+                 "E_INTERNAL", "E_UNAVAILABLE", "E_CONFIRMATION_TIMEOUT",
+                 "E_CONFIRMATION_UNKNOWN", "E_CONTROL" -> false;
+            default -> true;
+        };
+    }
+
     private ConfirmationTarget applyNewSessionEdits(Principal principal, Workspace workspace,
                                                     ConfirmationTarget current,
-                                                    ProposalEdits edits) {
+                                                    ProposalEdits edits,
+                                                    String errorCode) {
+        boolean retryAfterFailure = definitiveFailure(errorCode);
         String taskId = edits.taskId() != null && !edits.taskId().isBlank()
                 ? edits.taskId().trim() : current.taskId();
         Task task = requireTask(principal, workspace, taskId);
@@ -481,13 +498,22 @@ public final class ConfirmationService {
         }
         String brief = edits.brief() != null
                 ? normalizeBriefRequired(edits.brief()) : normalizeBriefRequired(current.brief());
-        String label = current.label() == null || current.label().isBlank()
+        boolean taskChanged = !task.taskId().equals(current.taskId());
+        boolean sessionBroken = "E_SPAWN_ID_MISMATCH".equals(errorCode)
+                || "E_ASSIGNMENT_CANCELLED".equals(errorCode);
+        String label = current.label() == null || current.label().isBlank() || taskChanged
                 ? task.title() : current.label();
         String proposedSessionId = current.proposedSessionId() == null
+                || current.proposedSessionId().isBlank() || taskChanged || sessionBroken
                 ? ids.next("s_") : current.proposedSessionId();
+        boolean rotateIds = retryAfterFailure || taskChanged;
+        String requestId = current.requestId() == null || current.requestId().isBlank()
+                || rotateIds ? ids.next("req_") : current.requestId();
+        String messageId = current.messageId() == null || current.messageId().isBlank()
+                || rotateIds ? ids.next("msg_") : current.messageId();
         return new ConfirmationTarget(null, null, label, brief, task.taskId(), null,
                 task.nodeId(), task.projectDir(), null, proposedSessionId,
-                ids.next("req_"), ids.next("msg_"), current.anchorMessageId());
+                requestId, messageId, current.anchorMessageId());
     }
 
     private Task requireTask(Principal principal, Workspace workspace, String taskId) {

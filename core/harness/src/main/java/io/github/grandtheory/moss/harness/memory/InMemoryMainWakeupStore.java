@@ -52,6 +52,7 @@ public final class InMemoryMainWakeupStore implements MainWakeupStore {
         return wakeups.values().stream()
                 .filter(w -> w.tenantId().equals(tenantId) && w.principalId().equals(principalId))
                 .filter(w -> w.mainSessionId().equals(mainSessionId))
+                .filter(w -> w.attempts() < MainWakeup.MAX_ATTEMPTS)
                 .filter(w -> w.status() == MainWakeupStatus.PENDING
                         || (w.status() == MainWakeupStatus.CLAIMED && w.leaseUntil() != null
                         && !w.leaseUntil().isAfter(now)))

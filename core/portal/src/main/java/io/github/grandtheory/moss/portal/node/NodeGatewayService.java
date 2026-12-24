@@ -218,11 +218,12 @@ public class NodeGatewayService {
         hub.attach(ack.nodeId(), transport);
         sendFrame(connection, ackFrame);
         if (connection.binding != null) {
-            audit.record(connection.binding.tenantId(), connection.binding.principalId(),
-                    "moss-node", ack.nodeId(),
-                    ack.reconnected() ? PortalEventType.NODE_PAIRED
-                            : PortalEventType.NODE_PAIRED,
-                    "{\"reconnected\":" + ack.reconnected() + "}");
+            Map<String, Object> probe = assignments.probeForNode(
+                    connection.binding.tenantId(), connection.binding.principalId(),
+                    ack.nodeId());
+            if (probe != null) {
+                transport.send(probe);
+            }
         }
         log.info("moss node attached node={} reconnected={}", ack.nodeId(), ack.reconnected());
     }
@@ -233,7 +234,7 @@ public class NodeGatewayService {
             return;
         }
         if ("node.heartbeat".equals(type)) {
-            handleHeartbeat(connection);
+            handleHeartbeat(connection, frame);
             return;
         }
         if (type.startsWith("proxy.")) {
@@ -265,8 +266,19 @@ public class NodeGatewayService {
         hub.completeResponse(connection.nodeId, frame);
     }
 
-    private void handleHeartbeat(Connection connection) {
-        registry.touchHeartbeat(connection.nodeId);
+    private void handleHeartbeat(Connection connection, Map<String, Object> frame) {
+        try {
+            Object capabilities = frame.get("capabilities");
+            String capabilitiesJson = capabilities == null ? null
+                    : capabilities instanceof String s ? s : NodeJson.write(capabilities);
+            registry.touchHeartbeat(connection.nodeId,
+                    NodeJson.text(frame, "agentVersion"),
+                    NodeJson.text(frame, "dshVersion"),
+                    NodeJson.text(frame, "mossHome"),
+                    capabilitiesJson);
+        } catch (RuntimeException invalid) {
+            registry.touchHeartbeat(connection.nodeId);
+        }
         boolean revoked = connection.binding != null && registry.statusOfNode(
                 connection.binding.tenantId(), connection.binding.principalId(),
                 connection.nodeId) == NodeStatus.REVOKED;
@@ -343,6 +355,13 @@ public class NodeGatewayService {
         connection.closed = true;
         if (connection.nodeId != null && connection.transport != null) {
             hub.detach(connection.nodeId, connection.transport);
+        }
+        if (connection.nodeId != null) {
+            try {
+                registry.touchHeartbeat(connection.nodeId);
+            } catch (RuntimeException ignored) {
+                // 节点已删除/撤销等场景不阻塞连接清理。
+            }
         }
     }
 

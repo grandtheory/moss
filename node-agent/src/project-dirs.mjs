@@ -31,6 +31,7 @@ export function slug(projectName) {
     } else if (!lastDash && out.length > 0) {
       out += '-';
       lastDash = true;
+      codePoints += 1;
     }
   }
   out = out.replace(/-+$/u, '');
@@ -220,8 +221,7 @@ export async function prepareProjectDir({ mossHome, projectName, requestedDir, a
       const stat = await fsp.lstat(dir);
       if (stat.isSymbolicLink()) throw new ProjectDirError(SYMLINK, '项目目录是符号链接');
       if (!stat.isDirectory()) {
-        // 同名文件：跳过该后缀，继续下一个候选。
-        continue;
+        throw new ProjectDirError(NOT_DIRECTORY, '目录存在同名文件');
       }
     }
     throw new ProjectDirError(CONFLICT, '无法分配项目目录');
@@ -283,7 +283,7 @@ export async function resolveInsideProject({ mossHome, projectDir, relPath }) {
     return { home, projectRoot: projectReal, target: projectReal, relative: '' };
   }
   const cleaned = raw.replace(/^\/+/, '').replace(/\/+$/u, '');
-  if (cleaned.includes('\0') || cleaned.includes('\\') || cleaned.startsWith('~')) {
+  if (cleaned.includes('\0') || cleaned.includes('\\')) {
     throw new ProjectDirError(TRAVERSAL, '路径不合法');
   }
   const segments = cleaned.split('/');

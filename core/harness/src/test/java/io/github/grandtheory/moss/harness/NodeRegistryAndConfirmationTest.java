@@ -95,7 +95,7 @@ class NodeRegistryAndConfirmationTest {
 
     private NodeRegistryService.HelloAck pairNode(String name) {
         NodeRegistryService.PairingCreated code = registry.createPairingCode(principal, workspace);
-        assertThat(code.code()).startsWith("MOSS-");
+        assertThat(code.code()).startsWith("MOSS-").hasSize(15);
         return registry.authenticate(new NodeRegistryService.HelloRequest(
                 "moss.node.v1", code.code(), null, null, name,
                 "0.1.0", "0.2.3-alpha.3", "/Users/me/Moss", "{\"maxSlots\":1}", 0L));
@@ -117,6 +117,18 @@ class NodeRegistryAndConfirmationTest {
                 "0.1.0", "0.2.3-alpha.3", "/Users/me/Moss", "{}", 0L)))
                 .isInstanceOf(NodeHandshakeException.class);
         assertThat(registry.listNodes("t_1", "p_1").get(0).nodeId()).isEqualTo("server");
+        assertThat(registry.listNodes("t_1", "p_1"))
+                .anyMatch(view -> view.status() == NodeStatus.INCOMPATIBLE);
+        NodeRegistryService.PairingCreated protocolCode =
+                registry.createPairingCode(principal, workspace);
+        assertThatThrownBy(() -> registry.authenticate(new NodeRegistryService.HelloRequest(
+                "moss.node.v0", protocolCode.code(), null, null, "OldProto",
+                "0.1.0", "0.2.3-alpha.3", "/Users/me/Moss", "{}", 0L)))
+                .isInstanceOf(NodeHandshakeException.class)
+                .extracting("code").isEqualTo("E_PROTOCOL_UNSUPPORTED");
+        assertThat(registry.listNodes("t_1", "p_1"))
+                .anyMatch(view -> view.name().equals("OldProto")
+                        && view.status() == NodeStatus.INCOMPATIBLE);
     }
 
     @Test
@@ -134,6 +146,11 @@ class NodeRegistryAndConfirmationTest {
         NodeRegistryService.NodeRef usable = registry.requireUsable("t_1", "p_1", "我的 Mac");
         assertThat(usable.nodeId()).isEqualTo(ack.nodeId());
         assertThat(usable.mossHome()).isEqualTo("/Users/me/Moss");
+        // 连接仍在但心跳超过 offlineAfter（50s 默认）也必须判离线。
+        clock.now = clock.now.plusSeconds(51);
+        assertThat(registry.statusOfNode("t_1", "p_1", ack.nodeId())).isEqualTo(NodeStatus.OFFLINE);
+        registry.touchHeartbeat(ack.nodeId());
+        assertThat(registry.statusOfNode("t_1", "p_1", ack.nodeId())).isEqualTo(NodeStatus.ONLINE);
         registry.revoke("t_1", "p_1", ack.nodeId());
         assertThatThrownBy(() -> registry.requireUsable("t_1", "p_1", ack.nodeId()))
                 .isInstanceOf(NodeException.class)
@@ -141,6 +158,54 @@ class NodeRegistryAndConfirmationTest {
         assertThatThrownBy(() -> registry.revoke("t_1", "p_1", "server"))
                 .isInstanceOf(NodeException.class)
                 .extracting("code").isEqualTo("E_NODE_BUILTIN");
+    }
+
+    @Test
+    void pairingCodeClaimIsAtomicAcrossConcurrentHandshakes() throws Exception {
+        NodeRegistryService.PairingCreated code = registry.createPairingCode(principal, workspace);
+        int threads = 6;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<java.util.concurrent.Future<Boolean>> results = new java.util.ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            final int index = i;
+            results.add(pool.submit(() -> {
+                start.await();
+                try {
+                    registry.authenticate(new NodeRegistryService.HelloRequest(
+                            "moss.node.v1", code.code(), null, null, "Mac-" + index,
+                            "0.1.0", "0.2.3-alpha.3", "/Users/me/Moss", "{}", 0L));
+                    return true;
+                } catch (NodeHandshakeException rejected) {
+                    return false;
+                }
+            }));
+        }
+        start.countDown();
+        int succeeded = 0;
+        for (java.util.concurrent.Future<Boolean> result : results) {
+            if (result.get()) succeeded++;
+        }
+        pool.shutdownNow();
+        assertThat(succeeded).isEqualTo(1);
+        assertThat(registry.listNodes("t_1", "p_1")).hasSize(2); // server + 唯一本地节点
+    }
+
+    @Test
+    void blankDescriptionEditClearsConfirmedDescription() {
+        Session main = seedMain();
+        ConfirmationProposal proposal = confirmations.createProposal(
+                principal, workspace, main.sessionId(), ConfirmationKind.CREATE_PROJECT,
+                new ConfirmationTarget("周报整理", "旧描述", null, null, null, null,
+                        "server", null, null, null, null, null, null),
+                null, null, 0);
+        ConfirmationService.TokenIssued token = confirmations.issueBrowserToken(
+                "t_1", "p_1", proposal.proposalId());
+        ConfirmationProposal confirmed = confirmations.confirm(principal, workspace,
+                proposal.proposalId(), token.token(),
+                new ConfirmationService.ProposalEdits(null, "", null, null, null));
+        String description = confirmations.target(confirmed).description();
+        assertThat(description == null || description.isEmpty()).isTrue();
     }
 
     @Test
@@ -237,5 +302,92 @@ class NodeRegistryAndConfirmationTest {
         assertThat(target.brief()).isEqualTo("改去另一个项目");
         assertThat(target.nodeId()).isEqualTo("server");
         assertThat(confirmations.view(confirmed).taskTitle()).isEqualTo("另一个项目");
+        String firstRequestId = target.requestId();
+        String firstMessageId = target.messageId();
+        var claimed = confirmations.claimNextExecutable("t_1", "p_1", main.sessionId(), "rt_1")
+                .orElseThrow();
+        confirmations.failExecution("t_1", "p_1", proposal.proposalId(), claimed.claimId(),
+                "E_NODE_HOST_NOT_READY", "本地 Host 未就绪", null);
+        ConfirmationService.TokenIssued retryToken = confirmations.issueBrowserToken(
+                "t_1", "p_1", proposal.proposalId());
+        ConfirmationProposal retried = confirmations.confirm(principal, workspace,
+                proposal.proposalId(), retryToken.token(),
+                ConfirmationService.ProposalEdits.none());
+        ConfirmationTarget retryTarget = confirmations.target(retried);
+        assertThat(retryTarget.requestId()).isNotEqualTo(firstRequestId);
+        assertThat(retryTarget.messageId()).isNotEqualTo(firstMessageId);
+        assertThat(retryTarget.proposedSessionId()).isEqualTo(target.proposedSessionId());
+        var retryClaim = confirmations.claimNextExecutable("t_1", "p_1", main.sessionId(), "rt_1")
+                .orElseThrow();
+        confirmations.failExecution("t_1", "p_1", proposal.proposalId(), retryClaim.claimId(),
+                "E_NODE_TIMEOUT", "节点响应超时", null);
+        ConfirmationService.TokenIssued timeoutToken = confirmations.issueBrowserToken(
+                "t_1", "p_1", proposal.proposalId());
+        ConfirmationProposal timeoutRetried = confirmations.confirm(principal, workspace,
+                proposal.proposalId(), timeoutToken.token(),
+                ConfirmationService.ProposalEdits.none());
+        assertThat(confirmations.target(timeoutRetried).requestId())
+                .isEqualTo(retryTarget.requestId());
+    }
+
+    @Test
+    void newSessionRetryKeepsOrRotatesIdentifiersByFailureNature() {
+        seedMain();
+        tasks.create(new Task("t_server", "t_1", "p_1", "w_1",
+                "服务器项目", null, null, "tasks/t_server", clock.now(), clock.now(),
+                null, "server"));
+        ConfirmationProposal proposal = confirmations.createProposal(
+                principal, workspace, "s_main", ConfirmationKind.NEW_SESSION,
+                new ConfirmationTarget(null, null, "会话A", "先调研", "t_server", null,
+                        null, null, null, null, null, null, null),
+                null, null, 0);
+        ConfirmationService.TokenIssued token = confirmations.issueBrowserToken(
+                "t_1", "p_1", proposal.proposalId());
+        ConfirmationProposal started = confirmations.confirm(principal, workspace,
+                proposal.proposalId(), token.token(), ConfirmationService.ProposalEdits.none());
+        ConfirmationTarget initial = confirmations.target(started);
+
+        ConfirmationTarget hostNotReady = retryAfterFailure(
+                proposal.proposalId(), "E_NODE_HOST_NOT_READY");
+        assertThat(hostNotReady.requestId()).isNotEqualTo(initial.requestId());
+        assertThat(hostNotReady.messageId()).isNotEqualTo(initial.messageId());
+        assertThat(hostNotReady.proposedSessionId()).isEqualTo(initial.proposedSessionId());
+
+        ConfirmationTarget timeout = retryAfterFailure(proposal.proposalId(), "E_NODE_TIMEOUT");
+        assertThat(timeout.requestId()).isEqualTo(hostNotReady.requestId());
+        assertThat(timeout.messageId()).isEqualTo(hostNotReady.messageId());
+        assertThat(timeout.proposedSessionId()).isEqualTo(initial.proposedSessionId());
+
+        ConfirmationTarget internal = retryAfterFailure(proposal.proposalId(), "E_INTERNAL");
+        assertThat(internal.requestId()).isEqualTo(timeout.requestId());
+        assertThat(internal.proposedSessionId()).isEqualTo(initial.proposedSessionId());
+
+        ConfirmationTarget mismatch = retryAfterFailure(
+                proposal.proposalId(), "E_SPAWN_ID_MISMATCH");
+        assertThat(mismatch.proposedSessionId()).isNotEqualTo(initial.proposedSessionId());
+        assertThat(mismatch.requestId()).isNotEqualTo(internal.requestId());
+
+        ConfirmationTarget cancelled = retryAfterFailure(
+                proposal.proposalId(), "E_ASSIGNMENT_CANCELLED");
+        assertThat(cancelled.proposedSessionId()).isNotEqualTo(mismatch.proposedSessionId());
+        assertThat(cancelled.requestId()).isNotEqualTo(mismatch.requestId());
+
+        ConfirmationTarget unknown = retryAfterFailure(
+                proposal.proposalId(), "E_CONFIRMATION_UNKNOWN");
+        assertThat(unknown.requestId()).isEqualTo(cancelled.requestId());
+        assertThat(unknown.messageId()).isEqualTo(cancelled.messageId());
+        assertThat(unknown.proposedSessionId()).isEqualTo(cancelled.proposedSessionId());
+    }
+
+    private ConfirmationTarget retryAfterFailure(String proposalId, String errorCode) {
+        var claimed = confirmations.claimNextExecutable("t_1", "p_1", "s_main", "rt_1")
+                .orElseThrow();
+        confirmations.failExecution("t_1", "p_1", proposalId, claimed.claimId(),
+                errorCode, "执行失败：" + errorCode, null);
+        ConfirmationService.TokenIssued token = confirmations.issueBrowserToken(
+                "t_1", "p_1", proposalId);
+        ConfirmationProposal retried = confirmations.confirm(principal, workspace,
+                proposalId, token.token(), ConfirmationService.ProposalEdits.none());
+        return confirmations.target(retried);
     }
 }

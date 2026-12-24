@@ -112,6 +112,11 @@ public final class AssignmentService {
                 .filter(a -> a.tenantId().equals(tenantId) && a.principalId().equals(principalId));
     }
 
+    /** 节点 probe 对账使用：只按 assignmentId 定位，仍由调用方校验 nodeId。 */
+    public Optional<Assignment> findById(String assignmentId) {
+        return assignments.find(assignmentId);
+    }
+
     public Optional<Assignment> findByRequestId(String tenantId, String principalId,
                                                 String requestId) {
         return assignments.findByRequestId(tenantId, principalId, requestId);

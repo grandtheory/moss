@@ -44,4 +44,19 @@ public final class InMemoryNodePairingStore implements NodePairingStore {
         }
         byId.put(code.pairingId(), code);
     }
+
+    @Override
+    public boolean claim(String pairingId, java.time.Instant now, String nodeId) {
+        synchronized (byId) {
+            NodePairingCode existing = byId.get(pairingId);
+            if (existing == null || existing.usedAt() != null
+                    || existing.expiresAt() == null || !existing.expiresAt().isAfter(now)) {
+                return false;
+            }
+            byId.put(pairingId, new NodePairingCode(existing.pairingId(), existing.tenantId(),
+                    existing.principalId(), existing.workspaceId(), existing.codeHash(),
+                    existing.expiresAt(), now, nodeId, existing.createdAt()));
+            return true;
+        }
+    }
 }

@@ -125,7 +125,7 @@ public final class NodeDirectoryService {
         frame.put("projectTitle", projectTitle == null ? "" : projectTitle);
         frame.put("projectDir", dir.normalized());
         try {
-            Map<String, Object> result = connections.request(nodeId, frame, commandTimeout());
+            Map<String, Object> result = connections.request(nodeId, frame, sessionCommandTimeout());
             if (Boolean.FALSE.equals(result.get("ok"))) {
                 String code = text(result, "errorCode");
                 throw new NodeException(code == null ? "E_SESSION_CREATE_FAILED" : code,
@@ -159,6 +159,13 @@ public final class NodeDirectoryService {
 
     private Duration commandTimeout() {
         return policy.commandTimeout();
+    }
+
+    /** session.ensure 要等本地 DSH 冷启动/workspace 注册，至少给 30s。 */
+    private Duration sessionCommandTimeout() {
+        Duration configured = policy.commandTimeout();
+        Duration minimum = Duration.ofSeconds(30);
+        return configured.compareTo(minimum) >= 0 ? configured : minimum;
     }
 
     private static String text(Map<String, Object> map, String key) {

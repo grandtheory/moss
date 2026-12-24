@@ -208,8 +208,8 @@ public class NodeApiController {
         requireOrigin(request);
         String token = text(body, "confirmToken");
         ConfirmationService.ProposalEdits edits = new ConfirmationService.ProposalEdits(
-                text(body, "title"), text(body, "description"),
-                text(body, "nodeId"), text(body, "taskId"), text(body, "brief"));
+                rawText(body, "title"), rawText(body, "description"),
+                rawText(body, "nodeId"), rawText(body, "taskId"), rawText(body, "brief"));
         ConfirmationProposal updated = confirmations.confirm(
                 who.identity().principal(), who.identity().workspace(),
                 proposalId, token, edits);
@@ -351,5 +351,14 @@ public class NodeApiController {
         }
         String text = value.toString();
         return text.isBlank() ? null : text;
+    }
+
+    /** 确认编辑需要区分“字段未提交”(null) 与“显式清空”(空串)。 */
+    private static String rawText(Map<String, Object> body, String key) {
+        if (body == null || !body.containsKey(key)) {
+            return null;
+        }
+        Object value = body.get(key);
+        return value == null ? null : value.toString();
     }
 }

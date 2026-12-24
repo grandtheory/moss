@@ -103,6 +103,23 @@ public final class JdbcNodePairingStore implements NodePairingStore {
         });
     }
 
+    @Override
+    public boolean claim(String pairingId, Instant now, String nodeId) {
+        return connections.with(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    UPDATE node_pairing_codes
+                    SET used_at = ?, used_node_id = ?
+                    WHERE pairing_id = ? AND used_at IS NULL AND expires_at > ?
+                    """)) {
+                statement.setTimestamp(1, Timestamp.from(now));
+                statement.setString(2, nodeId);
+                statement.setString(3, pairingId);
+                statement.setTimestamp(4, Timestamp.from(now));
+                return statement.executeUpdate() == 1;
+            }
+        });
+    }
+
     private static Timestamp ts(Instant value) {
         return value == null ? null : Timestamp.from(value);
     }

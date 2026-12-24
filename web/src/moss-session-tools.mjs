@@ -49,6 +49,30 @@ function codePointSlice(value, limit) {
   return Array.from(String(value ?? '')).slice(0, limit).join('')
 }
 
+function localDispatchFailure(context, nodeError) {
+  const name = typeof context.nodeName === 'string' && context.nodeName !== ''
+    ? context.nodeName : '本地节点'
+  if (nodeError === 'E_NODE_TIMEOUT' || nodeError === 'E_NODE_DISPATCH_TIMEOUT') {
+    return `节点「${name}」响应超时，任务可能已派发，请稍后在会话中确认。`
+  }
+  if (nodeError === 'E_NODE_HOST_NOT_READY') {
+    return `节点「${name}」的本地 DSH 尚未就绪，任务未派发，请稍后重试。`
+  }
+  switch (nodeError === 'E_NODE_OFFLINE' || nodeError === 'E_NODE_UNAVAILABLE'
+    ? 'offline' : context.nodeStatus) {
+    case 'offline':
+      return `节点「${name}」当前离线，任务未派发。请确认 moss node 正在运行后重试。`
+    case 'incompatible':
+      return `节点「${name}」版本不兼容，任务未派发。请先升级 moss node 后重试。`
+    case 'revoked':
+      return `节点「${name}」已撤销，任务未派发。`
+    case 'unknown':
+      return '暂时无法确认节点状态，请稍后重试。'
+    default:
+      return context.nodeError || `节点「${name}」当前不可用，任务未派发。`
+  }
+}
+
 function endpoint() {
   const base = process.env[CONTROL_URL_ENV]
   const token = process.env[CONTROL_TOKEN_ENV]
@@ -106,8 +130,10 @@ async function request(method, path, body, signal) {
     }
     if (!response.ok) {
       const code = parsed && typeof parsed.error === 'string' ? parsed.error : 'E_CONTROL'
-      const failure = new MossSessionToolError(
-        code, `Moss Control ${method} ${path} 失败: ${response.status}`)
+      const detail = parsed && typeof parsed.message === 'string' && parsed.message !== ''
+        ? parsed.message
+        : `Moss Control ${method} ${path} 失败: ${response.status}`
+      const failure = new MossSessionToolError(code, detail)
       failure.statusCode = response.status
       throw failure
     }
@@ -387,8 +413,7 @@ function sessionContinueTool(ctx) {
       if (context.nodeId !== undefined && context.nodeId !== null
           && context.nodeId !== 'server') {
         if (context.canDispatch === false) {
-          fail('E_NODE_UNAVAILABLE',
-            context.nodeError || '运行节点离线，暂时无法接续这个本地会话。请确认节点在线后重试。')
+          fail('E_NODE_UNAVAILABLE', localDispatchFailure(context))
         }
         const result = await request('POST', '/moss/web/assignments/local-dispatch', {
           actorSessionId: actor,
@@ -397,7 +422,7 @@ function sessionContinueTool(ctx) {
           messageId,
           mode: 'continue',
           title: assignmentTitle,
-          brief: text,
+          brief: message,
           envelope: {
             schema: 'moss.agent.v1',
             kind: 'ASSIGNMENT',
@@ -415,7 +440,7 @@ function sessionContinueTool(ctx) {
             nodeId: context.nodeId,
           },
           accepted: result?.accepted === true,
-          ...(result?.nodeError ? { nodeError: result.nodeError } : {}),
+          ...(result?.accepted === true ? {} : { nodeError: localDispatchFailure(context, result?.nodeError) }),
           queued: args?.queued === true,
         }
       }
@@ -643,6 +668,11 @@ function sessionStopTool(ctx) {
         undefined, exec.signal)
       if (context.archived === true) {
         fail('E_TASK_ARCHIVED', '目标项目已归档，没有需要停止的轮次')
+      }
+      if (context.nodeId !== undefined && context.nodeId !== null
+          && context.nodeId !== 'server') {
+        fail('E_CROSS_NODE_UNSUPPORTED',
+          '本地会话请在本地会话界面停止当前轮；v38 不支持跨节点停止或清空队列')
       }
       let stopped = false
       let clearedQueue = 0

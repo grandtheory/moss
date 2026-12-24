@@ -105,8 +105,10 @@ async function request(method, path, body, signal) {
     }
     if (!response.ok) {
       const code = parsed && typeof parsed.error === 'string' ? parsed.error : 'E_CONTROL'
-      const failure = new MossTaskToolError(
-        code, `Moss Control ${method} ${path} 失败: ${response.status}`)
+      const detail = parsed && typeof parsed.message === 'string' && parsed.message !== ''
+        ? parsed.message
+        : `Moss Control ${method} ${path} 失败: ${response.status}`
+      const failure = new MossTaskToolError(code, detail)
       failure.statusCode = response.status
       throw failure
     }
@@ -382,6 +384,22 @@ function sessionSpawnTool(ctx) {
   }
 }
 
+function nodeListTool(_ctx) {
+  return {
+  name: 'node_list',
+  description: '列出当前账号可用的运行节点（服务器与本地节点）及其状态、Moss 主目录和新建项目默认节点偏好。仅主会话可用；用于在创建项目/会话方案前确认节点名称与在线状态。',
+  parameters: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {},
+  },
+  output: { schema: { type: 'object' }, render },
+  async execute(_args, exec) {
+    return request('GET', withQuery('/moss/web/nodes', actorParams(exec)), undefined, exec.signal)
+  },
+  }
+}
+
 function taskListTool(_ctx) {
   return {
     name: 'task_list',
@@ -522,7 +540,7 @@ export function apply(ctx) {
   }
   for (const build of [
     taskCreateTool, taskUpdateTool, sessionSpawnTool,
-    taskListTool, taskGetTool, attentionListTool,
+    nodeListTool, taskListTool, taskGetTool, attentionListTool,
     resultSubmitTool,
   ]) {
     ctx.effect(() => ctx.tools.register(build(ctx)))

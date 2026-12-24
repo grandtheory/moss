@@ -246,6 +246,25 @@ test('bridge events become outbox frames and ack only on event.ack', async () =>
   }
 });
 
+test('local user stop and aborted turn/end map to dropped reports', async () => {
+  for (const reasonKind of ['aborted', 'user']) {
+    const { agent, runtimeDir, ws } = await setupAgent();
+    try {
+      await agent.handleBridgeEvent({
+        type: 'turn/end', commandId: 'cmd_asg_1_1', assignmentId: 'asg_1',
+        requestId: 'req_1', messageId: 'msg_1', sessionId: 's_local_1',
+        turn: 1, reasonKind, summary: '已停止',
+      });
+      const report = ws.frames('assignment.report').at(-1);
+      assert.equal(report.kind, 'dropped');
+      assert.equal(report.reasonKind, reasonKind);
+    } finally {
+      await agent.stop();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  }
+});
+
 test('session.ensure calls bridge plugin and returns result', async () => {
   const { agent, runtimeDir, ws } = await setupAgent();
   try {

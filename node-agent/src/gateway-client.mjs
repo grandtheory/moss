@@ -22,6 +22,7 @@ export class GatewayClient {
     this.heartbeatSeq = 0;
     this.ready = false;
     this.statsProvider = options.statsProvider || (() => ({}));
+    this.metadataProvider = options.metadataProvider || (() => ({}));
     this.lastEventSeqProvider = options.lastEventSeqProvider || (() => 0);
   }
 
@@ -69,7 +70,9 @@ export class GatewayClient {
       this.ready = false;
       this.clearHeartbeat();
       this.onDisconnected({ code: event?.code, reason: event?.reason });
-      if (!this.stopped) this.scheduleReconnect();
+      if (!this.stopped && event?.code !== 4004 && event?.code !== 4002) {
+        this.scheduleReconnect();
+      }
     });
     ws.addEventListener('error', () => {
       // close 会随后触发重连。
@@ -92,10 +95,19 @@ export class GatewayClient {
       return;
     }
     if (type === 'node.hello.reject') {
-      this.stopped = true;
+      const permanent = new Set([
+        'E_PAIRING_INVALID', 'E_TOKEN_INVALID', 'E_NODE_REVOKED',
+        'E_VERSION_INCOMPATIBLE', 'E_PROTOCOL_UNSUPPORTED',
+        'E_NODE_BINDING_CONFLICT', 'E_HELLO_INVALID',
+      ]);
+      const transient = !permanent.has(frame?.code);
+      if (!transient) {
+        this.stopped = true;
+      }
       this.clearHeartbeat();
       this.onReject(frame);
       this.closeSocket(4001, 'hello_rejected');
+      if (transient) this.scheduleReconnect();
       return;
     }
     if (type === 'node.heartbeat.ack') {
@@ -131,6 +143,7 @@ export class GatewayClient {
     this.heartbeatTimer = setInterval(() => {
       this.heartbeatSeq += 1;
       this.sendFrame({
+        ...this.metadataProvider(),
         type: 'node.heartbeat',
         seq: this.heartbeatSeq,
         sentAt: new Date().toISOString(),

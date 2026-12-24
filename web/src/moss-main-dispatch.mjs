@@ -69,6 +69,30 @@ function codePointSlice(value, limit) {
   return Array.from(String(value ?? '')).slice(0, limit).join('')
 }
 
+function localDispatchFailure(context, nodeError) {
+  const name = typeof context.nodeName === 'string' && context.nodeName !== ''
+    ? context.nodeName : '本地节点'
+  if (nodeError === 'E_NODE_TIMEOUT' || nodeError === 'E_NODE_DISPATCH_TIMEOUT') {
+    return `节点「${name}」响应超时，任务可能已派发，请稍后在会话中确认。`
+  }
+  if (nodeError === 'E_NODE_HOST_NOT_READY') {
+    return `节点「${name}」的本地 DSH 尚未就绪，任务未派发，请稍后重试。`
+  }
+  switch (nodeError === 'E_NODE_OFFLINE' || nodeError === 'E_NODE_UNAVAILABLE'
+    ? 'offline' : context.nodeStatus) {
+    case 'offline':
+      return `节点「${name}」当前离线，任务未派发。请确认 moss node 正在运行后重试。`
+    case 'incompatible':
+      return `节点「${name}」版本不兼容，任务未派发。请先升级 moss node 后重试。`
+    case 'revoked':
+      return `节点「${name}」已撤销，任务未派发。`
+    case 'unknown':
+      return '暂时无法确认节点状态，请稍后重试。'
+    default:
+      return context.nodeError || `节点「${name}」当前不可用，任务未派发。`
+  }
+}
+
 function endpoint() {
   const base = process.env[CONTROL_URL_ENV]
   const token = process.env[CONTROL_TOKEN_ENV]
@@ -126,8 +150,10 @@ async function request(method, path, body, signal) {
     }
     if (!response.ok) {
       const code = parsed && typeof parsed.error === 'string' ? parsed.error : 'E_CONTROL'
-      const failure = new MossDispatchError(
-        code, `Moss Control ${method} ${path} 失败: ${response.status}`)
+      const detail = parsed && typeof parsed.message === 'string' && parsed.message !== ''
+        ? parsed.message
+        : `Moss Control ${method} ${path} 失败: ${response.status}`
+      const failure = new MossDispatchError(code, detail)
       failure.statusCode = response.status
       throw failure
     }
@@ -432,8 +458,7 @@ function dispatchTool(ctx, plans) {
         if (context.nodeId !== undefined && context.nodeId !== null
             && context.nodeId !== 'server' && context.canDispatch === false) {
           fail('E_NODE_UNAVAILABLE',
-            `目标[${target.index}]（continue_session）：${
-              context.nodeError || '运行节点离线，暂时无法接续本地会话。'}`)
+            `目标[${target.index}]（continue_session）：${localDispatchFailure(context)}`)
         }
         if (context.running === true) {
           warnings.push({
@@ -808,8 +833,7 @@ function dispatchTool(ctx, plans) {
       if (context.nodeId !== undefined && context.nodeId !== null
           && context.nodeId !== 'server') {
         if (context.canDispatch === false) {
-          fail('E_NODE_UNAVAILABLE',
-            context.nodeError || '运行节点离线，暂时无法接续本地会话。')
+          fail('E_NODE_UNAVAILABLE', localDispatchFailure(context))
         }
         const result = await request('POST', '/moss/web/assignments/local-dispatch', {
           actorSessionId: actor,
@@ -818,7 +842,7 @@ function dispatchTool(ctx, plans) {
           messageId,
           mode: 'continue',
           title: assignmentTitle,
-          brief: text,
+          brief: target.message,
           envelope: {
             schema: 'moss.agent.v1',
             kind: 'ASSIGNMENT',
@@ -828,14 +852,14 @@ function dispatchTool(ctx, plans) {
         return fill({
           index: target.index,
           kind: target.kind,
-          status: result?.accepted === true ? 'SENT' : 'DISPATCHING',
+          status: result?.accepted === true ? 'SENT' : (result?.nodeError === 'E_NODE_TIMEOUT' || result?.nodeError === 'E_NODE_DISPATCH_TIMEOUT' ? 'DISPATCHING' : 'FAILED'),
           taskId: context.taskId ?? target.taskId,
           sessionId: target.sessionId,
           label: context.label,
           requestId,
           nodeId: context.nodeId,
           accepted: result?.accepted === true,
-          ...result?.nodeError ? { nodeError: result.nodeError } : {},
+          ...(result?.accepted === true ? {} : { nodeError: localDispatchFailure(context, result?.nodeError) }),
           queued: context.running === true && busyPolicy === 'queue',
         })
       }
@@ -1040,7 +1064,7 @@ function dispatchTool(ctx, plans) {
 
   return {
     name: 'session_dispatch',
-    description: `主会话方案级派发：action:"plan" 先校验并生成调度方案（不创建、不发送），把方案给用户确认；用户确认后才 action:"execute" 按 planId 整批创建项目、启动项目会话或接续已有会话。目标最多 ${MAX_TARGETS} 个，并发 1–${MAX_CONCURRENCY}，忙碌目标按 busyPolicy skip/queue。单条强关联接续仍用 session_continue。`,
+    description: `主会话方案级派发：action:"plan" 先校验并生成方案（不创建、不发送）。create_project 与 new_session 目标会生成服务端确认卡片，由用户在卡片确认并修改名称/描述/运行节点/所属项目/任务内容；模型不要对含这类目标的方案调用 execute（会返回 E_CONFIRMATION_REQUIRED）。只有纯 continue_session/纯接续方案在用户明确确认后才 action:"execute" 按 planId 整批执行。create_project 不接受 brief/instructions，本地项目目录由系统按项目名称自动生成，不展示/不填写目录。目标最多 ${MAX_TARGETS} 个，并发 1–${MAX_CONCURRENCY}，忙碌目标按 busyPolicy skip/queue。单条强关联接续仍用 session_continue。`,
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -1066,15 +1090,15 @@ function dispatchTool(ctx, plans) {
                 type: 'string',
                 enum: ['create_project', 'new_session', 'continue_session'],
               },
-              title: { type: 'string' },
-              description: { type: 'string' },
+              title: { type: 'string', description: 'create_project 必填：项目名称' },
+              description: { type: 'string', description: 'create_project 可选：项目描述（≤8000 字符）' },
               node: {
                 type: 'string',
-                description: 'create_project 可选运行节点（节点 id 或名称；缺省按偏好/服务器）',
+                description: 'create_project 可选运行节点（节点 id 或名称；缺省按默认节点偏好/服务器）',
               },
-              taskId: { type: 'string' },
-              label: { type: 'string' },
-              brief: { type: 'string' },
+              taskId: { type: 'string', description: 'new_session / continue_session 必填：现有项目 id' },
+              label: { type: 'string', description: 'new_session 可选：会话标题' },
+              brief: { type: 'string', description: 'new_session / continue_session 必填：本次任务内容（≤4000 字）；create_project 不接受 brief' },
               sessionId: { type: 'string' },
               reason: { type: 'string' },
               basis: { type: 'string', enum: ['EXPLICIT', 'STRONG'] },

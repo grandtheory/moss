@@ -68,14 +68,26 @@ export async function acquireLock(runtimeDir) {
   } catch (err) {
     if (err.code === 'EEXIST') {
       let pid = null;
+      let parsed = false;
       try {
         const data = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+        parsed = true;
         pid = data.pid;
         if (pid && !isAlive(pid)) {
           fs.unlinkSync(lockPath);
           return acquireLock(runtimeDir);
         }
       } catch { /* ignore */ }
+      if (!parsed) {
+        // 上次进程在写入 PID 前崩溃可能留下空锁；超过 5 秒仍无法解析则视为陈旧锁。
+        try {
+          const stat = fs.statSync(lockPath);
+          if (Date.now() - stat.mtimeMs > 5000) {
+            fs.unlinkSync(lockPath);
+            return acquireLock(runtimeDir);
+          }
+        } catch { /* ignore */ }
+      }
       const failure = new Error(`已有 moss node 实例在运行${pid ? ` (pid ${pid})` : ''}`);
       failure.code = 'ELOCKED';
       throw failure;

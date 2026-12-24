@@ -79,6 +79,8 @@ public final class LocalFileService {
         try {
             ref = registry.requireUsable(tenantId, principalId, nodeId);
         } catch (NodeException unavailable) {
+            record(tenantId, principalId, nodeId, null, sessionId, "",
+                    false, "node_unavailable:" + unavailable.code());
             throw unavailable;
         }
         if (ref.server()) {
@@ -107,11 +109,13 @@ public final class LocalFileService {
             Map<String, Object> result = connections.request(nodeId, frame,
                     policy.commandTimeout());
             if (Boolean.FALSE.equals(result.get("ok"))) {
-                String code = text(result, "errorCode");
+                String code = normalizeFileCode(text(result, "errorCode"));
                 record(tenantId, principalId, nodeId, project, sessionId, path,
-                        false, code == null ? "E_FILE_FAILED" : code);
-                throw new NodeException(code == null ? "E_FILE_FAILED" : code,
-                        text(result, "message") == null ? "无法读取文件。" : text(result, "message"));
+                        false, code);
+                throw new NodeException(code,
+                        "E_PATH_ESCAPE".equals(code) ? "该路径超出项目目录，无法查看。"
+                                : text(result, "message") == null ? "无法读取文件。"
+                                : text(result, "message"));
             }
             List<FileEntry> entries = new ArrayList<>();
             Object raw = result.get("entries");
@@ -188,15 +192,21 @@ public final class LocalFileService {
         while (value.endsWith("/") && value.length() > 1) {
             value = value.substring(0, value.length() - 1);
         }
-        if (value.contains("\0") || value.contains("\\") || value.startsWith("~")) {
-            throw denied(tenantId, principalId, nodeId, sessionId, value, "path_invalid");
+        if (value.contains("\0") || value.contains("\\")) {
+            throw pathEscape(tenantId, principalId, nodeId, sessionId, value, "path_invalid");
         }
         for (String segment : value.split("/", -1)) {
             if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
-                throw denied(tenantId, principalId, nodeId, sessionId, value, "path_escape");
+                throw pathEscape(tenantId, principalId, nodeId, sessionId, value, "path_escape");
             }
         }
         return value;
+    }
+
+    private NodeException pathEscape(String tenantId, String principalId, String nodeId,
+                                     String sessionId, String path, String reason) {
+        record(tenantId, principalId, nodeId, null, sessionId, path, false, reason);
+        return new NodeException("E_PATH_ESCAPE", "该路径超出项目目录，无法查看。");
     }
 
     private NodeException denied(String tenantId, String principalId, String nodeId,
@@ -210,7 +220,27 @@ public final class LocalFileService {
                 || NodeCommandException.TIMEOUT.equals(failure.code())) {
             return new NodeException(NodeException.OFFLINE, "节点离线，暂时无法打开这个会话。");
         }
+        String code = normalizeFileCode(failure.code());
+        if ("E_PATH_ESCAPE".equals(code)) {
+            return new NodeException("E_PATH_ESCAPE", "该路径超出项目目录，无法查看。");
+        }
+        if ("E_PERMISSION".equals(code) || "E_FILE_TOO_MANY".equals(code)
+                || "E_FILE_NOT_REGULAR".equals(code)) {
+            return new NodeException(code, failure.getMessage());
+        }
         return new NodeException(NodeException.ACCESS_DENIED, "无法读取文件。");
+    }
+
+    private static String normalizeFileCode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "E_FILE_FAILED";
+        }
+        return switch (raw) {
+            case "E_PROJECT_DIR_TRAVERSAL", "E_PROJECT_DIR_SYMLINK",
+                    "E_PROJECT_DIR_OUTSIDE_HOME", "E_PROJECT_DIR_ABSOLUTE",
+                    "E_PATH_ESCAPE" -> "E_PATH_ESCAPE";
+            default -> raw;
+        };
     }
 
     private void record(String tenantId, String principalId, String nodeId, ProjectRef project,

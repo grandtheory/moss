@@ -30,18 +30,27 @@ public final class TaskService {
 
     public Task create(Principal principal, Workspace workspace, String title,
                        String description, String instructions) {
+        return createWithId(principal, workspace, ids.next("t_"), title, description, instructions);
+    }
+
+    /** 预分配 taskId 的服务器项目创建；确认方案重试时保持同一 id。 */
+    public Task createWithId(Principal principal, Workspace workspace, String taskId,
+                             String title, String description, String instructions) {
         if (!principal.tenantId().equals(workspace.tenantId())
                 || !principal.principalId().equals(workspace.principalId())) {
             throw new IllegalArgumentException("Workspace 不属于该 Principal");
         }
-        String taskId = ids.next("t_");
-        String relativePath = "tasks/" + taskId;
+        String resolvedId = taskId == null || taskId.isBlank() ? ids.next("t_") : taskId;
+        if (tasks.find(resolvedId).isPresent()) {
+            throw new IllegalStateException("Task 已存在: " + resolvedId);
+        }
+        String relativePath = "tasks/" + resolvedId;
         files.createTaskDirectories(new TaskFiles.TaskLocation(
                 principal.tenantId(), principal.principalId(),
                 workspace.relativePath(), relativePath, principal.osUid()));
         Instant now = clock.now();
         return tasks.create(new Task(
-                taskId, principal.tenantId(), principal.principalId(),
+                resolvedId, principal.tenantId(), principal.principalId(),
                 workspace.workspaceId(), title, description, instructions,
                 relativePath, now, now, null, Task.DEFAULT_NODE, null));
     }

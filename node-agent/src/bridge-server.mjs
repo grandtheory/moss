@@ -87,6 +87,17 @@ export function createBridgeServer({ token = crypto.randomBytes(32).toString('he
           deliveredListener(command.commandId);
           json(res, 200, command);
         };
+        poller.cancel = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          const idx = pollers.indexOf(poller);
+          if (idx >= 0) pollers.splice(idx, 1);
+          try {
+            res.writeHead(204);
+            res.end();
+          } catch { /* ignore */ }
+        };
         const timer = setTimeout(() => {
           if (done) return;
           done = true;
@@ -179,7 +190,7 @@ export function createBridgeServer({ token = crypto.randomBytes(32).toString('he
       }
       pendingResults.clear();
       for (const poller of pollers.splice(0)) {
-        try { poller; } catch { /* ignore */ }
+        try { poller.cancel?.(); } catch { /* ignore */ }
       }
       if (server) {
         await new Promise((resolve) => server.close(() => resolve()));
