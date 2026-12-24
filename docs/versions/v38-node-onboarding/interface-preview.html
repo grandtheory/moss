@@ -101,6 +101,7 @@
     background: transparent; color: var(--dsw-label-secondary);
   }
   .ic-btn:hover { background: var(--dsw-hover); color: var(--dsw-label-primary); }
+  .ic-btn.active { background: var(--dsw-hover); color: var(--dsw-label-primary); }
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     height: 30px; padding: 0 12px; border: 1px solid var(--dsw-border-l2);
@@ -412,7 +413,7 @@
   .legend-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 
   /* ============ embedded local session (inside workbench main) ============ */
-  .embed-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; }
+  .embed-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; position: relative; }
   .embed-nodebar { height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--dsw-border-l2); background: #fbfcfa; min-width: 0; }
   .nodebar-node { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; min-width: 0; }
   .nodebar-node .pn-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -442,7 +443,7 @@
   .file-side .files-state { padding: 26px 10px; }
   .nodebar-file { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-label-secondary); font-size: 11.5px; white-space: nowrap; }
   .nodebar-file:hover { background: var(--dsw-hover); color: var(--dsw-label-primary); }
-  .nodebar-tag { margin-left: 0; font-size: 11.5px; color: var(--dsw-label-tertiary); white-space: nowrap; }
+  .nodebar-tag { margin-left: auto; font-size: 11.5px; color: var(--dsw-label-tertiary); white-space: nowrap; }
   .file-side-backdrop { display: none; }
   .narrow .file-side { display: flex; position: absolute; z-index: 24; top: 0; right: 0; bottom: 0; width: min(310px, 88%); transform: translateX(103%); transition: transform .18s ease; box-shadow: -10px 0 30px rgba(18,25,20,.16); pointer-events: none; }
   .narrow .file-side.open { transform: none; pointer-events: auto; }
@@ -576,7 +577,7 @@
             <option value="expired">配对码已过期</option>
           </select>
         </label>
-        <label class="panel-label">右侧文件面板
+        <label class="panel-label">会话右侧文件面板
           <select id="filesModeSel" onchange="setFilesMode(this.value)">
             <option value="normal">正常</option>
             <option value="empty">还没有文件</option>
@@ -588,7 +589,7 @@
         <div class="ctl-row">
           <button type="button" class="ctl" id="narrowBtn" onclick="toggleNarrow()">切换窄屏 390px</button>
         </div>
-        <p class="fine">窄屏下：侧栏变为抽屉（左上角 ☰）；设置变为全屏顶部标签；新建项目全屏；内嵌本地会话保留节点上下文栏。</p>
+        <p class="fine">窄屏下：侧栏变为抽屉（左上角 ☰）；设置变为全屏顶部标签；新建项目全屏；内嵌本地会话保留节点上下文栏，右上角面板按钮打开右侧文件抽屉。</p>
       </div>
 
       <div class="panel-card">
@@ -610,6 +611,7 @@
 const ICON = {
   logo: '<path d="M4 19V7.5L12 14l8-6.5V19"/><path d="M4 19V5"/><circle cx="20" cy="5" r="1.6" fill="currentColor" stroke="none"/>',
   panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
+  panelRight: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M15 4.5v15"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l1.8 2h7.2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
   folderOpen: '<path d="M3.5 8V6.5a2 2 0 0 1 2-2h4l1.8 2h5.7a2 2 0 0 1 2 2V10"/><path d="M4.2 10h16.3a1.5 1.5 0 0 1 1.45 1.88l-1.5 5.7a2 2 0 0 1-1.94 1.42H5.3a2 2 0 0 1-1.94-1.5L2.3 11.8A1.5 1.5 0 0 1 3.8 10z"/>',
@@ -842,7 +844,15 @@ function setSettingsMode(mode) {
 }
 function setFilesMode(mode) {
   state.filesMode = mode;
-  if (state.scene !== 'detail') { state.scene = 'detail'; state.detailProject = 'notes'; state.selectedProject = 'notes'; state.filesDir = 'root'; }
+  if (state.scene !== 'host') {
+    state.scene = 'host';
+    state.selectedProject = 'notes';
+    state.activeSession = '整理本周笔记';
+    state.host = { loading: false, sessionTitle: '整理本周笔记', nodeId: 'myMac' };
+    state.filesDir = 'root';
+    state.filesError = false;
+    state.filePanelOpen = !state.narrow;
+  }
   render();
 }
 function toggleNarrow() {
@@ -1285,7 +1295,6 @@ function detailMainHtml() {
         <div class="detail-head">
           <h1>${esc(p.name)}</h1>
           <div class="detail-actions">
-            ${isLocal ? `<button type="button" class="btn" onclick="toggleFilePanel()">${icon('folderOpen', 13)}<span>文件</span></button>` : ''}
             <button type="button" class="btn" onclick="showToast('编辑配置（演示）')">编辑配置</button>
             <button type="button" class="btn" onclick="showToast('归档项目（演示）')">归档项目</button>
           </div>
@@ -1567,7 +1576,6 @@ function localHostMainHtml() {
           <span class="dot ${st}"></span><span class="pn-name">${esc(n.name)}</span>
           <span class="status-pill ${st}" style="height:18px;font-size:10.5px">${STATUS_TEXT[st]}</span>
         </span>
-        <button type="button" class="nodebar-file" title="文件" aria-label="文件" onclick="toggleFilePanel()">${icon('folderOpen', 14)}<span>文件</span></button>
         <span class="nodebar-tag">本地会话</span>
       </div>
       <div class="embed-body">${content}</div>
@@ -1582,7 +1590,7 @@ function hostDshHtml() {
           <span class="chat-mode">${icon('puzzle', 13)}<span>标准模式</span></span>
           <span class="sp"></span>
           <button type="button" class="ic-btn" title="更多" onclick="showToast('更多操作（演示）')">${icon('more', 15)}</button>
-          <button type="button" class="ic-btn" title="收起右侧" onclick="showToast('面板操作（演示）')">${icon('panel', 15)}</button>
+          <button type="button" class="ic-btn${state.filePanelOpen ? ' active' : ''}" title="${state.filePanelOpen ? '收起右侧面板' : '打开右侧面板'}" aria-label="右侧面板" onclick="toggleFilePanel()">${icon('panelRight', 15)}</button>
         </div>
         <div class="chat-tabs" style="padding:0 16px">
           <span class="chat-tab active">对话</span>
@@ -1629,6 +1637,7 @@ function hostDshHtml() {
           <div class="composer-stats"><span>${icon('clock', 10)} 2 轮 2 步 · 419 tok/s</span><span>21.3K tok · 缓存命中 94%</span><span>${icon('check', 10)} 1%</span></div>
         </div>
       </main>
+      ${filePanelHtml(currentFileProject())}
     </div>`;
 }
 
@@ -1638,9 +1647,6 @@ function workbenchScreenHtml() {
   let overlays = '';
   if (state.scene === 'settings') overlays += settingsModalHtml();
   if (state.scene === 'create') overlays += createModalHtml();
-  const fileProj = currentFileProject();
-  const filePanel = fileProj ? filePanelHtml(fileProj) : '';
-  const fileBackdrop = state.narrow && fileProj && state.filePanelOpen ? `<div class="file-side-backdrop" onclick="closeFilePanel()"></div>` : '';
   return `
     <div class="wb">
       <div class="mobile-bar">
@@ -1651,8 +1657,6 @@ function workbenchScreenHtml() {
       </div>
       ${sidebarHtml()}
       <main class="wb-main">${mainHtml}</main>
-      ${filePanel}
-      ${fileBackdrop}
       ${overlays}
     </div>
     ${renderToast()}
