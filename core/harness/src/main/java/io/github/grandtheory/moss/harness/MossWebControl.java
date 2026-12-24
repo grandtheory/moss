@@ -41,6 +41,8 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import io.github.grandtheory.moss.application.AssignmentException;
+import io.github.grandtheory.moss.application.AssignmentService;
 import io.github.grandtheory.moss.application.AttentionEnvelope;
 import io.github.grandtheory.moss.application.AttentionAccessException;
 import io.github.grandtheory.moss.application.AttentionNotFoundException;
@@ -73,6 +75,12 @@ import io.github.grandtheory.moss.application.toolguard.ToolGuardException;
 import io.github.grandtheory.moss.application.toolguard.ToolGuardService;
 import io.github.grandtheory.moss.application.toolguard.ToolRequest;
 import io.github.grandtheory.moss.application.toolguard.TurnLedger;
+import io.github.grandtheory.moss.domain.Assignment;
+import io.github.grandtheory.moss.domain.AssignmentDelivery;
+import io.github.grandtheory.moss.domain.AssignmentMode;
+import io.github.grandtheory.moss.domain.AssignmentReport;
+import io.github.grandtheory.moss.domain.AssignmentReportKind;
+import io.github.grandtheory.moss.domain.AssignmentStage;
 import io.github.grandtheory.moss.domain.AttentionItem;
 import io.github.grandtheory.moss.domain.AttentionKinds;
 import io.github.grandtheory.moss.domain.AttentionPolicy;
@@ -84,6 +92,7 @@ import io.github.grandtheory.moss.domain.ResponseStyle;
 import io.github.grandtheory.moss.domain.ResultPack;
 import io.github.grandtheory.moss.domain.Session;
 import io.github.grandtheory.moss.domain.SessionEvent;
+import io.github.grandtheory.moss.domain.SessionEventSource;
 import io.github.grandtheory.moss.domain.SessionRole;
 import io.github.grandtheory.moss.domain.SessionEventType;
 import io.github.grandtheory.moss.domain.SessionScope;
@@ -129,6 +138,7 @@ public final class MossWebControl implements AutoCloseable {
     private final SessionService sessions;
     private final PromptPreferencesService promptPreferences;
     private final NotificationService notifications;
+    private final AssignmentService assignments;
     private final java.util.Map<String, Boolean> turnWaitingInput = new ConcurrentHashMap<>();
     private final ObjectMapper mapper = JsonMapper.builder().build();
 
@@ -217,6 +227,21 @@ public final class MossWebControl implements AutoCloseable {
                           AttentionPolicyService attentionPolicies,
                           PromptPreferencesService promptPreferences,
                           NotificationService notifications) {
+        this(server, tenantId, provider, accountId, displayName, serviceToken,
+                toolGuard, turnLedger, webTurns, tasks, attention, results,
+                events, sessions, attentionPolicies, promptPreferences, notifications, null);
+    }
+
+    public MossWebControl(MossServer server, String tenantId, String provider,
+                          String accountId, String displayName, String serviceToken,
+                          ToolGuardService toolGuard, TurnLedger turnLedger,
+                          WebTurnStore webTurns, TaskService tasks,
+                          AttentionService attention, ResultPackService results,
+                          WorkbenchEventService events, SessionService sessions,
+                          AttentionPolicyService attentionPolicies,
+                          PromptPreferencesService promptPreferences,
+                          NotificationService notifications,
+                          AssignmentService assignments) {
         this.server = server;
         this.tenantId = tenantId;
         this.provider = provider;
@@ -234,6 +259,7 @@ public final class MossWebControl implements AutoCloseable {
         this.sessions = sessions;
         this.promptPreferences = promptPreferences;
         this.notifications = notifications;
+        this.assignments = assignments;
     }
 
     /** {@code moss web} 启动时把解析好的固定身份交给 Control。 */
@@ -381,6 +407,19 @@ public final class MossWebControl implements AutoCloseable {
                 resultSubmit(exchange);
                 return;
             }
+            if (path.equals("/moss/web/assignments")) {
+                assignmentCollection(exchange);
+                return;
+            }
+            if (path.equals("/moss/web/assignments/reconcile")) {
+                assignmentReconcile(exchange);
+                return;
+            }
+            if (path.startsWith("/moss/web/assignments/")) {
+                assignmentPath(exchange,
+                        path.substring("/moss/web/assignments/".length()));
+                return;
+            }
             if (path.startsWith("/moss/web/results/")) {
                 resultItem(exchange, path.substring("/moss/web/results/".length()));
                 return;
@@ -490,6 +529,8 @@ public final class MossWebControl implements AutoCloseable {
             error(exchange, 403, "E_ACCESS_DENIED");
         } catch (AttentionTransitionException failure) {
             error(exchange, 409, "E_ATTENTION_TRANSITION");
+        } catch (AssignmentException failure) {
+            error(exchange, assignmentStatus(failure.code()), failure.code());
         } catch (IllegalStateException failure) {
             error(exchange, 503, "E_UNAVAILABLE");
         } catch (IllegalArgumentException failure) {
@@ -2224,6 +2265,312 @@ public final class MossWebControl implements AutoCloseable {
         } catch (RuntimeException failure) {
             // 事件是审计面，失败不能把已经成功的产品操作变成 500。
             log.warn("moss web event append failed: type={} session={}", type, sessionId, failure);
+        }
+    }
+
+    private void requireAssignments() {
+        if (assignments == null) {
+            throw new IllegalStateException("assignment service is not configured");
+        }
+    }
+
+    private static int assignmentStatus(String code) {
+        return switch (code) {
+            case AssignmentException.NOT_FOUND, AssignmentException.SESSION_NOT_FOUND,
+                    AssignmentException.DELIVERY_NOT_FOUND -> 404;
+            case AssignmentException.ACCESS_DENIED -> 403;
+            case AssignmentException.CONFLICT, AssignmentException.REPORT_SESSION_MISMATCH -> 409;
+            default -> 400;
+        };
+    }
+
+    private void assignmentCollection(HttpExchange exchange) throws IOException {
+        requireAssignments();
+        PrincipalContext who = identity();
+        String tenantId = who.tenant().tenantId();
+        String principalId = who.principal().principalId();
+        if ("GET".equals(exchange.getRequestMethod())) {
+            String requestId = queryParam(exchange, "requestId");
+            String dispatcher = queryParam(exchange, "dispatcherSessionId");
+            String target = queryParam(exchange, "targetSessionId");
+            String taskId = queryParam(exchange, "taskId");
+            int limit = parseLimit(queryParam(exchange, "limit"));
+            List<Assignment> list;
+            if (requestId != null && !requestId.isBlank()) {
+                list = assignments.findByRequestId(tenantId, principalId, requestId)
+                        .map(List::of).orElse(List.of());
+            } else if (dispatcher != null && !dispatcher.isBlank()) {
+                list = assignments.listByDispatcher(tenantId, principalId, dispatcher, limit);
+            } else if (target != null && !target.isBlank()) {
+                list = assignments.listByTarget(tenantId, principalId, target, limit);
+            } else if (taskId != null && !taskId.isBlank()) {
+                list = assignments.listByTask(tenantId, principalId, taskId, limit);
+            } else {
+                error(exchange, 400, "E_ASSIGNMENT_FILTER_REQUIRED");
+                return;
+            }
+            ObjectNode response = JsonNodeFactory.instance.objectNode();
+            ArrayNode nodes = response.putArray("assignments");
+            Instant now = Instant.now();
+            for (Assignment assignment : list) {
+                nodes.add(assignmentView(assignment, now));
+            }
+            json(exchange, 200, response);
+            return;
+        }
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String actor = optionalText(request, "dispatcherSessionId");
+        if (actor == null) {
+            actor = optionalText(request, "actorSessionId");
+        }
+        String target = text(request, "targetSessionId");
+        String requestId = text(request, "requestId");
+        String modeText = text(request, "mode");
+        if (actor == null || target == null || target.isBlank()
+                || requestId == null || requestId.isBlank()
+                || modeText == null || modeText.isBlank()) {
+            error(exchange, 400, "E_ASSIGNMENT_INCOMPLETE");
+            return;
+        }
+        AssignmentMode mode;
+        try {
+            mode = AssignmentMode.fromDb(modeText.toLowerCase(Locale.ROOT));
+        } catch (IllegalArgumentException invalid) {
+            error(exchange, 400, "E_ASSIGNMENT_MODE");
+            return;
+        }
+        AssignmentService.CreateResult result = assignments.create(
+                tenantId, principalId, who.workspace().workspaceId(), actor, target,
+                requestId, mode, optionalText(request, "title"),
+                optionalText(request, "briefMessageId"), optionalText(request, "nodeId"));
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.set("assignment", assignmentView(result.assignment(), Instant.now()));
+        response.put("created", result.created());
+        json(exchange, 200, response);
+    }
+
+    private void assignmentReconcile(HttpExchange exchange) throws IOException {
+        requireAssignments();
+        requireMethod(exchange, "POST");
+        int count = assignments.reconcile();
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("reconciled", count);
+        json(exchange, 200, response);
+    }
+
+    private void assignmentPath(HttpExchange exchange, String rest) throws IOException {
+        requireAssignments();
+        if (rest == null || rest.isBlank()) {
+            error(exchange, 404, "E_ASSIGNMENT_NOT_FOUND");
+            return;
+        }
+        String[] parts = rest.split("/");
+        if (parts.length == 1) {
+            if (!"GET".equals(exchange.getRequestMethod())) {
+                error(exchange, 405, "E_METHOD");
+                return;
+            }
+            assignmentItem(exchange, parts[0]);
+            return;
+        }
+        if (parts.length != 2 || parts[0].isBlank()) {
+            error(exchange, 404, "E_ASSIGNMENT_NOT_FOUND");
+            return;
+        }
+        requireMethod(exchange, "POST");
+        String assignmentId = parts[0];
+        switch (parts[1]) {
+            case "delivery" -> assignmentDelivery(exchange, assignmentId);
+            case "reports" -> assignmentReport(exchange, assignmentId);
+            case "cancel" -> assignmentCancel(exchange, assignmentId);
+            default -> error(exchange, 404, "E_NOT_FOUND");
+        }
+    }
+
+    private void assignmentItem(HttpExchange exchange, String assignmentId) throws IOException {
+        PrincipalContext who = identity();
+        Assignment assignment = assignments.find(who.tenant().tenantId(),
+                who.principal().principalId(), assignmentId)
+                .orElse(null);
+        if (assignment == null) {
+            error(exchange, 404, "E_ASSIGNMENT_NOT_FOUND");
+            return;
+        }
+        Instant now = Instant.now();
+        ObjectNode response = assignmentView(assignment, now);
+        ArrayNode deliveryNodes = JsonNodeFactory.instance.arrayNode();
+        for (AssignmentDelivery delivery : assignments.deliveries(assignmentId)) {
+            deliveryNodes.add(deliveryView(delivery));
+        }
+        response.set("deliveries", deliveryNodes);
+        ArrayNode reportNodes = JsonNodeFactory.instance.arrayNode();
+        for (AssignmentReport report : assignments.reports(assignmentId)) {
+            reportNodes.add(reportView(report));
+        }
+        response.set("reports", reportNodes);
+        AssignmentReport latest = assignments.latestReport(assignmentId).orElse(null);
+        if (latest == null) {
+            response.putNull("latestReport");
+        } else {
+            response.set("latestReport", reportView(latest));
+        }
+        json(exchange, 200, response);
+    }
+
+    private void assignmentDelivery(HttpExchange exchange, String assignmentId)
+            throws IOException {
+        JsonNode request = body(exchange);
+        String action = text(request, "action");
+        if (action == null || action.isBlank()) {
+            error(exchange, 400, "E_DELIVERY_ACTION_REQUIRED");
+            return;
+        }
+        PrincipalContext who = identity();
+        String tenantId = who.tenant().tenantId();
+        String principalId = who.principal().principalId();
+        AssignmentDelivery delivery = switch (action) {
+            case "dispatched" -> assignments.markDispatched(tenantId, principalId,
+                    assignmentId, optionalText(request, "nodeId"),
+                    instantField(request, "leaseExpiresAt"));
+            case "acked" -> assignments.markAcked(tenantId, principalId, assignmentId);
+            case "failed" -> assignments.markFailed(tenantId, principalId, assignmentId,
+                    optionalText(request, "failureCode") == null
+                            ? "delivery-failed" : optionalText(request, "failureCode"));
+            default -> throw new AssignmentException(AssignmentException.INVALID,
+                    "未知 delivery action: " + action);
+        };
+        json(exchange, 200, deliveryView(delivery));
+    }
+
+    private void assignmentReport(HttpExchange exchange, String assignmentId)
+            throws IOException {
+        JsonNode request = body(exchange);
+        String messageId = text(request, "messageId");
+        String kindText = text(request, "kind");
+        String summary = text(request, "summary");
+        String sourceSessionId = text(request, "sourceSessionId");
+        if (messageId == null || messageId.isBlank()
+                || kindText == null || kindText.isBlank()
+                || summary == null || summary.isBlank()
+                || sourceSessionId == null || sourceSessionId.isBlank()) {
+            error(exchange, 400, "E_REPORT_INCOMPLETE");
+            return;
+        }
+        AssignmentReportKind kind;
+        try {
+            kind = AssignmentReportKind.fromDb(kindText.toLowerCase(Locale.ROOT));
+        } catch (IllegalArgumentException invalid) {
+            error(exchange, 400, "E_REPORT_KIND");
+            return;
+        }
+        String artifacts = optionalText(request, "artifactRefs");
+        if (artifacts == null) {
+            artifacts = optionalText(request, "artifacts");
+        }
+        PrincipalContext who = identity();
+        AssignmentReport report = assignments.appendReport(
+                who.tenant().tenantId(), who.principal().principalId(), assignmentId,
+                messageId, kind, summary, artifacts, sourceSessionId,
+                optionalText(request, "sourceTurnId"));
+        json(exchange, 200, reportView(report));
+    }
+
+    private void assignmentCancel(HttpExchange exchange, String assignmentId) throws IOException {
+        JsonNode request = body(exchange);
+        String reason = text(request, "reason");
+        if (reason == null || reason.isBlank()) {
+            error(exchange, 400, "E_CANCEL_REASON_REQUIRED");
+            return;
+        }
+        PrincipalContext who = identity();
+        Assignment assignment = assignments.cancel(who.tenant().tenantId(),
+                who.principal().principalId(), assignmentId, reason);
+        json(exchange, 200, assignmentView(assignment, Instant.now()));
+    }
+
+    private ObjectNode assignmentView(Assignment assignment, Instant now) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("assignmentId", assignment.assignmentId());
+        node.put("requestId", assignment.requestId());
+        node.put("dispatcherSessionId", assignment.dispatcherSessionId());
+        node.put("targetSessionId", assignment.targetSessionId());
+        node.put("workspaceId", assignment.workspaceId());
+        node.put("nodeId", assignment.nodeId());
+        node.put("mode", assignment.mode().dbValue());
+        node.put("title", assignment.title());
+        node.put("briefMessageId", assignment.briefMessageId());
+        node.put("createdAt", assignment.createdAt().toString());
+        node.put("cancelRequestedAt", assignment.cancelRequestedAt() == null
+                ? null : assignment.cancelRequestedAt().toString());
+        node.put("cancelledAt", assignment.cancelledAt() == null
+                ? null : assignment.cancelledAt().toString());
+        node.put("cancelReason", assignment.cancelReason());
+        node.put("stage", assignments.stage(assignment, now).name());
+        AssignmentReport latest = assignments.latestReport(assignment.assignmentId()).orElse(null);
+        if (latest == null) {
+            node.putNull("latestReport");
+        } else {
+            node.set("latestReport", reportView(latest));
+        }
+        return node;
+    }
+
+    private static ObjectNode deliveryView(AssignmentDelivery delivery) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("deliveryId", delivery.deliveryId());
+        node.put("assignmentId", delivery.assignmentId());
+        node.put("nodeId", delivery.nodeId());
+        node.put("attemptNo", delivery.attemptNo());
+        node.put("leaseId", delivery.leaseId());
+        node.put("dispatchedAt", delivery.dispatchedAt() == null
+                ? null : delivery.dispatchedAt().toString());
+        node.put("ackedAt", delivery.ackedAt() == null
+                ? null : delivery.ackedAt().toString());
+        node.put("leaseExpiresAt", delivery.leaseExpiresAt() == null
+                ? null : delivery.leaseExpiresAt().toString());
+        node.put("failedAt", delivery.failedAt() == null
+                ? null : delivery.failedAt().toString());
+        node.put("failureCode", delivery.failureCode());
+        node.put("reconciledAt", delivery.reconciledAt() == null
+                ? null : delivery.reconciledAt().toString());
+        return node;
+    }
+
+    private ObjectNode reportView(AssignmentReport report) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("reportId", report.reportId());
+        node.put("assignmentId", report.assignmentId());
+        node.put("kind", report.kind().dbValue());
+        node.put("summary", report.summary());
+        node.set("artifactRefs", jsonValue(report.artifactRefs()));
+        node.put("reportedAt", report.reportedAt().toString());
+        node.put("sourceSessionId", report.sourceSessionId());
+        node.put("sourceTurnId", report.sourceTurnId());
+        node.put("messageId", report.messageId());
+        return node;
+    }
+
+    private static int parseLimit(String value) {
+        if (value == null || value.isBlank()) {
+            return 50;
+        }
+        try {
+            return Math.max(1, Math.min(200, Integer.parseInt(value)));
+        } catch (NumberFormatException invalid) {
+            throw new IllegalArgumentException("limit");
+        }
+    }
+
+    private static Instant instantField(JsonNode request, String field) {
+        String value = optionalText(request, field);
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Instant.parse(value);
+        } catch (java.time.DateTimeException invalid) {
+            throw new IllegalArgumentException(field);
         }
     }
 

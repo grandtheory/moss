@@ -74,4 +74,11 @@ public final class InMemoryAttentionStore implements AttentionStore {
             return existing.resolve(to, by, at);
         });
     }
+
+    @Override
+    public boolean hasOpenAssignment(String assignmentId) {
+        return items.values().stream()
+                .anyMatch(item -> item.state() == AttentionState.OPEN
+                        && assignmentId.equals(item.assignmentId()));
+    }
 }

@@ -20,7 +20,8 @@ public final class JdbcSessionStore implements SessionStore {
 
     private static final String COLUMNS = """
             session_id, tenant_id, principal_id, workspace_id, agent_id,
-            status, last_active_at, role, task_id, parent_session_id, subagent_label
+            status, last_active_at, role, task_id, parent_session_id, subagent_label,
+            node_id
             """;
 
     private final JdbcConnections connections;
@@ -329,6 +330,7 @@ public final class JdbcSessionStore implements SessionStore {
                 SessionRole.valueOf(rows.getString("role")),
                 rows.getString("task_id"),
                 rows.getString("parent_session_id"),
-                rows.getString("subagent_label"));
+                rows.getString("subagent_label"),
+                rows.getString("node_id"));
     }
 }

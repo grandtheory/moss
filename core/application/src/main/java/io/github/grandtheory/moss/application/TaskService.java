@@ -62,7 +62,8 @@ public final class TaskService {
         }
         Task updated = new Task(task.taskId(), task.tenantId(), task.principalId(),
                 task.workspaceId(), title, description, instructions,
-                task.relativePath(), task.createdAt(), clock.now(), task.archivedAt());
+                task.relativePath(), task.createdAt(), clock.now(), task.archivedAt(),
+                task.nodeId());
         tasks.update(updated);
         return updated;
     }
@@ -76,7 +77,7 @@ public final class TaskService {
         Task updated = new Task(task.taskId(), task.tenantId(), task.principalId(),
                 task.workspaceId(), task.title(), task.description(),
                 task.instructions(), task.relativePath(), task.createdAt(), now,
-                archived ? now : null);
+                archived ? now : null, task.nodeId());
         tasks.update(updated);
         return updated;
     }
