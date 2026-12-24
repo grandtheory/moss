@@ -602,7 +602,7 @@
           <span class="badge-tip"><span class="dot incompat"></span>不兼容</span>
           <span class="badge-tip"><span class="dot revoked"></span>已撤销</span>
         </div>
-        <p class="fine">设计权威：<span class="mono">interface.md</span> + 本高保真稿；实现不得自行发明布局、文案、数值或状态。</p>
+        <p class="fine">设计权威：<span class="mono">interface.md</span> + 本高保真稿；实现不得自行发明布局、文案、数值或状态。节点图标：Tabler Icons（MIT）。</p>
       </div>
     </aside>
   </div>
@@ -648,14 +648,15 @@ function icon(name, size = 16, style = '') {
 }
 
 const NODE_ICON = {
-  online: '<rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4"/><path d="m8.7 10 2.2 2.2 4.4-4.4"/>',
-  offline: '<rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4"/><path d="m7.2 7 9.6 9.6"/>',
-  incompat: '<rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4"/><path d="M12 7.6v3.8M12 13.4v.2"/>',
-  revoked: '<rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4"/><path d="m8.8 8.2 6.4 6.4M15.2 8.2l-6.4 6.4"/>',
-  unknown: '<rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4"/><path d="M9.9 9.2a2.2 2.2 0 1 1 3.4 1.8c-.7.5-1.3 1-1.3 1.8M12 14.6v.1"/>'
+  // Tabler Icons (MIT): device-desktop-check / off / exclamation / x / question
+  online: '<path d="M12 16H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v8m-6 6l2 2l4-4M7 20h4m-2-4v4"/>',
+  offline: '<path d="M8 4h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1m-4 0H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1m3 16h10m-8-4v4m6-4v4M3 3l18 18"/>',
+  incompat: '<path d="M15 16H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v7M7 20h8m-6-4v4m6-4v4m4-4v3m0 3v.01"/>',
+  revoked: '<path d="M13 16H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v8M7 20h6.5M9 16v4m13 2l-5-5m0 5l5-5"/>',
+  unknown: '<path d="M13.5 16H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v6.5M7 20h8m-6-4v4m10 2v.01M19 19a2.003 2.003 0 0 0 .914-3.782a1.98 1.98 0 0 0-2.414.483"/>'
 };
-function nodeStatusIcon(st, size = 14) {
-  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NODE_ICON[st] || NODE_ICON.unknown}</svg>`;
+function nodeStatusIcon(st, size = 15) {
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NODE_ICON[st] || NODE_ICON.unknown}</svg>`;
 }
 
 const NODES = {
@@ -1061,7 +1062,7 @@ function projectNodeBadge(p) {
   let title = `运行节点：${n.name} · ${STATUS_TEXT[st]}`;
   if (st === 'offline' && nodeLastSeen(p.nodeId)) title += `，上次在线 ${nodeLastSeen(p.nodeId)}`;
   if (st === 'incompat') title += '，请升级 moss node';
-  return `<span class="proj-node-inline ${st}" title="${esc(title)}" aria-label="${esc(title)}" role="img">${nodeStatusIcon(st, 14)}</span>`;
+  return `<span class="proj-node-inline ${st}" title="${esc(title)}" aria-label="${esc(title)}" role="img">${nodeStatusIcon(st, 15)}</span>`;
 }
 
 function sidebarHtml() {
