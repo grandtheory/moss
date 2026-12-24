@@ -1,0 +1,920 @@
+<title>Moss 节点架构深潜</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Design plan: a systems design dossier — cool mist paper, pine for Moss execution, slate for control, ochre for local edge. */
+  :root {
+    --bg: #EEF3F0;
+    --surface: #FBFDFB;
+    --surface-2: #E4ECE7;
+    --ink: #13221C;
+    --muted: #586E63;
+    --line: #C7D5CC;
+    --control: #335F7A;
+    --control-soft: #DDE9F0;
+    --moss: #2F6F52;
+    --moss-soft: #D9E8DF;
+    --signal: #A9652D;
+    --signal-soft: #F2E3D4;
+    --display: "Space Grotesk", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --body: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0D1613;
+      --surface: #14201B;
+      --surface-2: #1B2A23;
+      --ink: #E8F1EB;
+      --muted: #9FB3A8;
+      --line: #30453B;
+      --control: #86B3CF;
+      --control-soft: #1B303D;
+      --moss: #72BE99;
+      --moss-soft: #1E3A2D;
+      --signal: #E2A16B;
+      --signal-soft: #3C2A1B;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0D1613;
+    --surface: #14201B;
+    --surface-2: #1B2A23;
+    --ink: #E8F1EB;
+    --muted: #9FB3A8;
+    --line: #30453B;
+    --control: #86B3CF;
+    --control-soft: #1B303D;
+    --moss: #72BE99;
+    --moss-soft: #1E3A2D;
+    --signal: #E2A16B;
+    --signal-soft: #3C2A1B;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 14.5px;
+    line-height: 1.62;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1200px; margin: 0 auto; padding-block: 3rem 4.2rem; }
+  a { color: var(--moss); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  a:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; border-radius: 2px; }
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  .kicker { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; color: var(--moss); text-transform: uppercase; }
+  .hero { padding-bottom: 2rem; border-bottom: 1px solid var(--line); }
+  .hero h1 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: clamp(2.2rem, 5vw, 4rem);
+    line-height: 1.05;
+    letter-spacing: -0.035em;
+    margin: 0.55rem 0 0.9rem;
+    text-wrap: balance;
+  }
+  .lede { max-width: 840px; font-size: 1.04rem; color: var(--muted); margin: 0; }
+  .thesis {
+    margin-top: 1.35rem;
+    max-width: 900px;
+    padding: 0.25rem 0 0.25rem 1.05rem;
+    border-left: 3px solid var(--moss);
+    font-weight: 500;
+    font-size: 1rem;
+  }
+  .draft-note { display: inline-flex; align-items: center; gap: 0.45rem; margin-top: 1.1rem; font-size: 12px; color: var(--muted); }
+  .draft-note::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); }
+  section { margin-top: 3.8rem; }
+  .section-head { display: flex; flex-direction: column; gap: 0.28rem; margin-bottom: 1.2rem; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase; }
+  h2 { font-family: var(--display); font-size: clamp(1.55rem, 2.9vw, 2.05rem); line-height: 1.15; letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
+  h3 { font-family: var(--display); font-size: 1.04rem; line-height: 1.3; margin: 0; }
+  h4 { font-family: var(--body); font-size: 11px; font-family: var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 500; margin: 0 0 7px; }
+  p { margin: 0.65rem 0 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .diagram-card { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 15px; }
+  .svg-wrap { overflow-x: auto; }
+  .svg-wrap svg { display: block; width: 100%; height: auto; min-width: 840px; }
+  .diagram-card figcaption { margin-top: 11px; padding: 0 4px; color: var(--muted); font-size: 12.5px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 9px 18px; margin-top: 11px; font-size: 12px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch { width: 11px; height: 11px; border-radius: 3px; display: inline-block; border: 1px solid currentColor; }
+  .sw-control { background: var(--control-soft); color: var(--control); }
+  .sw-moss { background: var(--moss-soft); color: var(--moss); }
+  .sw-signal { background: var(--signal-soft); color: var(--signal); }
+  .sw-dash { background: transparent; color: var(--muted); border-style: dashed; }
+  .table-scroll { overflow-x: auto; margin-top: 14px; }
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    line-height: 1.5;
+  }
+  .data-table th, .data-table td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .data-table th { font-weight: 600; background: var(--surface-2); color: var(--ink); white-space: nowrap; }
+  .data-table tr:last-child td { border-bottom: 0; }
+  .data-table td:first-child { font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .data-table td { color: var(--muted); }
+  .data-table td strong { color: var(--ink); font-weight: 600; }
+  .data-table.compact td, .data-table.compact th { padding: 7px 9px; }
+  .data-table.state-table td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 11.5px; }
+  .callout {
+    margin-top: 14px;
+    padding: 13px 15px;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--signal);
+    background: var(--surface);
+    border-radius: 0 12px 12px 0;
+    font-size: 13px;
+  }
+  .callout strong { color: var(--ink); }
+  .cards-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+  .cards-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .card .tag { font-family: var(--mono); font-size: 10.5px; color: var(--muted); display: block; margin-bottom: 6px; }
+  .card p { font-size: 13px; color: var(--muted); }
+  .card p:first-of-type { margin-top: 6px; }
+  .card .takeaway { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 10px; color: var(--ink); font-size: 12.5px; }
+  .conclusions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 15px; }
+  .conclusion { border-top: 2px solid var(--moss); padding: 10px 2px 0; }
+  .conclusion .n { font-family: var(--mono); font-size: 10.5px; color: var(--moss); }
+  .conclusion h3 { font-size: 0.95rem; margin: 5px 0 4px; }
+  .conclusion p { font-size: 12.5px; color: var(--muted); margin: 0; }
+  .steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+  .step { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .step .n { font-family: var(--mono); font-size: 11px; color: var(--signal); }
+  .step h3 { margin: 4px 0 5px; font-size: 1rem; }
+  .step p { font-size: 13px; color: var(--muted); margin: 0; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+  .pill { font-family: var(--mono); font-size: 10.5px; line-height: 1; padding: 7px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); white-space: nowrap; }
+  .pill-c { border-color: var(--control); color: var(--control); }
+  .pill-m { border-color: var(--moss); color: var(--moss); }
+  .pill-s { border-color: var(--signal); color: var(--signal); }
+  .flow-arrow { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+  .ms-list { display: flex; flex-direction: column; gap: 13px; margin-top: 14px; }
+  .ms { display: grid; grid-template-columns: 138px minmax(0, 1fr); gap: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 15px; padding: 18px; }
+  .ms-side { border-right: 1px solid var(--line); padding-right: 14px; }
+  .version { display: inline-block; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.05em; padding: 4px 7px; border-radius: 6px; background: var(--moss-soft); color: var(--moss); margin-bottom: 8px; }
+  .ms-side h3 { font-size: 1rem; }
+  .ms-side .note { font-size: 12px; color: var(--muted); margin-top: 7px; }
+  .ms-body { display: grid; grid-template-columns: 1.18fr 1fr; gap: 20px; }
+  .ms-body ul { margin: 0; padding-left: 1.05rem; }
+  .ms-body li { margin: 0 0 5px; font-size: 12.8px; color: var(--muted); }
+  .ms-body li strong { color: var(--ink); font-weight: 600; }
+  .decisions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; margin-top: 12px; }
+  .decision { border-top: 1px solid var(--line); padding-top: 11px; }
+  .decision .n { font-family: var(--mono); font-size: 10.5px; color: var(--signal); }
+  .decision h3 { font-size: .97rem; margin: 3px 0 4px; }
+  .decision p { font-size: 12.8px; color: var(--muted); margin: 0; }
+  .redlines { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
+  .redline { font-size: 12.2px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); }
+  footer { margin-top: 4.2rem; padding-top: 1.2rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  footer ul { padding-left: 1.1rem; margin: 0.6rem 0 0; }
+  footer li { margin-bottom: 3px; }
+  @media (max-width: 980px) {
+    .conclusions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cards-3 { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 820px) {
+    .cards-2, .steps, .decisions { grid-template-columns: 1fr; }
+    .ms { grid-template-columns: 1fr; gap: 12px; }
+    .ms-side { border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 10px; }
+    .ms-body { grid-template-columns: 1fr; gap: 14px; }
+  }
+  @media (max-width: 520px) {
+    body { font-size: 14px; }
+    .page { padding-block: 2.1rem 3rem; }
+    .diagram-card { padding: 10px; border-radius: 14px; }
+    section { margin-top: 2.9rem; }
+    .conclusions { grid-template-columns: 1fr; }
+  }
+
+  /* SVG primitives */
+  .dg-zone-control { fill: var(--control-soft); stroke: var(--control); stroke-width: 1.4; }
+  .dg-zone-remote { fill: var(--moss-soft); stroke: var(--moss); stroke-width: 1.4; }
+  .dg-zone-local { fill: var(--signal-soft); stroke: var(--signal); stroke-width: 1.4; }
+  .dg-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; }
+  .dg-box-control { fill: var(--surface); stroke: var(--control); stroke-width: 1.2; }
+  .dg-box-moss { fill: var(--surface); stroke: var(--moss); stroke-width: 1.2; }
+  .dg-box-signal { fill: var(--surface); stroke: var(--signal); stroke-width: 1.2; }
+  .dg-box-unknown { fill: var(--surface); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 3; }
+  .dg-head { font-family: var(--display); font-size: 15.5px; font-weight: 600; fill: var(--ink); }
+  .dg-title { font-family: var(--body); font-size: 12px; font-weight: 600; fill: var(--ink); }
+  .dg-text { font-family: var(--body); font-size: 11px; fill: var(--ink); }
+  .dg-sub { font-family: var(--body); font-size: 10.2px; fill: var(--muted); }
+  .dg-label { font-family: var(--body); font-size: 10.2px; fill: var(--muted); }
+  .dg-label-strong { font-family: var(--body); font-size: 10.8px; font-weight: 600; fill: var(--ink); }
+  .dg-state { font-family: var(--mono); font-size: 11px; font-weight: 500; fill: var(--ink); }
+  .dg-arrow-control { stroke: var(--control); stroke-width: 1.6; fill: none; }
+  .dg-arrow-moss { stroke: var(--moss); stroke-width: 1.6; fill: none; }
+  .dg-arrow-signal { stroke: var(--signal); stroke-width: 1.6; fill: none; }
+  .dg-arrow-muted { stroke: var(--muted); stroke-width: 1.4; fill: none; }
+  .dg-arrow-dashed { stroke: var(--muted); stroke-width: 1.4; fill: none; stroke-dasharray: 5 4; }
+  .dg-arrow-signal-dashed { stroke: var(--signal); stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+  .ah-control { fill: var(--control); }
+  .ah-moss { fill: var(--moss); }
+  .ah-signal { fill: var(--signal); }
+  .ah-muted { fill: var(--muted); }
+</style>
+
+<main class="page">
+  <header class="hero">
+    <div class="kicker">Moss · Node Architecture · Deep Dive · 2026-12-24</div>
+    <h1>主会话是控制面，节点是执行面</h1>
+    <p class="lede">这份设计回答一个核心问题：怎样让用户只进一个主会话，就能看到并管理所有项目、任务和 Agent 会话，同时把任务派到服务器、Mac 或其他入网 Node 上执行，而文件、运行态和模型密钥不需要集中到服务器。</p>
+    <div class="thesis">先定控制面 / 节点协议、调度与对账，再写调度器和界面。Node 主动出站，项目与会话绑定节点，Assignment 持久化追踪每一次派发。</div>
+    <div class="draft-note">架构与调研提案，尚未锁定为 v37 或后续版本的需求基线</div>
+  </header>
+
+  <section id="research">
+    <div class="section-head">
+      <span class="eyebrow">01 · 调研</span>
+      <h2>Ollama 与七个系统的对照</h2>
+    </div>
+    <p class="small muted">重点不是找“最像”的系统，而是找出哪些机制已被验证、哪些复杂度 Moss 不需要。Ollama 本身没有原生多节点控制面，但它的本地 daemon / 模型缓存 / 队列背压模型对 Node 设计有直接启发。</p>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr><th>系统</th><th>核心机制</th><th>Moss 可借鉴</th><th>不照搬</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Ollama</td>
+            <td>本机 daemon + HTTP API；模型与缓存留在本机；内存/显存感知的 runner 调度；并发与队列上限（NUM_PARALLEL / MAX_LOADED_MODELS / MAX_QUEUE）；无原生多节点，外部代理或实验性 RPC 切分。</td>
+            <td>每节点一个本地运行时与 API；本地模型/工具缓存；节点上报能力与容量；队列/背压；模型调用尽量留在节点，不绕 Portal。</td>
+            <td>模型张量切分 / 分布式推理；Ollama 没有持久 Assignment、节点注册表和恢复语义。</td>
+          </tr>
+          <tr>
+            <td>Kubernetes</td>
+            <td>API server 是唯一入口；scheduler 只做 Filter/Score 绑定；kubelet 是节点 agent；Lease 心跳；level-triggered reconciliation；版本偏斜规则。</td>
+            <td>节点 Lease 与失联判定；调度器只绑定、节点执行；desired/actual 对账；节点状态与版本兼容。</td>
+            <td>etcd/Raft、CRD/Pod、API server 入站 watch 模型；Moss 用 PG + 出站 WSS 足够。</td>
+          </tr>
+          <tr>
+            <td>Nomad</td>
+            <td>Server 管调度与状态；Client agent 主动注册、心跳、等待分配；Evaluation 产生 Allocation；client 执行并回报状态；drain 维护。</td>
+            <td>Client 主动出站注册/心跳/领任务；Allocation 作为 Assignment 的绑定；能力属性；维护模式与撤销。</td>
+            <td>多 server Raft、乐观并发调度、驱动插件体系；单 Portal + PG 起步。</td>
+          </tr>
+          <tr>
+            <td>Ray</td>
+            <td>GCS 管集群元数据；每节点 raylet 管本地调度、资源与 worker；按 CPU/GPU/内存/自定义资源放置 Task / Actor。</td>
+            <td>资源标签、槽位、节点容量上报；节点本地准入；本地调度与中央视图分离。</td>
+            <td>分布式对象存储、Actor 运行时、任务重放；Moss 只调度 DSH 会话，不做分布式计算框架。</td>
+          </tr>
+          <tr>
+            <td>Temporal</td>
+            <td>Workflow 事件历史持久化；Worker 主动 poll Task Queue；重试/退避/超时/信号；Activity 需要幂等键。</td>
+            <td>Assignment 持久状态/事件历史；节点 poll / 领取；Outbox 重试；Attention 视为 Signal；等待不占 Worker。</td>
+            <td>完整 Workflow Engine 与确定性 replay；Moss 用显式状态机 + PG + 本地账本。</td>
+          </tr>
+          <tr>
+            <td>GitHub Actions<br>/ Buildkite</td>
+            <td>自托管 runner 只主动 HTTPS 出站长轮询；标签匹配队列；优先级；job 租约超时重排；并发控制；ephemeral runner。</td>
+            <td>出站长连接、标签路由、job ack/lease、超时重排、优先级、并发预算；标签只路由不授权。</td>
+            <td>一次一 job 的 ephemeral 模式（Moss Session 持久且要保留上下文）；把标签当安全边界。</td>
+          </tr>
+          <tr>
+            <td>Coder</td>
+            <td>coderd 控制面；workspace agent 主动连出（WireGuard 隧道）；反向代理到 workspace；Terraform provisioner 与凭据隔离。</td>
+            <td>agent 主动连出；控制面反向代理到工作区；控制面元数据与本地凭据分离；外部 provisioner 边界。</td>
+            <td>每 workspace WireGuard/Terraform 基础设施；Moss 用 WSS Node 通道 + 现有 DSH。</td>
+          </tr>
+          <tr>
+            <td>Orca · Super-agent · Claude Code</td>
+            <td>Orca：远端 runtime 拥有项目/worktree/Agent，客户端只是 UI，配对可撤销；Super-agent：Assignment、槽位、结构化 Report、状态与执行分离；Claude Code：Session-centric 并行，worktree 可选，skill 驱动隔离。</td>
+            <td>节点拥有运行现场；Assignment + 槽位 + 结构化 Report；Session 保留上下文；worktree 由 coding skill 按需启用；可撤销配对。</td>
+            <td>Super-agent 的 WorkItem / Source / Eval / Policy 暂不需要；强制每任务 worktree；把 Tailscale 当产品前提。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="conclusions">
+      <div class="conclusion"><span class="n">01</span><h3>一个控制面</h3><p>Portal 管身份、项目/会话索引、Assignment、Report、Outbox 和节点注册表；不做多控制面同步。</p></div>
+      <div class="conclusion"><span class="n">02</span><h3>节点主动出站</h3><p>Node Agent 只连出 WSS；不需要公网端口、用户装 VPN 或服务端 SSH 进本地。</p></div>
+      <div class="conclusion"><span class="n">03</span><h3>项目绑定 Node</h3><p>项目、会话、Assignment 都带 node_id；文件/JSONL/密钥留在节点，不自动迁移。</p></div>
+      <div class="conclusion"><span class="n">04</span><h3>中央调度 + 本地准入</h3><p>Portal 发 lease，节点确认接单并执行；心跳、对账和幂等账本兜住断线。</p></div>
+      <div class="conclusion"><span class="n">05</span><h3>Session 是上下文单位</h3><p>Session 不拆；Assignment 是追踪单位；暂不引入 WorkItem，工作区隔离交给 coding skill。</p></div>
+    </div>
+  </section>
+
+  <section id="architecture">
+    <div class="section-head">
+      <span class="eyebrow">02 · 定案</span>
+      <h2>控制面、节点与两条通道</h2>
+    </div>
+    <figure class="diagram-card">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 1180 800" role="img" aria-label="Moss 多节点详细架构：Portal 控制面含身份、节点注册表、调度器、Outbox、MAIN Host、Node Gateway 与 Control PG；远端和本地节点各有 Node Agent、loopback Node Bridge、stock DSH Host、Worker Sessions、项目文件和本地能力；节点经出站 WSS 连接，Portal 按会话代理 DSH 流量。">
+          <defs>
+            <marker id="arch2-arrow-c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-control"/></marker>
+            <marker id="arch2-arrow-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-moss"/></marker>
+            <marker id="arch2-arrow-s" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-signal"/></marker>
+            <marker id="arch2-arrow-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-muted"/></marker>
+          </defs>
+
+          <!-- Workbench -->
+          <rect x="20" y="80" width="160" height="120" rx="14" class="dg-box"/>
+          <text x="36" y="108" class="dg-title">工作台</text>
+          <text x="36" y="128" class="dg-text">浏览器 · Android</text>
+          <text x="36" y="148" class="dg-sub">一个项目列表</text>
+          <text x="36" y="164" class="dg-sub">本地 / 远端节点徽标</text>
+          <text x="36" y="180" class="dg-sub">待处理 / 结果 / 通知</text>
+          <line x1="180" y1="120" x2="206" y2="120" class="dg-arrow-control" marker-end="url(#arch2-arrow-c)"/>
+          <text x="195" y="108" class="dg-label" text-anchor="middle">HTTPS</text>
+          <text x="195" y="138" class="dg-label" text-anchor="middle">WSS</text>
+
+          <!-- Portal -->
+          <rect x="210" y="20" width="790" height="340" rx="18" class="dg-zone-control"/>
+          <text x="232" y="50" class="dg-head">Portal · 控制面（moss.skillmasterai.com）</text>
+          <text x="232" y="68" class="dg-sub">唯一工作台 · 唯一控制事实源 · 服务器侧 MAIN 常驻</text>
+
+          <rect x="232" y="84" width="180" height="68" rx="10" class="dg-box"/>
+          <text x="248" y="105" class="dg-title">身份 / 项目 / 会话</text>
+          <text x="248" y="122" class="dg-text">OIDC · Principal</text>
+          <text x="248" y="138" class="dg-sub">Projects · Sessions node_id</text>
+
+          <rect x="428" y="84" width="180" height="68" rx="10" class="dg-box"/>
+          <text x="444" y="105" class="dg-title">Node Registry</text>
+          <text x="444" y="122" class="dg-text">配对码 → node token</text>
+          <text x="444" y="138" class="dg-sub">在线 / 能力 / 版本 / 撤销</text>
+
+          <rect x="624" y="84" width="170" height="68" rx="10" class="dg-box-control"/>
+          <text x="640" y="105" class="dg-title">Scheduler / Lease</text>
+          <text x="640" y="122" class="dg-text">Assignment 队列</text>
+          <text x="640" y="138" class="dg-sub">槽位 · 优先级 · 路由</text>
+
+          <rect x="810" y="84" width="170" height="68" rx="10" class="dg-box"/>
+          <text x="826" y="105" class="dg-title">Outbox / 通知</text>
+          <text x="826" y="122" class="dg-text">Report · Attention</text>
+          <text x="826" y="138" class="dg-sub">重试 · 幂等 · 已读</text>
+
+          <rect x="232" y="176" width="250" height="94" rx="10" class="dg-box-control"/>
+          <text x="248" y="198" class="dg-title">MAIN DSH Host（服务器）</text>
+          <text x="248" y="216" class="dg-text">MainSession · 总台</text>
+          <text x="248" y="233" class="dg-sub">创建 Assignment / 汇总 Report</text>
+          <text x="248" y="249" class="dg-sub">不直接读写节点文件，不 SSH 进节点</text>
+
+          <rect x="498" y="176" width="230" height="94" rx="10" class="dg-box-control"/>
+          <text x="514" y="198" class="dg-title">Node Gateway + DSH Proxy</text>
+          <text x="514" y="216" class="dg-text">WSS 认证 / 多路复用 / 反压</text>
+          <text x="514" y="233" class="dg-sub">命令与事件：Node ↔ Portal</text>
+          <text x="514" y="249" class="dg-sub">浏览器 DSH HTTP / WS / SSE 按会话反代</text>
+
+          <rect x="744" y="176" width="236" height="94" rx="10" class="dg-box-control"/>
+          <text x="760" y="198" class="dg-title">Control PG / Control API</text>
+          <text x="760" y="216" class="dg-text">Projects · Sessions 索引</text>
+          <text x="760" y="233" class="dg-sub">Assignments · Reports · Attention · Outbox</text>
+          <text x="760" y="249" class="dg-sub">Node Registry · Workspace bindings</text>
+
+          <text x="232" y="300" class="dg-label-strong">节点凭证按 Principal 签发、可撤销；节点只接受自己允许目录根内的任务；模型密钥不进 Portal。</text>
+          <text x="232" y="320" class="dg-sub">浏览器只连 Portal；节点不暴露入站端口；DSH 协议不变，Portal 按 Session 所属节点选择目标 Host。</text>
+
+          <!-- Links Portal -> nodes -->
+          <line x1="280" y1="360" x2="280" y2="418" class="dg-arrow-control" marker-end="url(#arch2-arrow-c)"/>
+          <line x1="470" y1="360" x2="470" y2="418" class="dg-arrow-signal-dashed" marker-end="url(#arch2-arrow-s)"/>
+          <line x1="720" y1="360" x2="720" y2="418" class="dg-arrow-control" marker-end="url(#arch2-arrow-c)"/>
+          <line x1="920" y1="360" x2="920" y2="418" class="dg-arrow-signal-dashed" marker-end="url(#arch2-arrow-s)"/>
+          <text x="292" y="386" class="dg-label-strong">命令 / 事件 / Report</text>
+          <text x="292" y="402" class="dg-label">WSS 控制通道</text>
+          <text x="482" y="386" class="dg-label-strong">DSH 代理</text>
+          <text x="482" y="402" class="dg-label">按会话路由</text>
+          <text x="732" y="386" class="dg-label-strong">出站 WSS 隧道</text>
+          <text x="732" y="402" class="dg-label">Node Agent 主动连接</text>
+          <text x="932" y="386" class="dg-label-strong">DSH 代理</text>
+          <text x="932" y="402" class="dg-label">打开本地会话</text>
+
+          <!-- Remote node -->
+          <rect x="40" y="420" width="530" height="330" rx="18" class="dg-zone-remote"/>
+          <text x="62" y="452" class="dg-head">远端节点 · server（内置）</text>
+          <text x="62" y="470" class="dg-sub">与 Portal 同机部署；同一 Node API 契约，后续可独立</text>
+
+          <rect x="62" y="492" width="160" height="84" rx="10" class="dg-box-moss"/>
+          <text x="78" y="514" class="dg-title">Node Agent</text>
+          <text x="78" y="532" class="dg-text">命令 / 心跳 / 事件</text>
+          <text x="78" y="548" class="dg-sub">local SQLite 交付账本</text>
+          <text x="78" y="563" class="dg-sub">幂等 · 重连对账</text>
+
+          <rect x="240" y="492" width="135" height="84" rx="10" class="dg-box"/>
+          <text x="254" y="514" class="dg-title">Node Bridge</text>
+          <text x="254" y="532" class="dg-text">loopback-only</text>
+          <text x="254" y="548" class="dg-sub">→ DSH 控制</text>
+          <text x="254" y="563" class="dg-sub">兼容 /moss/web</text>
+
+          <rect x="393" y="492" width="157" height="84" rx="10" class="dg-box"/>
+          <text x="407" y="514" class="dg-title">DSH Host</text>
+          <text x="407" y="532" class="dg-text">127.0.0.1 · stock</text>
+          <text x="407" y="548" class="dg-sub">Worker Sessions</text>
+          <text x="407" y="563" class="dg-sub">Shell / Subagent</text>
+
+          <line x1="224" y1="534" x2="236" y2="534" class="dg-arrow-muted" marker-end="url(#arch2-arrow-g)"/>
+          <line x1="377" y1="534" x2="389" y2="534" class="dg-arrow-muted" marker-end="url(#arch2-arrow-g)"/>
+
+          <rect x="62" y="606" width="235" height="90" rx="10" class="dg-box"/>
+          <text x="78" y="630" class="dg-title">项目目录 / 工作区</text>
+          <text x="78" y="648" class="dg-text">仓库 · 文件 · 产物</text>
+          <text x="78" y="664" class="dg-sub">DSH JSONL（会话字节）</text>
+          <text x="78" y="680" class="dg-sub">Principal UID + POSIX 权限</text>
+
+          <rect x="317" y="606" width="233" height="90" rx="10" class="dg-box"/>
+          <text x="333" y="630" class="dg-title">节点本地能力</text>
+          <text x="333" y="648" class="dg-text">工具 · skills · 浏览器</text>
+          <text x="333" y="664" class="dg-sub">模型连接 / 本地 key（可选）</text>
+          <text x="333" y="680" class="dg-sub">版本 / 能力上报给 Registry</text>
+
+          <!-- Local node -->
+          <rect x="600" y="420" width="540" height="330" rx="18" class="dg-zone-local"/>
+          <text x="622" y="452" class="dg-head">本地节点 · Mac（moss node）</text>
+          <text x="622" y="470" class="dg-sub">主动出站 WSS · 无公网端口 · 只暴露声明目录根</text>
+
+          <rect x="622" y="492" width="160" height="84" rx="10" class="dg-box-signal"/>
+          <text x="638" y="514" class="dg-title">Node Agent</text>
+          <text x="638" y="532" class="dg-text">出站 WSS · 心跳</text>
+          <text x="638" y="548" class="dg-sub">SQLite 交付账本</text>
+          <text x="638" y="563" class="dg-sub">事件 outbox · 重连对账</text>
+
+          <rect x="800" y="492" width="135" height="84" rx="10" class="dg-box"/>
+          <text x="814" y="514" class="dg-title">Node Bridge</text>
+          <text x="814" y="532" class="dg-text">loopback-only</text>
+          <text x="814" y="548" class="dg-sub">→ DSH 控制</text>
+          <text x="814" y="563" class="dg-sub">本地插件入口</text>
+
+          <rect x="953" y="492" width="167" height="84" rx="10" class="dg-box"/>
+          <text x="967" y="514" class="dg-title">DSH Host</text>
+          <text x="967" y="532" class="dg-text">127.0.0.1 · stock</text>
+          <text x="967" y="548" class="dg-sub">Worker Sessions</text>
+          <text x="967" y="563" class="dg-sub">Shell / Subagent</text>
+
+          <line x1="784" y1="534" x2="796" y2="534" class="dg-arrow-muted" marker-end="url(#arch2-arrow-g)"/>
+          <line x1="937" y1="534" x2="949" y2="534" class="dg-arrow-muted" marker-end="url(#arch2-arrow-g)"/>
+
+          <rect x="622" y="606" width="240" height="90" rx="10" class="dg-box"/>
+          <text x="638" y="630" class="dg-title">本地项目目录</text>
+          <text x="638" y="648" class="dg-text">仓库 · worktree · 产物</text>
+          <text x="638" y="664" class="dg-sub">DSH JSONL</text>
+          <text x="638" y="680" class="dg-sub">只允许节点配置的 allowed roots</text>
+
+          <rect x="882" y="606" width="238" height="90" rx="10" class="dg-box"/>
+          <text x="898" y="630" class="dg-title">本地能力</text>
+          <text x="898" y="648" class="dg-text">skills · 工具 · 浏览器</text>
+          <text x="898" y="664" class="dg-sub">模型 key / 本地模型（如 Ollama）</text>
+          <text x="898" y="680" class="dg-sub">模型调用直连，不经 Portal</text>
+
+          <text x="40" y="780" class="dg-sub">控制面共享元数据 · 文件 / DSH JSONL / 模型密钥在节点 · 本地 Node 账本保证幂等与重连对账 · 不做共享文件系统或跨节点自动同步</text>
+        </svg>
+      </div>
+      <figcaption>两条通道：实线是 Control 命令/事件（WSS 控制通道），虚线是浏览器 DSH 流量代理。Node Agent 在本地持久化交付账本，Node Bridge 只绑定回环地址；Portal 不直接访问节点文件系统。</figcaption>
+    </figure>
+    <div class="legend">
+      <span><i class="swatch sw-control"></i>Portal 控制面 / 服务器</span>
+      <span><i class="swatch sw-moss"></i>远端节点</span>
+      <span><i class="swatch sw-signal"></i>本地节点</span>
+      <span><i class="swatch sw-dash"></i>浏览器 DSH 流量代理（虚线）</span>
+    </div>
+
+    <div class="callout">
+      <strong>Control 面需要拆成两半：</strong>现在 Host 插件通过回环 <code>MossWebControl</code> 调 Control（任务、事件、报告、文件校验都在同一处）。多节点下要把「控制状态写入/读取」放回 Portal，「DSH 会话控制/本地文件/运行事件」留在节点：本地插件仍调回环 Node Bridge，Bridge 把元数据调用经 Node Agent 转发到 Portal，把本地操作交给本机 DSH。节点不直连 PG，Portal 不碰本地文件。
+    </div>
+  </section>
+
+  <section id="protocol">
+    <div class="section-head">
+      <span class="eyebrow">03 · 协议</span>
+      <h2>节点入网、通道与调度</h2>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <span class="n">01 · 配对</span>
+        <h3>一次性码换节点凭证</h3>
+        <p>Portal「设置 → 节点」生成短 TTL 一次性配对码；本地 <code>moss node</code> 用配对码 + 节点公钥在 TLS 上注册，Portal 绑定当前 Principal，签发 <code>node_id</code> 与可撤销 token；凭证存 Keychain / 0600。类似 Android 通知配对的模式，但权限更高、TTL 更短、必须显式配置允许目录根。</p>
+      </div>
+      <div class="step">
+        <span class="n">02 · 入网</span>
+        <h3>主动出站 WSS + 能力上报</h3>
+        <p>Node Agent 主动连 Portal 的 Node Gateway，发送 <code>node.hello</code>：协议版本、DSH/Moss 版本、OS/架构、允许目录根、标签、最大槽位、可用模型/工具链。心跳携带在线会话、槽位占用、最后事件序号；Portal 维护 online/offline/incompatible/revoked。</p>
+      </div>
+      <div class="step">
+        <span class="n">03 · 任务命令</span>
+        <h3>控制通道不是消息队列</h3>
+        <p>Portal 发 <code>assignment.dispatch</code> / <code>input</code> / <code>stop</code> / <code>probe</code> 等带 <code>commandId</code> 的命令；Node Agent 先写入本地 SQLite 账本再 ack，同一 <code>assignmentId + leaseId</code> 重复命令只执行一次。DSH inbox 仍由 stock DSH 管理会话内排队，Node 调度只决定哪个会话说、何时唤醒。</p>
+      </div>
+      <div class="step">
+        <span class="n">04 · 事件回传</span>
+        <h3>本地 outbox，Portal 落库</h3>
+        <p>Node 发 <code>accepted / started / attention / report / cancelled</code>；事件先写本地 outbox，Portal 提交 PG 后回 ack 才删除。Portal 把 Report 按 Assignment 保存，再经 Outbox 唤醒 MAIN / 通知；Portal 离线时节点继续跑当前 turn，事件在本地排队，重连后补传。</p>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table class="data-table compact">
+        <thead>
+          <tr><th>消息</th><th>方向</th><th>作用</th><th>幂等 / 安全要点</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="mono">node.hello / heartbeat</td><td>Node → Portal</td><td>注册能力、版本、根目录、槽位；续约在线状态</td><td>token 绑定 Principal；版本不兼容 fail closed；标签不是授权</td></tr>
+          <tr><td class="mono">assignment.dispatch</td><td>Portal → Node</td><td>带 assignmentId / requestId / leaseId / sessionId / projectRoot / brief</td><td>Node 先落本地账本再 ack；同 ID 重放不重复 prompt</td></tr>
+          <tr><td class="mono">assignment.accepted / started</td><td>Node → Portal</td><td>证明接单、DSH turn 已开始</td><td>Portal 只把 started 之后视为 RUNNING；accepted 可进入 DISPATCHING</td></tr>
+          <tr><td class="mono">attention.open</td><td>Node → Portal</td><td>Worker 提问/审批；Assignment 进入 WAITING_INPUT</td><td>绑定 assignmentId；唤醒 MAIN / 工作台，不直接找用户</td></tr>
+          <tr><td class="mono">assignment.report</td><td>Node → Portal</td><td>结构化结果（ready / blocked / failed / dropped）</td><td>每 Assignment 终态最多一次；重复 eventId 幂等</td></tr>
+          <tr><td class="mono">session.input / stop / clearQueue</td><td>Portal → Node</td><td>人回答、跟进、停止、取消</td><td>命令 ID 幂等；停止结果需确认，不假装成功</td></tr>
+          <tr><td class="mono">probe / reconcile</td><td>双向</td><td>重连后核对节点账本与 Portal 状态</td><td>无证据保持 UNKNOWN；不自动重发已投递任务</td></tr>
+          <tr><td class="mono">file.list / read / download</td><td>Portal ↔ Node</td><td>按需查看本地项目/产物（不让 Portal 直接读盘）</td><td>只允许 allowed root 内、当前 Principal 的会话路径</td></tr>
+          <tr><td class="mono">proxy.open / stream</td><td>Portal ↔ Node</td><td>浏览器 DSH HTTP/WS/SSE 流量经隧道反代</td><td>只对已认证 Principal 且属于该节点的 Session 开放</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout">
+      <strong>调度器放在 Portal，节点保留最终准入：</strong>Portal 看到全局队列、节点能力、Principal 并发预算和人工优先；节点知道本机真实槽位、DSH 会话是否忙碌和后台作业。Portal 先发 lease，节点 ack 后占用槽位；节点拒绝或容量变化时释放 lease 并回报，不静默超卖。
+    </div>
+
+    <div class="cards-3" style="margin-top:14px">
+      <div class="card">
+        <span class="tag">placement</span>
+        <h3>项目固定节点，调度只选时机</h3>
+        <p>项目创建时选择节点（本地 Mac / 服务器）；Session 继承项目节点。之后 Assignment 的 placement 基本固定，调度器决定槽位与顺序，不做跨节点自动迁移。</p>
+      </div>
+      <div class="card">
+        <span class="tag">slots</span>
+        <h3>槽位、优先级与会话串行</h3>
+        <p>每节点最大并发槽位，每 Principal 全局并发预算；人工回答/审核走优先槽；同一 Session 同时只允许一个 active turn；WAITING_INPUT / REPORTED 释放槽位，后台作业期间保留。</p>
+      </div>
+      <div class="card">
+        <span class="tag">lease</span>
+        <h3>lease + ack + 心跳 + 对账</h3>
+        <p>Portal 发 lease 记录 DISPATCHING；节点 ack/started 后转 RUNNING；节点心跳续约；失联超过宽限期转 UNKNOWN；重连后按节点本地账本逐笔对账，不自动重跑。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="assignment">
+    <div class="section-head">
+      <span class="eyebrow">04 · 对账</span>
+      <h2>Assignment 状态机与断线恢复</h2>
+    </div>
+    <figure class="diagram-card">
+      <div class="svg-wrap">
+        <svg viewBox="0 0 1180 560" role="img" aria-label="Assignment 状态机：QUEUED 到 DISPATCHING 到 RUNNING，RUNNING 与 WAITING_INPUT 互转，RUNNING 或 WAITING_INPUT 进入 REPORTED、CANCELLED 或 UNKNOWN；UNKNOWN 在重连后按节点账本对账；终态不可回退。">
+          <defs>
+            <marker id="st-arrow-c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-control"/></marker>
+            <marker id="st-arrow-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-moss"/></marker>
+            <marker id="st-arrow-s" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-signal"/></marker>
+            <marker id="st-arrow-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-muted"/></marker>
+          </defs>
+
+          <!-- States -->
+          <rect x="40" y="90" width="150" height="58" rx="12" class="dg-box-control"/>
+          <text x="56" y="113" class="dg-state">QUEUED</text>
+          <text x="56" y="130" class="dg-sub">已创建 · 等槽位</text>
+
+          <rect x="260" y="90" width="180" height="58" rx="12" class="dg-box-control"/>
+          <text x="276" y="113" class="dg-state">DISPATCHING</text>
+          <text x="276" y="130" class="dg-sub">lease 已发 · 等 node ack</text>
+
+          <rect x="520" y="90" width="150" height="58" rx="12" class="dg-box-moss"/>
+          <text x="536" y="113" class="dg-state">RUNNING</text>
+          <text x="536" y="130" class="dg-sub">DSH turn 执行中</text>
+
+          <rect x="850" y="50" width="170" height="58" rx="12" class="dg-box-moss"/>
+          <text x="866" y="73" class="dg-state">REPORTED</text>
+          <text x="866" y="90" class="dg-sub">Report 落库 · 终态</text>
+
+          <rect x="520" y="250" width="170" height="58" rx="12" class="dg-box-moss"/>
+          <text x="536" y="273" class="dg-state">WAITING_INPUT</text>
+          <text x="536" y="290" class="dg-sub">Attention 开启</text>
+
+          <rect x="850" y="160" width="170" height="58" rx="12" class="dg-box-signal"/>
+          <text x="866" y="183" class="dg-state">CANCELLED</text>
+          <text x="866" y="200" class="dg-sub">reason · 终态</text>
+
+          <rect x="850" y="280" width="170" height="58" rx="12" class="dg-box-unknown"/>
+          <text x="866" y="303" class="dg-state">UNKNOWN</text>
+          <text x="866" y="320" class="dg-sub">连接丢失 · 待对账</text>
+
+          <rect x="735" y="390" width="415" height="82" rx="12" class="dg-box"/>
+          <text x="753" y="412" class="dg-title">重连 probe：按节点本地账本对账</text>
+          <text x="753" y="431" class="dg-sub">节点证明未收到 → QUEUED（同 requestId，不重复投递）</text>
+          <text x="753" y="447" class="dg-sub">已开始 / 已报告 / 已取消 → 对应真实状态</text>
+          <text x="753" y="463" class="dg-sub">无证据 → 保持 UNKNOWN，不自动重试</text>
+
+          <!-- edges -->
+          <line x1="190" y1="119" x2="256" y2="119" class="dg-arrow-control" marker-end="url(#st-arrow-c)"/>
+          <text x="223" y="106" class="dg-label" text-anchor="middle">槽位 + lease</text>
+
+          <line x1="440" y1="119" x2="516" y2="119" class="dg-arrow-control" marker-end="url(#st-arrow-c)"/>
+          <text x="480" y="106" class="dg-label" text-anchor="middle">accept + started</text>
+
+          <path d="M350,90 L350,58 L115,58 L115,86" class="dg-arrow-dashed" marker-end="url(#st-arrow-c)"/>
+          <text x="232" y="44" class="dg-label" text-anchor="middle">节点证明未投递 → 回队列</text>
+
+          <line x1="670" y1="119" x2="846" y2="80" class="dg-arrow-moss" marker-end="url(#st-arrow-m)"/>
+          <text x="756" y="94" class="dg-label" text-anchor="middle">Report 终态</text>
+
+          <line x1="590" y1="148" x2="590" y2="246" class="dg-arrow-moss" marker-end="url(#st-arrow-m)"/>
+          <line x1="620" y1="250" x2="620" y2="152" class="dg-arrow-moss" marker-end="url(#st-arrow-m)"/>
+          <text x="580" y="200" class="dg-label" text-anchor="end">Attention</text>
+          <text x="632" y="200" class="dg-label">answer / input</text>
+
+          <line x1="670" y1="132" x2="846" y2="178" class="dg-arrow-signal" marker-end="url(#st-arrow-s)"/>
+          <text x="756" y="144" class="dg-label" text-anchor="middle">stop / cancel</text>
+
+          <line x1="690" y1="262" x2="846" y2="206" class="dg-arrow-signal" marker-end="url(#st-arrow-s)"/>
+          <text x="682" y="246" class="dg-label" text-anchor="end">stop / cancel</text>
+
+          <path d="M670,140 L1040,140 L1040,309 L1024,309" class="dg-arrow-dashed" marker-end="url(#st-arrow-g)"/>
+          <text x="850" y="132" class="dg-label" text-anchor="middle">节点 / Portal 失联</text>
+
+          <line x1="690" y1="300" x2="846" y2="310" class="dg-arrow-dashed" marker-end="url(#st-arrow-g)"/>
+
+          <path d="M115,148 L115,525 L1165,525 L1165,189 L1024,189" class="dg-arrow-signal-dashed" marker-end="url(#st-arrow-s)"/>
+          <text x="520" y="516" class="dg-label" text-anchor="middle">cancel / precheck fail / 项目归档</text>
+
+          <line x1="935" y1="338" x2="935" y2="386" class="dg-arrow-dashed" marker-end="url(#st-arrow-g)"/>
+          <text x="948" y="366" class="dg-label">重连 probe</text>
+        </svg>
+      </div>
+      <figcaption>核心状态：QUEUED（等槽位）→ DISPATCHING（lease 已发，等节点接单）→ RUNNING ⇄ WAITING_INPUT；REPORTED / CANCELLED 为终态；UNKNOWN 是断线后的对账入口，按节点账本恢复真实状态，不自动重跑。</figcaption>
+    </figure>
+
+    <div class="table-scroll">
+      <table class="data-table state-table">
+        <thead>
+          <tr><th>From → To</th><th>触发事实</th><th>槽位 / 处理</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>QUEUED → DISPATCHING</td><td>调度器拿到槽位，生成 lease 并发命令</td><td>预占槽位；记录 lease 到期时间</td></tr>
+          <tr><td>QUEUED → CANCELLED</td><td>用户取消、项目归档、预检失败</td><td>尚未投递，无下游动作</td></tr>
+          <tr><td>DISPATCHING → RUNNING</td><td>节点 ack + 报告 DSH turn started</td><td>确认槽位占用；开始 turn 生命周期</td></tr>
+          <tr><td>DISPATCHING → QUEUED</td><td>节点证明未收到（拒绝/断线前未持久化）</td><td>释放 lease，按原 requestId 重新排队</td></tr>
+          <tr><td>DISPATCHING → CANCELLED</td><td>节点明确拒绝、prompt 未进入 DSH 即失败</td><td>reason=delivery-failed；不产生 Report</td></tr>
+          <tr><td>DISPATCHING → UNKNOWN</td><td>lease 到期 / 无 ack / 通道断开</td><td>冻结槽位；等节点重连 probe</td></tr>
+          <tr><td>RUNNING → WAITING_INPUT</td><td>Worker 发起 Attention（提问/审批）</td><td>释放槽位；保留会话与上下文</td></tr>
+          <tr><td>WAITING_INPUT → RUNNING</td><td>人的回答/审批作为 Input 送达</td><td>走优先槽位；恢复同一 Session</td></tr>
+          <tr><td>RUNNING / WAITING_INPUT → REPORTED</td><td>Worker 提交终态 Report</td><td>Report 按 Assignment 持久化；释放槽位；终态</td></tr>
+          <tr><td>RUNNING / WAITING_INPUT → CANCELLED</td><td>用户停止 / 取消派发 / 会话停止</td><td>发 stop 命令；确认后落 reason；终态</td></tr>
+          <tr><td>RUNNING / WAITING_INPUT → UNKNOWN</td><td>节点或 Portal 失联、Host 重启</td><td>不重复 prompt；等节点账本对账</td></tr>
+          <tr><td>UNKNOWN → 真实状态</td><td>重连 probe 得到节点账本证据</td><td>QUEUED / RUNNING / WAITING_INPUT / REPORTED / CANCELLED；无证据保持 UNKNOWN</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="table-scroll">
+      <table class="data-table compact">
+        <thead>
+          <tr><th>故障场景</th><th>检测</th><th>行为</th><th>用户可见</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>节点离线，任务尚未发送</td><td>节点 registry offline</td><td>Assignment 保持 <code>QUEUED</code>，不迁到别的节点</td><td>项目离线，任务排队</td></tr>
+          <tr><td>派发途中连接断开，无 ack</td><td>lease 超时 / WSS 断</td><td>转 <code>UNKNOWN</code>；重连 probe；节点无记录才回 <code>QUEUED</code></td><td>「正在确认，不会重复执行」</td></tr>
+          <tr><td>Worker 执行中 Mac 休眠/断网</td><td>心跳缺失</td><td>转 <code>UNKNOWN</code>；节点唤醒后上报真实 turn 状态；已结束则补 Report</td><td>状态以节点回报为准</td></tr>
+          <tr><td>Portal 暂时不可用</td><td>节点 WSS 断开</td><td>本地 DSH 继续当前 turn；事件/报告进本地 outbox；重连后补传</td><td>工作台暂不可用；节点现场不丢</td></tr>
+          <tr><td>重复命令/重连重放</td><td>commandId / assignmentId / leaseId</td><td>Node 本地账本去重，不重复调用 DSH prompt</td><td>不会重复执行</td></tr>
+          <tr><td>节点被撤销</td><td>Portal revoke</td><td>断开连接；不再派发；在途 Assignment 按节点确认收口或标 <code>UNKNOWN</code></td><td>项目保留，节点需重新配对</td></tr>
+          <tr><td>Session 已结束 / 历史不可用</td><td>节点返回 session/not-found</td><td>派发失败 <code>CANCELLED(delivery-failed)</code> 或 <code>E_SESSION_ENDED</code></td><td>提示同项目新开会话</td></tr>
+          <tr><td>节点版本不兼容</td><td>hello 携带版本</td><td>拒绝注册 / fail closed；调度器不派发</td><td>节点显示需升级</td></tr>
+          <tr><td>allowed root 缺失/越界</td><td>节点预检</td><td>拒绝派发，不进入 prompt；记录原因</td><td>显示目录错误</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="model">
+    <div class="section-head">
+      <span class="eyebrow">05 · 模型</span>
+      <h2>数据、权限与安全边界</h2>
+    </div>
+    <div class="table-scroll">
+      <table class="data-table compact">
+        <thead>
+          <tr><th>对象 / 数据</th><th>权威存储</th><th>说明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="mono">nodes / node_pairings</td><td>Portal PG</td><td>节点名、token 哈希、状态、能力、允许根、版本、last_seen、撤销时间</td></tr>
+          <tr><td class="mono">workspace_bindings</td><td>Portal PG</td><td><code>Principal × Node → rootPath</code>；本地项目路径在该节点内解析，不跨节点</td></tr>
+          <tr><td class="mono">projects / sessions</td><td>Portal PG（元数据）</td><td>项目/会话索引增加 <code>node_id</code>；现有项目回填内置 <code>server</code> 节点；会话字节在节点</td></tr>
+          <tr><td class="mono">assignments / reports / attention / outbox</td><td>Portal PG</td><td>Assignment 含 requestId、sessionId、nodeId、leaseId、status、report、cancel/unknown；Report 每 Assignment 至多一条</td></tr>
+          <tr><td class="mono">node local ledger + outbox</td><td>Node SQLite</td><td>命令/投递幂等、未 ack 事件、重连对账；不是第二控制面，只服务本地执行与可靠传输</td></tr>
+          <tr><td class="mono">repos / project files / artifacts</td><td>Node 本地文件系统</td><td>只允许 allowed roots；文件 RPC 受 Principal 与会话归属约束；不做共享挂载</td></tr>
+          <tr><td class="mono">DSH JSONL / runtime state</td><td>Node 本地</td><td>会话不跨节点 resume；节点离线期间不可访问</td></tr>
+          <tr><td class="mono">skills / tools / model keys</td><td>Node 本地</td><td>模型调用直连（云 API 或本地 Ollama 等）；密钥不进 Portal</td></tr>
+          <tr><td class="mono">notifications / devices</td><td>Portal PG</td><td>Android/Web 通知由 Portal 统一发；节点不需要公网可达</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="cards-3" style="margin-top:14px">
+      <div class="card">
+        <span class="tag">identity</span>
+        <h3>Node 凭证与撤销</h3>
+        <p>每个 Node 绑定一个 Principal；配对码一次性、短 TTL；node token 只存哈希；Portal 可撤销并立即断开。本地 Node 首版只服务一个 Principal；多 Principal 只用服务器节点（沿用 UID/POSIX 隔离）。</p>
+      </div>
+      <div class="card">
+        <span class="tag">authority</span>
+        <h3>命令白名单，不是远程 shell</h3>
+        <p>Node 只接受注册、派发、停止、输入、文件 RPC、DSH 代理等固定命令；不开放任意 shell。文件操作限制在 allowed roots 内的项目/会话路径；权限最终由本地 OS 账户与 POSIX 权限执行。</p>
+      </div>
+      <div class="card">
+        <span class="tag">labels</span>
+        <h3>标签只路由，不授权</h3>
+        <p>节点可以带 <code>mac</code>、<code>coding</code>、<code>gpu</code> 等标签用于选择；授权仍由 Principal 归属 + 节点凭证决定。与 GitHub Actions / Buildkite 的教训一致：labels 不是安全边界。</p>
+      </div>
+    </div>
+
+    <div class="redlines">
+      <span class="redline">不 fork DSH · 不造第二内核</span>
+      <span class="redline">不建 WorkItem · 不建工单工作区</span>
+      <span class="redline">不做跨节点共享文件系统</span>
+      <span class="redline">不自动迁移项目 / 会话</span>
+      <span class="redline">不提供任意远程 shell</span>
+      <span class="redline">模型密钥与仓库留在节点</span>
+      <span class="redline">Portal 不直接读写节点磁盘</span>
+    </div>
+  </section>
+
+  <section id="milestones">
+    <div class="section-head">
+      <span class="eyebrow">06 · 路线</span>
+      <h2>先 spike 最难的一段，再铺地基</h2>
+    </div>
+    <p class="small muted">S1 与 M1 可以并行；S1 的结论会决定 M2 的节点协议和前端路由方式。版本号是建议映射，可按实际节奏调整。</p>
+    <div class="ms-list">
+      <article class="ms">
+        <div class="ms-side">
+          <span class="version">S1 · Spike</span>
+          <h3>本地节点连通性验证</h3>
+          <div class="note">1–2 周；不追求可上线，只证明最难的链路</div>
+        </div>
+        <div class="ms-body">
+          <div>
+            <h4>要验证的事</h4>
+            <ul>
+              <li><code>moss node</code> 出站 WSS 连接 Portal Node Gateway；配对、认证、心跳、命令 ack。</li>
+              <li>本地启动 stock DSH Host（127.0.0.1）+ Node Bridge；Portal 能把一个 Prompt 经隧道送到本地会话并收到 turn 事件。</li>
+              <li>Portal 反代一个本地会话的 DSH HTTP/WS/SSE，浏览器能打开并交互；验证 DSH 前端切换 Host 的行为。</li>
+              <li>Node 本地 SQLite 账本记录命令/事件；断线重连后 probe 一次。</li>
+            </ul>
+          </div>
+          <div>
+            <h4>产出与闸门</h4>
+            <ul>
+              <li>协议最小 schema、时序与失败记录；不进入调度器开发直到链路打通。</li>
+              <li>如果 stock DSH 前端不能稳定多 Host 切换，先定 Portal 工作台壳 + 单 Host 视图方案。</li>
+              <li>确认隧道对 WS 帧、SSE、大响应和背压可用。</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="ms">
+        <div class="ms-side">
+          <span class="version">M1 · v37</span>
+          <h3>Assignment 地基</h3>
+          <div class="note">单节点（内置 server）也能先跑通全部语义</div>
+        </div>
+        <div class="ms-body">
+          <div>
+            <h4>范围</h4>
+            <ul>
+              <li><strong>Node-aware 模型</strong>：内置 <code>server</code> 节点；<code>Project/Session.node_id</code>；<code>Assignment</code>（requestId、session、node、lease/status、report、cancel/unknown、timestamps）；PG 迁移 + 内存契约。</li>
+              <li><strong>写路径</strong>：<code>session_continue / spawn / dispatch</code> 在 prompt 前建 Assignment；同 requestId 幂等；按 Assignment 存 Report，不覆盖同 Session 其它委托；Attention 关联。</li>
+              <li><strong>状态机</strong>：QUEUED → DISPATCHING → RUNNING ⇄ WAITING_INPUT → REPORTED / CANCELLED / UNKNOWN；单节点内置适配器可立即 ack；重启对账与读 API；不改 UI。</li>
+            </ul>
+          </div>
+          <div>
+            <h4>完成判据</h4>
+            <ul>
+              <li>同 Session 两笔 Assignment 报告互不覆盖；重复 requestId / turn/end 幂等。</li>
+              <li>停止/清队/投递失败落正确 reason；UNKNOWN 对账用例通过。</li>
+              <li>旧 v27/v33/v34/v35 行为与读面回归；无 WorkItem、无工单目录。</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="ms">
+        <div class="ms-side">
+          <span class="version">M2 · v38</span>
+          <h3>Node 入网与本地执行</h3>
+          <div class="note">把 S1 变成生产链路；本地 Mac 正式可用</div>
+        </div>
+        <div class="ms-body">
+          <div>
+            <h4>范围</h4>
+            <ul>
+              <li><strong>入网</strong>：配对码、token、Node Registry、心跳、能力/版本/允许根上报、撤销；出站 WSS Node Gateway。</li>
+              <li><strong>节点运行时</strong>：Node Agent + SQLite 交付账本/outbox；Node Bridge（本地回环兼容层）；stock DSH Host；本地 keys/tools/skills/浏览器。</li>
+              <li><strong>绑定与派发</strong>：<code>Principal × Node</code> workspace binding；Project/Session/Assignment <code>node_id</code>；Portal 经 Node Gateway 派发；Portal DSH Proxy 按 Session 路由。</li>
+              <li><strong>基础文件能力</strong>：只读列出/读取/下载允许根内的项目与产物；不做自动同步。</li>
+            </ul>
+          </div>
+          <div>
+            <h4>完成判据</h4>
+            <ul>
+              <li>Mac 配对后创建本地项目；服务端 MAIN 向本地 Session 派发并收到 Report；文件不出 Mac。</li>
+              <li>浏览器从 Portal 打开本地会话；断线重连、撤销、内置 server 节点回归。</li>
+              <li>版本不匹配 fail closed；越界路径/无权限被拒绝并审计。</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="ms">
+        <div class="ms-side">
+          <span class="version">M3 · v39</span>
+          <h3>并行调度与总台</h3>
+          <div class="note">多任务、多节点真正可用；人只处理决定和验收</div>
+        </div>
+        <div class="ms-body">
+          <div>
+            <h4>范围</h4>
+            <ul>
+              <li><strong>Scheduler</strong>：持久化队列、每节点槽位、每 Principal 预算、人工优先槽、同 Session 串行、lease/ack/心跳；节点离线排队或 UNKNOWN。</li>
+              <li><strong>总台</strong>：MAIN 只协调不跑长任务；结构化 Report（ready/blocked/failed/dropped）与 Attention；Outbox 先落库再唤醒；审核/返工在同一 Session 新建 Assignment。</li>
+              <li><strong>工作台</strong>：Portal 聚合项目/会话列表（节点徽标、筛选）；活跃 Assignment 视图；待处理与审核闭环；coding skill 可选 worktree。</li>
+            </ul>
+          </div>
+          <div>
+            <h4>完成判据</h4>
+            <ul>
+              <li>跨节点 3+ 并行 Assignment 按容量运行；同 Session 串行、队列、停止、取消可观察。</li>
+              <li>Attention 回答恢复同一 Session；Report 恰好投递一次；重启不重复唤醒。</li>
+              <li>worktree 仅 coding skill 启用；非编码项目共享项目目录。</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <article class="ms">
+        <div class="ms-side">
+          <span class="version">M4 · v40</span>
+          <h3>可靠性与多端收口</h3>
+          <div class="note">断网、休眠、撤销、升级和多端通知都能解释</div>
+        </div>
+        <div class="ms-body">
+          <div>
+            <h4>范围</h4>
+            <ul>
+              <li><strong>故障对账</strong>：节点休眠/崩溃/撤销、Portal 离线、重复命令、过期 lease、UNKNOWN 重连 probe；节点本地 outbox 补传。</li>
+              <li><strong>跨节点文件/代码</strong>：Node 文件 RPC 下载/预览；git remote/branch 流转；跨节点不自动同步。</li>
+              <li><strong>多端与运维</strong>：Android/Web 通知覆盖本地与远端任务；协议版本/最低版本、升级/回滚；指标、审计、恢复演练；<code>moss web</code> 单机兜底。</li>
+              <li><strong>安全加固</strong>：必要时 mTLS/节点证书轮换、限流、文件审计；仍无任意远程 shell。</li>
+            </ul>
+          </div>
+          <div>
+            <h4>完成判据</h4>
+            <ul>
+              <li>双节点并行、单节点离线/重连、Portal 中断恢复用例通过；无重复执行。</li>
+              <li>本地/远端任务都能通知到手机；跨节点取文件有审计。</li>
+              <li>版本不兼容 fail closed；升级与恢复演练有记录。</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section id="decisions">
+    <div class="section-head">
+      <span class="eyebrow">07 · 决策</span>
+      <h2>已经定下的方向与仍需拍板的细节</h2>
+    </div>
+    <div class="cards-2">
+      <div class="card">
+        <span class="tag">已定方向</span>
+        <h3>六个架构选择</h3>
+        <p><strong>1. 一个控制面：</strong>Portal + PG，不做多控制面同步。<br><strong>2. 出站 WSS：</strong>Node Agent 主动连入，不要求 Tailscale/SSH/公网端口。<br><strong>3. 固定节点：</strong>项目/会话绑定 Node，不自动迁移。<br><strong>4. Session-centric：</strong>不建 WorkItem；Assignment 是持久追踪单位；worktree 由 skill 按需启用。<br><strong>5. 中央调度 + 本地准入：</strong>lease/ack/心跳/对账；不造分布式 scheduler。<br><strong>6. stock DSH：</strong>节点仍跑原版 DSH Host，Portal 不改 DSH 内核。</p>
+      </div>
+      <div class="card">
+        <span class="tag">仍需拍板</span>
+        <h3>六个产品/技术细节</h3>
+        <p><strong>1. 新项目默认节点：</strong>建议显式选择 + 记住上次；本地在线时默认本地，长跑/无人值守选服务器。<br><strong>2. 槽位默认值：</strong>建议每节点 2–3 活跃 Worker，每 Principal 全局 3–5，实测调整。<br><strong>3. 允许目录根：</strong>节点配置一个或多个根；项目路径必须在根内；UI 新建项目时选择。<br><strong>4. 本地节点多 Principal：</strong>首版一个本地节点只绑定一个 Principal；服务器节点继续按 UID 隔离。<br><strong>5. 离线 TTL：</strong>QUEUED 是否永久等待还是超时提示；建议显式展示并允许用户取消，不自动改派。<br><strong>6. 升级策略：</strong>先手动升级 + 最低版本 fail closed；自动更新留到后续。</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <strong>调研来源</strong>
+    <ul>
+      <li><a href="https://docs.ollama.com/faq">Ollama FAQ</a> · <a href="https://github.com/ollama/ollama/issues/9147">Ollama issue #9147（multi-node 不支持）</a> · <a href="https://github.com/ollama/ollama/issues/6729">#6729 distributed inference tracking</a></li>
+      <li><a href="https://kubernetes.io/docs/concepts/architecture/">Kubernetes · Cluster Architecture</a> · <a href="https://developer.hashicorp.com/nomad/docs/architecture">Nomad · Architecture</a> · <a href="https://docs.ray.io/en/latest/ray-core/architecture.html">Ray · Architecture</a></li>
+      <li><a href="https://docs.temporal.io/encyclopedia/architecture/how-temporal-works">Temporal · How Temporal works</a> · <a href="https://docs.github.com/en/actions/reference/runners/self-hosted-runners">GitHub Actions · Self-hosted runners</a> · <a href="https://buildkite.com/docs/agent">Buildkite · The Buildkite agent</a></li>
+      <li><a href="https://coder.com/docs/admin/infrastructure/architecture">Coder · Architecture</a> · <a href="https://orca.dev/docs/remote-servers">Orca · Remote Orca Servers</a> · <a href="https://orca.dev/docs/ways-to-run">Ways to run Orca</a></li>
+      <li><a href="https://github.com/deepseek-ai/dsh-superagent-prototype">dsh-superagent-prototype</a> · <a href="https://code.claude.com/docs/en/agents">Claude Code · Run agents in parallel</a> · <a href="https://code.claude.com/docs/en/worktrees">Worktrees</a></li>
+      <li>Moss 现状：<code>core/portal</code> HostManager / ProxyService / DshHostLauncher，<code>core/harness</code> MossWebControl，<code>web/src/moss-runtime-plugin.mjs</code>、<code>moss-main-dispatch.mjs</code>、<code>moss-session-tools.mjs</code>；以及 2026-12-24 本地 / 远端节点讨论。</li>
+    </ul>
+  </footer>
+</main>
