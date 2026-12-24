@@ -378,16 +378,51 @@ function sessionContinueTool(ctx) {
       if (context.running === true && args?.queued !== true) {
         fail('E_SESSION_BUSY', '目标会话正在运行；先问用户排队还是等它跑完')
       }
-      const controller = ctx.get('sessionController')
-      if (controller === undefined || typeof controller.prompt !== 'function') {
-        fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能接续项目会话')
-      }
       const requestId = randomUUID()
       const messageId = messageIdFor('msg')
       const text = legacyAssignmentText(reason, message)
       const assignmentTitle = codePointSlice(
         typeof context.label === 'string' && context.label !== ''
           ? context.label : `接续 ${sessionId}`, 200)
+      if (context.nodeId !== undefined && context.nodeId !== null
+          && context.nodeId !== 'server') {
+        if (context.canDispatch === false) {
+          fail('E_NODE_UNAVAILABLE',
+            context.nodeError || '运行节点离线，暂时无法接续这个本地会话。请确认节点在线后重试。')
+        }
+        const result = await request('POST', '/moss/web/assignments/local-dispatch', {
+          actorSessionId: actor,
+          targetSessionId: sessionId,
+          requestId,
+          messageId,
+          mode: 'continue',
+          title: assignmentTitle,
+          brief: text,
+          envelope: {
+            schema: 'moss.agent.v1',
+            kind: 'ASSIGNMENT',
+            parts: [{ type: 'text', text }],
+          },
+        }, exec.signal)
+        return {
+          requestId,
+          duplicated: result?.assignment?.requestId === requestId ? false : undefined,
+          target: {
+            taskId: context.taskId,
+            taskTitle: context.taskTitle,
+            sessionId: context.sessionId,
+            label: context.label,
+            nodeId: context.nodeId,
+          },
+          accepted: result?.accepted === true,
+          ...(result?.nodeError ? { nodeError: result.nodeError } : {}),
+          queued: args?.queued === true,
+        }
+      }
+      const controller = ctx.get('sessionController')
+      if (controller === undefined || typeof controller.prompt !== 'function') {
+        fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能接续项目会话')
+      }
       const { assignmentId, created } = await beginAssignment({
         request: (method, path, body, signal) => request(method, path, body, signal),
         actorSessionId: actor,

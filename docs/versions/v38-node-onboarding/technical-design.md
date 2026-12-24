@@ -1,6 +1,6 @@
 # v38 · Node 入网与本地执行（M2）· 技术设计
 
-> 状态：第 3 关草案（2026-12-24，待所有者确认）。
+> 状态：第 3 关已确认（2026-12-24 所有者确认）；第 5 关实现已按本文落地，决策摘要见 [ADR 0039](../../decisions/0039-node-onboarding-and-local-execution.md)。
 >
 > 关联：[`prd.md`](prd.md)（第 1 关已锁定）· [`interface.md`](interface.md)（第 2 关已定稿）· [多节点路线图](../../architecture/multi-node-assignment/ROADMAP.md)
 >

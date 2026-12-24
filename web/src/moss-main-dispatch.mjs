@@ -225,39 +225,34 @@ function normalizeTargets(rawTargets, busyPolicy) {
       fail('E_BAD_ARGS', `targets[${index}].kind 必须是 create_project、new_session 或 continue_session`)
     }
     if (kind === 'create_project') {
-      const ref = requireText(raw.ref, `targets[${index}].ref`, REF_MAX)
-      if (refs.has(ref)) {
-        fail('E_BAD_ARGS', `targets[${index}].ref 重复: ${ref}`)
+      if (raw.instructions !== undefined || raw.brief !== undefined) {
+        fail('E_BAD_ARGS',
+          `targets[${index}]：create_project 不接受 instructions/brief；项目提示词在创建后到项目详情编辑`)
       }
-      refs.add(ref)
       const title = requireText(raw.title, `targets[${index}].title`, TITLE_MAX)
       const description = optionalText(
         raw.description, `targets[${index}].description`, DESCRIPTION_MAX)
-      const instructions = optionalText(
-        raw.instructions, `targets[${index}].instructions`, INSTRUCTIONS_MAX)
+      const node = optionalText(
+        raw.node ?? raw.nodeId, `targets[${index}].node`, 100)
       return {
         index,
         kind,
-        ref,
         title,
         ...description === undefined ? {} : { description },
-        ...instructions === undefined ? {} : { instructions },
+        ...node === undefined ? {} : { node },
       }
     }
     if (kind === 'new_session') {
-      const hasRef = raw.taskRef !== undefined && raw.taskRef !== null && raw.taskRef !== ''
-      const hasId = raw.taskId !== undefined && raw.taskId !== null && raw.taskId !== ''
-      if (hasRef === hasId) {
-        fail('E_BAD_ARGS', `targets[${index}] 必须且只能填写 taskRef 或 taskId 之一`)
+      if (raw.taskRef !== undefined) {
+        fail('E_BAD_ARGS',
+          `targets[${index}]：new_session 必须填写现有 taskId；taskRef 已不再支持`)
       }
       const label = requireText(raw.label, `targets[${index}].label`, LABEL_MAX)
       const brief = requireText(raw.brief, `targets[${index}].brief`, BRIEF_MAX)
       return {
         index,
         kind,
-        ...(hasRef
-          ? { taskRef: requireText(raw.taskRef, `targets[${index}].taskRef`, REF_MAX) }
-          : { taskId: requireText(raw.taskId, `targets[${index}].taskId`) }),
+        taskId: requireText(raw.taskId, `targets[${index}].taskId`),
         label,
         brief,
       }
@@ -282,13 +277,6 @@ function normalizeTargets(rawTargets, busyPolicy) {
       busyPolicy: ownPolicy ?? busyPolicy,
     }
   })
-  for (const target of normalized) {
-    if (target.kind === 'new_session' && target.taskRef !== undefined
-        && !refs.has(target.taskRef)) {
-      fail('E_BAD_ARGS',
-        `targets[${target.index}].taskRef 引用了不存在的 create_project: ${target.taskRef}`)
-    }
-  }
   return normalized
 }
 
@@ -441,6 +429,12 @@ function dispatchTool(ctx, plans) {
           fail('E_SESSION_ENDED',
             `目标[${target.index}]（continue_session）：目标会话已结束`)
         }
+        if (context.nodeId !== undefined && context.nodeId !== null
+            && context.nodeId !== 'server' && context.canDispatch === false) {
+          fail('E_NODE_UNAVAILABLE',
+            `目标[${target.index}]（continue_session）：${
+              context.nodeError || '运行节点离线，暂时无法接续本地会话。'}`)
+        }
         if (context.running === true) {
           warnings.push({
             index: target.index,
@@ -458,6 +452,39 @@ function dispatchTool(ctx, plans) {
     const expiresAt = new Date(now + PLAN_TTL_MS).toISOString()
     const expiresAtMillis = now + PLAN_TTL_MS
     const batchId = `db_${randomUUID()}`
+    const confirmationTargets = targets.filter(target =>
+      target.kind === 'create_project' || target.kind === 'new_session')
+    const proposals = []
+    for (const target of confirmationTargets) {
+      const targetPayload = target.kind === 'create_project'
+        ? {
+            title: target.title,
+            ...target.description === undefined ? {} : { description: target.description },
+            ...target.node === undefined ? {} : { nodeId: target.node },
+          }
+        : { taskId: target.taskId, label: target.label, brief: target.brief }
+      try {
+        const proposal = await request('POST', '/moss/web/confirmations', {
+          mainSessionId: actor,
+          kind: target.kind,
+          target: targetPayload,
+          planId,
+          batchId,
+          targetIndex: target.index,
+        }, signal)
+        proposals.push(proposal)
+      } catch (error) {
+        if (error instanceof MossDispatchError) {
+          const failure = new MossDispatchError(
+            error.code,
+            `目标[${target.index}]（${target.kind}）：${error.message}`)
+          failure.statusCode = error.statusCode
+          throw failure
+        }
+        throw error
+      }
+    }
+    const requiresConfirmation = confirmationTargets.length > 0
     const proposalBytes = Buffer.byteLength(JSON.stringify({
       planId,
       batchId,
@@ -466,6 +493,7 @@ function dispatchTool(ctx, plans) {
       concurrency,
       warnings,
       expiresAt,
+      ...requiresConfirmation ? { proposals } : {},
     }), 'utf8')
     if (proposalBytes > EVENT_PAYLOAD_MAX_BYTES) {
       fail('E_BAD_ARGS',
@@ -481,6 +509,8 @@ function dispatchTool(ctx, plans) {
       createdAt: now,
       expiresAt: expiresAtMillis,
       status: 'OPEN',
+      requiresConfirmation,
+      proposals,
     })
     try {
       await writeEvent(ctx, actor, 'DISPATCH_PROPOSED',
@@ -492,6 +522,7 @@ function dispatchTool(ctx, plans) {
           concurrency,
           warnings,
           expiresAt,
+          ...requiresConfirmation ? { proposals } : {},
         }, { signal })
     } catch (error) {
       plans.delete(planId)
@@ -500,6 +531,9 @@ function dispatchTool(ctx, plans) {
     return {
       planId,
       expiresAt,
+      ...requiresConfirmation
+        ? { requiresConfirmation: true, proposals }
+        : {},
       targets,
       warnings,
       limits: {
@@ -765,17 +799,51 @@ function dispatchTool(ctx, plans) {
           label: context.label,
         })
       }
-      const controller = typeof ctx.get === 'function'
-        ? ctx.get('sessionController') : ctx.sessionController
-      if (controller === undefined || typeof controller.prompt !== 'function') {
-        fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能接续项目会话')
-      }
       const requestId = randomUUID()
       const messageId = messageIdFor('msg')
       const text = legacyAssignmentText(target.reason, target.message)
       const assignmentTitle = codePointSlice(
         typeof context.label === 'string' && context.label !== ''
           ? context.label : `接续 ${target.sessionId}`, 200)
+      if (context.nodeId !== undefined && context.nodeId !== null
+          && context.nodeId !== 'server') {
+        if (context.canDispatch === false) {
+          fail('E_NODE_UNAVAILABLE',
+            context.nodeError || '运行节点离线，暂时无法接续本地会话。')
+        }
+        const result = await request('POST', '/moss/web/assignments/local-dispatch', {
+          actorSessionId: actor,
+          targetSessionId: target.sessionId,
+          requestId,
+          messageId,
+          mode: 'continue',
+          title: assignmentTitle,
+          brief: text,
+          envelope: {
+            schema: 'moss.agent.v1',
+            kind: 'ASSIGNMENT',
+            parts: [{ type: 'text', text }],
+          },
+        }, signal)
+        return fill({
+          index: target.index,
+          kind: target.kind,
+          status: result?.accepted === true ? 'SENT' : 'DISPATCHING',
+          taskId: context.taskId ?? target.taskId,
+          sessionId: target.sessionId,
+          label: context.label,
+          requestId,
+          nodeId: context.nodeId,
+          accepted: result?.accepted === true,
+          ...result?.nodeError ? { nodeError: result.nodeError } : {},
+          queued: context.running === true && busyPolicy === 'queue',
+        })
+      }
+      const controller = typeof ctx.get === 'function'
+        ? ctx.get('sessionController') : ctx.sessionController
+      if (controller === undefined || typeof controller.prompt !== 'function') {
+        fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能接续项目会话')
+      }
       const { assignmentId, created: assignmentCreated } = await beginAssignment({
         request: (method, path, body, requestSignal) =>
           request(method, path, body, requestSignal),
@@ -931,6 +999,11 @@ function dispatchTool(ctx, plans) {
     if (plan.status !== 'OPEN') {
       fail('E_DISPATCH_PLAN_USED', '派发方案已执行或正在执行')
     }
+    if (plan.requiresConfirmation === true
+        || plan.targets.some(target => target.kind !== 'continue_session')) {
+      fail('E_CONFIRMATION_REQUIRED',
+        '包含新建项目或新建会话的派发方案必须由用户在确认卡片中确认；请按卡片确认后由执行器处理。')
+    }
     plan.status = 'EXECUTING'
     const results = new Array(plan.targets.length)
     const refMap = new Map()
@@ -993,15 +1066,13 @@ function dispatchTool(ctx, plans) {
                 type: 'string',
                 enum: ['create_project', 'new_session', 'continue_session'],
               },
-              ref: {
-                type: 'string',
-                description: `create_project 的引用名（1–${REF_MAX} 字），供 new_session.taskRef 使用`,
-              },
               title: { type: 'string' },
               description: { type: 'string' },
-              instructions: { type: 'string' },
+              node: {
+                type: 'string',
+                description: 'create_project 可选运行节点（节点 id 或名称；缺省按偏好/服务器）',
+              },
               taskId: { type: 'string' },
-              taskRef: { type: 'string' },
               label: { type: 'string' },
               brief: { type: 'string' },
               sessionId: { type: 'string' },

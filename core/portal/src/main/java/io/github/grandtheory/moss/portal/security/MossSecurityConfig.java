@@ -117,7 +117,8 @@ public class MossSecurityConfig {
                                 "/.well-known/assetlinks.json",
                                 "/oauth2/**", "/login/**",
                                 "/403", "/error", "/logged-out", "/app", "/app/**",
-                                "/portal/notifications/device/**", "/portal/open")
+                                "/portal/notifications/device/**", "/portal/open",
+                                "/node-gateway", "/api/remote.mux")
                         .permitAll()
                         .requestMatchers("/", "/portal", "/portal/**", "/logout")
                         .authenticated()
@@ -139,7 +140,10 @@ public class MossSecurityConfig {
                         .accessDeniedHandler(new MossAccessDeniedHandler()))
                 .csrf(csrf -> csrf
                         .ignoringRequestMatchers(MossSecurityConfig::isDshRequest)
-                        .ignoringRequestMatchers("/portal/notifications/**"))
+                        .ignoringRequestMatchers("/portal/notifications/**")
+                        .ignoringRequestMatchers("/portal/api/nodes/**")
+                        .ignoringRequestMatchers("/portal/api/confirmations/**")
+                        .ignoringRequestMatchers("/node-gateway"))
                 .sessionManagement(session -> session
                         .sessionFixation(fixation -> fixation.changeSessionId()))
                 .headers(headers -> headers

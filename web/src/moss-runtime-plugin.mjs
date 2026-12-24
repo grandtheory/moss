@@ -99,6 +99,8 @@ export const workbenchDescriptors = Object.freeze([
   method('getWorkbench'),
   method('getTask', 'GetTaskRequest'),
   method('createTask', 'CreateTaskRequest'),
+  method('listConfirmations', 'ListConfirmationsRequest'),
+  method('createLocalSession', 'CreateLocalSessionRequest'),
   method('updateTask', 'UpdateTaskRequest'),
   method('linkTaskSession', 'LinkTaskSessionRequest'),
   method('discardTaskSession', 'DiscardTaskSessionRequest'),
@@ -111,7 +113,7 @@ export const workbenchDescriptors = Object.freeze([
   method('getPromptDefaults'),
 ])
 
-async function controlRequest(methodName, path, body) {
+async function controlRequest(methodName, path, body, timeoutMs = 5000) {
   if (!configured()) {
     throw new Error('moss web control is not configured')
   }
@@ -122,7 +124,7 @@ async function controlRequest(methodName, path, body) {
       'Content-Type': 'application/json',
     },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   let parsed = null
   try {
@@ -184,7 +186,8 @@ function createWorkbenchService(ctx) {
       const task = await controlRequest(
         'GET', `/moss/web/tasks/${encodeURIComponent(String(request.taskId))}`)
       const workspace = process.env.MOSS_WORKSPACE_PATH
-      if (workspace !== undefined && workspace !== ''
+      const isLocalNode = task?.nodeId !== undefined && task.nodeId !== 'server'
+      if (!isLocalNode && workspace !== undefined && workspace !== ''
           && typeof task?.relativePath === 'string' && task.relativePath !== '') {
         task.cwd = join(workspace, task.relativePath)
         // 任务目录同时登记成 DSH 工作区；新建会话按 workspaceId 创建，
@@ -208,10 +211,24 @@ function createWorkbenchService(ctx) {
       const task = await controlRequest('POST', '/moss/web/tasks', {
         title: request.title,
         description: request.description,
-        instructions: request.instructions,
+        ...request.nodeId === undefined || request.nodeId === null
+          ? {} : { nodeId: request.nodeId },
       })
       promptData(ctx)?.setTask?.(task)
       return task
+    },
+    async listConfirmations(request) {
+      const query = new URLSearchParams()
+      if (request?.mainSessionId) query.set('mainSessionId', String(request.mainSessionId))
+      if (request?.limit !== undefined) query.set('limit', String(request.limit))
+      const suffix = query.toString() === '' ? '' : `?${query.toString()}`
+      return controlRequest('GET', `/moss/web/confirmations${suffix}`)
+    },
+    async createLocalSession(request) {
+      return controlRequest(
+        'POST',
+        `/moss/web/tasks/${encodeURIComponent(String(request.taskId))}/local-sessions`,
+        request?.sessionId === undefined ? {} : { sessionId: request.sessionId })
     },
     async updateTask(request) {
       const body = {}
@@ -803,6 +820,125 @@ async function deliverTurnReport(ctx, {
   }
 }
 
+function startMainWakeupLoop(ctx, options) {
+  const baseUrl = controlUrl()
+  const token = controlToken()
+  const runtime = runtimeId()
+  if (!baseUrl || !token) return () => {}
+  let stopped = false
+  let timer = null
+  const initialDelay = Number(process.env.MOSS_WAKEUP_INITIAL_DELAY_MS ?? 3000)
+  const sleep = (ms) => new Promise(resolve => {
+    if (stopped) return resolve()
+    timer = setTimeout(() => { timer = null; resolve() }, ms)
+    if (typeof timer.unref === 'function') timer.unref()
+  })
+  const longRequest = async (method, path, body, timeoutMs = 30000) => {
+    const response = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (response.status === 204) return null
+    let parsed = null
+    try { parsed = await response.json() } catch { parsed = null }
+    if (!response.ok) {
+      const failure = new Error(parsed?.error ?? `E_CONTROL_${response.status}`)
+      failure.statusCode = response.status
+      throw failure
+    }
+    return parsed
+  }
+  let cachedMain = null
+  async function ensureMain() {
+    if (cachedMain) return cachedMain
+    try {
+      const main = await longRequest('GET', '/moss/web/session/main', undefined, 5000)
+      if (typeof main?.sessionId === 'string' && main.sessionId !== '') cachedMain = main.sessionId
+    } catch { /* retry next loop */ }
+    return cachedMain
+  }
+  async function run() {
+    if (initialDelay > 0) await sleep(initialDelay)
+    let failures = 0
+    while (!stopped) {
+      try {
+        const mainSessionId = await ensureMain()
+        if (!mainSessionId) {
+          await sleep(2000)
+          continue
+        }
+        const query = new URLSearchParams({
+          mainSessionId, runtimeId: runtime, waitMs: '25000',
+        })
+        const wakeup = await longRequest(
+          'GET', `/moss/web/main-wakeups/next?${query.toString()}`, undefined, 32000)
+        failures = 0
+        if (!wakeup || typeof wakeup.wakeupId !== 'string') continue
+        let delivered = false
+        let errorMessage
+        try {
+          const controller = typeof ctx.get === 'function'
+            ? ctx.get('sessionController') : ctx.sessionController
+          if (controller === undefined || typeof controller.prompt !== 'function') {
+            throw new Error('sessionController unavailable')
+          }
+          const assignmentId = wakeup.assignmentId
+          const fromSessionId = wakeup.sourceSessionId
+            ?? wakeup.targetSessionId ?? mainSessionId
+          const summary = typeof wakeup.summary === 'string' && wakeup.summary !== ''
+            ? wakeup.summary : `本地任务已回执（${wakeup.reportKind ?? 'done'}）`
+          const messageId = typeof wakeup.messageId === 'string' && wakeup.messageId !== ''
+            ? wakeup.messageId : `msgrep_${wakeup.reportId ?? wakeup.wakeupId}`
+          const envelope = reportEnvelope({
+            assignmentId,
+            requestId: `wake_${wakeup.wakeupId}`,
+            messageId,
+            text: summary,
+            artifacts: [],
+            fromSessionId,
+            toSessionId: mainSessionId,
+            nodeId: wakeup.nodeId ?? 'server',
+          })
+          await controller.prompt({
+            sessionId: mainSessionId,
+            requestId: `wake_${wakeup.wakeupId}`,
+            mode: 'queue',
+            content: promptContent(summary, envelope),
+          }, AbortSignal.timeout(10_000))
+          delivered = true
+        } catch (error) {
+          errorMessage = error instanceof Error ? error.message : String(error)
+        }
+        try {
+          await longRequest(
+            'POST',
+            `/moss/web/main-wakeups/${encodeURIComponent(wakeup.wakeupId)}/ack`,
+            {
+              claimToken: wakeup.claimToken ?? wakeup.claimId,
+              delivered,
+              ...errorMessage === undefined ? {} : { error: errorMessage },
+            },
+            5000)
+        } catch { /* next poll retries */ }
+      } catch (error) {
+        failures += 1
+        await sleep(Math.min(10_000, 1000 * 2 ** Math.min(3, failures)))
+      }
+    }
+  }
+  void run()
+  return () => {
+    stopped = true
+    if (timer) clearTimeout(timer)
+    timer = null
+  }
+}
+
 export function apply(ctx) {
   if (!configured()) {
     // DSH 会吞掉非 required 插件的 apply 异常并继续提供 UI；因此不能只 throw。
@@ -1334,7 +1470,9 @@ export function apply(ctx) {
     }
   })
 
+  const stopWakeups = startMainWakeupLoop(ctx, { runtime })
   ctx.effect(() => () => {
+    stopWakeups()
     void post('/moss/web/runtime/stopped', runtime)
       .catch(() => {})
   })

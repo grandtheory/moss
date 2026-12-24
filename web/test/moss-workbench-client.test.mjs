@@ -376,9 +376,10 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
   assert.equal(fake.mounted[0].package, '@moss/workbench-client')
   assert.deepEqual(
     fake.mounted[0].descriptors.map(descriptor => descriptor.method).sort(),
-    ['createTask', 'discardTaskSession', 'getPreferences', 'getPromptDefaults',
-      'getResultPack', 'getSessionProject', 'getTask', 'getWorkbench', 'linkSessionBranch',
-      'linkTaskSession', 'resolveAttention', 'savePreferences', 'updateTask'])
+    ['createLocalSession', 'createTask', 'discardTaskSession', 'getPreferences',
+      'getPromptDefaults', 'getResultPack', 'getSessionProject', 'getTask', 'getWorkbench',
+      'linkSessionBranch', 'linkTaskSession', 'listConfirmations', 'resolveAttention',
+      'savePreferences', 'updateTask'])
 
   const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
   assert.ok(workspace)
@@ -399,7 +400,7 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
     .filter(entry => entry.options.name === 'main')
     .map(entry => entry.options.key)
     .sort()
-  assert.deepEqual(mainKeys, ['moss-attention', 'moss-task-detail'])
+  assert.deepEqual(mainKeys, ['moss-attention', 'moss-local-session', 'moss-task-detail'])
   assert.ok(fake.registrations.some(entry =>
     entry.options.name === 'sidebar.panellist' && entry.options.id === 'moss-attention'))
   assert.ok(fake.registrations.some(entry =>

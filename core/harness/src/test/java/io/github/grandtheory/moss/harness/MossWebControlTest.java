@@ -646,8 +646,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/tasks",
                 "{\"title\":\"x\",\"actorSessionId\":\"s_entry_scope\"}").statusCode()).isEqualTo(403);
         HttpResponse<String> created = post("/moss/web/tasks",
-                "{\"title\":\"竞品分析\",\"description\":\"对比 5 家\","
-                        + "\"actorSessionId\":\"s_main_scope\"}");
+                "{\"title\":\"竞品分析\",\"description\":\"对比 5 家\"}");
         assertThat(created.statusCode()).isEqualTo(201);
         String taskId = field(created.body(), "taskId");
         assertThat(patch("/moss/web/tasks/" + taskId,
@@ -742,7 +741,7 @@ class MossWebControlTest {
 
         // 只给名称即可建项目；列表只给描述预览，不返回完整提示词。
         HttpResponse<String> created = post("/moss/web/tasks",
-                "{\"title\":\"只有名称\",\"actorSessionId\":\"s_main_desc\"}");
+                "{\"title\":\"只有名称\"}");
         assertThat(created.statusCode()).isEqualTo(201);
         String taskId = field(created.body(), "taskId");
         assertThat(created.body()).contains("\"description\":null");
@@ -752,15 +751,15 @@ class MossWebControlTest {
 
         // 缺名称被拒绝。
         assertThat(post("/moss/web/tasks",
-                "{\"description\":\"没有名称\",\"actorSessionId\":\"s_main_desc\"}").body())
+                "{\"description\":\"没有名称\"}").body())
                 .contains("E_TITLE_REQUIRED");
 
         // 旧字段被明确拒绝，不静默丢弃。
         assertThat(post("/moss/web/tasks",
-                "{\"title\":\"旧字段\",\"goal\":\"g\",\"actorSessionId\":\"s_main_desc\"}")
+                "{\"title\":\"旧字段\",\"goal\":\"g\"}")
                 .statusCode()).isEqualTo(400);
         assertThat(post("/moss/web/tasks",
-                "{\"title\":\"旧字段\",\"acceptance\":\"a\",\"actorSessionId\":\"s_main_desc\"}")
+                "{\"title\":\"旧字段\",\"acceptance\":\"a\"}")
                 .body()).contains("E_TASK_FIELD");
         assertThat(patch("/moss/web/tasks/" + taskId,
                 "{\"acceptance\":\"a\",\"actorSessionId\":\"s_main_desc\"}").body())
@@ -787,8 +786,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_dispatch\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"竞品分析\",\"description\":\"比较三家定价\","
-                        + "\"actorSessionId\":\"s_main_dispatch\"}").body(), "taskId");
+                "{\"title\":\"竞品分析\",\"description\":\"比较三家定价\"}").body(), "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_dispatch\","
                         + "\"parentSessionId\":\"s_main_dispatch\",\"label\":\"定价收集\"}")
@@ -891,7 +889,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_overview\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"摘要项目\",\"actorSessionId\":\"s_main_overview\"}").body(), "taskId");
+                "{\"title\":\"摘要项目\"}").body(), "taskId");
         for (String worker : new String[] {"s_worker_a", "s_worker_b"}) {
             assertThat(post("/moss/web/task/reserve",
                     "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"" + worker + "\","
@@ -922,7 +920,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_report\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"回传项目\",\"actorSessionId\":\"s_main_report\"}").body(), "taskId");
+                "{\"title\":\"回传项目\"}").body(), "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_report\","
                         + "\"parentSessionId\":\"s_main_report\",\"label\":\"调研会话\"}")
@@ -1126,7 +1124,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_noguard\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"无守卫\",\"actorSessionId\":\"s_main_noguard\"}").body(), "taskId");
+                "{\"title\":\"无守卫\"}").body(), "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_noguard\","
                         + "\"parentSessionId\":\"s_main_noguard\",\"label\":\"worker\"}")
@@ -1156,7 +1154,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_roles\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"角色校验\",\"actorSessionId\":\"s_main_roles\"}").body(), "taskId");
+                "{\"title\":\"角色校验\"}").body(), "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_roles\","
                         + "\"parentSessionId\":\"s_main_roles\",\"label\":\"worker\"}")
@@ -1247,8 +1245,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_human\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"渠道复盘\",\"description\":\"找出掉量原因\","
-                        + "\"actorSessionId\":\"s_main_human\"}").body(), "taskId");
+                "{\"title\":\"渠道复盘\",\"description\":\"找出掉量原因\"}").body(), "taskId");
 
         String taskBody = get("/moss/web/tasks/" + taskId).body();
         String cwd = field(taskBody, "cwd");
@@ -1356,7 +1353,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_branch\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"分支来源\",\"actorSessionId\":\"s_main_branch\"}").body(), "taskId");
+                "{\"title\":\"分支来源\"}").body(), "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_source_branch\","
                         + "\"parentSessionId\":\"s_main_branch\",\"label\":\"来源\"}")
@@ -1466,7 +1463,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_human\"}").statusCode()).isEqualTo(200);
         String archivedTask = field(post("/moss/web/tasks",
-                "{\"title\":\"已归档\",\"actorSessionId\":\"s_main_human\"}").body(), "taskId");
+                "{\"title\":\"已归档\"}").body(), "taskId");
         assertThat(patch("/moss/web/tasks/" + archivedTask,
                 "{\"archived\":true}").statusCode()).isEqualTo(200);
         HttpResponse<String> archived = post("/moss/web/task/session",
@@ -1488,7 +1485,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_owner_main\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"owner\",\"actorSessionId\":\"s_owner_main\"}").body(), "taskId");
+                "{\"title\":\"owner\"}").body(), "taskId");
         String cwd = field(get("/moss/web/tasks/" + taskId).body(), "cwd");
 
         PrincipalContext other = assembly.server().resolve(
@@ -1621,7 +1618,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_dormant\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"休眠项目\",\"actorSessionId\":\"s_main_dormant\"}").body(),
+                "{\"title\":\"休眠项目\"}").body(),
                 "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_dormant\","
@@ -1687,7 +1684,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_detail\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"详情项目\",\"actorSessionId\":\"s_main_detail\"}").body(),
+                "{\"title\":\"详情项目\"}").body(),
                 "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_detail\","
@@ -1770,7 +1767,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_states\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"状态项目\",\"actorSessionId\":\"s_main_states\"}").body(),
+                "{\"title\":\"状态项目\"}").body(),
                 "taskId");
         for (String worker : List.of("s_needs", "s_running", "s_waiting", "s_done",
                 "s_idle", "s_dormant", "s_ended")) {
@@ -1874,7 +1871,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_end\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"终态项目\",\"actorSessionId\":\"s_main_end\"}").body(), "taskId");
+                "{\"title\":\"终态项目\"}").body(), "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_end\","
                         + "\"parentSessionId\":\"s_main_end\",\"label\":\"终态会话\"}")
@@ -1932,7 +1929,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_stopq\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"清队列项目\",\"actorSessionId\":\"s_main_stopq\"}").body(),
+                "{\"title\":\"清队列项目\"}").body(),
                 "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_stopq\","
@@ -2026,7 +2023,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_notify\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"本地服务验证\",\"actorSessionId\":\"s_main_notify\"}").body(),
+                "{\"title\":\"本地服务验证\"}").body(),
                 "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_notify\","
@@ -2096,7 +2093,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_wait\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"等待输入验证\",\"actorSessionId\":\"s_main_wait\"}")
+                "{\"title\":\"等待输入验证\"}")
                 .body(), "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_wait\","
@@ -2163,7 +2160,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_asg_api\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"Assignment API\",\"actorSessionId\":\"s_main_asg_api\"}").body(),
+                "{\"title\":\"Assignment API\"}").body(),
                 "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_asg_api\","
@@ -2245,7 +2242,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_asg_attr\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"Assignment 归因\",\"actorSessionId\":\"s_main_asg_attr\"}").body(),
+                "{\"title\":\"Assignment 归因\"}").body(),
                 "taskId");
         assertThat(post("/moss/web/task/reserve",
                 "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_asg_attr\","

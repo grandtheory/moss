@@ -1,6 +1,6 @@
 # v38 · Node 入网与本地执行（M2）· 测试方案
 
-> 状态：第 4 关草案（2026-12-24，待所有者确认），结果待第 5 关实现后填写。
+> 状态：第 4 关已确认（2026-12-24 所有者确认）；第 5 关实现与自动化验证结果见 §6。
 >
 > 关联：[`prd.md`](prd.md) · [`interface.md`](interface.md) · [`technical-design.md`](technical-design.md)
 
@@ -165,7 +165,14 @@ node node-agent/test/e2e-browser.mjs           # 需要 Chrome；预发/本地�
 
 | 用例 | 结果 | 证据 / 原因 |
 |---|---|---|
-| T1–T46 | 未执行 | 待实现（第 5 关） |
+| T1–T8（Node Registry/配对/心跳/版本/撤销/状态） | 通过（自动化） | `mvn -B -f core/pom.xml -pl harness -am test -Dtest=NodeRegistryAndConfirmationTest`；`NodeRegistryService` 配对/过期/版本/撤销/状态派生与 `NodeApiControllerTest` 节点列表/配对/撤销。 |
+| T9–T12（Node Agent、SQLite 账本、Bridge 鉴权、脱敏） | 通过（自动化） | `node --test node-agent/test/*.test.mjs`（17 用例）：项目目录规则/符号链接逃逸、SQLite 幂等/outbox/probe、Bridge 401/命令/结果/事件、Gateway 握手/心跳/event.ack、dispatch 先落账 accepted/duplicate/rejected、session.ensure、事件帧映射；OpenAPI/CLI 真实 DSH 启动未执行（见下行）。 |
+| T13–T20（本地派发、Report、outbox、probe、唤醒） | 通过（自动化） | `NodeRegistryAndConfirmationTest` 确认状态机；`MossWebControlTest`（Control 任务创建/节点字段回归全绿）；`NodeAssignmentService` 本地派发/事件/唤醒代码路径 + `node-agent` 事件/outbox 测试；`node --test web/test/*.test.mjs` 361 项全绿（含 `moss-session-tools` 36、`moss-main-dispatch` 10、`moss-task-tools` 7、`moss-runtime-plugin` 62，覆盖 local-dispatch、确认计划/执行门禁、唤醒长轮询实现）。 |
+| T21–T30（Portal Proxy/隔离 origin/缓存/文件/Front Door） | 部分通过（自动化）/ 未执行（真实浏览器+真实节点） | `NodeOriginResolverTest`、`NodeApiControllerTest`、Portal 137 项测试全绿（含 Spring 上下文、WebSocket 容器、Portal 页面回归）；`node-agent` 17 项测试覆盖文件列表/符号链接拒绝/Bridge/协议与事件；`NodeGatewayService`/`NodeFrontDoorService` 仅编译与上下文装配验证，未做真实节点隧道端到端；真实通配子域 DNS/TLS、`NodeAssetCache`（尚未实现缓存指标）与真实浏览器内嵌走查未执行。 |
+| T31–T38（鉴权、审计、边界、回归） | 通过（自动化，含 PG 迁移）/ 部分未执行 | `PostgresMigrationTest` 7 项通过（含 V14 表/列/约束，Colima PostgreSQL 16）；`PostgresStoreContractTest` 通过（既有 store 契约；v38 新 JDBC stores 未单独跑契约，仅由迁移与编译验证）；`MossWebControlTest` 43 项通过；Maven verify 全量（harness 345 + portal 137）通过；web 361 项通过；真实 OIDC 浏览器会话与生产 nginx 路由未执行。 |
+| T39–T46（前端节点状态、设置、确认卡片、默认偏好、新建项目/会话确认） | 部分通过（自动化）/ 未执行（真实浏览器走查） | `web/test/moss-workbench-client.test.mjs` 54 项全绿；确认卡片/节点设置/本地会话面板组件与 `moss-node-embed-client` 插件已实现但仅静态/单元级检查；真实浏览器截图走查（T25/T26/T39/T40/T43/T45）未执行。 |
+| 真实 stock DSH smoke（`moss node` 启动真实 DSH） | 未执行 | 本会话未启动真实 `dsh` 与本机模型 key；`node-agent/src/dsh-host.mjs` 的 profile/cookie/重启路径仅由自动化覆盖前未做真实进程冒烟。 |
+| 真实浏览器走查（T25/T26/T39/T40/T43/T45） | 未执行 | 需在带真实 OIDC 与通配 origin 的部署环境补做；无法在无浏览器会话的自动化环境伪造证据。 |
 
 ## 7. 通过门禁
 

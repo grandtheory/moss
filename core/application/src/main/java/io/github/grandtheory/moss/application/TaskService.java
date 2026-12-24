@@ -43,7 +43,37 @@ public final class TaskService {
         return tasks.create(new Task(
                 taskId, principal.tenantId(), principal.principalId(),
                 workspace.workspaceId(), title, description, instructions,
-                relativePath, now, now, null));
+                relativePath, now, now, null, Task.DEFAULT_NODE, null));
+    }
+
+    /**
+     * 创建绑定本地节点的项目；不在服务端创建任务目录。
+     * {@code taskId} 为 null 时生成新 id；确认方案执行传入预分配 id 以便幂等重试。
+     */
+    public Task createLocal(Principal principal, Workspace workspace, String taskId,
+                            String title, String description, String instructions,
+                            String nodeId, String projectDir) {
+        if (!principal.tenantId().equals(workspace.tenantId())
+                || !principal.principalId().equals(workspace.principalId())) {
+            throw new IllegalArgumentException("Workspace 不属于该 Principal");
+        }
+        if (nodeId == null || nodeId.isBlank() || Task.DEFAULT_NODE.equals(nodeId)) {
+            throw new IllegalArgumentException("本地项目必须绑定非 server 节点");
+        }
+        String resolvedId = taskId == null || taskId.isBlank() ? ids.next("t_") : taskId;
+        if (tasks.find(resolvedId).isPresent()) {
+            throw new IllegalStateException("Task 已存在: " + resolvedId);
+        }
+        String relativePath = "tasks/" + resolvedId;
+        Instant now = clock.now();
+        return tasks.create(new Task(
+                resolvedId, principal.tenantId(), principal.principalId(),
+                workspace.workspaceId(), title, description, instructions,
+                relativePath, now, now, null, nodeId, projectDir));
+    }
+
+    public List<Task> listByNode(String tenantId, String principalId, String nodeId) {
+        return tasks.listByNode(tenantId, principalId, nodeId);
     }
 
     public Optional<Task> find(String taskId) {
@@ -63,7 +93,7 @@ public final class TaskService {
         Task updated = new Task(task.taskId(), task.tenantId(), task.principalId(),
                 task.workspaceId(), title, description, instructions,
                 task.relativePath(), task.createdAt(), clock.now(), task.archivedAt(),
-                task.nodeId());
+                task.nodeId(), task.projectDir());
         tasks.update(updated);
         return updated;
     }
@@ -77,7 +107,7 @@ public final class TaskService {
         Task updated = new Task(task.taskId(), task.tenantId(), task.principalId(),
                 task.workspaceId(), task.title(), task.description(),
                 task.instructions(), task.relativePath(), task.createdAt(), now,
-                archived ? now : null, task.nodeId());
+                archived ? now : null, task.nodeId(), task.projectDir());
         tasks.update(updated);
         return updated;
     }

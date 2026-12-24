@@ -10,6 +10,9 @@ public final class AssignmentException extends RuntimeException {
     public static final String REPORT_SESSION_MISMATCH = "E_REPORT_SESSION_MISMATCH";
     public static final String DELIVERY_NOT_FOUND = "E_DELIVERY_NOT_FOUND";
     public static final String ACCESS_DENIED = "E_ACCESS_DENIED";
+    public static final String NODE_MISMATCH = "E_ASSIGNMENT_NODE_MISMATCH";
+    public static final String NODE_NOT_FOUND = "E_NODE_NOT_FOUND";
+    public static final String NODE_UNAVAILABLE = "E_NODE_UNAVAILABLE";
 
     private final String code;
 
