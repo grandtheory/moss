@@ -67,7 +67,8 @@ public final class MossWeb {
                     assembly.webTurns(), assembly.taskService(), assembly.attentionService(),
                     assembly.resultPackService(), assembly.workbenchEventService(),
                     assembly.sessionService(), assembly.attentionPolicyService(),
-                    assembly.promptPreferencesService(), assembly.notificationService());
+                    assembly.promptPreferencesService(), assembly.notificationService(),
+                    assembly.assignmentService());
             control.start();
             log.info("moss web control listening at {}", control.baseUrl());
 

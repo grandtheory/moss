@@ -7,6 +7,17 @@
  */
 
 import { join } from 'node:path'
+import {
+  fetchAssignmentByRequestId,
+  findAssignmentByRequestId,
+} from './moss-assignment-client.mjs'
+import {
+  envelopeFromMessage,
+  normalizeArtifactRef,
+  promptContent,
+  reportEnvelope,
+  sanitizeLegacyPrefixField,
+} from './moss-envelope.mjs'
 
 const controlUrl = () => process.env.MOSS_WEB_CONTROL_URL
 const controlToken = () => process.env.MOSS_WEB_CONTROL_TOKEN
@@ -406,6 +417,7 @@ const REPORT_ITEM_MAX_CHARS = 200
 const REPORT_OPEN_QUESTIONS_MAX = 3
 const REPORT_NEXT_STEPS_MAX = 2
 const REPORT_ARTIFACTS_MAX = 10
+const REPORT_ARTIFACTS_LEDGER_MAX = 100
 
 function createMainDispatchRegistry() {
   const bySession = new Map()
@@ -519,13 +531,17 @@ function buildReportText({
   status, reasonKind, errorCode, errorMessage, taskId, taskTitle, sessionId, label,
   summary, openQuestions, nextSteps, artifacts, lastAssistantMessage, associationReason,
 }) {
-  const statusLabel = status === 'completed' ? '已完成' : `失败｜原因：${reasonKind}`
+  const safeTaskTitle = sanitizeLegacyPrefixField(taskTitle) || '未知项目'
+  const safeLabel = sanitizeLegacyPrefixField(label) || '项目会话'
+  const safeReasonKind = sanitizeLegacyPrefixField(reasonKind) || 'unknown'
+  const statusLabel = status === 'completed' ? '已完成' : `失败｜原因：${safeReasonKind}`
   const lines = [
-    `【来自子会话｜项目：${taskTitle}｜会话：${label}｜状态：${statusLabel}】`,
+    `【来自子会话｜项目：${safeTaskTitle}｜会话：${safeLabel}｜状态：${statusLabel}】`,
     `项目 id：${taskId ?? '（未知）'}；会话 id：${sessionId}`,
   ]
   if (typeof associationReason === 'string' && associationReason.trim() !== '') {
-    lines.push(`关联：${clipText(associationReason.trim(), REPORT_ITEM_MAX_CHARS)}`)
+    const safeReason = sanitizeLegacyPrefixField(associationReason)
+    if (safeReason !== '') lines.push(`关联：${clipText(safeReason, REPORT_ITEM_MAX_CHARS)}`)
   }
   lines.push('')
   if (status === 'completed') {
@@ -539,7 +555,7 @@ function buildReportText({
       errorCode === null || errorCode === '' ? '' : `[${errorCode}]`,
       errorMessage ?? '',
     ].filter(part => part !== '').join(' ').trim()
-    lines.push(`失败原因：${detail === '' ? reasonKind : detail}`, '')
+    lines.push(`失败原因：${detail === '' ? safeReasonKind : detail}`, '')
     const output = clipText(lastAssistantMessage, REPORT_SUMMARY_MAX_CHARS).trim() || '（无）'
     lines.push('最后输出：', output, '')
   }
@@ -554,6 +570,7 @@ function normalizedEventId(raw) {
 
 async function deliverTurnReport(ctx, {
   session, event, origin, lastAssistantMessage, postedEvent, registry, stepStarted,
+  reportMessages,
 }) {
   const status = turnEndStatus(event.data?.reason)
   if (status === undefined) return
@@ -602,9 +619,19 @@ async function deliverTurnReport(ctx, {
   const freshContext = context !== undefined && contextTurn !== null
     && typeof contextTurn === 'object' && contextTurn.turn === turn
     ? context : undefined
-  const taskTitle = freshContext?.taskTitle ?? origin.taskTitle ?? origin.taskId ?? '未知项目'
-  const label = freshContext?.label ?? origin.label ?? session.id
-  const taskId = freshContext?.taskId ?? origin.taskId ?? null
+  const cleanReportField = (value, id) => {
+    const cleaned = sanitizeLegacyPrefixField(value)
+    if (cleaned === '') return undefined
+    return cleaned === String(id ?? '').trim() ? undefined : cleaned
+  }
+  const resolvedTaskId = freshContext?.taskId ?? origin.taskId ?? null
+  const contextTitle = cleanReportField(freshContext?.taskTitle, resolvedTaskId)
+  const originTitle = cleanReportField(origin.taskTitle, resolvedTaskId)
+  const contextLabel = cleanReportField(freshContext?.label, session.id)
+  const originLabel = cleanReportField(origin.label, session.id)
+  const taskTitle = contextTitle ?? originTitle ?? '未知项目'
+  const label = contextLabel ?? originLabel ?? '项目会话'
+  const taskId = resolvedTaskId
   const hasCurrentAssistant = typeof freshContext?.lastAssistantMessage === 'string'
     && freshContext.lastAssistantMessage !== ''
   const latestResult = status === 'completed' && freshContext !== undefined
@@ -618,6 +645,11 @@ async function deliverTurnReport(ctx, {
     : ''
   const contextAssistant = hasCurrentAssistant
     ? freshContext.lastAssistantMessage : lastAssistantMessage
+  const allArtifacts = Array.isArray(latestResult?.artifacts)
+    ? [...new Set(latestResult.artifacts.map(normalizeArtifactRef).filter(item => item !== ''))]
+    : []
+  const artifactTotal = allArtifacts.length
+  const artifactList = allArtifacts.slice(0, REPORT_ARTIFACTS_LEDGER_MAX)
   const text = buildReportText({
     status,
     reasonKind: failure.reasonKind,
@@ -630,27 +662,90 @@ async function deliverTurnReport(ctx, {
     summary,
     openQuestions: latestResult?.openQuestions,
     nextSteps: latestResult?.nextSteps,
-    artifacts: latestResult?.artifacts,
+    artifacts: artifactList,
     lastAssistantMessage: contextAssistant,
     associationReason: origin.reason,
   })
 
   const reportRequestId = `main-report-${session.id}-${turn}`
+  const reportMessageId = normalizedEventId(`msg_report_${session.id}_${turn}`)
+
+  // 先写 Report 事实，再唤醒 MAIN；写账本失败只记日志，不阻断原有回传。
+  let assignmentId = typeof origin.assignmentId === 'string' && origin.assignmentId !== ''
+    ? origin.assignmentId : undefined
+  if (assignmentId === undefined && typeof origin.requestId === 'string' && origin.requestId !== '') {
+    try {
+      assignmentId = await findAssignmentByRequestId({
+        request: (methodName, path, body) => controlRequest(methodName, path, body),
+        requestId: origin.requestId,
+      })
+    } catch (error) {
+      ctx.logger?.warn?.(
+        `moss-runtime-plugin: find assignment by request ${origin.requestId} failed: ${
+          error instanceof Error ? error.message : error}`)
+    }
+  }
+  const reportKind = status === 'completed' ? 'ready' : 'failed'
+  const reportDetail = status === 'completed'
+    ? (clipText(summary, REPORT_SUMMARY_MAX_CHARS).trim() || '（无最终回复）')
+    : clipText([
+      failure.errorCode === null || failure.errorCode === '' ? '' : `[${failure.errorCode}]`,
+      failure.errorMessage ?? failure.reasonKind,
+    ].filter(part => part !== '').join(' ').trim() || failure.reasonKind,
+    REPORT_SUMMARY_MAX_CHARS)
+  let reportWritten = false
+  if (assignmentId !== undefined) {
+    try {
+      await controlRequest('POST',
+        `/moss/web/assignments/${encodeURIComponent(assignmentId)}/reports`, {
+          messageId: reportMessageId,
+          kind: reportKind,
+          summary: reportDetail,
+          artifactRefs: JSON.stringify(artifactList),
+          sourceSessionId: session.id,
+          sourceTurnId: String(turn),
+        })
+      reportWritten = true
+    } catch (error) {
+      ctx.logger?.warn?.(
+        `moss-runtime-plugin: write report ${assignmentId}#${turn} failed: ${
+          error instanceof Error ? error.message : error}`)
+    }
+  }
+  const envelope = assignmentId === undefined ? undefined : reportEnvelope({
+    assignmentId,
+    requestId: origin.requestId,
+    messageId: reportMessageId,
+    text,
+    artifacts: artifactList,
+    artifactTotal,
+    fromSessionId: session.id,
+    toSessionId: origin.mainSessionId,
+  })
+
   let delivered = false
   const controller = typeof ctx.get === 'function' ? ctx.get('sessionController') : undefined
   if (controller === undefined || typeof controller.prompt !== 'function') {
     ctx.logger?.warn?.(
       `moss-runtime-plugin: sessionController unavailable; cannot wake main ${origin.mainSessionId} for ${session.id}#${turn}`)
   } else {
+    if (envelope !== undefined && reportMessages !== undefined) {
+      // 只信任本 Host 实际投出的 report requestId + 信封；claimed/pre-step 必须核对。
+      reportMessages.set(reportRequestId, {
+        assignmentId,
+        messageId: reportMessageId,
+      })
+    }
     try {
       await controller.prompt({
         sessionId: origin.mainSessionId,
         requestId: reportRequestId,
         mode: 'queue',
-        content: [{ type: 'text', text }],
+        content: promptContent(text, envelope),
       }, AbortSignal.timeout(5000))
       delivered = true
     } catch (error) {
+      reportMessages?.delete(reportRequestId)
       ctx.logger?.warn?.(
         `moss-runtime-plugin: wake main ${origin.mainSessionId} for ${session.id}#${turn} failed: ${
           error instanceof Error ? error.message : error}`)
@@ -675,6 +770,11 @@ async function deliverTurnReport(ctx, {
       sessionId: session.id,
       type: 'SESSION_REPORTED',
       eventId: normalizedEventId(`evt_report_${session.id}_${turn}`),
+      ...(assignmentId === undefined ? {} : {
+        assignmentId,
+        messageId: reportMessageId,
+        source: 'CHILD_REPORT',
+      }),
       payload: {
         source: 'CHILD',
         mainSessionId: origin.mainSessionId,
@@ -685,11 +785,14 @@ async function deliverTurnReport(ctx, {
         reason: status === 'completed' ? 'completed' : failure.reasonKind,
         triggerTool: origin.tool ?? null,
         dispatchRequestId: origin.requestId ?? null,
+        ...(assignmentId === undefined ? {} : { assignmentId }),
         ...(typeof origin.reason === 'string' && origin.reason !== ''
           ? { dispatchReason: origin.reason } : {}),
         ...(typeof origin.basis === 'string' && origin.basis !== ''
           ? { dispatchBasis: origin.basis } : {}),
         reportRequestId,
+        reportMessageId,
+        reportWritten,
         delivered,
       },
     })
@@ -775,6 +878,164 @@ export function apply(ctx) {
   const disposedRoots = new Set()
   const lastAssistant = new Map()
   const turnOrigins = new Map()
+  const reportOrigins = new Map()
+  const reportMessages = new Map()
+  const originRecoveries = new Map()
+  const assignmentTurns = new Set()
+  const pendingTurnStarts = new Map()
+
+  async function recoverOrigin(sessionId, requestId, fallbackMessageId) {
+    try {
+      const assignment = await fetchAssignmentByRequestId({
+        request: (methodName, path, body) => controlRequest(methodName, path, body),
+        requestId,
+      })
+      if (assignment === undefined || assignment.targetSessionId !== sessionId
+          || typeof assignment.dispatcherSessionId !== 'string'
+          || assignment.dispatcherSessionId === '') {
+        return undefined
+      }
+      const messageId = typeof assignment.briefMessageId === 'string'
+        && assignment.briefMessageId !== ''
+        ? assignment.briefMessageId
+        : (typeof fallbackMessageId === 'string' && fallbackMessageId !== ''
+          ? fallbackMessageId : undefined)
+      return {
+        sessionId,
+        requestId,
+        assignmentId: assignment.assignmentId,
+        ...(messageId === undefined ? {} : { messageId }),
+        mainSessionId: assignment.dispatcherSessionId,
+        // 重启后进程内 tool 名丢失；payload triggerTool 允许为 null。
+        tool: null,
+      }
+    } catch (error) {
+      ctx.logger?.warn?.(
+        `moss-runtime-plugin: recover assignment for ${sessionId}/${requestId} failed: ${
+          error instanceof Error ? error.message : error}`)
+      return undefined
+    }
+  }
+
+  function ensureRecoveredOrigin(sessionId, turn, requestId, fallbackMessageId) {
+    const key = turnKey(sessionId, turn)
+    if (turnOrigins.has(key)) return Promise.resolve(turnOrigins.get(key))
+    let recovery = originRecoveries.get(key)
+    if (recovery === undefined) {
+      recovery = recoverOrigin(sessionId, requestId, fallbackMessageId)
+        .then(origin => {
+          if (origin !== undefined && !disposedRoots.has(sessionId)) {
+            turnOrigins.set(key, origin)
+          }
+          return origin
+        })
+        .finally(() => {
+          if (originRecoveries.get(key) === recovery) originRecoveries.delete(key)
+        })
+      originRecoveries.set(key, recovery)
+    }
+    return recovery
+  }
+
+  function assignmentEnvelopeMessage(message, rpcId) {
+    const envelope = envelopeFromMessage(message)
+    if (envelope?.kind !== 'ASSIGNMENT'
+        || typeof envelope.metadata?.requestId !== 'string'
+        || envelope.metadata.requestId !== rpcId) {
+      return undefined
+    }
+    return envelope
+  }
+
+  function turnAttribution(key) {
+    const origin = turnOrigins.get(key)
+    const reportOrigin = reportOrigins.get(key)
+    const reportTurn = reportTurns.has(key)
+    if (origin?.assignmentId) {
+      return {
+        assignmentId: origin.assignmentId,
+        ...(typeof origin.messageId === 'string' && origin.messageId !== ''
+          ? { messageId: origin.messageId } : {}),
+        source: 'MAIN_ASSIGNMENT',
+      }
+    }
+    if (reportOrigin?.assignmentId) {
+      return {
+        assignmentId: reportOrigin.assignmentId,
+        ...(typeof reportOrigin.messageId === 'string' && reportOrigin.messageId !== ''
+          ? { messageId: reportOrigin.messageId } : {}),
+        source: 'CHILD_REPORT',
+      }
+    }
+    if (!origin && !reportTurn && !assignmentTurns.has(key)) {
+      return { source: 'HUMAN' }
+    }
+    return {}
+  }
+
+  function postTurnEvent(session, body) {
+    const postedEvent = post('/moss/web/events', body)
+    void postedEvent.catch(error => {
+      if (error.statusCode === 403) {
+        ctx.logger.debug(
+          `moss-runtime-plugin: event ${session.id}/${body.type} not tracked`)
+        return
+      }
+      ctx.logger.warn(
+        `moss-runtime-plugin: event ${session.id}/${body.type} failed: ${error.message ?? error}`)
+    })
+    return postedEvent
+  }
+
+  function queueTurnStart(session, event, key) {
+    pendingTurnStarts.set(key, {
+      session,
+      sessionId: session.id,
+      eventId: eventIdFor(session, event),
+      payload: { ...(event.data ?? {}) },
+      ...(typeof event.time === 'number'
+        ? { occurredAt: new Date(event.time).toISOString() } : {}),
+      posted: false,
+      flushed: undefined,
+    })
+  }
+
+  function flushPendingTurnStart(key) {
+    const pending = pendingTurnStarts.get(key)
+    if (pending === undefined) return Promise.resolve()
+    if (pending.flushed !== undefined) return pending.flushed
+    pending.flushed = (async () => {
+      try {
+        // stock DSH 先 append turn/start、后 inbox.claim；期间可能刚启动 origin 恢复，
+        // 等恢复落定后再决定归因，避免把受委托轮次误标成 HUMAN。
+        while (true) {
+          const recovery = originRecoveries.get(key)
+          if (recovery === undefined) break
+          await recovery.catch(() => {})
+        }
+        if (pending.posted) return
+        pending.posted = true
+        const body = {
+          sessionId: pending.sessionId,
+          type: 'TURN_STARTED',
+          eventId: pending.eventId,
+          payload: pending.payload,
+          ...turnAttribution(key),
+        }
+        if (pending.occurredAt !== undefined) body.occurredAt = pending.occurredAt
+        try {
+          await postTurnEvent(pending.session, body)
+        } catch {
+          // postTurnEvent 已记录日志；TURN_STARTED 失败不能变成 unhandled rejection。
+        }
+      } finally {
+        // POST 完成前保留条目，turn/end 才能 await 在途 flush 保证 TURN_STARTED 先落库。
+        pendingTurnStarts.delete(key)
+      }
+    })()
+    return pending.flushed
+  }
+
   const handledTurns = new Set()
   const startedTurns = new Set()
   const reportTurns = new Set()
@@ -816,6 +1077,18 @@ export function apply(ctx) {
     for (const key of [...reportTurns]) {
       if (key.startsWith(`${session.id}:`)) reportTurns.delete(key)
     }
+    for (const key of [...reportOrigins.keys()]) {
+      if (key.startsWith(`${session.id}:`)) reportOrigins.delete(key)
+    }
+    for (const key of [...assignmentTurns]) {
+      if (key.startsWith(`${session.id}:`)) assignmentTurns.delete(key)
+    }
+    for (const key of [...originRecoveries.keys()]) {
+      if (key.startsWith(`${session.id}:`)) originRecoveries.delete(key)
+    }
+    for (const key of [...pendingTurnStarts.keys()]) {
+      if (key.startsWith(`${session.id}:`)) pendingTurnStarts.delete(key)
+    }
     void post('/moss/web/session/disposed', { sessionId: session.id })
       .catch(error => ctx.logger.warn(
         `moss-runtime-plugin: dispose ${session.id} failed: ${error.message ?? error}`))
@@ -831,20 +1104,50 @@ export function apply(ctx) {
   ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
     const session = agent?.session
     if (session === undefined || isSubagentSession(session)) return
+    const key = turnKey(session.id, turn)
     const rpcId = message?.source?.rpcId
-    if (typeof rpcId !== 'string' || rpcId === '') return
-    if (rpcId.startsWith('main-report-')) {
-      reportTurns.add(turnKey(session.id, turn))
-    }
-    try {
-      const matched = dispatchRegistry.match(session.id, [rpcId])
-      if (matched !== undefined) {
-        turnOrigins.set(turnKey(session.id, turn), matched)
+    if (typeof rpcId === 'string' && rpcId !== '') {
+      if (rpcId.startsWith('main-report-')) {
+        reportTurns.add(key)
       }
-    } catch (error) {
-      ctx.logger.warn(
-        `moss-runtime-plugin: match claimed dispatch ${session.id}#${turn} failed: ${
-          error instanceof Error ? error.message : error}`)
+      try {
+        const trustedReport = reportMessages.get(rpcId)
+        if (trustedReport !== undefined) {
+          const envelope = envelopeFromMessage(message)
+          if (envelope?.kind === 'REPORT'
+              && envelope.messageId === trustedReport.messageId
+              && envelope.metadata?.assignmentId === trustedReport.assignmentId) {
+            reportTurns.add(key)
+            reportOrigins.set(key, {
+              assignmentId: trustedReport.assignmentId,
+              messageId: trustedReport.messageId,
+            })
+            reportMessages.delete(rpcId)
+          }
+        }
+        const matched = dispatchRegistry.match(session.id, [rpcId])
+        const assignmentEnvelope = matched === undefined && !rpcId.startsWith('main-report-')
+          ? assignmentEnvelopeMessage(message, rpcId) : undefined
+        if (matched !== undefined) {
+          turnOrigins.set(key, matched)
+        } else if (assignmentEnvelope !== undefined) {
+          assignmentTurns.add(key)
+          void ensureRecoveredOrigin(session.id, turn, rpcId, assignmentEnvelope.messageId)
+        }
+      } catch (error) {
+        ctx.logger.warn(
+          `moss-runtime-plugin: match claimed dispatch ${session.id}#${turn} failed: ${
+            error instanceof Error ? error.message : error}`)
+      }
+    }
+    const hasKnown = turnOrigins.has(key) || reportOrigins.has(key)
+      || reportTurns.has(key) || assignmentTurns.has(key)
+      || originRecoveries.has(key)
+    if (hasKnown) {
+      void flushPendingTurnStart(key).catch(() => {})
+    } else {
+      // 同一批 claim 可能紧跟另一条带来源的消息；等同步 claim 循环结束后再判 HUMAN。
+      queueMicrotask(() => { void flushPendingTurnStart(key).catch(() => {}) })
     }
   })
 
@@ -861,15 +1164,44 @@ export function apply(ctx) {
           && rpcId.startsWith('main-report-'))) {
           reportTurns.add(turnKey(session.id, turn))
         }
+        for (const message of messages) {
+          const rpcId = message?.source?.rpcId
+          const trustedReport = typeof rpcId === 'string'
+            ? reportMessages.get(rpcId) : undefined
+          if (trustedReport === undefined) continue
+          const envelope = envelopeFromMessage(message)
+          if (envelope?.kind === 'REPORT'
+              && envelope.messageId === trustedReport.messageId
+              && envelope.metadata?.assignmentId === trustedReport.assignmentId) {
+            reportTurns.add(turnKey(session.id, turn))
+            reportOrigins.set(turnKey(session.id, turn), {
+              assignmentId: trustedReport.assignmentId,
+              messageId: trustedReport.messageId,
+            })
+            reportMessages.delete(rpcId)
+          }
+        }
         const matched = dispatchRegistry.match(session.id, rpcIds)
         if (matched !== undefined) {
           turnOrigins.set(turnKey(session.id, turn), matched)
+        } else {
+          for (const message of messages) {
+            const rpcId = message?.source?.rpcId
+            if (typeof rpcId !== 'string' || rpcId === ''
+                || rpcId.startsWith('main-report-')) continue
+            const envelope = assignmentEnvelopeMessage(message, rpcId)
+            if (envelope === undefined) continue
+            assignmentTurns.add(turnKey(session.id, turn))
+            await ensureRecoveredOrigin(session.id, turn, rpcId, envelope.messageId)
+            break
+          }
         }
       } catch (error) {
         ctx.logger.warn(
           `moss-runtime-plugin: match dispatch ${session.id}#${turn} failed: ${
             error instanceof Error ? error.message : error}`)
       }
+      void flushPendingTurnStart(turnKey(session.id, turn)).catch(() => {})
     }
     const decision = await next()
     if (decision.kind !== 'enter') return decision
@@ -909,7 +1241,7 @@ export function apply(ctx) {
 
   // Worker 的 ledger 行由 session_spawn 预留；这里只补充工作台事件。
   // 未被预留的子会话会被 Control 403 拒绝，属于正常情况，降到 debug。
-  ctx.on('session/event', (session, event) => {
+  ctx.on('session/event', async (session, event) => {
     if (event.type === 'step/start' && !isSubagentSession(session)) {
       startedTurns.add(turnKey(session.id, event.data?.turn))
       return
@@ -922,35 +1254,49 @@ export function apply(ctx) {
     if (event.type !== 'turn/start' && event.type !== 'turn/end') return
 
     const isEnd = event.type === 'turn/end'
+    const key = turnKey(session.id, event.data?.turn)
+    if (!isEnd && !isSubagentSession(session)) {
+      // stock DSH 先 append turn/start，之后才 inbox.claim 并触发 claimed/pre-step；
+      // 此刻还没有归因来源，先挂起，等 claim/pre-step 确定后补发。
+      queueTurnStart(session, event, key)
+      const hasState = turnOrigins.has(key) || reportOrigins.has(key)
+        || reportTurns.has(key) || assignmentTurns.has(key)
+        || originRecoveries.has(key)
+      if (hasState) await flushPendingTurnStart(key).catch(() => {})
+      return
+    }
+    if (!isSubagentSession(session)) {
+      const pending = pendingTurnStarts.get(key)
+      if (pending !== undefined) {
+        // 保证 TURN_STARTED 先于 TURN_ENDED 落库，并带与 end 相同的归因。
+        await flushPendingTurnStart(key).catch(() => {})
+      } else {
+        const recovering = originRecoveries.get(key)
+        if (recovering !== undefined) await recovering.catch(() => {})
+      }
+    }
+    const origin = turnOrigins.get(key)
+    const reportOrigin = reportOrigins.get(key)
+    const reportTurn = reportTurns.has(key)
     const payload = { ...(event.data ?? {}) }
     let lastAssistantMessage
     if (isEnd) {
-      const endKey = turnKey(session.id, event.data?.turn)
-      if (reportTurns.delete(endKey)) {
-        payload.trigger = 'CHILD_REPORT'
-      }
+      if (reportTurn) payload.trigger = 'CHILD_REPORT'
       const text = lastAssistant.get(session.id)
       lastAssistant.delete(session.id)
       lastAssistantMessage = text
       if (text !== undefined) payload.lastAssistantMessage = text
     }
+    const attribution = isSubagentSession(session) ? {} : turnAttribution(key)
     const body = {
       sessionId: session.id,
       type: isEnd ? 'TURN_ENDED' : 'TURN_STARTED',
       eventId: eventIdFor(session, event),
       payload,
+      ...attribution,
     }
     if (typeof event.time === 'number') body.occurredAt = new Date(event.time).toISOString()
-    const postedEvent = post('/moss/web/events', body)
-    void postedEvent.catch(error => {
-      if (error.statusCode === 403) {
-        ctx.logger.debug(
-          `moss-runtime-plugin: event ${session.id}/${event.type} not tracked`)
-        return
-      }
-      ctx.logger.warn(
-        `moss-runtime-plugin: event ${session.id}/${event.type} failed: ${error.message ?? error}`)
-    })
+    const postedEvent = postTurnEvent(session, body)
 
     if (!isEnd || isSubagentSession(session)) return
     // 子 agent 的 turn/end 不是 root 轮次，不能用来结束 root 的审计行。
@@ -962,9 +1308,11 @@ export function apply(ctx) {
       `moss-runtime-plugin: turn end ${session.id}#${event.data.turn} failed: ${error.message ?? error}`))
     scheduleUserSteeringResume(ctx, session, event)
 
-    const key = turnKey(session.id, event.data?.turn)
-    const origin = turnOrigins.get(key)
     turnOrigins.delete(key)
+    reportOrigins.delete(key)
+    reportTurns.delete(key)
+    assignmentTurns.delete(key)
+    pendingTurnStarts.delete(key)
     const stepStarted = startedTurns.delete(key)
     if (origin !== undefined && !handledTurns.has(key)) {
       // 在入队前同步登记，避免排队期间 session/disposed 清理后又由延迟执行补回 key。
@@ -979,6 +1327,7 @@ export function apply(ctx) {
         postedEvent,
         registry: dispatchRegistry,
         stepStarted,
+        reportMessages,
       })).catch(error => ctx.logger.warn(
         `moss-runtime-plugin: report ${session.id}#${event.data?.turn} failed: ${
           error instanceof Error ? error.message : error}`))

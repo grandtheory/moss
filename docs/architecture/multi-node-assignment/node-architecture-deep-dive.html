@@ -141,6 +141,18 @@
     font-size: 13px;
   }
   .callout strong { color: var(--ink); }
+  .codeblock {
+    margin: 12px 0 0;
+    padding: 13px 15px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--ink);
+  }
   .cards-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
   .cards-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
@@ -235,8 +247,8 @@
     <div class="kicker">Moss · Node Architecture · Deep Dive · 2026-12-24</div>
     <h1>主会话是控制面，节点是执行面</h1>
     <p class="lede">这份设计回答一个核心问题：怎样让用户只进一个主会话，就能看到并管理所有项目、任务和 Agent 会话，同时把任务派到服务器、Mac 或其他入网 Node 上执行，而文件、运行态和模型密钥不需要集中到服务器。</p>
-    <div class="thesis">先定控制面 / 节点协议、调度与对账，再写调度器和界面。Node 主动出站，项目与会话绑定节点，Assignment 持久化追踪每一次派发。</div>
-    <div class="draft-note">架构与调研提案，尚未锁定为 v37 或后续版本的需求基线</div>
+    <div class="thesis">先定控制面 / 节点协议、Assignment 账本与对账；界面只把现有聊天流里的委托与回传渲染为卡片，多节点调度器留到后续版本。Node 主动出站，项目与会话绑定节点；Assignment 是 Control 持有的委托账本，不是用户要看的明细表。</div>
+    <div class="draft-note">v37 单节点目标基线已锁定（2026-12-24）；多节点部分仍为后续版本调研与目标</div>
   </header>
 
   <section id="research">
@@ -279,7 +291,7 @@
             <td>Temporal</td>
             <td>Workflow 事件历史持久化；Worker 主动 poll Task Queue；重试/退避/超时/信号；Activity 需要幂等键。</td>
             <td>Assignment 持久状态/事件历史；节点 poll / 领取；Outbox 重试；Attention 视为 Signal；等待不占 Worker。</td>
-            <td>完整 Workflow Engine 与确定性 replay；Moss 用显式状态机 + PG + 本地账本。</td>
+            <td>完整 Workflow Engine 与确定性 replay；Moss 用 A2A Task 事实账本 + 派生状态 + PG + 本地账本。</td>
           </tr>
           <tr>
             <td>GitHub Actions<br>/ Buildkite</td>
@@ -304,11 +316,11 @@
     </div>
 
     <div class="conclusions">
-      <div class="conclusion"><span class="n">01</span><h3>一个控制面</h3><p>Portal 管身份、项目/会话索引、Assignment、Report、Outbox 和节点注册表；不做多控制面同步。</p></div>
+      <div class="conclusion"><span class="n">01</span><h3>一个控制面</h3><p>Portal 管身份、项目/会话索引、A2A Task 账本（Assignment / Delivery / Report）、Attention 和节点注册表；不做多控制面同步。</p></div>
       <div class="conclusion"><span class="n">02</span><h3>节点主动出站</h3><p>Node Agent 只连出 WSS；不需要公网端口、用户装 VPN 或服务端 SSH 进本地。</p></div>
       <div class="conclusion"><span class="n">03</span><h3>项目绑定 Node</h3><p>项目、会话、Assignment 都带 node_id；文件/JSONL/密钥留在节点，不自动迁移。</p></div>
       <div class="conclusion"><span class="n">04</span><h3>中央调度 + 本地准入</h3><p>Portal 发 lease，节点确认接单并执行；心跳、对账和幂等账本兜住断线。</p></div>
-      <div class="conclusion"><span class="n">05</span><h3>Session 是上下文单位</h3><p>Session 不拆；Assignment 是追踪单位；暂不引入 WorkItem，工作区隔离交给 coding skill。</p></div>
+      <div class="conclusion"><span class="n">05</span><h3>Session 是上下文单位</h3><p>Session 不拆；Assignment 是 A2A Task 式委托账本；暂不引入 WorkItem，工作区隔离交给 coding skill。</p></div>
     </div>
   </section>
 
@@ -366,7 +378,7 @@
           <rect x="232" y="176" width="250" height="94" rx="10" class="dg-box-control"/>
           <text x="248" y="198" class="dg-title">MAIN DSH Host（服务器）</text>
           <text x="248" y="216" class="dg-text">MainSession · 总台</text>
-          <text x="248" y="233" class="dg-sub">创建 Assignment / 汇总 Report</text>
+          <text x="248" y="233" class="dg-sub">创建 Assignment / 读摘要</text>
           <text x="248" y="249" class="dg-sub">不直接读写节点文件，不 SSH 进节点</text>
 
           <rect x="498" y="176" width="230" height="94" rx="10" class="dg-box-control"/>
@@ -376,10 +388,10 @@
           <text x="514" y="249" class="dg-sub">浏览器 DSH HTTP / WS / SSE 按会话反代</text>
 
           <rect x="744" y="176" width="236" height="94" rx="10" class="dg-box-control"/>
-          <text x="760" y="198" class="dg-title">Control PG / Control API</text>
-          <text x="760" y="216" class="dg-text">Projects · Sessions 索引</text>
-          <text x="760" y="233" class="dg-sub">Assignments · Reports · Attention · Outbox</text>
-          <text x="760" y="249" class="dg-sub">Node Registry · Workspace bindings</text>
+          <text x="760" y="198" class="dg-title">Control · A2A Task 账本</text>
+          <text x="760" y="216" class="dg-text">Assignments · Deliveries · Reports</text>
+          <text x="760" y="233" class="dg-sub">Attention · Outbox · Node Registry</text>
+          <text x="760" y="249" class="dg-sub">Workspace bindings · 不含聊天正文</text>
 
           <text x="232" y="300" class="dg-label-strong">节点凭证按 Principal 签发、可撤销；节点只接受自己允许目录根内的任务；模型密钥不进 Portal。</text>
           <text x="232" y="320" class="dg-sub">浏览器只连 Portal；节点不暴露入站端口；DSH 协议不变，Portal 按 Session 所属节点选择目标 Host。</text>
@@ -487,7 +499,7 @@
     </div>
 
     <div class="callout">
-      <strong>Control 面需要拆成两半：</strong>现在 Host 插件通过回环 <code>MossWebControl</code> 调 Control（任务、事件、报告、文件校验都在同一处）。多节点下要把「控制状态写入/读取」放回 Portal，「DSH 会话控制/本地文件/运行事件」留在节点：本地插件仍调回环 Node Bridge，Bridge 把元数据调用经 Node Agent 转发到 Portal，把本地操作交给本机 DSH。节点不直连 PG，Portal 不碰本地文件。
+      <strong>Control 面需要拆成两半：</strong>现在 Host 插件通过回环 <code>MossWebControl</code> 调 Control（任务、事件、报告、文件校验都在同一处）。多节点下要把「A2A Task 账本写入/读取」放回 Portal，「DSH 会话控制/本地文件/运行事件」留在节点：本地插件仍调回环 Node Bridge，Bridge 把元数据调用经 Node Agent 转发到 Portal，把本地操作交给本机 DSH。节点不直连 PG，Portal 不碰本地文件；Control 是确定性代码，不是 Agent。
     </div>
   </section>
 
@@ -510,7 +522,7 @@
       <div class="step">
         <span class="n">03 · 任务命令</span>
         <h3>控制通道不是消息队列</h3>
-        <p>Portal 发 <code>assignment.dispatch</code> / <code>input</code> / <code>stop</code> / <code>probe</code> 等带 <code>commandId</code> 的命令；Node Agent 先写入本地 SQLite 账本再 ack，同一 <code>assignmentId + leaseId</code> 重复命令只执行一次。DSH inbox 仍由 stock DSH 管理会话内排队，Node 调度只决定哪个会话说、何时唤醒。</p>
+        <p>Portal 发 <code>assignment.dispatch</code> / <code>input</code> / <code>stop</code> / <code>probe</code> 等带 <code>commandId</code> 的命令；派发携带 A2A 风格 envelope（<code>assignmentId</code>、<code>requestId</code>、<code>messageId</code>）。Node Agent 先写入本地 SQLite 账本再 ack，同一 <code>assignmentId + leaseId</code> 重复命令只执行一次。DSH inbox 仍由 stock DSH 管理会话内排队，Node 调度只决定哪个会话说、何时唤醒。</p>
       </div>
       <div class="step">
         <span class="n">04 · 事件回传</span>
@@ -526,12 +538,12 @@
         </thead>
         <tbody>
           <tr><td class="mono">node.hello / heartbeat</td><td>Node → Portal</td><td>注册能力、版本、根目录、槽位；续约在线状态</td><td>token 绑定 Principal；版本不兼容 fail closed；标签不是授权</td></tr>
-          <tr><td class="mono">assignment.dispatch</td><td>Portal → Node</td><td>带 assignmentId / requestId / leaseId / sessionId / projectRoot / brief</td><td>Node 先落本地账本再 ack；同 ID 重放不重复 prompt</td></tr>
-          <tr><td class="mono">assignment.accepted / started</td><td>Node → Portal</td><td>证明接单、DSH turn 已开始</td><td>Portal 只把 started 之后视为 RUNNING；accepted 可进入 DISPATCHING</td></tr>
-          <tr><td class="mono">attention.open</td><td>Node → Portal</td><td>Worker 提问/审批；Assignment 进入 WAITING_INPUT</td><td>绑定 assignmentId；唤醒 MAIN / 工作台，不直接找用户</td></tr>
-          <tr><td class="mono">assignment.report</td><td>Node → Portal</td><td>结构化结果（ready / blocked / failed / dropped）</td><td>每 Assignment 终态最多一次；重复 eventId 幂等</td></tr>
+          <tr><td class="mono">assignment.dispatch</td><td>Portal → Node</td><td>带 assignmentId / requestId / leaseId / sessionId / projectRoot / envelope</td><td>Node 先落本地账本再 ack；同 ID 重放不重复 prompt</td></tr>
+          <tr><td class="mono">assignment.accepted / started</td><td>Node → Portal</td><td>证明接单、DSH turn 已开始</td><td>写入 delivery / turn 事实；读模型据此派生阶段</td></tr>
+          <tr><td class="mono">attention.open</td><td>Node → Portal</td><td>Worker 提问/审批；派生为等待人工</td><td>绑定 assignmentId；唤醒 MAIN / 工作台，不直接找用户</td></tr>
+          <tr><td class="mono">assignment.report</td><td>Node → Portal</td><td>结构化回执（progress / waiting / ready / blocked / failed / dropped）</td><td>同 assignmentId + messageId 幂等；终态 Report 收口</td></tr>
           <tr><td class="mono">session.input / stop / clearQueue</td><td>Portal → Node</td><td>人回答、跟进、停止、取消</td><td>命令 ID 幂等；停止结果需确认，不假装成功</td></tr>
-          <tr><td class="mono">probe / reconcile</td><td>双向</td><td>重连后核对节点账本与 Portal 状态</td><td>无证据保持 UNKNOWN；不自动重发已投递任务</td></tr>
+          <tr><td class="mono">probe / reconcile</td><td>双向</td><td>重连后核对节点账本与 Portal 状态</td><td>无证据保持待对账（UNKNOWN）；不自动重发已投递任务</td></tr>
           <tr><td class="mono">file.list / read / download</td><td>Portal ↔ Node</td><td>按需查看本地项目/产物（不让 Portal 直接读盘）</td><td>只允许 allowed root 内、当前 Principal 的会话路径</td></tr>
           <tr><td class="mono">proxy.open / stream</td><td>Portal ↔ Node</td><td>浏览器 DSH HTTP/WS/SSE 流量经隧道反代</td><td>只对已认证 Principal 且属于该节点的 Session 开放</td></tr>
         </tbody>
@@ -551,123 +563,197 @@
       <div class="card">
         <span class="tag">slots</span>
         <h3>槽位、优先级与会话串行</h3>
-        <p>每节点最大并发槽位，每 Principal 全局并发预算；人工回答/审核走优先槽；同一 Session 同时只允许一个 active turn；WAITING_INPUT / REPORTED 释放槽位，后台作业期间保留。</p>
+        <p>每节点最大并发槽位，每 Principal 全局并发预算；人工回答/审核走优先槽；同一 Session 同时只允许一个 active turn；派生为等待人工或已回执时释放槽位，后台作业期间保留。</p>
       </div>
       <div class="card">
         <span class="tag">lease</span>
         <h3>lease + ack + 心跳 + 对账</h3>
-        <p>Portal 发 lease 记录 DISPATCHING；节点 ack/started 后转 RUNNING；节点心跳续约；失联超过宽限期转 UNKNOWN；重连后按节点本地账本逐笔对账，不自动重跑。</p>
+        <p>Portal 写 delivery 的 lease；节点 ack/started 写回事实；节点心跳续约；失联超过宽限期读模型派生为待对账（UNKNOWN）；重连后按节点本地账本逐笔对账，不自动重跑。</p>
       </div>
     </div>
   </section>
 
   <section id="assignment">
     <div class="section-head">
-      <span class="eyebrow">04 · 对账</span>
-      <h2>Assignment 状态机与断线恢复</h2>
+      <span class="eyebrow">04 · 账本</span>
+      <h2>A2A Task 账本：事实、派生状态与消费</h2>
     </div>
+    <p class="small muted">Assignment 不是 MAIN → Worker 的私有协议，而是 Control 持有的通用委托账本：委托方创建与取消，被委托方上报进度，Control 校验归属、幂等落库并路由。Session 仍是上下文容器；同一 Session 可以先后收到多笔 Assignment。账本只存控制事实，不存聊天正文。</p>
+
     <figure class="diagram-card">
       <div class="svg-wrap">
-        <svg viewBox="0 0 1180 560" role="img" aria-label="Assignment 状态机：QUEUED 到 DISPATCHING 到 RUNNING，RUNNING 与 WAITING_INPUT 互转，RUNNING 或 WAITING_INPUT 进入 REPORTED、CANCELLED 或 UNKNOWN；UNKNOWN 在重连后按节点账本对账；终态不可回退。">
+        <svg viewBox="0 0 1180 560" role="img" aria-label="A2A Task 账本：左侧是 Control 写入的事实，包括 Assignment 创建与取消、Delivery 发送与 ack、Report、Attention 和 session_events 归因；右侧是读取时派生的阶段，从 QUEUED、DISPATCHING、RUNNING、WAITING_INPUT 到 REPORTED、CANCELLED、UNKNOWN；底部说明聊天内容与消息卡来自 DSH JSONL，不经过账本渲染。">
           <defs>
-            <marker id="st-arrow-c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-control"/></marker>
-            <marker id="st-arrow-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-moss"/></marker>
-            <marker id="st-arrow-s" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-signal"/></marker>
-            <marker id="st-arrow-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-muted"/></marker>
+            <marker id="led-arrow-c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-control"/></marker>
+            <marker id="led-arrow-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-moss"/></marker>
+            <marker id="led-arrow-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="ah-muted"/></marker>
           </defs>
 
-          <!-- States -->
-          <rect x="40" y="90" width="150" height="58" rx="12" class="dg-box-control"/>
-          <text x="56" y="113" class="dg-state">QUEUED</text>
-          <text x="56" y="130" class="dg-sub">已创建 · 等槽位</text>
+          <!-- Left: facts -->
+          <rect x="20" y="28" width="540" height="392" rx="18" class="dg-zone-control"/>
+          <text x="44" y="58" class="dg-head">写入事实 · Control 校验 + PG</text>
+          <text x="44" y="76" class="dg-sub">委托 / 投递 / 回执 / 取消 / 归因 · 只追加或受校验更新</text>
 
-          <rect x="260" y="90" width="180" height="58" rx="12" class="dg-box-control"/>
-          <text x="276" y="113" class="dg-state">DISPATCHING</text>
-          <text x="276" y="130" class="dg-sub">lease 已发 · 等 node ack</text>
+          <rect x="44" y="94" width="235" height="78" rx="12" class="dg-box-control"/>
+          <text x="60" y="118" class="dg-title">assignments</text>
+          <text x="60" y="137" class="dg-text">创建 · request_id · 取消</text>
+          <text x="60" y="154" class="dg-sub">UNIQUE(tenant_id, principal_id, request_id)</text>
 
-          <rect x="520" y="90" width="150" height="58" rx="12" class="dg-box-moss"/>
-          <text x="536" y="113" class="dg-state">RUNNING</text>
-          <text x="536" y="130" class="dg-sub">DSH turn 执行中</text>
+          <rect x="300" y="94" width="235" height="78" rx="12" class="dg-box"/>
+          <text x="316" y="118" class="dg-title">assignment_deliveries</text>
+          <text x="316" y="137" class="dg-text">dispatched · acked · lease</text>
+          <text x="316" y="154" class="dg-sub">attempt_no · failure · reconcile</text>
 
-          <rect x="850" y="50" width="170" height="58" rx="12" class="dg-box-moss"/>
-          <text x="866" y="73" class="dg-state">REPORTED</text>
-          <text x="866" y="90" class="dg-sub">Report 落库 · 终态</text>
+          <rect x="44" y="202" width="235" height="78" rx="12" class="dg-box"/>
+          <text x="60" y="226" class="dg-title">assignment_reports</text>
+          <text x="60" y="245" class="dg-text">kind · summary · artifact_refs</text>
+          <text x="60" y="262" class="dg-sub">UNIQUE(assignment_id, message_id)</text>
 
-          <rect x="520" y="250" width="170" height="58" rx="12" class="dg-box-moss"/>
-          <text x="536" y="273" class="dg-state">WAITING_INPUT</text>
-          <text x="536" y="290" class="dg-sub">Attention 开启</text>
+          <rect x="300" y="202" width="235" height="78" rx="12" class="dg-box"/>
+          <text x="316" y="226" class="dg-title">attention_items</text>
+          <text x="316" y="245" class="dg-text">+ assignment_id</text>
+          <text x="316" y="262" class="dg-sub">复用待处理收件箱</text>
 
-          <rect x="850" y="160" width="170" height="58" rx="12" class="dg-box-signal"/>
-          <text x="866" y="183" class="dg-state">CANCELLED</text>
-          <text x="866" y="200" class="dg-sub">reason · 终态</text>
+          <rect x="44" y="310" width="491" height="76" rx="12" class="dg-box"/>
+          <text x="60" y="334" class="dg-title">session_events</text>
+          <text x="60" y="353" class="dg-text">assignment_id · source · message_id</text>
+          <text x="60" y="370" class="dg-sub">归因与时间线；不存 turn 内容</text>
 
-          <rect x="850" y="280" width="170" height="58" rx="12" class="dg-box-unknown"/>
-          <text x="866" y="303" class="dg-state">UNKNOWN</text>
-          <text x="866" y="320" class="dg-sub">连接丢失 · 待对账</text>
+          <line x1="279" y1="133" x2="296" y2="133" class="dg-arrow-control" marker-end="url(#led-arrow-c)"/>
+          <line x1="280" y1="174" x2="162" y2="198" class="dg-arrow-muted" marker-end="url(#led-arrow-g)"/>
+          <line x1="300" y1="174" x2="417" y2="198" class="dg-arrow-muted" marker-end="url(#led-arrow-g)"/>
+          <line x1="162" y1="282" x2="162" y2="306" class="dg-arrow-muted" marker-end="url(#led-arrow-g)"/>
+          <line x1="417" y1="282" x2="417" y2="306" class="dg-arrow-muted" marker-end="url(#led-arrow-g)"/>
 
-          <rect x="735" y="390" width="415" height="82" rx="12" class="dg-box"/>
-          <text x="753" y="412" class="dg-title">重连 probe：按节点本地账本对账</text>
-          <text x="753" y="431" class="dg-sub">节点证明未收到 → QUEUED（同 requestId，不重复投递）</text>
-          <text x="753" y="447" class="dg-sub">已开始 / 已报告 / 已取消 → 对应真实状态</text>
-          <text x="753" y="463" class="dg-sub">无证据 → 保持 UNKNOWN，不自动重试</text>
+          <!-- Right: derived stage -->
+          <rect x="600" y="28" width="560" height="392" rx="18" class="dg-zone-remote"/>
+          <text x="624" y="58" class="dg-head">读取时派生 · 不落 stage</text>
+          <text x="624" y="76" class="dg-sub">同一份事实由 Control 统一投影成只读阶段</text>
 
-          <!-- edges -->
-          <line x1="190" y1="119" x2="256" y2="119" class="dg-arrow-control" marker-end="url(#st-arrow-c)"/>
-          <text x="223" y="106" class="dg-label" text-anchor="middle">槽位 + lease</text>
+          <text x="628" y="112" class="dg-text">没有 delivery 记录</text>
+          <line x1="800" y1="108" x2="820" y2="108" class="dg-arrow-muted" marker-end="url(#led-arrow-g)"/>
+          <rect x="824" y="94" width="190" height="25" rx="7" class="dg-box-control"/>
+          <text x="838" y="111" class="dg-state">QUEUED</text>
 
-          <line x1="440" y1="119" x2="516" y2="119" class="dg-arrow-control" marker-end="url(#st-arrow-c)"/>
-          <text x="480" y="106" class="dg-label" text-anchor="middle">accept + started</text>
+          <text x="628" y="144" class="dg-text">已发送，尚未 ack</text>
+          <line x1="800" y1="140" x2="820" y2="140" class="dg-arrow-muted" marker-end="url(#led-arrow-g)"/>
+          <rect x="824" y="126" width="190" height="25" rx="7" class="dg-box-control"/>
+          <text x="838" y="143" class="dg-state">DISPATCHING</text>
 
-          <path d="M350,90 L350,58 L115,58 L115,86" class="dg-arrow-dashed" marker-end="url(#st-arrow-c)"/>
-          <text x="232" y="44" class="dg-label" text-anchor="middle">节点证明未投递 → 回队列</text>
+          <text x="628" y="176" class="dg-text">acked（无终态 Report）</text>
+          <line x1="800" y1="172" x2="820" y2="172" class="dg-arrow-muted" marker-end="url(#led-arrow-g)"/>
+          <rect x="824" y="158" width="190" height="25" rx="7" class="dg-box-moss"/>
+          <text x="838" y="175" class="dg-state">RUNNING</text>
 
-          <line x1="670" y1="119" x2="846" y2="80" class="dg-arrow-moss" marker-end="url(#st-arrow-m)"/>
-          <text x="756" y="94" class="dg-label" text-anchor="middle">Report 终态</text>
+          <text x="628" y="208" class="dg-text">waiting Report / open Attention</text>
+          <line x1="800" y1="204" x2="820" y2="204" class="dg-arrow-muted" marker-end="url(#led-arrow-g)"/>
+          <rect x="824" y="190" width="190" height="25" rx="7" class="dg-box-signal"/>
+          <text x="838" y="207" class="dg-state">WAITING_INPUT</text>
 
-          <line x1="590" y1="148" x2="590" y2="246" class="dg-arrow-moss" marker-end="url(#st-arrow-m)"/>
-          <line x1="620" y1="250" x2="620" y2="152" class="dg-arrow-moss" marker-end="url(#st-arrow-m)"/>
-          <text x="580" y="200" class="dg-label" text-anchor="end">Attention</text>
-          <text x="632" y="200" class="dg-label">answer / input</text>
+          <text x="628" y="240" class="dg-text">final Report</text>
+          <line x1="800" y1="236" x2="820" y2="236" class="dg-arrow-muted" marker-end="url(#led-arrow-g)"/>
+          <rect x="824" y="222" width="190" height="25" rx="7" class="dg-box-moss"/>
+          <text x="838" y="239" class="dg-state">REPORTED</text>
 
-          <line x1="670" y1="132" x2="846" y2="178" class="dg-arrow-signal" marker-end="url(#st-arrow-s)"/>
-          <text x="756" y="144" class="dg-label" text-anchor="middle">stop / cancel</text>
+          <text x="628" y="272" class="dg-text">cancelled_at 已写</text>
+          <line x1="800" y1="268" x2="820" y2="268" class="dg-arrow-muted" marker-end="url(#led-arrow-g)"/>
+          <rect x="824" y="254" width="190" height="25" rx="7" class="dg-box-signal"/>
+          <text x="838" y="271" class="dg-state">CANCELLED</text>
 
-          <line x1="690" y1="262" x2="846" y2="206" class="dg-arrow-signal" marker-end="url(#st-arrow-s)"/>
-          <text x="682" y="246" class="dg-label" text-anchor="end">stop / cancel</text>
+          <text x="628" y="304" class="dg-text">lease 过期 / 节点失联</text>
+          <line x1="800" y1="300" x2="820" y2="300" class="dg-arrow-muted" marker-end="url(#led-arrow-g)"/>
+          <rect x="824" y="286" width="190" height="25" rx="7" class="dg-box-unknown"/>
+          <text x="838" y="303" class="dg-state">UNKNOWN · 待 probe</text>
 
-          <path d="M670,140 L1040,140 L1040,309 L1024,309" class="dg-arrow-dashed" marker-end="url(#st-arrow-g)"/>
-          <text x="850" y="132" class="dg-label" text-anchor="middle">节点 / Portal 失联</text>
+          <text x="628" y="350" class="dg-sub">stage 是查询/读模型结果，不是强制转换的状态机；</text>
+          <text x="628" y="368" class="dg-sub">新事实到达时重新派生，UNKNOWN 也不自动重跑。</text>
+          <text x="628" y="398" class="dg-sub">Control 是唯一权威写入方；委托方/被委托方经 Control 写。</text>
 
-          <line x1="690" y1="300" x2="846" y2="310" class="dg-arrow-dashed" marker-end="url(#st-arrow-g)"/>
-
-          <path d="M115,148 L115,525 L1165,525 L1165,189 L1024,189" class="dg-arrow-signal-dashed" marker-end="url(#st-arrow-s)"/>
-          <text x="520" y="516" class="dg-label" text-anchor="middle">cancel / precheck fail / 项目归档</text>
-
-          <line x1="935" y1="338" x2="935" y2="386" class="dg-arrow-dashed" marker-end="url(#st-arrow-g)"/>
-          <text x="948" y="366" class="dg-label">重连 probe</text>
+          <!-- Bottom -->
+          <rect x="20" y="448" width="1140" height="82" rx="14" class="dg-box"/>
+          <text x="40" y="474" class="dg-title">聊天内容 / 消息卡</text>
+          <text x="40" y="494" class="dg-text">节点 DSH JSONL / 上下文 · 不经过 PG 账本渲染 · 人类消息为普通文本；Agent 消息带信封</text>
+          <text x="40" y="514" class="dg-sub">MAIN 读 Control 投影的摘要；前端 v39 起读任务面聚合；完整提示、回复、思考、工具输出与产物内容不进 PG。</text>
         </svg>
       </div>
-      <figcaption>核心状态：QUEUED（等槽位）→ DISPATCHING（lease 已发，等节点接单）→ RUNNING ⇄ WAITING_INPUT；REPORTED / CANCELLED 为终态；UNKNOWN 是断线后的对账入口，按节点账本恢复真实状态，不自动重跑。</figcaption>
+      <figcaption>左：Control 写入的控制事实；右：读取时派生的阶段。账本不是第二份会话记录；聊天流与消息卡的事实源仍是 DSH JSONL。</figcaption>
     </figure>
 
+    <div class="cards-2" style="margin-top:14px">
+      <article class="card">
+        <span class="tag">wire contract · 内部</span>
+        <h3><code>Moss Agent Envelope v1</code></h3>
+        <p>Agent 之间走结构化信封；系统侧归属与受信任元数据不依赖正文前缀（可读正文为兼容模型与既有提示词仍保留旧前缀，但不可信）。人类消息保持普通文本。信封由受信任的插件 / Control 写入；模型看到可读 <code>parts</code>，前端仅对「旧前缀 + 末尾 canonical 信封」渲染 ASSIGNMENT/REPORT 卡片。</p>
+        <pre class="codeblock">{
+  "schema": "moss.agent.v1",
+  "messageId": "msg_...",
+  "kind": "ASSIGNMENT | REPORT",
+  "parts": [{ "type": "text", "text": "..." }],
+  "artifacts": ["files/price-compare.md"],
+  "metadata": {
+    "assignmentId": "asg_...",
+    "requestId": "req_...",
+    "fromSessionId": "main",
+    "toSessionId": "worker",
+    "nodeId": "server",
+    "source": "MAIN_ASSIGNMENT"
+  }
+}</pre>
+      </article>
+      <article class="card">
+        <span class="tag">A2A v1.0 · semantic alignment</span>
+        <h3>Task 语义对齐，不直接上完整协议</h3>
+        <p><strong>Assignment ↔ Task：</strong>委托与状态。<br><strong>Envelope ↔ Message：</strong>结构化通信。<br><strong>Report / Artifact ↔ Artifact + status：</strong>回执与产物分离。<br><strong>Attention ↔ INPUT_REQUIRED / AUTH_REQUIRED：</strong>等待人工。</p>
+        <p class="takeaway">内部先保持 A2A 风格、轻量且由 Control 持有权威；AgentCard、HTTP/gRPC、streaming、认证等跨边界能力留给未来外部 A2A Gateway。</p>
+      </article>
+    </div>
+
+    <h3 style="margin-top:2rem">最小数据模型</h3>
+    <div class="table-scroll">
+      <table class="data-table compact">
+        <thead>
+          <tr><th>表 / 现有表</th><th>字段</th><th>约束与用途</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="mono">assignments</td><td><code>assignment_id</code> (PK)、<code>tenant_id</code>、<code>principal_id</code>、<code>workspace_id</code>、<code>node_id</code>、<code>dispatcher_session_id</code>、<code>target_session_id</code>、<code>request_id</code>、<code>mode</code>、<code>title</code>、<code>brief_message_id</code>、<code>created_at</code>、<code>cancel_requested_at</code>、<code>cancelled_at</code>、<code>cancel_reason</code></td><td><code>UNIQUE(tenant_id, principal_id, request_id)</code>；不存 <code>status</code>/<code>stage</code>；完整 brief 在 DSH，只存引用</td></tr>
+          <tr><td class="mono">assignment_deliveries</td><td><code>delivery_id</code> (PK)、<code>assignment_id</code>、<code>node_id</code>、<code>attempt_no</code>、<code>lease_id</code>、<code>dispatched_at</code>、<code>acked_at</code>、<code>lease_expires_at</code>、<code>failed_at</code>、<code>failure_code</code>、<code>reconciled_at</code></td><td><code>UNIQUE(assignment_id, attempt_no)</code>；v37 内置节点一条、立即 ack；多节点支持多次 attempt</td></tr>
+          <tr><td class="mono">assignment_reports</td><td><code>report_id</code> (PK)、<code>assignment_id</code>、<code>kind</code>、<code>summary</code>、<code>artifact_refs</code>、<code>reported_at</code>、<code>source_session_id</code>、<code>source_turn_id</code>、<code>message_id</code></td><td><code>UNIQUE(assignment_id, message_id)</code>；按 Assignment 存，不覆盖同 Session 其它委托</td></tr>
+          <tr><td class="mono">attention_items</td><td>新增 <code>assignment_id</code>（可空）</td><td>复用现有待处理表，不另建 Attention 账本</td></tr>
+          <tr><td class="mono">session_events</td><td>新增或受信任 metadata：<code>assignment_id</code>、<code>source</code>、<code>message_id</code></td><td><code>source</code> = HUMAN / MAIN_ASSIGNMENT / CHILD_REPORT / SYSTEM；不存内容</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin-top:2rem">派生阶段与事实条件</h3>
     <div class="table-scroll">
       <table class="data-table state-table">
         <thead>
-          <tr><th>From → To</th><th>触发事实</th><th>槽位 / 处理</th></tr>
+          <tr><th>派生阶段</th><th>事实条件</th><th>消费 / 说明</th></tr>
         </thead>
         <tbody>
-          <tr><td>QUEUED → DISPATCHING</td><td>调度器拿到槽位，生成 lease 并发命令</td><td>预占槽位；记录 lease 到期时间</td></tr>
-          <tr><td>QUEUED → CANCELLED</td><td>用户取消、项目归档、预检失败</td><td>尚未投递，无下游动作</td></tr>
-          <tr><td>DISPATCHING → RUNNING</td><td>节点 ack + 报告 DSH turn started</td><td>确认槽位占用；开始 turn 生命周期</td></tr>
-          <tr><td>DISPATCHING → QUEUED</td><td>节点证明未收到（拒绝/断线前未持久化）</td><td>释放 lease，按原 requestId 重新排队</td></tr>
-          <tr><td>DISPATCHING → CANCELLED</td><td>节点明确拒绝、prompt 未进入 DSH 即失败</td><td>reason=delivery-failed；不产生 Report</td></tr>
-          <tr><td>DISPATCHING → UNKNOWN</td><td>lease 到期 / 无 ack / 通道断开</td><td>冻结槽位；等节点重连 probe</td></tr>
-          <tr><td>RUNNING → WAITING_INPUT</td><td>Worker 发起 Attention（提问/审批）</td><td>释放槽位；保留会话与上下文</td></tr>
-          <tr><td>WAITING_INPUT → RUNNING</td><td>人的回答/审批作为 Input 送达</td><td>走优先槽位；恢复同一 Session</td></tr>
-          <tr><td>RUNNING / WAITING_INPUT → REPORTED</td><td>Worker 提交终态 Report</td><td>Report 按 Assignment 持久化；释放槽位；终态</td></tr>
-          <tr><td>RUNNING / WAITING_INPUT → CANCELLED</td><td>用户停止 / 取消派发 / 会话停止</td><td>发 stop 命令；确认后落 reason；终态</td></tr>
-          <tr><td>RUNNING / WAITING_INPUT → UNKNOWN</td><td>节点或 Portal 失联、Host 重启</td><td>不重复 prompt；等节点账本对账</td></tr>
-          <tr><td>UNKNOWN → 真实状态</td><td>重连 probe 得到节点账本证据</td><td>QUEUED / RUNNING / WAITING_INPUT / REPORTED / CANCELLED；无证据保持 UNKNOWN</td></tr>
+          <tr><td>QUEUED</td><td>assignments 已创建，尚无 delivery</td><td>等节点 / 槽位；v39 队列视图</td></tr>
+          <tr><td>DISPATCHING</td><td>delivery 已 dispatched，acked_at 为空</td><td>等节点 ack；lease 过期后进入待对账</td></tr>
+          <tr><td>RUNNING</td><td>delivery acked 且无终态 Report（turn 事件只做归因，不单独驱动阶段）</td><td>实时状态；占用槽位</td></tr>
+          <tr><td>WAITING_INPUT</td><td>Report kind=waiting 或存在 Open Attention，且无终态 Report</td><td>等待人的回答 / 审批；释放槽位</td></tr>
+          <tr><td>REPORTED</td><td>存在终态 Report（ready / blocked / failed / dropped）</td><td>结束这次 Assignment，不结束 Session</td></tr>
+          <tr><td>CANCELLED</td><td>cancelled_at 非空</td><td>保留 cancel_reason；不删除事实</td></tr>
+          <tr><td>UNKNOWN</td><td>delivery lease 过期 / 节点失联，且无 ack / 终态 / 取消证据</td><td>等待 probe，不自动重发或改派</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin-top:2rem">谁消费账本</h3>
+    <div class="table-scroll">
+      <table class="data-table compact">
+        <thead>
+          <tr><th>消费方</th><th>读什么</th><th>用来做什么</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Control 系统代码</td><td><code>assignments</code>、<code>assignment_deliveries</code>、<code>assignment_reports</code></td><td>幂等创建、校验归属、投递 / ack、取消、lease、重启对账；权威写入</td></tr>
+          <tr><td>MAIN agent</td><td>Control 的只读摘要</td><td>看活跃 / 已回执 / 待处理；决定派发、验收、返工；不直接查 PG</td></tr>
+          <tr><td>Worker / 插件</td><td>归属校验 + 写 Report</td><td>确认 assignmentId 属于自己；带 messageId 幂等上报</td></tr>
+          <tr><td>前端（v39 起）</td><td>聚合任务面 + 待处理</td><td>状态徽标、摘要卡、待处理；聊天内容另读 DSH JSONL</td></tr>
+          <tr><td>恢复 / 调度</td><td>delivery lease / ack、未完成 Assignment</td><td>重连 probe、离线排队、避免重复执行</td></tr>
         </tbody>
       </table>
     </div>
@@ -675,20 +761,24 @@
     <div class="table-scroll">
       <table class="data-table compact">
         <thead>
-          <tr><th>故障场景</th><th>检测</th><th>行为</th><th>用户可见</th></tr>
+          <tr><th>故障场景</th><th>检测</th><th>行为（事实与派生）</th><th>用户可见</th></tr>
         </thead>
         <tbody>
-          <tr><td>节点离线，任务尚未发送</td><td>节点 registry offline</td><td>Assignment 保持 <code>QUEUED</code>，不迁到别的节点</td><td>项目离线，任务排队</td></tr>
-          <tr><td>派发途中连接断开，无 ack</td><td>lease 超时 / WSS 断</td><td>转 <code>UNKNOWN</code>；重连 probe；节点无记录才回 <code>QUEUED</code></td><td>「正在确认，不会重复执行」</td></tr>
-          <tr><td>Worker 执行中 Mac 休眠/断网</td><td>心跳缺失</td><td>转 <code>UNKNOWN</code>；节点唤醒后上报真实 turn 状态；已结束则补 Report</td><td>状态以节点回报为准</td></tr>
+          <tr><td>节点离线，任务尚未发送</td><td>节点 registry offline</td><td>无 delivery，派生排队；不迁到别的节点</td><td>项目离线，任务排队</td></tr>
+          <tr><td>派发途中连接断开，无 ack</td><td>lease 超时 / WSS 断</td><td>派生待对账；重连 probe；节点无记录再按原 requestId 排队</td><td>「正在确认，不会重复执行」</td></tr>
+          <tr><td>Worker 执行中 Mac 休眠/断网</td><td>心跳缺失</td><td>派生待对账；节点唤醒后上报真实 turn 状态；已结束则补 Report</td><td>状态以节点回报为准</td></tr>
           <tr><td>Portal 暂时不可用</td><td>节点 WSS 断开</td><td>本地 DSH 继续当前 turn；事件/报告进本地 outbox；重连后补传</td><td>工作台暂不可用；节点现场不丢</td></tr>
           <tr><td>重复命令/重连重放</td><td>commandId / assignmentId / leaseId</td><td>Node 本地账本去重，不重复调用 DSH prompt</td><td>不会重复执行</td></tr>
-          <tr><td>节点被撤销</td><td>Portal revoke</td><td>断开连接；不再派发；在途 Assignment 按节点确认收口或标 <code>UNKNOWN</code></td><td>项目保留，节点需重新配对</td></tr>
-          <tr><td>Session 已结束 / 历史不可用</td><td>节点返回 session/not-found</td><td>派发失败 <code>CANCELLED(delivery-failed)</code> 或 <code>E_SESSION_ENDED</code></td><td>提示同项目新开会话</td></tr>
+          <tr><td>节点被撤销</td><td>Portal revoke</td><td>断开连接；不再派发；在途 Assignment 按节点确认收口或待对账</td><td>项目保留，节点需重新配对</td></tr>
+          <tr><td>Session 已结束 / 历史不可用</td><td>节点返回 session/not-found</td><td>投递失败写 failure 事实 / 取消原因</td><td>提示同项目新开会话</td></tr>
           <tr><td>节点版本不兼容</td><td>hello 携带版本</td><td>拒绝注册 / fail closed；调度器不派发</td><td>节点显示需升级</td></tr>
           <tr><td>allowed root 缺失/越界</td><td>节点预检</td><td>拒绝派发，不进入 prompt；记录原因</td><td>显示目录错误</td></tr>
         </tbody>
       </table>
+    </div>
+
+    <div class="callout">
+      <strong>人类直接推进与聊天内容：</strong>用户直接跟子会话聊天不建 Assignment；子会话用 best-effort 的人工活动摘要（会话 + 轮次区间）通知 MAIN，丢了也能接受。聊天内容、消息卡和完整 Report 正文仍在节点 DSH JSONL / artifact；PG 只保留控制事实、摘要头和引用。
     </div>
   </section>
 
@@ -706,10 +796,11 @@
           <tr><td class="mono">nodes / node_pairings</td><td>Portal PG</td><td>节点名、token 哈希、状态、能力、允许根、版本、last_seen、撤销时间</td></tr>
           <tr><td class="mono">workspace_bindings</td><td>Portal PG</td><td><code>Principal × Node → rootPath</code>；本地项目路径在该节点内解析，不跨节点</td></tr>
           <tr><td class="mono">projects / sessions</td><td>Portal PG（元数据）</td><td>项目/会话索引增加 <code>node_id</code>；现有项目回填内置 <code>server</code> 节点；会话字节在节点</td></tr>
-          <tr><td class="mono">assignments / reports / attention / outbox</td><td>Portal PG</td><td>Assignment 含 requestId、sessionId、nodeId、leaseId、status、report、cancel/unknown；Report 每 Assignment 至多一条</td></tr>
+          <tr><td class="mono">assignments / assignment_deliveries / assignment_reports</td><td>Portal PG</td><td>A2A Task 账本事实：requestId 幂等、投递/lease/ack、按 Assignment 存 Report；不存 <code>status</code>/<code>stage</code>；不存完整正文</td></tr>
+          <tr><td class="mono">attention_items / session_events</td><td>Portal PG</td><td>待处理加 <code>assignment_id</code> 关联；事件加 <code>assignment_id</code> / <code>source</code> / <code>message_id</code> 归因，不存 turn 内容</td></tr>
           <tr><td class="mono">node local ledger + outbox</td><td>Node SQLite</td><td>命令/投递幂等、未 ack 事件、重连对账；不是第二控制面，只服务本地执行与可靠传输</td></tr>
           <tr><td class="mono">repos / project files / artifacts</td><td>Node 本地文件系统</td><td>只允许 allowed roots；文件 RPC 受 Principal 与会话归属约束；不做共享挂载</td></tr>
-          <tr><td class="mono">DSH JSONL / runtime state</td><td>Node 本地</td><td>会话不跨节点 resume；节点离线期间不可访问</td></tr>
+          <tr><td class="mono">DSH JSONL / runtime state</td><td>Node 本地</td><td>会话内容、消息卡渲染来源；不跨节点 resume；节点离线期间不可访问</td></tr>
           <tr><td class="mono">skills / tools / model keys</td><td>Node 本地</td><td>模型调用直连（云 API 或本地 Ollama 等）；密钥不进 Portal</td></tr>
           <tr><td class="mono">notifications / devices</td><td>Portal PG</td><td>Android/Web 通知由 Portal 统一发；节点不需要公网可达</td></tr>
         </tbody>
@@ -789,17 +880,17 @@
           <div>
             <h4>范围</h4>
             <ul>
-              <li><strong>Node-aware 模型</strong>：内置 <code>server</code> 节点；<code>Project/Session.node_id</code>；<code>Assignment</code>（requestId、session、node、lease/status、report、cancel/unknown、timestamps）；PG 迁移 + 内存契约。</li>
-              <li><strong>写路径</strong>：<code>session_continue / spawn / dispatch</code> 在 prompt 前建 Assignment；同 requestId 幂等；按 Assignment 存 Report，不覆盖同 Session 其它委托；Attention 关联。</li>
-              <li><strong>状态机</strong>：QUEUED → DISPATCHING → RUNNING ⇄ WAITING_INPUT → REPORTED / CANCELLED / UNKNOWN；单节点内置适配器可立即 ack；重启对账与读 API；不改 UI。</li>
+              <li><strong>Node-aware 模型</strong>：内置 <code>server</code> 节点；<code>Project/Session.node_id</code>；<code>assignments</code> / <code>assignment_deliveries</code> / <code>assignment_reports</code>；<code>attention_items.assignment_id</code>；<code>session_events</code> 增加 <code>assignment_id</code> / <code>source</code> / <code>message_id</code>；PG 迁移 + 内存契约。</li>
+              <li><strong>协议与写路径</strong>：内部 <code>Moss Agent Envelope v1</code>（A2A 风格）；<code>session_continue / spawn / dispatch</code> 在 prompt 前建 Assignment；同 requestId 幂等；停止/清队/投递失败写 cancel 事实；按 Assignment 幂等存 Report，不覆盖同 Session 其它委托；Attention 关联。</li>
+              <li><strong>事实与派生</strong>：不落 <code>status</code>/<code>stage</code>；Control 统一从 facts 派生阶段；单节点内置适配器可立即 ack；重启对账与摘要 API；v37-E 聊天流信封 block 展示层（不新增页面/侧栏入口/引用回复）。</li>
             </ul>
           </div>
           <div>
             <h4>完成判据</h4>
             <ul>
-              <li>同 Session 两笔 Assignment 报告互不覆盖；重复 requestId / turn/end 幂等。</li>
-              <li>停止/清队/投递失败落正确 reason；UNKNOWN 对账用例通过。</li>
-              <li>旧 v27/v33/v34/v35 行为与读面回归；无 WorkItem、无工单目录。</li>
+              <li>同 Session 两笔 Assignment 报告互不覆盖；重复 requestId / messageId / turn 事件幂等。</li>
+              <li>停止/清队/投递失败写对 cancel 事实；重启后 delivery / report / 迟到事件对账通过。</li>
+              <li>旧 v27/v33/v34/v35 行为与读面回归；无 WorkItem、无工单目录、无 Assignment 明细 UI。</li>
             </ul>
           </div>
         </div>
@@ -842,9 +933,9 @@
           <div>
             <h4>范围</h4>
             <ul>
-              <li><strong>Scheduler</strong>：持久化队列、每节点槽位、每 Principal 预算、人工优先槽、同 Session 串行、lease/ack/心跳；节点离线排队或 UNKNOWN。</li>
+              <li><strong>Scheduler</strong>：持久化队列、每节点槽位、每 Principal 预算、人工优先槽、同 Session 串行、lease/ack/心跳；节点离线排队或派生待对账。</li>
               <li><strong>总台</strong>：MAIN 只协调不跑长任务；结构化 Report（ready/blocked/failed/dropped）与 Attention；Outbox 先落库再唤醒；审核/返工在同一 Session 新建 Assignment。</li>
-              <li><strong>工作台</strong>：Portal 聚合项目/会话列表（节点徽标、筛选）；活跃 Assignment 视图；待处理与审核闭环；coding skill 可选 worktree。</li>
+              <li><strong>工作台</strong>：Portal 聚合项目/会话列表（节点徽标、筛选）；任务面聚合视图（不露 Assignment 明细）；待处理与审核闭环；聊天卡片仍读 DSH JSONL；coding skill 可选 worktree。</li>
             </ul>
           </div>
           <div>
@@ -868,7 +959,7 @@
           <div>
             <h4>范围</h4>
             <ul>
-              <li><strong>故障对账</strong>：节点休眠/崩溃/撤销、Portal 离线、重复命令、过期 lease、UNKNOWN 重连 probe；节点本地 outbox 补传。</li>
+              <li><strong>故障对账</strong>：节点休眠/崩溃/撤销、Portal 离线、重复命令、过期 lease、待对账重连 probe；节点本地 outbox 补传。</li>
               <li><strong>跨节点文件/代码</strong>：Node 文件 RPC 下载/预览；git remote/branch 流转；跨节点不自动同步。</li>
               <li><strong>多端与运维</strong>：Android/Web 通知覆盖本地与远端任务；协议版本/最低版本、升级/回滚；指标、审计、恢复演练；<code>moss web</code> 单机兜底。</li>
               <li><strong>安全加固</strong>：必要时 mTLS/节点证书轮换、限流、文件审计；仍无任意远程 shell。</li>
@@ -896,12 +987,12 @@
       <div class="card">
         <span class="tag">已定方向</span>
         <h3>六个架构选择</h3>
-        <p><strong>1. 一个控制面：</strong>Portal + PG，不做多控制面同步。<br><strong>2. 出站 WSS：</strong>Node Agent 主动连入，不要求 Tailscale/SSH/公网端口。<br><strong>3. 固定节点：</strong>项目/会话绑定 Node，不自动迁移。<br><strong>4. Session-centric：</strong>不建 WorkItem；Assignment 是持久追踪单位；worktree 由 skill 按需启用。<br><strong>5. 中央调度 + 本地准入：</strong>lease/ack/心跳/对账；不造分布式 scheduler。<br><strong>6. stock DSH：</strong>节点仍跑原版 DSH Host，Portal 不改 DSH 内核。</p>
+        <p><strong>1. 一个控制面：</strong>Portal + PG，不做多控制面同步；Control 是确定性代码，不是 Agent。<br><strong>2. 出站 WSS：</strong>Node Agent 主动连入，不要求 Tailscale/SSH/公网端口。<br><strong>3. 固定节点：</strong>项目/会话绑定 Node，不自动迁移。<br><strong>4. Session-centric：</strong>不建 WorkItem；Assignment 是 Control 持有的 A2A Task 风格委托账本；工作区隔离由 skill 按需启用。<br><strong>5. 中央调度 + 本地准入：</strong>lease/ack/心跳/对账；不造分布式 scheduler。<br><strong>6. stock DSH：</strong>节点仍跑原版 DSH Host，Portal 不改 DSH 内核；聊天内容与消息卡仍从 DSH JSONL 读取。</p>
       </div>
       <div class="card">
         <span class="tag">仍需拍板</span>
         <h3>六个产品/技术细节</h3>
-        <p><strong>1. 新项目默认节点：</strong>建议显式选择 + 记住上次；本地在线时默认本地，长跑/无人值守选服务器。<br><strong>2. 槽位默认值：</strong>建议每节点 2–3 活跃 Worker，每 Principal 全局 3–5，实测调整。<br><strong>3. 允许目录根：</strong>节点配置一个或多个根；项目路径必须在根内；UI 新建项目时选择。<br><strong>4. 本地节点多 Principal：</strong>首版一个本地节点只绑定一个 Principal；服务器节点继续按 UID 隔离。<br><strong>5. 离线 TTL：</strong>QUEUED 是否永久等待还是超时提示；建议显式展示并允许用户取消，不自动改派。<br><strong>6. 升级策略：</strong>先手动升级 + 最低版本 fail closed；自动更新留到后续。</p>
+        <p><strong>1. 新项目默认节点：</strong>建议显式选择 + 记住上次；本地在线时默认本地，长跑/无人值守选服务器。<br><strong>2. 槽位默认值：</strong>建议每节点 2–3 活跃 Worker，每 Principal 全局 3–5，实测调整。<br><strong>3. 允许目录根：</strong>节点配置一个或多个根；项目路径必须在根内；UI 新建项目时选择。<br><strong>4. 本地节点多 Principal：</strong>首版一个本地节点只绑定一个 Principal；服务器节点继续按 UID 隔离。<br><strong>5. 离线 TTL：</strong>尚未投递的排队是否永久等待还是超时提示；建议显式展示并允许用户取消，不自动改派。<br><strong>6. 升级策略：</strong>先手动升级 + 最低版本 fail closed；自动更新留到后续。</p>
       </div>
     </div>
   </section>
@@ -914,6 +1005,7 @@
       <li><a href="https://docs.temporal.io/encyclopedia/architecture/how-temporal-works">Temporal · How Temporal works</a> · <a href="https://docs.github.com/en/actions/reference/runners/self-hosted-runners">GitHub Actions · Self-hosted runners</a> · <a href="https://buildkite.com/docs/agent">Buildkite · The Buildkite agent</a></li>
       <li><a href="https://coder.com/docs/admin/infrastructure/architecture">Coder · Architecture</a> · <a href="https://orca.dev/docs/remote-servers">Orca · Remote Orca Servers</a> · <a href="https://orca.dev/docs/ways-to-run">Ways to run Orca</a></li>
       <li><a href="https://github.com/deepseek-ai/dsh-superagent-prototype">dsh-superagent-prototype</a> · <a href="https://code.claude.com/docs/en/agents">Claude Code · Run agents in parallel</a> · <a href="https://code.claude.com/docs/en/worktrees">Worktrees</a></li>
+      <li><a href="https://a2a-protocol.org/latest/specification/">A2A Protocol Specification</a> · <a href="https://aaif.io/blog/a2a-v1-0-a-builder-s-guide-part-1-discovery-tasks-and-clients">A2A v1.0 Builder's Guide</a></li>
       <li>Moss 现状：<code>core/portal</code> HostManager / ProxyService / DshHostLauncher，<code>core/harness</code> MossWebControl，<code>web/src/moss-runtime-plugin.mjs</code>、<code>moss-main-dispatch.mjs</code>、<code>moss-session-tools.mjs</code>；以及 2026-12-24 本地 / 远端节点讨论。</li>
     </ul>
   </footer>

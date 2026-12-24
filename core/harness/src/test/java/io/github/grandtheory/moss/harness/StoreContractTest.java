@@ -17,6 +17,7 @@ import io.github.grandtheory.moss.application.port.AgentCatalog;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.ArchivedFilter;
 import io.github.grandtheory.moss.application.port.AttentionQuery;
+import io.github.grandtheory.moss.application.port.AssignmentStore;
 import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.application.port.NotificationStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
@@ -33,6 +34,11 @@ import io.github.grandtheory.moss.domain.Agent;
 import io.github.grandtheory.moss.domain.AgentDefinition;
 import io.github.grandtheory.moss.domain.AgentKind;
 import io.github.grandtheory.moss.domain.AgentStatus;
+import io.github.grandtheory.moss.domain.Assignment;
+import io.github.grandtheory.moss.domain.AssignmentDelivery;
+import io.github.grandtheory.moss.domain.AssignmentMode;
+import io.github.grandtheory.moss.domain.AssignmentReport;
+import io.github.grandtheory.moss.domain.AssignmentReportKind;
 import io.github.grandtheory.moss.domain.AttentionItem;
 import io.github.grandtheory.moss.domain.AttentionState;
 import io.github.grandtheory.moss.domain.ModelSelection;
@@ -92,6 +98,8 @@ abstract class StoreContractTest {
         TaskStore tasks();
 
         PromptPreferencesStore promptPreferences();
+
+        AssignmentStore assignments();
 
         AttentionStore attention();
 
@@ -429,6 +437,17 @@ abstract class StoreContractTest {
 
             assertThat(stores.sessions().findOrCreate(scope, "s_contract_2", NOW.plusSeconds(12))
                     .sessionId()).isEqualTo("s_contract_2");
+
+            stores.sessions().save(new Session(
+                    "s_contract_node", scope, SessionStatus.ENDED, NOW.plusSeconds(13),
+                    SessionRole.WORKER, null, null, null, "node-a"));
+            assertThat(stores.sessions().find("s_contract_node")).get()
+                    .extracting(Session::nodeId).isEqualTo("node-a");
+            stores.sessions().save(new Session(
+                    "s_contract_2", scope, SessionStatus.ACTIVE, NOW.plusSeconds(14),
+                    SessionRole.WORKER, null, null, null, "node-a"));
+            assertThat(stores.sessions().find("s_contract_2")).get()
+                    .extracting(Session::nodeId).isEqualTo("node-a");
         }
     }
 
@@ -640,7 +659,7 @@ abstract class StoreContractTest {
             stores.sessions().adoptRoot(new Session("s_main_link", scope, SessionStatus.ACTIVE,
                     NOW, SessionRole.MAIN, null, null, null));
             stores.sessions().adoptWorker(new Session("s_linked", scope, SessionStatus.ACTIVE,
-                    NOW, SessionRole.WORKER, "t_link", "s_main_link", null));
+                    NOW, SessionRole.WORKER, "t_link", "s_main_link", null, "node-a"));
             // 模拟同时到达的 entry 采纳：task/parent 都是 null。
             stores.sessions().adoptRoot(new Session("s_linked", scope, SessionStatus.ACTIVE,
                     NOW, SessionRole.WORKER, null, null, null));
@@ -649,6 +668,7 @@ abstract class StoreContractTest {
             assertThat(linked.role()).isEqualTo(SessionRole.WORKER);
             assertThat(linked.taskId()).isEqualTo("t_link");
             assertThat(linked.parentSessionId()).isEqualTo("s_main_link");
+            assertThat(linked.nodeId()).isEqualTo("node-a");
         }
     }
 
@@ -702,6 +722,89 @@ abstract class StoreContractTest {
                     .contains("\"lastAssistantMessage\"", "完成");
             assertThat(stores.events().latestOfType(
                     "s_worker_roles", SessionEventType.TASK_UPDATED)).isEmpty();
+        }
+    }
+
+    @Test
+    void assignmentLedgerRoundTripAndIdempotency() {
+        try (var stores = fixture()) {
+            stores.tenants().ensure(tenant(stores));
+            Principal principal = stores.principals().saveHumanWithIdentity(
+                    principal(stores, "p_assignment"),
+                    identity(stores, "p_assignment", "cli", "acct_assignment"));
+            Workspace workspace = workspace(stores, "ws_assignment", principal.principalId());
+            stores.workspaces().save(workspace);
+            stores.agents().save(agent(stores, "main@" + principal.principalId(),
+                    principal.principalId()));
+            stores.tasks().create(task(stores, principal, workspace, "t_assignment"));
+            SessionScope scope = new SessionScope(stores.tenantId(), principal.principalId(),
+                    "ws_assignment", "main@" + principal.principalId());
+            stores.sessions().adoptRoot(new Session("s_main_asg", scope, SessionStatus.ACTIVE,
+                    NOW, SessionRole.MAIN, null, null, null));
+            stores.sessions().adoptWorker(new Session("s_worker_asg", scope, SessionStatus.ACTIVE,
+                    NOW, SessionRole.WORKER, "t_assignment", "s_main_asg", "worker"));
+
+            Assignment first = new Assignment("asg_1", stores.tenantId(),
+                    principal.principalId(), "ws_assignment", "server", "s_main_asg",
+                    "s_worker_asg", "req_1", AssignmentMode.CONTINUE, "调研", "msg_1",
+                    NOW, null, null, null);
+            assertThat(stores.assignments().createIfAbsent(first)).isEqualTo(first);
+            Assignment duplicate = new Assignment("asg_other", stores.tenantId(),
+                    principal.principalId(), "ws_assignment", "server", "s_main_asg",
+                    "s_worker_asg", "req_1", AssignmentMode.CONTINUE, "调研", "msg_1",
+                    NOW, null, null, null);
+            assertThat(stores.assignments().createIfAbsent(duplicate).assignmentId())
+                    .isEqualTo("asg_1");
+            assertThat(stores.assignments().findByRequestId(
+                    stores.tenantId(), principal.principalId(), "req_1")).contains(first);
+            assertThat(stores.assignments().listByDispatcher(
+                    stores.tenantId(), principal.principalId(), "s_main_asg", 10))
+                    .containsExactly(first);
+            assertThat(stores.assignments().listByTarget(
+                    stores.tenantId(), principal.principalId(), "s_worker_asg", 10))
+                    .containsExactly(first);
+            assertThat(stores.assignments().listByTask(
+                    stores.tenantId(), principal.principalId(), "t_assignment", 10))
+                    .containsExactly(first);
+
+            AssignmentDelivery delivery = new AssignmentDelivery("del_1", "asg_1", "server",
+                    1, "lease_1", null, null, null, null, null, null);
+            assertThat(stores.assignments().createDeliveryIfAbsent(delivery)).isEqualTo(delivery);
+            assertThat(stores.assignments().createDeliveryIfAbsent(new AssignmentDelivery(
+                    "del_other", "asg_1", "server", 1, null, null, null, null, null, null, null))
+                    .deliveryId()).isEqualTo("del_1");
+            AssignmentDelivery dispatched = delivery.dispatch(NOW, NOW.plusSeconds(60));
+            stores.assignments().updateDelivery(dispatched);
+            assertThat(stores.assignments().findDelivery("asg_1", 1)).contains(dispatched);
+
+            AssignmentReport report = new AssignmentReport("rp_1", "asg_1",
+                    AssignmentReportKind.READY, "完成", "[]", NOW.plusSeconds(5),
+                    "s_worker_asg", "1", "msg_report_1");
+            assertThat(stores.assignments().appendReport(report)).isEqualTo(report);
+            assertThat(stores.assignments().appendReport(new AssignmentReport("rp_other",
+                    "asg_1", AssignmentReportKind.READY, "重复", "[]", NOW.plusSeconds(6),
+                    "s_worker_asg", "1", "msg_report_1")).reportId()).isEqualTo("rp_1");
+            assertThat(stores.assignments().listReports("asg_1")).containsExactly(report);
+            assertThat(stores.assignments().latestReport("asg_1")).contains(report);
+
+            for (AssignmentReportKind kind : List.of(
+                    AssignmentReportKind.PROGRESS, AssignmentReportKind.WAITING,
+                    AssignmentReportKind.BLOCKED, AssignmentReportKind.FAILED,
+                    AssignmentReportKind.DROPPED)) {
+                assertThat(stores.assignments().appendReport(new AssignmentReport(
+                        "rp_" + kind.dbValue(), "asg_1", kind, "摘要", "[]",
+                        NOW.plusSeconds(7), "s_worker_asg", "1",
+                        "msg_report_" + kind.dbValue()))).extracting(AssignmentReport::kind)
+                        .isEqualTo(kind);
+            }
+            assertThat(stores.assignments().listReports("asg_1"))
+                    .extracting(AssignmentReport::kind)
+                    .containsExactlyInAnyOrder(AssignmentReportKind.values());
+
+            Assignment cancelled = first.requestCancel(NOW.plusSeconds(10))
+                    .cancel(NOW.plusSeconds(11), "stopped");
+            stores.assignments().updateCancel(cancelled);
+            assertThat(stores.assignments().find("asg_1")).contains(cancelled);
         }
     }
 

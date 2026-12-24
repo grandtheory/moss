@@ -44,8 +44,14 @@ test('install-profile copies the vendored mobile UI and its patch row', () => {
 
     const sessionTools = join(profile, 'plugins/moss-session-tools')
     assert.ok(existsSync(join(sessionTools, 'index.mjs')), 'session tools are missing')
+    assert.ok(existsSync(join(sessionTools, 'moss-envelope.mjs')),
+      'shared envelope helper is missing')
+    assert.ok(existsSync(join(sessionTools, 'moss-assignment-client.mjs')),
+      'shared assignment client is missing')
     assert.ok(existsSync(join(profile, 'plugins/moss-main-dispatch/index.mjs')),
       'main dispatch plugin is missing')
+    assert.ok(existsSync(join(profile, 'plugins/moss-main-dispatch/moss-envelope.mjs')),
+      'main dispatch envelope helper is missing')
     assert.ok(existsSync(join(profile, 'plugins/moss-pending-interactions/index.mjs')),
       'pending interactions plugin is missing')
 

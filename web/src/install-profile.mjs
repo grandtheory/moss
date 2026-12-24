@@ -304,6 +304,11 @@ for (const plugin of [
   const singleFile = join(source, `${plugin}.mjs`)
   if (existsSync(singleFile)) {
     cpSync(singleFile, join(staging, 'index.mjs'))
+    // 插件目录只打包单文件；共享的信封与 Assignment 客户端要随插件一起复制。
+    for (const helper of ['moss-envelope.mjs', 'moss-assignment-client.mjs']) {
+      const helperPath = join(source, helper)
+      if (existsSync(helperPath)) cpSync(helperPath, join(staging, helper))
+    }
   } else {
     // A client-capable package keeps its package.json and browser bundle
     // beside the Host half; DSH's client scan reads them from there.

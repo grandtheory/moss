@@ -17,7 +17,7 @@ public final class JdbcTaskStore implements TaskStore {
 
     private static final String COLUMNS = """
             task_id, tenant_id, principal_id, workspace_id, title, description,
-            instructions, relative_path, created_at, updated_at, archived_at
+            instructions, relative_path, created_at, updated_at, archived_at, node_id
             """;
 
     private final JdbcConnections connections;
@@ -33,8 +33,8 @@ public final class JdbcTaskStore implements TaskStore {
                     INSERT INTO tasks (
                         task_id, tenant_id, principal_id, workspace_id, title,
                         description, instructions, relative_path, created_at, updated_at,
-                        archived_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        archived_at, node_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """)) {
                 bind(statement, task);
                 statement.executeUpdate();
@@ -92,7 +92,7 @@ public final class JdbcTaskStore implements TaskStore {
             try (var statement = connection.prepareStatement("""
                     UPDATE tasks SET
                         title = ?, description = ?, instructions = ?,
-                        relative_path = ?, updated_at = ?, archived_at = ?
+                        relative_path = ?, updated_at = ?, archived_at = ?, node_id = ?
                     WHERE task_id = ?
                     """)) {
                 statement.setString(1, task.title());
@@ -102,7 +102,8 @@ public final class JdbcTaskStore implements TaskStore {
                 statement.setTimestamp(5, Timestamp.from(task.updatedAt()));
                 statement.setTimestamp(6, task.archivedAt() == null
                         ? null : Timestamp.from(task.archivedAt()));
-                statement.setString(7, task.taskId());
+                statement.setString(7, task.nodeId());
+                statement.setString(8, task.taskId());
                 if (statement.executeUpdate() != 1) {
                     throw new IllegalStateException("Task 不存在: " + task.taskId());
                 }
@@ -125,6 +126,7 @@ public final class JdbcTaskStore implements TaskStore {
         statement.setTimestamp(10, Timestamp.from(task.updatedAt()));
         statement.setTimestamp(11, task.archivedAt() == null
                 ? null : Timestamp.from(task.archivedAt()));
+        statement.setString(12, task.nodeId());
     }
 
     private static Task map(ResultSet rows) throws SQLException {
@@ -140,6 +142,7 @@ public final class JdbcTaskStore implements TaskStore {
                 rows.getString("relative_path"),
                 rows.getTimestamp("created_at").toInstant(),
                 rows.getTimestamp("updated_at").toInstant(),
-                archived == null ? null : archived.toInstant());
+                archived == null ? null : archived.toInstant(),
+                rows.getString("node_id"));
     }
 }

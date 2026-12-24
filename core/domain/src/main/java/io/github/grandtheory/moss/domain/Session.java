@@ -16,7 +16,10 @@ public record Session(
         SessionRole role,
         String taskId,
         String parentSessionId,
-        String subagentLabel) {
+        String subagentLabel,
+        String nodeId) {
+
+    public static final String DEFAULT_NODE = "server";
 
     public Session {
         DomainChecks.requireId(sessionId, "sessionId");
@@ -24,6 +27,7 @@ public record Session(
         DomainChecks.requirePresent(status, "status");
         DomainChecks.requirePresent(lastActiveAt, "lastActiveAt");
         DomainChecks.requirePresent(role, "role");
+        DomainChecks.requireId(nodeId, "nodeId");
         if (taskId != null) {
             DomainChecks.requireId(taskId, "taskId");
         }
@@ -48,7 +52,15 @@ public record Session(
      * 迁移前的 MOSS 自建会话和既有测试。
      */
     public Session(String sessionId, SessionScope scope, SessionStatus status, Instant lastActiveAt) {
-        this(sessionId, scope, status, lastActiveAt, SessionRole.WORKER, null, null, null);
+        this(sessionId, scope, status, lastActiveAt, SessionRole.WORKER, null, null, null,
+                DEFAULT_NODE);
+    }
+
+    /** 兼容 v37 之前的 8 参调用：默认绑定内置 server 节点。 */
+    public Session(String sessionId, SessionScope scope, SessionStatus status, Instant lastActiveAt,
+                   SessionRole role, String taskId, String parentSessionId, String subagentLabel) {
+        this(sessionId, scope, status, lastActiveAt, role, taskId, parentSessionId,
+                subagentLabel, DEFAULT_NODE);
     }
 
     /** 未结束的会话可以续跑。 */
@@ -57,16 +69,17 @@ public record Session(
     }
 
     public Session withStatus(SessionStatus next, Instant at) {
-        return new Session(sessionId, scope, next, at, role, taskId, parentSessionId, subagentLabel);
+        return new Session(sessionId, scope, next, at, role, taskId, parentSessionId,
+                subagentLabel, nodeId);
     }
 
     public Session asMain() {
         return new Session(sessionId, scope, status, lastActiveAt,
-                SessionRole.MAIN, null, null, null);
+                SessionRole.MAIN, null, null, null, nodeId);
     }
 
     public Session asWorker(String taskId, String parentSessionId, String subagentLabel) {
         return new Session(sessionId, scope, status, lastActiveAt,
-                SessionRole.WORKER, taskId, parentSessionId, subagentLabel);
+                SessionRole.WORKER, taskId, parentSessionId, subagentLabel, nodeId);
     }
 }

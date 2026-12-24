@@ -19,13 +19,17 @@ public record Task(
         String relativePath,
         Instant createdAt,
         Instant updatedAt,
-        Instant archivedAt) {
+        Instant archivedAt,
+        String nodeId) {
+
+    public static final String DEFAULT_NODE = "server";
 
     public Task {
         DomainChecks.requireId(taskId, "taskId");
         DomainChecks.requireId(tenantId, "tenantId");
         DomainChecks.requireId(principalId, "principalId");
         DomainChecks.requireId(workspaceId, "workspaceId");
+        DomainChecks.requireId(nodeId, "nodeId");
         DomainChecks.requireText(title, "title");
         DomainChecks.requireText(relativePath, "relativePath");
         if (description != null
@@ -46,5 +50,13 @@ public record Task(
 
     public boolean archived() {
         return archivedAt != null;
+    }
+
+    /** 兼容 v37 之前的 11 参调用：默认绑定内置 server 节点。 */
+    public Task(String taskId, String tenantId, String principalId, String workspaceId,
+                String title, String description, String instructions, String relativePath,
+                Instant createdAt, Instant updatedAt, Instant archivedAt) {
+        this(taskId, tenantId, principalId, workspaceId, title, description, instructions,
+                relativePath, createdAt, updatedAt, archivedAt, DEFAULT_NODE);
     }
 }

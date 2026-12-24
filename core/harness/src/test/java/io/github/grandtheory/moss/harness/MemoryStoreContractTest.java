@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import io.github.grandtheory.moss.application.port.AgentCatalog;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
+import io.github.grandtheory.moss.application.port.AssignmentStore;
 import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.application.port.NotificationStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
@@ -17,6 +18,7 @@ import io.github.grandtheory.moss.application.port.TenantStore;
 import io.github.grandtheory.moss.application.port.UidAllocator;
 import io.github.grandtheory.moss.application.port.WorkspaceStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
+import io.github.grandtheory.moss.harness.memory.InMemoryAssignmentStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentDefinitionCatalog;
 import io.github.grandtheory.moss.harness.memory.InMemoryAttentionStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryNotificationStore;
@@ -46,6 +48,7 @@ class MemoryStoreContractTest extends StoreContractTest {
                 new InMemorySessionModelSelectionStore(sessions);
         TaskStore tasks = new InMemoryTaskStore();
         PromptPreferencesStore promptPreferences = new InMemoryPromptPreferencesStore();
+        AssignmentStore assignments = new InMemoryAssignmentStore(sessions);
         AttentionStore attention = new InMemoryAttentionStore();
         ResultPackStore results = new InMemoryResultPackStore();
         NotificationStore notifications = new InMemoryNotificationStore();
@@ -100,6 +103,11 @@ class MemoryStoreContractTest extends StoreContractTest {
             @Override
             public PromptPreferencesStore promptPreferences() {
                 return promptPreferences;
+            }
+
+            @Override
+            public AssignmentStore assignments() {
+                return assignments;
             }
 
             @Override

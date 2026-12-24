@@ -13,6 +13,17 @@
 
 import { randomUUID } from 'node:crypto'
 import { resolve, sep } from 'node:path'
+import {
+  ackAssignment,
+  beginAssignment,
+  failAssignment,
+} from './moss-assignment-client.mjs'
+import {
+  assignmentEnvelope,
+  legacyAssignmentText,
+  messageIdFor,
+  promptContent,
+} from './moss-envelope.mjs'
 
 export const name = 'moss-task-tools'
 export const inject = [
@@ -488,38 +499,94 @@ function sessionSpawnTool(ctx) {
     }
 
     const requestId = randomUUID()
+    const messageId = messageIdFor('msg')
     const registry = mainDispatchRegistry(ctx)
-    if (registry === undefined || typeof registry.register !== 'function') {
-      ctx.logger?.warn?.(
-        'moss-task-tools: mossMainDispatch missing; spawned session will not report back')
-    } else {
-      registry.register({
-        sessionId: childId,
-        requestId,
-        mainSessionId: parent.id,
-        tool: 'session_spawn',
-        taskId,
-        taskTitle: task.title,
-        label,
-      })
-    }
+    let assignmentId
     try {
+      const begun = await beginAssignment({
+        request: (method, path, body, signal) => request(method, path, body, signal),
+        actorSessionId: parent.id,
+        targetSessionId: childId,
+        requestId,
+        mode: 'spawn',
+        title: Array.from(label).slice(0, 200).join(''),
+        messageId,
+        signal: exec.signal,
+      })
+      assignmentId = begun.assignmentId
+      if (!begun.created) {
+        // 同 requestId 已建账：不重复投递首条说明。
+        await request('POST', '/moss/web/task/spawned', {
+          taskId, sessionId: childId,
+        }, undefined).catch(() => {})
+        return {
+          kind: 'activation',
+          sessionId: childId,
+          taskId,
+          label,
+        }
+      }
+      const envelope = assignmentEnvelope({
+        assignmentId,
+        requestId,
+        messageId,
+        brief,
+        fromSessionId: parent.id,
+        toSessionId: childId,
+      })
+      if (registry === undefined || typeof registry.register !== 'function') {
+        ctx.logger?.warn?.(
+          'moss-task-tools: mossMainDispatch missing; spawned session will not report back')
+      } else {
+        registry.register({
+          sessionId: childId,
+          requestId,
+          assignmentId,
+          messageId,
+          mainSessionId: parent.id,
+          tool: 'session_spawn',
+          taskId,
+          taskTitle: task.title,
+          label,
+        })
+      }
       // prompt 的第二个参数是 AbortSignal：stock Remote 包装会直接 throwIfAborted。
       await controller.prompt({
         sessionId: childId,
         requestId,
         mode: 'queue',
-        content: [{ type: 'text', text: brief }],
+        content: promptContent(legacyAssignmentText(`新建项目会话 ${label}`, brief), envelope),
       }, exec.signal)
     } catch (error) {
+      if (assignmentId !== undefined) {
+        await failAssignment({
+          request: (method, path, body, signal) => request(method, path, body, signal),
+          assignmentId,
+          failureCode: 'delivery-failed',
+        })
+      }
       registry?.cancel?.(childId, requestId)
       await request('POST', '/moss/web/task/spawn-failed', { sessionId: childId }, undefined)
         .catch(() => {})
+      const outcome = assignmentId === undefined ? 'assignment-failed' : 'prompt-failed'
       await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
-        { label, outcome: 'prompt-failed' }, undefined)
+        { label, outcome }, undefined)
+      if (error instanceof MossTaskToolError) throw error
+      if (assignmentId === undefined) {
+        fail('E_SPAWN_ASSIGNMENT_FAILED',
+          `项目会话 Assignment 建账失败: ${error instanceof Error ? error.message : String(error)}`)
+      }
       fail('E_SPAWN_PROMPT_FAILED',
         `项目会话已创建但首条说明投递失败: ${error instanceof Error ? error.message : String(error)}`)
     }
+    await ackAssignment({
+      request: (method, path, body, signal) => request(method, path, body, signal),
+      assignmentId,
+      signal: exec.signal,
+    }).catch(error => {
+      ctx.logger?.warn?.(
+        `moss-task-tools: ack assignment ${assignmentId} failed: ${error?.message ?? error}`)
+    })
 
     // 预留已成功；确认只是补齐审计。确认失败不影响已经运行的 child。
     await request('POST', '/moss/web/task/spawned', {
