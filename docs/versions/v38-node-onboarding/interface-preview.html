@@ -653,7 +653,7 @@ const state = {
   filesMode: 'normal',
   filesDir: 'root',
   filesError: false,
-  host: { loading: false, sessionTitle: '整理本周笔记' },
+  host: { loading: false, sessionTitle: '整理本周笔记', nodeId: 'myMac' },
   toast: null,
   toastTimer: null,
   pairTimer: null,
@@ -767,12 +767,14 @@ function openProjectSession(projectId, session) {
     state.activeSession = session.title; state.mainTitle = session.title; render();
     return;
   }
-  openLocalSession(session.title);
+  openLocalSession(session.title, p.nodeId, p.id);
 }
-function openLocalSession(title) {
-  state.selectedProject = 'notes';
+function openLocalSession(title, nodeId = 'myMac', projectId) {
+  const ownerProject = projectId || state.projects.find(p => p.nodeId === nodeId)?.id || 'notes';
+  state.selectedProject = ownerProject;
   state.scene = 'host';
   state.activeSession = title || '新会话';
+  state.host.nodeId = nodeId;
   state.host.sessionTitle = title || '新会话';
   state.host.loading = true;
   state.mobileSidebar = false;
@@ -800,7 +802,7 @@ function setNodeState(st) {
   if (st !== 'online') {
     // leave selected project as-is; unavailable states render readable errors
   }
-  if (state.scene === 'host') reloadHost(); else render();
+  if (state.scene === 'host' && (state.host.nodeId || 'myMac') === 'myMac') reloadHost(); else render();
 }
 function setSettingsMode(mode) {
   state.settingsMode = mode;
@@ -836,7 +838,7 @@ function resetDemo() {
   state.filesMode = 'normal';
   state.filesDir = 'root';
   state.filesError = false;
-  state.host = { loading: false, sessionTitle: '整理本周笔记' };
+  state.host = { loading: false, sessionTitle: '整理本周笔记', nodeId: 'myMac' };
   state.narrow = false;
   render();
 }
@@ -876,7 +878,7 @@ function newSessionForProject(id) {
     return;
   }
   state.selectedProject = p.id;
-  openLocalSession('新会话');
+  openLocalSession('新会话', p.nodeId, p.id);
 }
 
 /* pairing */
@@ -1472,8 +1474,9 @@ function createModalHtml() {
 
 /* ---------------- render: embedded local session (workbench main) ---------------- */
 function localHostMainHtml() {
-  const st = nodeStatus('myMac');
-  const n = NODES.myMac;
+  const nodeId = state.host.nodeId || 'myMac';
+  const st = nodeStatus(nodeId);
+  const n = NODES[nodeId] || NODES.myMac;
   let content = '';
   if (state.host.loading) {
     content = `<div class="host-state-view">
@@ -1616,7 +1619,10 @@ function updatePanel() {
   const sceneNames = { workbench: '工作台', settings: '设置 → 节点', create: '新建项目', detail: '项目详情', host: '本地会话（工作台内嵌）' };
   const line = document.getElementById('stateLine');
   if (line) {
-    line.innerHTML = `<span class="dot ${state.nodeState}"></span><span>当前：<b>${sceneNames[state.scene] || state.scene}</b> · 我的 Mac <b>${STATUS_TEXT[state.nodeState]}</b>${state.narrow ? ' · 窄屏' : ''}</span>`;
+    const hostNodeId = state.scene === 'host' ? (state.host.nodeId || 'myMac') : 'myMac';
+    const shownState = state.scene === 'host' ? nodeStatus(hostNodeId) : state.nodeState;
+    const shownName = NODES[hostNodeId]?.name || '我的 Mac';
+    line.innerHTML = `<span class="dot ${shownState}"></span><span>当前：<b>${sceneNames[state.scene] || state.scene}</b> · ${esc(shownName)} <b>${STATUS_TEXT[shownState]}</b>${state.narrow ? ' · 窄屏' : ''}</span>`;
   }
 }
 (function initFromQuery() {
@@ -1640,8 +1646,12 @@ function updatePanel() {
     state.detailProject = q.get('project') || 'notes';
     state.selectedProject = state.detailProject;
   } else if (sc === 'host') {
+    const pid = q.get('project') || 'notes';
+    const p = state.projects.find(x => x.id === pid) || state.projects.find(x => x.id === 'notes');
     state.scene = 'host';
-    state.selectedProject = 'notes';
+    state.selectedProject = p.id;
+    state.host.nodeId = p.nodeId;
+    state.host.sessionTitle = p.sessions?.[0]?.title || '本地会话';
     state.activeSession = state.host.sessionTitle;
     state.host.loading = q.get('loading') === '1';
   }
