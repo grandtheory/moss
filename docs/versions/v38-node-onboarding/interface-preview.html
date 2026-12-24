@@ -411,6 +411,16 @@
   .panel-label select { height: 32px; border: 1px solid var(--page-line); border-radius: 8px; background: #fff; padding: 0 7px; font-size: 12px; color: var(--page-ink); outline: none; }
   .fine { font-size: 11.5px; line-height: 17px; color: var(--page-faint); margin-top: 9px; }
   .badge-tip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: #f1f5f1; border: 1px solid var(--page-line); font-size: 10.5px; color: var(--page-muted); }
+  .st-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .st-ic.online { color: #1b7f5a; }
+  .st-ic.offline { color: #8c968e; }
+  .st-ic.incompat { color: #a56600; }
+  .st-ic.revoked { color: var(--dsw-error); }
+  .st-ic.unknown { color: #8c968e; }
+  .chip-ctl.active .st-ic.online { color: #176b4b; }
+  .chip-ctl.active .st-ic.incompat { color: #8a5600; }
+  .chip-ctl.active .st-ic.revoked { color: #9d2a1f; }
+  .chip-ctl.active .st-ic.offline, .chip-ctl.active .st-ic.unknown { color: #5f6b63; }
   .legend-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 
   /* ============ embedded local session (inside workbench main) ============ */
@@ -558,11 +568,11 @@
         <h2>节点状态 · 我的 Mac</h2>
         <p>切换后同步影响侧栏项目图标、项目详情、设置与工作台内嵌本地会话。</p>
         <div class="ctl-row" id="nodeStateCtl">
-          <button type="button" class="chip-ctl" data-state="online" onclick="setNodeState('online')"><span class="dot online"></span>在线</button>
-          <button type="button" class="chip-ctl" data-state="offline" onclick="setNodeState('offline')"><span class="dot offline"></span>离线</button>
-          <button type="button" class="chip-ctl" data-state="incompat" onclick="setNodeState('incompat')"><span class="dot incompat"></span>版本不兼容</button>
-          <button type="button" class="chip-ctl" data-state="revoked" onclick="setNodeState('revoked')"><span class="dot revoked"></span>已撤销</button>
-          <button type="button" class="chip-ctl" data-state="unknown" onclick="setNodeState('unknown')"><span class="dot unknown"></span>状态未知</button>
+          <button type="button" class="chip-ctl" data-state="online" onclick="setNodeState('online')"><span class="st-ic online" data-node-icon="online"></span>在线</button>
+          <button type="button" class="chip-ctl" data-state="offline" onclick="setNodeState('offline')"><span class="st-ic offline" data-node-icon="offline"></span>离线</button>
+          <button type="button" class="chip-ctl" data-state="incompat" onclick="setNodeState('incompat')"><span class="st-ic incompat" data-node-icon="incompat"></span>版本不兼容</button>
+          <button type="button" class="chip-ctl" data-state="revoked" onclick="setNodeState('revoked')"><span class="st-ic revoked" data-node-icon="revoked"></span>已撤销</button>
+          <button type="button" class="chip-ctl" data-state="unknown" onclick="setNodeState('unknown')"><span class="st-ic unknown" data-node-icon="unknown"></span>状态未知</button>
         </div>
       </div>
 
@@ -597,10 +607,11 @@
         <h2>当前演示状态</h2>
         <div class="state-line" id="stateLine"></div>
         <div class="legend-row">
-          <span class="badge-tip"><span class="dot online"></span>在线</span>
-          <span class="badge-tip"><span class="dot offline"></span>离线</span>
-          <span class="badge-tip"><span class="dot incompat"></span>不兼容</span>
-          <span class="badge-tip"><span class="dot revoked"></span>已撤销</span>
+          <span class="badge-tip"><span class="st-ic online" data-node-icon="online" data-node-size="13"></span>在线</span>
+          <span class="badge-tip"><span class="st-ic offline" data-node-icon="offline" data-node-size="13"></span>离线</span>
+          <span class="badge-tip"><span class="st-ic incompat" data-node-icon="incompat" data-node-size="13"></span>版本不兼容</span>
+          <span class="badge-tip"><span class="st-ic revoked" data-node-icon="revoked" data-node-size="13"></span>已撤销</span>
+          <span class="badge-tip"><span class="st-ic unknown" data-node-icon="unknown" data-node-size="13"></span>状态未知</span>
         </div>
         <p class="fine">设计权威：<span class="mono">interface.md</span> + 本高保真稿；实现不得自行发明布局、文案、数值或状态。节点图标：Tabler Icons（MIT）。</p>
       </div>
@@ -1701,8 +1712,13 @@ function updatePanel() {
     const hostNodeId = state.scene === 'host' ? (state.host.nodeId || 'myMac') : 'myMac';
     const shownState = state.scene === 'host' ? nodeStatus(hostNodeId) : state.nodeState;
     const shownName = NODES[hostNodeId]?.name || '我的 Mac';
-    line.innerHTML = `<span class="dot ${shownState}"></span><span>当前：<b>${sceneNames[state.scene] || state.scene}</b> · ${esc(shownName)} <b>${STATUS_TEXT[shownState]}</b>${state.narrow ? ' · 窄屏' : ''}</span>`;
+    line.innerHTML = `<span class="st-ic ${shownState}">${nodeStatusIcon(shownState, 15)}</span><span>当前：<b>${sceneNames[state.scene] || state.scene}</b> · ${esc(shownName)} <b>${STATUS_TEXT[shownState]}</b>${state.narrow ? ' · 窄屏' : ''}</span>`;
   }
+}
+function hydratePanelIcons() {
+  document.querySelectorAll('[data-node-icon]').forEach(el => {
+    el.innerHTML = nodeStatusIcon(el.dataset.nodeIcon, Number(el.dataset.nodeSize || 14));
+  });
 }
 (function initFromQuery() {
   const q = new URLSearchParams(location.search);
@@ -1743,6 +1759,7 @@ window.addEventListener('keydown', (e) => {
     else if (state.create.selectOpen) { state.create.selectOpen = false; render(); }
   }
 });
+hydratePanelIcons();
 render();
 ensurePairTimer();
 </script>
