@@ -4,7 +4,7 @@
 >
 > 设计依据：`docs/architecture/multi-node-assignment/` 2026-12-24 修订版（总览页、深潜页与 `ROADMAP.md`）。
 >
-> 前置：v33 子会话完成回传主会话（ADR 0034）、v34 主会话调度升级与会话生命周期（ADR 0035）、v35 App 通知（ADR 0036）已合并。本单元是「Assignment 账本 + 多节点」四阶段计划的第 1 版：只做 Control 持有的 A2A Task 风格委托账本与既有派发路径接入，不改 UI、不做节点调度与外部 A2A Gateway。
+> 前置：v33 子会话完成回传主会话（ADR 0034）、v34 主会话调度升级与会话生命周期（ADR 0035）、v35 App 通知（ADR 0036）已合并。本单元是「Assignment 账本 + 多节点」四阶段计划的第 1 版：做 Control 持有的 A2A Task 风格委托账本与既有派发路径接入，并在工作台聊天流完成信封消息的展示层 block 适配（详见 [interface.md](interface.md)）；不做节点调度与外部 A2A Gateway。
 
 ## 用户与场景
 
@@ -40,7 +40,7 @@
      - `attention_items` 增加可空 `assignment_id`（关联 Assignment；不另建 Attention 表）。
      - `session_events` 增加受信任归因元数据：`assignment_id`（可空）、`source`（`HUMAN | MAIN_ASSIGNMENT | CHILD_REPORT | SYSTEM`）、`message_id`（可空）；具体列化或在 payload 中落库由技术设计决定，但必须可按 Assignment 查询/审计。
    - Node-aware 最小模型：内置 `server` 节点；Project（现有 Task）/ Session / Assignment 增加 `node_id` 默认 `server`；本版不做节点注册与本地节点。
-   - PG 为控制事实权威（新增 Flyway 迁移，预计 `V13`，以技术设计为准）；提供内存实现用于无数据库/测试；PG 与内存 store 跑同一契约测试。
+   - PG 为控制事实权威（新增 Flyway 迁移 `V13__assignments.sql`）；提供内存实现用于无数据库/测试；PG 与内存 store 跑同一契约测试。
    - 保留 `session_events` 旧事件与 `SESSION_CONTINUED` / `SESSION_REPORTED` / `ResultPack` / `lastTurn` 既有语义，不删除、不改写。
 
 2. **`Moss Agent Envelope v1`（内部 A2A 风格结构化消息）**
@@ -48,7 +48,7 @@
    - Agent 消息走结构化信封；系统侧的归属、幂等与受信任元数据不再依赖「【来自子会话】」等正文前缀（可读正文为兼容模型与既有提示词仍保留旧前缀，但不作为可信依据）。人类消息保持普通文本，不带信封。
    - 信封元数据由受信任的插件 / Control 写入；不能把用户或模型随手写的 JSON 当成 Agent 消息。技术设计需明确在 stock DSH 上承载信封的方式（不改 DSH 内核、不 fork DSH）；不得只在内存中保留。
    - `session_events` 的 `TURN_STARTED` / `TURN_ENDED` 等事件带上 `assignmentId`、`source`、`messageId` 归因；不复制 turn 正文。
-   - 本版不做新聊天卡片 UI；信封先保证归属、幂等与后续消息层/卡片渲染有稳定的受信任元数据。
+   - 本版只做信封消息在聊天流中的展示层 block（ASSIGNMENT / REPORT 卡片、折叠、复制正文、产物预览与多产物折叠），不做通用聊天卡片体系或任务面改版；交互与样式以 `interface.md` 为权威。
 
 3. **派发前落账与幂等**
    - `session_continue`、`session_spawn`、`session_dispatch execute` 的每个目标在调用 stock DSH prompt **之前**先向 Control 创建 Assignment；`requestId` 与 prompt/信封使用同一个值。
@@ -86,7 +86,7 @@
      - delivery lease 过期/失联且无 ack、终态 Report 或取消证据：`UNKNOWN`（待 probe，不自动重试）
    - `session_events` 的 `source` 归因允许区分人类、主会话派发、子会话报告与系统事件；人类直接聊天不建 Assignment。
    - 新增 Control 读接口：按 `assignmentId`、`requestId`、发起 Session、目标 Session / 项目列出 Assignment 与最新 Report 摘要；现有 `session_overview` / `session_detail` / `task_get` 可加 additive 的当前/最近 Assignment 摘要（以技术设计为准），不改变既有字段语义。
-   - **消费边界**：Control 系统代码是账本主消费方（幂等、投递、取消、对账）；MAIN 只通过 Control 读取摘要，不直接查 PG；前端本版不改，聊天消息/消息卡仍从 DSH JSONL 读，任务面聚合留 v39。
+   - **消费边界**：Control 系统代码是账本主消费方（幂等、投递、取消、对账）；MAIN 只通过 Control 读取摘要，不直接查 PG；前端仅做信封 block 展示层适配，聊天内容/消息事实源仍是 DSH JSONL，任务面聚合留 v39。
    - 人工直接推进不建 Assignment；人工活动摘要（best-effort 通知 MAIN）不在本版范围，不把内容写入 PG。
 
 8. **重启对账与可观测**
@@ -97,16 +97,22 @@
    - 记录结构化日志（id、阶段、原因、计数；不含声明全文/密钥）；旧数据/旧会话继续可读，不回填上线前历史派发。
    - 现有 v27/v33/v34/v35 行为与测试回归通过。
 
+9. **聊天流信封 block 展示层（界面定稿）**
+   - 在 `moss-workbench-client` 注册 `uiConversation.userText` rule 与 `conversation.user.text.node` keyed renderer；只匹配「旧前缀 + 末尾 canonical `moss.agent.v1`」的用户消息，其他人类/旧消息/损坏信封保持普通文本。
+   - ASSIGNMENT 与 REPORT 在会话右侧渲染为类型色独立卡片（靛蓝 / 绿色 / 失败红色），保持助手左侧与普通人类右侧气泡；不展示原始信封 JSON 与内部 ID。
+   - 支持：长指派/长回报折叠与展开、纯图标复制干净正文、产物点击打开宿主右侧文件预览、产物超过 4 项先折叠且最多展示 20 项、长指派案例；不新增引用回复控件。
+   - 仅改展示层：不改 DSH 内核、模型输入、DSH JSONL、Control/PG；布局、文案、样式与交互以 [`interface.md`](interface.md) 与 [`interface-preview.html`](interface-preview.html) 为准；[`interface-prototype.html`](interface-prototype.html) 仅作交互演示，数值与实现以 `interface.md` 为准。
+
 ### 不做
 
 | 不做 | 理由 | 什么时候可能做 |
 |---|---|---|
-| 用户界面 / 工作台任务面改版、Assignment 明细页、聊天卡片渲染 | 本版只做账本地基与既有路径接入；避免同时改后端和 UI 难审计；聊天卡片事实源是 DSH JSONL | v39 任务面聚合 / 后续消息层 |
+| Assignment 明细页、任务面聚合改版、通用聊天卡片体系、引用回复（普通消息与 block 统一引用） | 本版 UI 只做信封消息的展示层 block；避免扩大到任务面与输入区改造；聊天事实源仍是 DSH JSONL | v39 任务面聚合 / 后续统一引用版本 |
 | 外部完整 A2A（AgentCard、HTTP/gRPC、streaming、远程认证、A2A Gateway） | 内部先对齐 Task 语义；跨边界互操作是另一个复杂度 | 需要对外暴露 Moss Agent 时 |
 | 多节点 / Node Registry / 配对 / 出站 WSS / Node Agent / 本地节点 / Node Bridge / DSH Proxy | 本版只跑内置 `server` 节点；节点入网属于下一阶段 | v38 · M2 |
 | 持久化队列、槽位、优先级、lease 调度、Outbox 落库唤醒、exactly-once 跨重启投递 | 本版先把 Control 事实、幂等和恢复做对；调度与可靠唤醒单独成版 | v39 · M3 / v40 · M4 |
 | 自动重试 / 重试工具 / attempt 上限 / 熔断 | 先做事实与恢复；自动重试需要明确授权与成本策略 | 后续单独评估 |
-| 新增模型工具、改 MAIN/WORKER 提示词与工具面、`dispatch_reject` | 保持工具面与提示词兼容；结构化消息先落在内部信封/事件 | 有产品需求时另立 |
+| 新增模型工具、改 MAIN 提示词与工具面、`dispatch_reject` | 保持工具面与 MAIN 提示词兼容；仅 WORKER 补一句「新建项目会话」初始任务归属澄清（同步 `prompts.md`）；结构化消息先落在内部信封/事件 | 有产品需求时另立 |
 | 人工活动摘要 / 新的人工推进通知 / 通知策略 | 与 Assignment 账本解耦；人工直接聊天保持不进账本 | v39 通知与总台收口 |
 | Android 壳、v35 通知二阶段（dismiss、需要输入通知、隐私模式、免打扰） | 与 Android 发布解耦 | v39/v40 |
 | 回填上线前的历史派发 / 会话为 Assignment | 历史没有 requestId 级完整绑定，回溯会制造错误归属与额外唤醒 | 有明确审计需求时另行设计 |
@@ -125,26 +131,28 @@
 |---|---|---|
 | `core/domain/.../domain/`：新增 Assignment、AssignmentDelivery、AssignmentReport 等值对象与事件类型；读取时派生阶段；`Moss Agent Envelope` 相关契约 | **是**（domain / 事件白名单） | Control、适配器、测试、插件 |
 | `core/application/.../application/`：新增 AssignmentService 与 `port/AssignmentStore`（或等价命名）；不修改既有端口签名，除非技术设计明确 | **是**（application / port） | Control、PG/内存 store、测试 |
-| `core/adapters/postgres/`：JdbcAssignmentStore、新 Flyway 迁移（预计 `V13__assignments.sql`，以技术设计为准） | **是**（PG 存储/迁移） | 生产/预发部署、契约测试 |
+| `core/adapters/postgres/`：JdbcAssignmentStore、新 Flyway 迁移 `V13__assignments.sql` | **是**（PG 存储/迁移） | 生产/预发部署、契约测试 |
 | `core/harness/.../MossWebControl.java`、`MossAssembly`：Assignment Control API、幂等创建/投递/报告/取消/查询、派生阶段、事件归因、重启对账、内存 store | **是**（Control API / 组合根） | Host 插件、工作台、后续节点 |
-| `web/src/moss-runtime-plugin.mjs`：信封发送/接收、按 assignmentId/messageId 绑定、Report 写 Control、事件 source 归因；`moss-main-dispatch.mjs`、`moss-session-tools.mjs`、`moss-task-tools.mjs`：派发前创建 Assignment、停止/清队列取消落账 | **是**（共享 Host 插件面） | 所有 Principal 的 Host |
+| `core/portal/.../DshHostLauncher.java`：生产 Host 装配同步注入 `assignmentService()` | **是**（生产 Host 装配） | 所有生产/预发 Host |
+| `web/src/moss-runtime-plugin.mjs`：信封发送/接收、按 assignmentId/messageId 绑定、Report 写 Control、事件 source 归因；`moss-main-dispatch.mjs`、`moss-session-tools.mjs`、`moss-task-tools.mjs`：派发前创建 Assignment、停止/清队列取消落账；新增共享 helper `moss-envelope.mjs` / `moss-assignment-client.mjs` 与 `install-profile.mjs` 随插件复制 | **是**（共享 Host 插件面 / 共享 helper） | 所有 Principal 的 Host |
 | `web/src/moss-pending-interactions.mjs`、`moss-attention-hooks.mjs`、`moss-attention-approvals.mjs` | **否，本版不改**；Attention 的 `assignment_id` 由 Control 按当前轮事件归因/显式 `assignmentId` 关联 | 待处理、MAIN 工具 |
 | `web/test/*.test.mjs`、`core/**/src/test/**` | 否 | CI |
-| `docs/versions/v37-delegation-core/{prd,technical-design,test-plan}.md`、新 ADR、`docs/architecture/overview.md`、`docs/architecture/code-map.md`、`README.md` | 是（架构/决策/交付文档） | 所有人 |
-| `web/src/moss-workbench-client/`、`web/src/moss-notifications-client/`、Android overlay、`deploy/android-twa/` | 否，**本版不改** | v39/v40 |
+| `docs/versions/v37-delegation-core/{prd,technical-design,test-plan,interface}.md`、`interface-preview.html`、`interface-prototype.html`、新 ADR、`docs/architecture/overview.md`、`docs/architecture/code-map.md`、`docs/architecture/multi-node-assignment/`（ROADMAP 与两份架构 HTML 的 v37 状态同步）、`README.md` | 是（架构/决策/交付文档） | 所有人 |
+| `web/src/moss-workbench-client/` | **是**（仅信封 block 展示层：rule、renderer、样式与测试，见 `interface.md`） | 所有 Principal 的 Web 工作台 |
+| `web/src/moss-notifications-client/`、Android overlay、`deploy/android-twa/` | 否，**本版不改** | v39/v40 |
 
 ## 多面对应
 
-本版无 GUI 改动；多面对应仅列 Control API、DSH 插件/工具与读模型：
+本版 GUI 改动仅限聊天流信封 block 展示层（详见 [`interface.md`](interface.md)）；多面对应如下：
 
 | 操作 | Control API（回环） | DSH 工具 / Host 插件 | 工作台/其他界面 |
 |---|---|---|---|
-| 主会话派发前创建 Assignment | 新增创建接口（按 `requestId` 幂等；预计 `POST /moss/web/assignments`） | `session_continue` / `session_spawn` / `session_dispatch execute` 先调用再发 prompt；带 Envelope v1 | 本版无变化 |
+| 主会话派发前创建 Assignment | 新增创建接口（按 `requestId` 幂等；`POST /moss/web/assignments`） | `session_continue` / `session_spawn` / `session_dispatch execute` 先调用再发 prompt；带 Envelope v1 | 项目会话聊天流显示 ASSIGNMENT 卡片（折叠/复制/产物预览） |
 | 投递 / ack / 事件归因 | 新增 delivery 记录/更新接口 | runtime plugin 写 dispatched/acked/failed；监听 claim/turn start/turn end 并带 `assignmentId` / `source` / `messageId` | 本版无变化 |
-| 子会话 Report | 新增 Report 写入/查询接口 | runtime plugin 发送 `REPORT` 信封并写 Control；保留既有主会话唤醒 | 本版无变化 |
+| 子会话 Report | 新增 Report 写入/查询接口 | runtime plugin 发送 `REPORT` 信封并写 Control；保留既有主会话唤醒 | 主会话聊天流显示 REPORT 卡片（成功/失败、折叠/复制/产物预览） |
 | 取消 / 停止 / 清队列 | 新增取消事实接口 | `session_stop`、`clearQueue`、派发失败路径写 cancel 事实 | 本版无变化 |
 | Attention 关联 | `attention_items.assignment_id` | 最小关联改动，不改待处理 UI；`attentionView` 仅 additive 返回 `assignmentId`（不新增工具参数/schema） | 本版无变化 |
-| 查询 Assignment / 摘要 | `GET` 按 id / requestId / 发起 Session / 目标 Session / 项目 | 现有 `session_overview` / `session_detail` / `task_get` 可加 additive 字段（`latestAssignment` 含 `assignmentId`、`nodeId`、摘要）；`attention_list` 透传 `assignmentId` | 现有工作台仅透传字段（如有）；不新增 UI |
+| 查询 Assignment / 摘要 | `GET` 按 id / requestId / 发起 Session / 目标 Session / 项目 | 现有 `session_overview` / `session_detail` / `task_get` 可加 additive 字段（`latestAssignment` 含 `assignmentId`、`nodeId`、摘要）；`attention_list` 透传 `assignmentId` | 本版不新增 Assignment 明细 UI |
 | 重启对账 | 启动/按需 reconcile 读取事实 | runtime plugin 上报迟到 Report / turn 事件 | 本版无变化 |
 
 ## 验收与指标
@@ -159,10 +167,11 @@
 | A6 | 主会话触发的轮次中产生提问/审批 Attention 时关联 `assignment_id`，读模型可派生等待人工；回答/审批后继续归到同一 Assignment；人类直接聊天的 turn 带 `source=HUMAN` 且不建 Assignment；Subagent 不建 Assignment；不新增待处理 UI | 插件/Control 单测 | T7、T17、T19 |
 | A7 | 派生阶段覆盖七种条件且读取时计算，不写 `status`/`stage` 列：QUEUED / DISPATCHING / RUNNING / WAITING_INPUT / REPORTED / CANCELLED / UNKNOWN；同一事实变化后阶段重算；不存在非法状态转换写入路径；终态与取消优先级明确 | Control 单测（事实组合用例） | T8 |
 | A8 | Host 重启后，已终态不重复处理；已投递/未确认的 Assignment 派生 UNKNOWN 且可查询；迟到 Report 按 assignmentId 幂等对账；无自动重发/改派；无静默丢失；重复 turn/end、重复事件不重复报告/重复唤醒 | Host 重启/对账测试 + Control 单测 | T9、T18 |
-| A9 | Control 读接口可按 id、requestId、发起 Session、目标 Session / 项目查询 Assignment 与最新 Report 摘要；`session_overview` / `session_detail` / `task_get` 可添加 additive 字段（`latestAssignment` 含 `assignmentId` 与摘要，`nodeId`），`attentionView` additive `assignmentId`，旧字段语义不变；MAIN 通过 Control 摘要消费，不直接查 PG；本版无 Assignment 明细 UI | Control/插件/读面契约测试 | T5、T10 |
+| A9 | Control 读接口可按 id、requestId、发起 Session、目标 Session / 项目查询 Assignment 与最新 Report 摘要；`session_overview` / `session_detail` / `task_get` 可添加 additive 字段（`latestAssignment` 含 `assignmentId` 与摘要，`nodeId`），`attentionView` additive `assignmentId`，旧字段语义不变；MAIN 通过 Control 摘要消费，不直接查 PG；本版无 Assignment 明细 UI | Control/插件/读面契约测试 | T5、T10、T19 |
 | A10 | PG 只存控制事实、摘要与引用：不存 prompt/回复/思考/工具输出/完整 Report 正文；聊天内容与消息卡仍来自 DSH JSONL；`session_dispatch` 临时 plan 不落账本；无 `assignment_events` 新表（复用 `session_events`） | 契约测试 + 代码/迁移审查 | T11 |
 | A11 | 旧 v27/v33/v34/v35 派发、回传、`session_dispatch`、DORMANT、待处理、通知行为回归通过；无数据库模式不回归；无 WorkItem、无工单目录；日志不含声明全文/密钥；文档与 ADR 同步 | 全量 `mvn -B -f core/pom.xml verify`、`node --test web/test/*.test.mjs`、`python3 scripts/check_docs.py` | T12、T13、T21 |
-| A12 | 本版无 GUI、Android、通知、节点注册、调度器、外部 A2A Gateway 改动；未新增模型工具或修改 MAIN/WORKER 提示词；`v37` 编号/`V13`（人工核对）/ADR 编号（`next_number.py`）符合仓库约定 | 代码审查 + 文档审查 + `next_number.py` | T13 |
+| A12 | 本版 UI 改动仅限信封 block 展示层；无 Android、通知、节点注册、调度器、外部 A2A Gateway 改动；未新增模型工具、未修改 MAIN 提示词与工具面；WORKER 提示词仅补「新建项目会话」初始任务归属澄清并与 `prompts.md` 逐字同步；`v37` 编号/`V13`（人工核对）/ADR 编号（`next_number.py`）符合仓库约定 | 代码审查 + 文档审查 + `next_number.py` | T13、T22 |
+| A13 | 聊天流仅对「旧前缀 + 末尾 canonical `moss.agent.v1`」消息渲染 ASSIGNMENT/REPORT block；隐藏原始信封与内部 ID；卡片支持长正文折叠、纯图标复制干净正文、产物预览与多产物折叠；人类/旧消息/损坏信封保持普通文本；既有正常消息与助手布局不回归 | `web/test/moss-workbench-client.test.mjs` + `node --test web/test/*.test.mjs` + 预发 UI 走查（环境允许时） | T22、T23 |
 
 观测指标（不设数字门槛，只看可追踪）：Assignment 创建数、派生阶段分布、重复 requestId 命中数、重复 messageId 命中数、取消原因分布、Report 写入/唤醒成功失败数、`UNKNOWN` 数、重启对账结果。
 
@@ -170,9 +179,9 @@
 
 - 基于 `origin/main`（v35 已合并；v33/v34 的回传、DORMANT、`session_dispatch`、`session_detail`、`clearQueue`、Attention 桥均已存在；2026-12-24 多节点 A2A 设计修订随本分支同步，来自本地设计分支 `docs/multi-node-a2a-ledger`）。
 - 现有 `mossMainDispatch`、`turnOrigins` 见 `web/src/moss-runtime-plugin.mjs`；现有派发来源工具见 `web/src/moss-session-tools.mjs`、`web/src/moss-task-tools.mjs`、`web/src/moss-main-dispatch.mjs`；Control 读模型见 `core/harness/.../MossWebControl.java`。
-- Flyway 最新为 `V12__android_notifications.sql`；本版预计新增 `V13`（以技术设计为准）。
+- Flyway 最新为 `V12__android_notifications.sql`；本版新增 `V13__assignments.sql`（已落地）。
 - 新 ADR 编号由 `python3 scripts/next_number.py` 确认（本单元已占用 `0038`，后续候选 `0039`）。
 - 版本编号说明：`v36` 已被本地分支 `feat/v36-workspace-files-export` 占用（无独有提交、无 PR、无远端分支）；本单元使用 `v37`。
-- 不改 DSH 核心、不 fork `@deepseek-ai/*`；不引入第二套队列/执行器；不新增模型工具；不修改 `web/src/moss-workbench-client/`、`web/src/moss-notifications-client/` 与 Android 壳。
-- 关键待技术设计明确：stock DSH 上承载 `Moss Agent Envelope v1` 的持久化方式（不能只存内存/PG、不能靠正文前缀、不改 DSH 内核）；`session_events` 归因字段列化还是 payload；重启后无法确认的 delivery/assignment 如何以事实表达 `UNKNOWN` 而不引入 `status` 字段。
+- 不改 DSH 核心、不 fork `@deepseek-ai/*`；不引入第二套队列/执行器；不新增模型工具；除 `web/src/moss-workbench-client/` 的信封 block 展示层外，不修改 `web/src/moss-notifications-client/` 与 Android 壳。
+- 关键实现决策已由技术设计定案：`Moss Agent Envelope v1` 以多个 text part 由 stock DSH JSONL 持久化（技术设计 §5.2）；`session_events` 归因字段列化（§3.4）；`UNKNOWN` 由过期 lease / 未对账事实派生，不引入 `status` 字段（§7.4）。
 - 本机环境：JDK 25 / Maven 3.9.16 / Docker 可用；`XIAOMI_API_KEY` 未设置，真实 DSH 模型走查按实际条件记录为未执行或由所有者提供环境。

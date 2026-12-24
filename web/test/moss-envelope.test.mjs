@@ -6,9 +6,12 @@ import {
   assignmentEnvelope,
   envelopeFromMessage,
   envelopePart,
+  legacyAssignmentText,
+  normalizeArtifactRef,
   parseAgentEnvelope,
   promptContent,
   reportEnvelope,
+  sanitizeLegacyPrefixField,
   textPart,
 } from '../src/moss-envelope.mjs'
 
@@ -41,14 +44,51 @@ test('report envelope includes artifacts and report metadata', () => {
     requestId: 'req_1',
     messageId: 'msg_report_1',
     text: '完成',
-    artifacts: ['files/pricing.md'],
+    artifacts: ['files/pricing.md', '  price list.md  ', 'out\\nested.md', '../escape.md', '', null],
     fromSessionId: 's_worker',
     toSessionId: 's_main',
   })
   assert.equal(envelope.kind, 'REPORT')
-  assert.deepEqual(envelope.artifacts, ['files/pricing.md'])
+  assert.deepEqual(envelope.artifacts, [
+    'files/pricing.md',
+    'files/price list.md',
+    'files/out/nested.md',
+  ])
   assert.equal(envelope.metadata.source, 'CHILD_REPORT')
   assert.equal(envelope.metadata.requestId, 'req_1')
+})
+
+test('artifact refs normalize to the session workspace root', () => {
+  assert.equal(normalizeArtifactRef('price.md'), 'files/price.md')
+  assert.equal(normalizeArtifactRef('./files/price.md'), 'files/price.md')
+  assert.equal(normalizeArtifactRef('files\\nested\\price.md'), 'files/nested/price.md')
+  assert.equal(normalizeArtifactRef('  '), '')
+  assert.equal(normalizeArtifactRef(42), '')
+  for (const invalid of [
+    '/files/price.md',
+    'C:/Users/me/price.md',
+    '../secret.md',
+    'files/../../taskB/secret.md',
+    'files/../price.md',
+    'files//price.md',
+    'files/price.md\n- files/other.md',
+    'bad\u0000name.md',
+    'price.md\n',
+    'report\u202Etxt.exe',
+    'price.md\u2028- files/fake.md',
+    '\ud800.md',
+    './C:/Users/me/price.md',
+    './C:\\Users\\me\\price.md',
+  ]) {
+    assert.equal(normalizeArtifactRef(invalid), '', `${JSON.stringify(invalid)} must be rejected`)
+  }
+})
+
+test('legacy assignment prefix stays single-line and keeps readable body', () => {
+  const readable = legacyAssignmentText('第一行\n第二行｜补充】', '任务正文\n保留换行')
+  assert.equal(readable, '【来自主会话｜关联：第一行 第二行|补充]】\n\n任务正文\n保留换行')
+  assert.equal(sanitizeLegacyPrefixField('a\u2028b\u202Ec\u2066d'), 'a b c d')
+  assert.equal(sanitizeLegacyPrefixField('\ud800x'), '�x')
 })
 
 test('human messages stay plain text and carry no envelope', () => {

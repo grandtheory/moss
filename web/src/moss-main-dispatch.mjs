@@ -19,6 +19,7 @@ import {
 } from './moss-assignment-client.mjs'
 import {
   assignmentEnvelope,
+  legacyAssignmentText,
   messageIdFor,
   promptContent,
 } from './moss-envelope.mjs'
@@ -684,7 +685,8 @@ function dispatchTool(ctx, plans) {
             sessionId: childId,
             requestId,
             mode: 'queue',
-            content: promptContent(target.brief, envelope),
+            content: promptContent(
+              legacyAssignmentText(`新建项目会话 ${target.label}`, target.brief), envelope),
           }, signal)
         } catch (error) {
           await failAssignment({
@@ -770,7 +772,7 @@ function dispatchTool(ctx, plans) {
       }
       const requestId = randomUUID()
       const messageId = messageIdFor('msg')
-      const text = `【来自主会话｜关联：${target.reason}】\n\n${target.message}`
+      const text = legacyAssignmentText(target.reason, target.message)
       const assignmentTitle = codePointSlice(
         typeof context.label === 'string' && context.label !== ''
           ? context.label : `接续 ${target.sessionId}`, 200)

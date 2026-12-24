@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v37 · Assignment / Report block 高保真交互原型</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f6fa;
+  --panel: #ffffff;
+  --panel-2: #f8f9fc;
+  --ink: #1b2330;
+  --muted: #6b7688;
+  --faint: #9aa5b5;
+  --line: #e3e8f0;
+  --line-strong: #d4dce8;
+  --bubble: #eaf2ff;
+  --bubble-ink: #1a2b45;
+  --accent: #4f46e5;
+  --accent-soft: rgba(79, 70, 229, .10);
+  --ok: #1f7a55;
+  --ok-soft: rgba(31, 122, 85, .11);
+  --err: #b9383f;
+  --err-soft: rgba(185, 56, 63, .10);
+  --neutral: #64748b;
+  --neutral-soft: rgba(100, 116, 139, .12);
+  --shadow: 0 18px 50px rgba(20, 40, 75, .12);
+  --focus: #2563eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f1218; --panel: #161a22; --panel-2: #12161d;
+    --ink: #e8edf5; --muted: #9aa6b8; --faint: #6f7b8e;
+    --line: #262e3b; --line-strong: #313b4c;
+    --bubble: #1c2a43; --bubble-ink: #e6edf9;
+    --accent: #a8b1ff; --accent-soft: rgba(168, 177, 255, .14);
+    --ok: #74d2a1; --ok-soft: rgba(116, 210, 161, .13);
+    --err: #f29a9e; --err-soft: rgba(242, 154, 158, .12);
+    --neutral: #a8b3c4; --neutral-soft: rgba(168, 179, 196, .14);
+    --shadow: 0 22px 60px rgba(0, 0, 0, .45);
+    --focus: #8bb6ff;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1218; --panel: #161a22; --panel-2: #12161d;
+  --ink: #e8edf5; --muted: #9aa6b8; --faint: #6f7b8e;
+  --line: #262e3b; --line-strong: #313b4c;
+  --bubble: #1c2a43; --bubble-ink: #e6edf9;
+  --accent: #a8b1ff; --accent-soft: rgba(168, 177, 255, .14);
+  --ok: #74d2a1; --ok-soft: rgba(116, 210, 161, .13);
+  --err: #f29a9e; --err-soft: rgba(242, 154, 158, .12);
+  --neutral: #a8b3c4; --neutral-soft: rgba(168, 179, 196, .14);
+  --shadow: 0 22px 60px rgba(0, 0, 0, .45);
+  --focus: #8bb6ff;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/22px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+button { font: inherit; color: inherit; }
+.design-shell { min-height: 100%; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.design-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+}
+.design-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.design-title h1 { margin: 0; font-size: 16px; line-height: 24px; }
+.design-title span { color: var(--muted); font-size: 12px; }
+.design-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ctl {
+  height: 30px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px;
+  background: var(--panel); color: var(--ink); cursor: pointer; font-size: 12px;
+}
+.ctl:hover { background: var(--panel-2); }
+.ctl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ctl.is-active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ctl-group { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.ctl-group .ctl { border: 0; height: 26px; background: transparent; }
+.ctl-group .ctl.is-active { background: var(--accent-soft); color: var(--accent); }
+
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 16px; align-items: start; }
+@media (max-width: 1040px) { .stage { grid-template-columns: 1fr; } }
+.app-frame {
+  min-width: 0; height: min(820px, calc(100vh - 96px)); min-height: 640px;
+  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px;
+  box-shadow: var(--shadow); overflow: hidden; display: grid; grid-template-columns: 232px minmax(0, 1fr) 206px; grid-template-rows: minmax(0, 1fr);
+  transition: width .2s ease, border-radius .2s ease;
+  margin: 0 auto; width: 100%; position: relative;
+}
+.app-frame.is-mobile {
+  width: 390px; max-width: 100%; grid-template-columns: 1fr; border-radius: 28px;
+}
+.app-frame.is-mobile .sidebar, .app-frame.is-mobile .context { display: none; }
+.app-frame.is-mobile .topbar { padding: 10px 12px; }
+.app-frame.is-mobile .tabs { padding: 0 12px; }
+.app-frame.is-mobile .transcript { padding: 14px 12px 18px; }
+.app-frame.is-mobile .composer-wrap { padding: 10px 10px 12px; }
+
+.sidebar {
+  background: var(--panel-2); border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; min-width: 0; padding: 10px 8px 12px;
+}
+.brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 12px; font-weight: 700; font-size: 15px; }
+.brand-mark { width: 20px; height: 20px; color: var(--ink); }
+.side-nav { display: flex; flex-direction: column; gap: 1px; }
+.side-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; font-size: 13.5px;
+}
+.side-row:hover { background: var(--accent-soft); }
+.side-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.side-row .ico { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.main-entry {
+  width: 100%; height: 36px; margin: 2px 0 12px; border: 1px solid var(--line-strong);
+  border-radius: 9px; background: var(--panel); font-weight: 600; font-size: 13.5px; cursor: pointer;
+}
+.main-entry.is-active { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.side-section {
+  display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 4px;
+  color: var(--muted); font-size: 12px;
+}
+.side-section-actions { display: flex; gap: 4px; color: var(--faint); }
+.projects { display: flex; flex-direction: column; gap: 1px; overflow: auto; }
+.project-row, .session-row {
+  display: flex; align-items: center; gap: 7px; width: 100%; border: 0; border-radius: 7px;
+  background: transparent; color: var(--ink); text-align: left; cursor: pointer; font-size: 13px;
+}
+.project-row { height: 30px; padding: 0 8px; }
+.session-row { height: 30px; padding: 0 8px 0 26px; color: var(--muted); }
+.project-row:hover, .session-row:hover { background: var(--accent-soft); }
+.project-row.is-active, .session-row.is-active { background: var(--accent-soft); color: var(--ink); }
+.project-row:focus-visible, .session-row:focus-visible, .main-entry:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.project-dot { width: 14px; height: 14px; color: var(--faint); flex: none; }
+.project-name, .session-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-footer { margin-top: auto; color: var(--faint); font-size: 12px; padding: 8px; }
+
+.main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); }
+.topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 18px 8px; border-bottom: 1px solid var(--line); min-width: 0;
+}
+.session-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; font-size: 13.5px; }
+.session-title .title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mode-chip { color: var(--muted); font-weight: 400; font-size: 12px; flex: none; }
+.topbar-actions { display: flex; align-items: center; gap: 4px; color: var(--muted); flex: none; font-size: 12px; }
+.icon-glyph { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
+.tabs { display: flex; gap: 16px; padding: 0 18px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.tab { position: relative; padding: 8px 0 7px; }
+.tab.is-active { color: var(--accent); font-weight: 600; }
+.tab.is-active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); border-radius: 2px; }
+
+.transcript { flex: 1; min-height: 0; overflow: auto; padding: 18px 20px 22px; display: flex; flex-direction: column; gap: 18px; }
+.transcript[hidden] { display: none; }
+.msg { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.msg.is-user { align-items: flex-end; }
+.msg.is-assistant { align-items: flex-start; }
+.msg-time { color: var(--faint); font-size: 11.5px; padding: 0 4px; }
+.user-bubble {
+  max-width: min(525px, 82%); width: fit-content; padding: 10px 14px; border-radius: 12px;
+  background: var(--bubble); color: var(--bubble-ink); overflow-wrap: anywhere;
+}
+.user-bubble.is-plain { white-space: pre-wrap; }
+.app-frame.is-mobile .user-bubble { max-width: 94%; }
+.assistant-block { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.assistant-meta { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+.assistant-meta::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.assistant-text { white-space: pre-wrap; color: var(--ink); }
+
+/* v37 envelope blocks：保持右侧对话位置，以独立卡片/类型色与普通气泡区分 */
+.msg.is-block { align-items: flex-end; width: 100%; }
+.msg.is-block .msg-time { padding: 0 4px; }
+.mw-envelope-block {
+  --env-accent: var(--accent);
+  --env-bg: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  --env-border: color-mix(in srgb, var(--accent) 30%, var(--line));
+  --env-border-strong: color-mix(in srgb, var(--accent) 44%, var(--line));
+  --env-shadow: 0 3px 14px color-mix(in srgb, var(--accent) 10%, transparent), 0 1px 2px rgba(20, 35, 70, .05);
+  display: block; width: min(620px, 92%); max-width: 100%; margin: 0; padding: 13px 15px 14px;
+  text-align: left; white-space: normal;
+  background: var(--env-bg); border: 1px solid var(--env-border); border-radius: 15px;
+  box-shadow: var(--env-shadow);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+@media (hover: hover) {
+  .mw-envelope-block:hover {
+    border-color: var(--env-border-strong);
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--env-accent) 13%, transparent), 0 1px 2px rgba(20, 35, 70, .05);
+  }
+}
+.app-frame.is-mobile .mw-envelope-block { width: 94%; padding: 12px 13px 13px; }
+.mw-envelope-block.is-assignment {
+  --env-accent: var(--accent);
+  --env-bg: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  --env-border: color-mix(in srgb, var(--accent) 30%, var(--line));
+  --env-border-strong: color-mix(in srgb, var(--accent) 44%, var(--line));
+  --env-shadow: 0 3px 14px color-mix(in srgb, var(--accent) 10%, transparent), 0 1px 2px rgba(20, 35, 70, .05);
+}
+.mw-envelope-block.is-report {
+  --env-accent: var(--ok);
+  --env-bg: color-mix(in srgb, var(--ok) 6%, var(--panel));
+  --env-border: color-mix(in srgb, var(--ok) 30%, var(--line));
+  --env-border-strong: color-mix(in srgb, var(--ok) 44%, var(--line));
+  --env-shadow: 0 3px 14px color-mix(in srgb, var(--ok) 10%, transparent), 0 1px 2px rgba(20, 35, 70, .05);
+}
+.mw-envelope-block.is-report.is-failed {
+  --env-accent: var(--err);
+  --env-bg: color-mix(in srgb, var(--err) 6%, var(--panel));
+  --env-border: color-mix(in srgb, var(--err) 30%, var(--line));
+  --env-border-strong: color-mix(in srgb, var(--err) 44%, var(--line));
+  --env-shadow: 0 3px 14px color-mix(in srgb, var(--err) 10%, transparent), 0 1px 2px rgba(20, 35, 70, .05);
+}
+.mw-envelope-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; margin-bottom: 5px; }
+.mw-envelope-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; flex: 1; }
+.mw-envelope-icon {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+  border-radius: 8px; flex: none; color: var(--env-accent);
+  background: color-mix(in srgb, var(--env-accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--env-accent) 16%, transparent);
+}
+.mw-envelope-icon svg { width: 14px; height: 14px; }
+.mw-envelope-title { font-size: 13px; font-weight: 650; line-height: 22px; letter-spacing: .01em; color: var(--ink); }
+.mw-envelope-status {
+  display: inline-flex; align-items: center; gap: 4px; height: 21px; padding: 0 8px;
+  border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 21px;
+  background: color-mix(in srgb, var(--env-accent) 13%, transparent); color: var(--env-accent);
+}
+.mw-envelope-status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }
+.mw-envelope-status.is-neutral { background: var(--neutral-soft); color: var(--neutral); }
+.mw-envelope-actions { display: flex; align-items: center; gap: 2px; flex: none; margin: -2px -4px 0 0; }
+.mw-envelope-copy {
+  display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 7px; background: transparent; color: var(--muted);
+  cursor: pointer; font-size: 11.5px; font-weight: 500; line-height: 1;
+  transition: background .14s ease, color .14s ease;
+}
+.mw-envelope-copy svg { width: 13px; height: 13px; flex: none; }
+.mw-envelope-copy .copy-check { display: none; }
+.mw-envelope-copy:hover { background: color-mix(in srgb, var(--env-accent) 11%, transparent); color: var(--env-accent); }
+.mw-envelope-copy:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mw-envelope-copy.is-copied { color: var(--env-accent); }
+.mw-envelope-copy.is-copied .copy-icon { display: none; }
+.mw-envelope-copy.is-copied .copy-check { display: block; }
+.mw-envelope-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 10px; font-size: 12px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
+.mw-envelope-reason { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--err) 11%, transparent); color: var(--err); font-weight: 500; }
+.mw-envelope-body-wrap { position: relative; display: block; }
+.mw-envelope-body { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font-size: 14px; line-height: 22px; }
+.mw-envelope-body-wrap.is-collapsed .mw-envelope-body { max-height: 176px; overflow: hidden; }
+.mw-envelope-body-wrap.is-collapsed::after { content: ""; position: absolute; left: 0; right: 0; bottom: 33px; height: 46px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--env-bg)); }
+.mw-envelope-toggle {
+  display: inline-flex; align-items: center; gap: 3px; margin-top: 5px; padding: 4px 8px 4px 2px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--env-accent);
+  cursor: pointer; font-size: 12px; font-weight: 500; line-height: 20px;
+}
+.mw-envelope-toggle svg { width: 14px; height: 14px; transition: transform .18s ease; }
+.mw-envelope-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.mw-envelope-toggle:hover { background: color-mix(in srgb, var(--env-accent) 10%, transparent); }
+.mw-envelope-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mw-envelope-artifacts { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 5px 6px; margin-top: 11px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--env-accent) 16%, transparent); color: var(--muted); font-size: 12px; line-height: 18px; }
+.mw-envelope-artifacts-label { display: inline-flex; align-items: center; height: 24px; color: var(--faint); flex: none; }
+.mw-envelope-artifact {
+  appearance: none; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 24px; padding: 2px 7px;
+  border: 1px solid transparent; border-radius: 6px; background: color-mix(in srgb, var(--env-accent) 8%, transparent);
+  color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px; line-height: 18px; cursor: pointer; transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+.mw-envelope-artifact svg { width: 12px; height: 12px; flex: none; opacity: .72; }
+.mw-envelope-artifact span { overflow-wrap: anywhere; }
+.mw-envelope-artifact:hover { background: color-mix(in srgb, var(--env-accent) 14%, transparent); border-color: color-mix(in srgb, var(--env-accent) 24%, transparent); color: var(--env-accent); }
+.mw-envelope-artifact:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mw-envelope-artifact[hidden] { display: none !important; }
+.mw-envelope-artifact-more {
+  appearance: none; display: inline-flex; align-items: center; min-height: 24px; padding: 2px 7px;
+  border: 1px dashed color-mix(in srgb, var(--env-accent) 30%, var(--line)); border-radius: 6px;
+  background: transparent; color: var(--env-accent); cursor: pointer; font-size: 11.5px; font-weight: 500; line-height: 18px;
+}
+.mw-envelope-artifact-more:hover { background: color-mix(in srgb, var(--env-accent) 10%, transparent); }
+.mw-envelope-artifact-more:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* 右侧产物预览（模拟宿主右侧文件预览） */
+.preview-sheet {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: min(390px, 88%);
+  display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line-strong);
+  box-shadow: -14px 0 40px rgba(15, 25, 45, .16); animation: preview-in .18s ease;
+}
+.preview-sheet[hidden] { display: none; }
+@keyframes preview-in { from { transform: translateX(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+.preview-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 14px 12px; border-bottom: 1px solid var(--line); }
+.preview-head-main { min-width: 0; flex: 1; }
+.preview-kicker { display: block; margin-bottom: 2px; color: var(--muted); font-size: 11px; letter-spacing: .04em; }
+.preview-title { margin: 0; color: var(--ink); font-size: 13px; line-height: 19px; font-weight: 650; overflow-wrap: anywhere; }
+.preview-close {
+  width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.preview-close:hover { background: var(--panel-2); color: var(--ink); }
+.preview-close:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.preview-body { flex: 1; min-height: 0; overflow: auto; padding: 16px; color: var(--ink); font-size: 13px; line-height: 21px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.preview-note { padding: 9px 14px; border-top: 1px solid var(--line); background: var(--panel-2); color: var(--faint); font-size: 11.5px; line-height: 17px; }
+.preview-image-placeholder {
+  height: 190px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--line-strong);
+  border-radius: 10px; background: linear-gradient(135deg, var(--accent-soft), transparent); color: var(--muted); font-size: 12px;
+}
+.app-frame.is-mobile .preview-sheet { width: 100%; border-left: 0; }
+
+/* annotations */
+.app-frame.show-notes .mw-envelope-block { outline: 1.5px dashed color-mix(in srgb, var(--env-accent) 55%, transparent); outline-offset: 4px; }
+.app-frame.show-notes .mw-envelope-head { position: relative; }
+.note-pin {
+  display: none; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: #fff;
+  font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; flex: none;
+}
+.app-frame.show-notes .note-pin { display: inline-flex; align-items: center; justify-content: center; }
+
+.composer-wrap { padding: 8px 18px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+.composer {
+  display: flex; align-items: flex-end; gap: 8px; padding: 8px 10px; border: 1px solid var(--line-strong);
+  border-radius: 14px; background: var(--panel); box-shadow: 0 2px 8px rgba(20, 40, 75, .05);
+}
+.composer-input {
+  flex: 1; min-width: 0; min-height: 22px; max-height: 90px; outline: none; color: var(--muted);
+  font-size: 13px; line-height: 22px; white-space: pre-wrap;
+}
+.composer-input:empty::before { content: attr(data-placeholder); color: var(--faint); }
+.composer-send {
+  width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--accent); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none;
+}
+.composer-send:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.composer-meta { display: flex; align-items: center; justify-content: space-between; padding: 6px 4px 0; color: var(--muted); font-size: 11.5px; }
+.toast {
+  position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%);
+  background: var(--ink); color: var(--panel); border-radius: 8px; padding: 7px 12px; font-size: 12px;
+  opacity: 0; pointer-events: none; transition: opacity .18s ease; white-space: nowrap;
+}
+.toast.is-show { opacity: .92; }
+.main { position: relative; }
+
+.context {
+  border-left: 1px solid var(--line); background: var(--panel-2); padding: 14px 12px;
+  display: flex; flex-direction: column; gap: 10px; min-width: 0;
+}
+.context-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 11px; }
+.context-card h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
+.context-card p { margin: 0; font-size: 11.5px; line-height: 17px; color: var(--muted); overflow-wrap: anywhere; }
+
+.inspector { display: flex; flex-direction: column; gap: 12px; }
+.panel {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  box-shadow: 0 2px 10px rgba(20, 40, 75, .04);
+}
+.panel h2 { margin: 0 0 8px; font-size: 13px; line-height: 20px; }
+.panel p, .panel li { color: var(--muted); font-size: 12px; line-height: 19px; }
+.panel ul { margin: 0; padding-left: 17px; }
+.seg { display: flex; gap: 4px; flex-wrap: wrap; }
+.seg button {
+  padding: 5px 9px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--panel);
+  color: var(--muted); cursor: pointer; font-size: 12px;
+}
+.seg button:hover { background: var(--panel-2); color: var(--ink); }
+.seg button.is-active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); color: var(--accent); font-weight: 600; }
+.seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.state-list { display: grid; gap: 6px; margin-top: 8px; }
+.state-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  cursor: pointer; text-align: left; font-size: 12px; color: var(--ink);
+}
+.state-btn:hover { background: var(--panel-2); }
+.state-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.state-btn small { color: var(--faint); font-size: 11px; }
+.note-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; }
+.note-list li { display: flex; gap: 7px; align-items: flex-start; color: var(--muted); font-size: 12px; line-height: 18px; }
+.note-num { width: 16px; height: 16px; flex: none; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; margin-top: 1px; }
+@media (max-width: 767px) {
+  .design-shell { padding: 10px; }
+  .app-frame { height: auto; min-height: 620px; max-height: none; }
+  .app-frame.is-mobile { width: 100%; }
+  .mw-envelope-toggle { min-height: 44px; }
+  .mw-envelope-copy { width: 32px; height: 32px; justify-content: center; padding: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="design-shell">
+  <header class="design-bar">
+    <div class="design-title">
+      <h1>v37 · Assignment / Report block 高保真交互原型</h1>
+      <span>设计原型 · 仅演示展示层，不发送真实消息</span>
+    </div>
+    <div class="design-controls">
+      <div class="ctl-group" role="group" aria-label="屏幕宽度">
+        <button type="button" class="ctl is-active" data-width="desktop">桌面</button>
+        <button type="button" class="ctl" data-width="mobile">手机</button>
+      </div>
+      <button type="button" class="ctl" id="theme-toggle">切换明暗</button>
+      <button type="button" class="ctl" id="notes-toggle">显示标注</button>
+    </div>
+  </header>
+
+  <div class="stage">
+    <div class="app-frame" id="app-frame">
+      <aside class="sidebar" aria-label="工作台侧栏">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19V5l8 8 8-8v14"/></svg>
+          <span>Moss</span>
+        </div>
+        <button type="button" class="main-entry" id="nav-main">主会话</button>
+        <nav class="side-nav" aria-label="工作台入口">
+          <button type="button" class="side-row"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6z"/></svg>插件</button>
+          <button type="button" class="side-row"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.2"/></svg>自动化任务</button>
+          <button type="button" class="side-row"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg>待处理</button>
+          <button type="button" class="side-row"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 2l1.5 3.5L13 7l-3.5 1.5L8 12l-1.5-3.5L3 7l3.5-1.5z"/></svg>SkillMaster</button>
+          <button type="button" class="side-row"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="3" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="13" cy="8" r="1.2"/></svg>更多</button>
+        </nav>
+        <div class="side-section">
+          <span>项目</span>
+          <span class="side-section-actions" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L14 14"/></svg>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 4h10M3 8h10M3 12h6"/></svg>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 3v10M3 8h10"/></svg>
+          </span>
+        </div>
+        <div class="projects">
+          <button type="button" class="project-row"><svg class="project-dot" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M3 4.5h4l1.2 1.5H13v6H3z"/></svg><span class="project-name">营销投流工作流搭建</span></button>
+          <button type="button" class="project-row"><svg class="project-dot" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M3 4.5h4l1.2 1.5H13v6H3z"/></svg><span class="project-name">Skill Master 营销内…</span></button>
+          <button type="button" class="project-row"><svg class="project-dot" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M3 4.5h4l1.2 1.5H13v6H3z"/></svg><span class="project-name">测试</span></button>
+          <button type="button" class="project-row is-active"><svg class="project-dot" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M3 4.5h4l1.2 1.5H13v6H3z"/></svg><span class="project-name">打招呼测试</span></button>
+          <button type="button" class="session-row is-active" id="nav-worker"><span class="session-name">回复你好</span></button>
+        </div>
+        <div class="side-footer">… 更多</div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div class="session-title">
+            <span class="title-text" id="header-title">测试任务：回复你好</span>
+            <span class="mode-chip">标准模式</span>
+          </div>
+          <div class="topbar-actions" aria-hidden="true">
+            <span class="icon-glyph">☰</span><span class="icon-glyph">…</span><span class="icon-glyph">▢</span>
+          </div>
+        </div>
+        <div class="tabs" aria-hidden="true">
+          <span class="tab is-active">对话</span><span class="tab">轨迹</span><span class="tab">…</span>
+        </div>
+
+        <section class="transcript" id="worker-view" aria-label="项目会话对话">
+          <div class="msg is-block">
+            <article class="mw-envelope-block is-assignment" aria-label="主会话指派" data-moss-envelope="ASSIGNMENT">
+              <div class="mw-envelope-head">
+                <div class="mw-envelope-identity">
+                  <span class="note-pin">1</span>
+                  <span class="mw-envelope-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/></svg></span>
+                  <span class="mw-envelope-title">主会话指派</span>
+                </div>
+                <div class="mw-envelope-actions">
+                  <button type="button" class="mw-envelope-copy" aria-label="复制正文">
+                    <svg class="copy-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="3" width="7.5" height="9.5" rx="1.5"/><path d="M3.5 5.5v6A1.5 1.5 0 0 0 5 13h5.2"/></svg>
+                    <svg class="copy-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.2l2.8 2.8 6.2-6.2"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="mw-envelope-meta">关联：用户点名发给《回复你好》</div>
+              <div class="mw-envelope-body-wrap">
+                <div class="mw-envelope-body" data-envelope-body>只回复 v37-smoke-1，不要提交结果包，不要做其他操作。</div>
+              </div>
+            </article>
+            <div class="msg-time">17:58 · 来自主会话</div>
+          </div>
+          <div class="msg is-assistant">
+            <div class="assistant-block">
+              <div class="assistant-meta">已完成，用时 1 秒</div>
+              <div class="assistant-text">v37-smoke-1</div>
+            </div>
+          </div>
+          <div class="msg is-user">
+            <div class="user-bubble is-plain">这是人类直接发给项目会话的消息，保持普通气泡，不会被渲染成 block。</div>
+            <div class="msg-time">18:01 · 人类消息</div>
+          </div>
+          <div class="msg is-block">
+            <article class="mw-envelope-block is-assignment" aria-label="主会话指派" data-moss-envelope="ASSIGNMENT" data-long-assignment="true">
+              <div class="mw-envelope-head">
+                <div class="mw-envelope-identity">
+                  <span class="note-pin">5</span>
+                  <span class="mw-envelope-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h9M8.5 4.5L12 8l-3.5 3.5"/></svg></span>
+                  <span class="mw-envelope-title">主会话指派</span>
+                </div>
+                <div class="mw-envelope-actions">
+                  <button type="button" class="mw-envelope-copy" aria-label="复制正文">
+                    <svg class="copy-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="3" width="7.5" height="9.5" rx="1.5"/><path d="M3.5 5.5v6A1.5 1.5 0 0 0 5 13h5.2"/></svg>
+                    <svg class="copy-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.2l2.8 2.8 6.2-6.2"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="mw-envelope-meta">关联：用户要求主会话梳理本周跨项目待办并统一派发</div>
+              <div class="mw-envelope-body-wrap is-collapsed" data-collapsible="true">
+                <div class="mw-envelope-body" id="long-assignment-body" data-envelope-body>请按以下清单逐项跟进本周跨项目事项，完成后回传结果摘要与产物路径：
+
+1. 【营销投流】核对本周三条投放计划的预算消耗与转化数据，补齐异常渠道说明。
+2. 【Skill Master 营销】整理新版本发布所需的功能清单、截图与公告草稿。
+3. 【测试项目】确认 v37 预发环境签到与卡片显示回归结果，记录剩余问题。
+4. 【内容生产】汇总三篇初稿的审核意见，确定统一术语表与下周排期。
+5. 【竞品分析】补充官方渠道价格信息，更新对比表并标注数据来源日期。
+6. 【客户跟进】梳理本周新增线索，按优先级分配下周首次联系名单。
+7. 【数据看板】检查日报与周报指标是否一致，修复缺失日期与重复计数。
+8. 【风险清单】收集团队反馈的阻塞项，逐条补充负责人、截止时间与缓解措施。
+9. 【知识库】把已确认的结论同步到项目文档，删除过期页面与重复链接。
+10. 【下周计划】各项目在周五前提交一页进展总结，由主会话合并后统一发出。
+11. 【沟通口径】对外统一使用本周确认的产品名称与状态描述，避免不同渠道出现冲突表述。
+12. 【回传要求】每项完成后附上结果摘要与产物路径，由主会话汇总后回复用户。</div>
+                <button type="button" class="mw-envelope-toggle" aria-expanded="false" aria-controls="long-assignment-body"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.2L8 10l4-3.8"/></svg><span class="mw-envelope-toggle-label">展开全文</span></button>
+              </div>
+            </article>
+            <div class="msg-time">18:06 · 来自主会话</div>
+          </div>
+        </section>
+
+        <section class="transcript" id="main-view" aria-label="主会话对话" hidden>
+          <div class="msg is-block">
+            <article class="mw-envelope-block is-report" aria-label="子会话回报" data-moss-envelope="REPORT">
+              <div class="mw-envelope-head">
+                <div class="mw-envelope-identity">
+                  <span class="note-pin">2</span>
+                  <span class="mw-envelope-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2l2.8 2.8 6.2-6.2"/></svg></span>
+                  <span class="mw-envelope-title">子会话回报</span>
+                  <span class="mw-envelope-status">已完成</span>
+                </div>
+                <div class="mw-envelope-actions">
+                  <button type="button" class="mw-envelope-copy" aria-label="复制正文">
+                    <svg class="copy-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="3" width="7.5" height="9.5" rx="1.5"/><path d="M3.5 5.5v6A1.5 1.5 0 0 0 5 13h5.2"/></svg>
+                    <svg class="copy-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.2l2.8 2.8 6.2-6.2"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="mw-envelope-meta">项目：打招呼测试 · 会话：回复你好</div>
+              <div class="mw-envelope-body-wrap">
+                <div class="mw-envelope-body" data-envelope-body>结论：
+v37-smoke-1
+
+完整结果已归档到项目工作区。</div>
+              </div>
+              <div class="mw-envelope-artifacts"><span class="mw-envelope-artifacts-label">产物</span><button type="button" class="mw-envelope-artifact" data-artifact-path="files/v37-smoke.md" aria-label="打开产物 files/v37-smoke.md"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><span>files/v37-smoke.md</span></button></div>
+            </article>
+            <div class="msg-time">17:59 · 来自子会话</div>
+          </div>
+
+          <div class="msg is-block">
+            <article class="mw-envelope-block is-report is-failed" aria-label="子会话回报" data-moss-envelope="REPORT">
+              <div class="mw-envelope-head">
+                <div class="mw-envelope-identity">
+                  <span class="note-pin">3</span>
+                  <span class="mw-envelope-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.2l5.2 9.1H2.8z"/><path d="M8 6.3v2.6"/><circle cx="8" cy="10.7" r=".6" fill="currentColor" stroke="none"/></svg></span>
+                  <span class="mw-envelope-title">子会话回报</span>
+                  <span class="mw-envelope-status">失败</span>
+                </div>
+                <div class="mw-envelope-actions">
+                  <button type="button" class="mw-envelope-copy" aria-label="复制正文">
+                    <svg class="copy-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="3" width="7.5" height="9.5" rx="1.5"/><path d="M3.5 5.5v6A1.5 1.5 0 0 0 5 13h5.2"/></svg>
+                    <svg class="copy-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.2l2.8 2.8 6.2-6.2"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="mw-envelope-meta"><span>项目：竞品分析 · 会话：定价收集</span><span class="mw-envelope-reason">原因：error</span></div>
+              <div class="mw-envelope-body-wrap">
+                <div class="mw-envelope-body" data-envelope-body>采集未能完成：上游数据源不可达，请稍后重试。</div>
+              </div>
+            </article>
+            <div class="msg-time">18:03 · 来自子会话</div>
+          </div>
+
+          <div class="msg is-block">
+            <article class="mw-envelope-block is-report" aria-label="子会话回报" data-moss-envelope="REPORT">
+              <div class="mw-envelope-head">
+                <div class="mw-envelope-identity">
+                  <span class="note-pin">4</span>
+                  <span class="mw-envelope-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.2l2.8 2.8 6.2-6.2"/></svg></span>
+                  <span class="mw-envelope-title">子会话回报</span>
+                  <span class="mw-envelope-status">已完成</span>
+                </div>
+                <div class="mw-envelope-actions">
+                  <button type="button" class="mw-envelope-copy" aria-label="复制正文">
+                    <svg class="copy-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="3" width="7.5" height="9.5" rx="1.5"/><path d="M3.5 5.5v6A1.5 1.5 0 0 0 5 13h5.2"/></svg>
+                    <svg class="copy-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.2l2.8 2.8 6.2-6.2"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="mw-envelope-meta">项目：内容生产 · 会话：周报整理</div>
+              <div class="mw-envelope-body-wrap is-collapsed" data-collapsible="true">
+                <div class="mw-envelope-body" id="long-report-body" data-envelope-body>结论：
+本周完成 3 篇内容初稿与 1 轮审核意见汇总，重点如下：
+
+1. 内容一：完成选题、提纲与初稿，等待人工确认主标题。
+2. 内容二：完成竞品对比与价格表，待补充官方渠道信息。
+3. 内容三：完成小红书版本改写，已生成封面草稿。
+4. 审核意见：统一术语表，删除不可核实的数字。
+5. 下周计划：补齐来源，按渠道拆分排期。
+6. 风险：外部数据接口限流，需要增加缓存层。
+7. 产物已上传到项目工作区，请查看产物路径。
+8. 待确认：是否接受当前标题风格。
+9. 待整理：把已确认结论同步到知识库。
+10. 备注：如需调整渠道排期，请在主会话直接说明。</div>
+                <button type="button" class="mw-envelope-toggle" aria-expanded="false" aria-controls="long-report-body"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.2L8 10l4-3.8"/></svg><span class="mw-envelope-toggle-label">展开全文</span></button>
+              </div>
+              <div class="mw-envelope-artifacts"><span class="mw-envelope-artifacts-label">产物</span><button type="button" class="mw-envelope-artifact" data-artifact-path="files/weekly-report.md" aria-label="打开产物 files/weekly-report.md"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><span>files/weekly-report.md</span></button><button type="button" class="mw-envelope-artifact" data-artifact-path="files/outline.md" aria-label="打开产物 files/outline.md"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><span>files/outline.md</span></button><button type="button" class="mw-envelope-artifact" data-artifact-path="files/channel-plan.csv" aria-label="打开产物 files/channel-plan.csv"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><span>files/channel-plan.csv</span></button><button type="button" class="mw-envelope-artifact" data-artifact-path="files/review-notes.md" aria-label="打开产物 files/review-notes.md"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><span>files/review-notes.md</span></button><button type="button" class="mw-envelope-artifact" data-artifact-path="files/cover-draft.png" aria-label="打开产物 files/cover-draft.png" data-artifact-extra="true" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><span>files/cover-draft.png</span></button><button type="button" class="mw-envelope-artifact" data-artifact-path="files/terminology.md" aria-label="打开产物 files/terminology.md" data-artifact-extra="true" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><span>files/terminology.md</span></button><button type="button" class="mw-envelope-artifact" data-artifact-path="files/risk-list.md" aria-label="打开产物 files/risk-list.md" data-artifact-extra="true" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><span>files/risk-list.md</span></button><button type="button" class="mw-envelope-artifact" data-artifact-path="files/next-week-schedule.csv" aria-label="打开产物 files/next-week-schedule.csv" data-artifact-extra="true" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg><span>files/next-week-schedule.csv</span></button><button type="button" class="mw-envelope-artifact-more" aria-expanded="false" data-more-count="4">还有 4 项</button></div>
+            </article>
+            <div class="msg-time">18:10 · 来自子会话</div>
+          </div>
+
+          <div class="msg is-user">
+            <div class="user-bubble is-plain">这是人类直接发给主会话的消息，保持普通气泡显示。</div>
+            <div class="msg-time">18:12 · 人类消息</div>
+          </div>
+          <div class="msg is-assistant">
+            <div class="assistant-block">
+              <div class="assistant-meta">已完成，用时 4 秒</div>
+              <div class="assistant-text">收到。以上三条回报的结论分别是：v37-smoke-1；数据源不可达；周报已完成。</div>
+            </div>
+          </div>
+        </section>
+
+        <div class="composer-wrap">
+          <div class="composer">
+            <div class="composer-input" contenteditable="true" role="textbox" aria-multiline="true" aria-label="输入消息" data-placeholder="发消息或创建任务, / 调用指令, @ 文件或对话"></div>
+            <button type="button" class="composer-send" id="fake-send" aria-label="发送消息">↑</button>
+          </div>
+          <div class="composer-meta"><span>工作区内修改 · MiMo V2.6 Flash</span><span>12 轮 24 步 · 原型</span></div>
+        </div>
+        <div class="toast" id="toast" role="status" aria-live="polite">设计原型：仅演示 block 展示，不发送真实消息</div>
+      </main>
+
+      <aside class="context" aria-label="会话环境">
+        <div class="context-card">
+          <h3>环境</h3>
+          <p>t_830d49ecd7e2 · /srv/moss/staging/…</p>
+        </div>
+        <div class="context-card">
+          <h3>当前会话</h3>
+          <p id="context-session">项目会话 · 回复你好</p>
+        </div>
+      </aside>
+
+      <section class="preview-sheet" id="preview-sheet" aria-label="产物预览" hidden>
+        <div class="preview-head">
+          <div class="preview-head-main">
+            <span class="preview-kicker">产物预览</span>
+            <h2 class="preview-title" id="preview-title">files/v37-smoke.md</h2>
+          </div>
+          <button type="button" class="preview-close" aria-label="关闭产物预览"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+        <div class="preview-body" id="preview-body"></div>
+        <div class="preview-note">在宿主中会打开右侧文件预览；当前为原型模拟内容。</div>
+      </section>
+    </div>
+
+    <aside class="inspector" aria-label="原型交互与说明">
+      <div class="panel">
+        <h2>切换会话</h2>
+        <div class="seg" role="group" aria-label="会话视图">
+          <button type="button" data-view="worker" class="is-active">项目会话 · ASSIGNMENT</button>
+          <button type="button" data-view="main">主会话 · REPORT</button>
+        </div>
+        <p style="margin:8px 0 0">左侧栏的「主会话」与「回复你好」也可切换。</p>
+      </div>
+
+      <div class="panel">
+        <h2>可交互状态</h2>
+        <div class="state-list">
+          <button type="button" class="state-btn" id="state-expand"><span>长回报展开 / 收起</span><small>点这里或块内按钮</small></button>
+          <button type="button" class="state-btn" data-jump="worker"><span>主会话指派</span><small>项目会话中</small></button>
+          <button type="button" class="state-btn" id="state-assignment-expand"><span>长指派展开 / 收起</span><small>项目会话中</small></button>
+          <button type="button" class="state-btn" data-jump="main-complete"><span>回报 · 已完成</span><small>主会话中</small></button>
+          <button type="button" class="state-btn" data-jump="main-failed"><span>回报 · 失败</span><small>主会话中</small></button>
+          <button type="button" class="state-btn" data-jump="main-long"><span>长回报折叠</span><small>主会话中</small></button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>标注（开启「显示标注」）</h2>
+        <ol class="note-list">
+          <li><span class="note-num">1</span><span><strong>ASSIGNMENT block</strong>：右侧独立卡片（靛蓝色系）+ 关联摘要 + brief 正文；信封元数据不展示内部 ID。</span></li>
+          <li><span class="note-num">2</span><span><strong>REPORT block</strong>：右侧独立卡片（绿色系）+ 状态 + 项目/会话摘要 + 结论正文 + 产物行。</span></li>
+          <li><span class="note-num">3</span><span><strong>失败状态</strong>：错误色状态徽标与原因摘要；正文照常显示。</span></li>
+          <li><span class="note-num">4</span><span><strong>长回报、产物与复制</strong>：&gt;12 行或 &gt;1000 字符默认折叠 8 行；产物可点击打开预览，超过 4 项先折叠；复制图标只复制干净正文。</span></li>
+          <li><span class="note-num">5</span><span><strong>长指派折叠</strong>：ASSIGNMENT 正文同样按 &gt;12 行或 &gt;1000 字符折叠 8 行，复用同一套展开 / 收起与箭头交互。</span></li>
+        </ol>
+      </div>
+
+      <div class="panel">
+        <h2>回退与边界</h2>
+        <ul>
+          <li>人类消息、旧前缀无信封、损坏/非 canonical 信封：保持普通文本。</li>
+          <li>仅展示层：模型输入、DSH JSONL、Control/PG 不变。</li>
+          <li>信封消息保持右侧对齐（不破坏对话左右区分），以独立卡片与普通气泡区分；失败整卡切红色系。窄屏可切「手机」预览。</li>
+          <li>引用回复（包括普通消息与 block 的统一引用）不在 v37 范围，留待后续版本统一设计；当前卡片不提供回复按钮。</li>
+          <li>产物：所有路径可点击打开右侧文件预览；超过 4 项默认显示前 4 项 +「还有 N 项」，展开后最多显示 20 项；超过 20 项时在末尾注明总数。</li>
+          <li>已知限制：宿主复制按钮仍复制原始文本（含信封）；块内右上角复制图标可复制干净正文；队列/待发送消息在宿主 Edit 编辑器中会显示原始信封 JSON，v37 不改宿主 QueueDock。</li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+const root = document.documentElement
+const app = document.getElementById('app-frame')
+const workerView = document.getElementById('worker-view')
+const mainView = document.getElementById('main-view')
+const headerTitle = document.getElementById('header-title')
+const contextSession = document.getElementById('context-session')
+const navMain = document.getElementById('nav-main')
+const navWorker = document.getElementById('nav-worker')
+const toast = document.getElementById('toast')
+const VIEWS = { worker: '项目会话 · ASSIGNMENT', main: '主会话 · REPORT' }
+
+function setView(view) {
+  const main = view === 'main'
+  workerView.hidden = main
+  mainView.hidden = !main
+  headerTitle.textContent = main ? '主会话' : '测试任务：回复你好'
+  contextSession.textContent = VIEWS[view]
+  for (const btn of document.querySelectorAll('[data-view]')) {
+    btn.classList.toggle('is-active', btn.dataset.view === view)
+  }
+  navMain.classList.toggle('is-active', main)
+  navWorker.classList.toggle('is-active', !main)
+}
+for (const btn of document.querySelectorAll('[data-view]')) {
+  btn.addEventListener('click', () => setView(btn.dataset.view))
+}
+navMain.addEventListener('click', () => setView('main'))
+navWorker.addEventListener('click', () => setView('worker'))
+
+document.getElementById('theme-toggle').addEventListener('click', () => {
+  const isDark = root.dataset.theme
+    ? root.dataset.theme === 'dark'
+    : matchMedia('(prefers-color-scheme: dark)').matches
+  root.dataset.theme = isDark ? 'light' : 'dark'
+})
+
+const notesBtn = document.getElementById('notes-toggle')
+notesBtn.addEventListener('click', () => {
+  const on = app.classList.toggle('show-notes')
+  notesBtn.classList.toggle('is-active', on)
+  notesBtn.setAttribute('aria-pressed', String(on))
+})
+
+for (const btn of document.querySelectorAll('[data-width]')) {
+  btn.addEventListener('click', () => {
+    const mobile = btn.dataset.width === 'mobile'
+    app.classList.toggle('is-mobile', mobile)
+    for (const b of document.querySelectorAll('[data-width]')) {
+      b.classList.toggle('is-active', b === btn)
+    }
+  })
+}
+
+for (const button of document.querySelectorAll('.mw-envelope-toggle')) {
+  button.addEventListener('click', () => {
+    const wrap = button.closest('.mw-envelope-body-wrap')
+    const expanded = wrap.classList.toggle('is-collapsed') === false
+    button.setAttribute('aria-expanded', String(expanded))
+    const label = button.querySelector('.mw-envelope-toggle-label')
+    if (label) label.textContent = expanded ? '收起' : '展开全文'
+  })
+}
+
+for (const button of document.querySelectorAll('.mw-envelope-copy')) {
+  button.addEventListener('click', async () => {
+    const block = button.closest('.mw-envelope-block')
+    const body = block?.querySelector('[data-envelope-body]')?.textContent || ''
+    let ok = false
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(body)
+        ok = true
+      }
+    } catch { /* fall through to textarea fallback */ }
+    if (!ok) {
+      let area
+      const previousFocus = document.activeElement
+      try {
+        area = document.createElement('textarea')
+        area.value = body
+        area.setAttribute('readonly', '')
+        area.style.position = 'fixed'
+        area.style.top = '0'
+        area.style.left = '0'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        area.focus()
+        area.select()
+        ok = document.execCommand('copy') === true
+      } catch {} finally {
+        try { area?.remove() } catch {}
+        try { previousFocus?.focus?.() } catch {}
+      }
+    }
+    if (!ok) {
+      showToast('无法复制正文')
+      return
+    }
+    button.classList.add('is-copied')
+    showToast('已复制正文')
+    clearTimeout(button._copyTimer)
+    button._copyTimer = setTimeout(() => {
+      button.classList.remove('is-copied')
+    }, 1600)
+  })
+}
+
+const previewSheet = document.getElementById('preview-sheet')
+const previewTitle = document.getElementById('preview-title')
+const previewBody = document.getElementById('preview-body')
+const previewClose = previewSheet.querySelector('.preview-close')
+let lastArtifactTrigger = null
+
+const PREVIEW_CONTENT = {
+  'files/v37-smoke.md': '# v37 冒烟测试\n\n- 结论：v37-smoke-1\n- 状态：已完成\n- 归档：项目工作区',
+  'files/weekly-report.md': '# 周报整理\n\n本周完成 3 篇内容初稿与 1 轮审核意见汇总。\n\n1. 内容一：选题、提纲与初稿\n2. 内容二：竞品对比与价格表\n3. 内容三：小红书版本改写\n4. 审核意见：统一术语表，删除不可核实数字',
+  'files/outline.md': '# 内容提纲\n\n1. 开篇：本周目标与进展\n2. 主体：三条内容线\n3. 结论：待确认事项与下周排期',
+  'files/channel-plan.csv': 'channel,owner,publish_at,status\n小红书,内容组,周五 10:00,待发布\n公众号,内容组,周六 09:00,待审核\n知乎,内容组,周日 14:00,草稿',
+  'files/review-notes.md': '# 审核意见\n\n- 统一术语表\n- 删除不可核实的数字\n- 补充官方渠道价格信息来源',
+  'files/terminology.md': '# 术语表\n\nv37 委托地基 · Assignment（主会话指派）· Report（子会话回报）',
+  'files/risk-list.md': '# 风险清单\n\n- 外部数据接口限流，需要增加缓存层\n- 官方价格待补充，标注数据来源日期',
+  'files/next-week-schedule.csv': 'day,project,deliverable\n周一,内容生产,补充来源\n周三,内容生产,渠道排期确认\n周五,全部项目,进展总结',
+  'files/cross-project-todo.md': '# 跨项目待办\n\n1. 营销投流：核对投放计划\n2. Skill Master 营销：发布清单\n3. 测试项目：回归结果\n4. 内容生产：审核意见汇总',
+  'files/owner-list.csv': 'project,owner,deadline\n营销投流,投放组,周四\nSkill Master 营销,市场组,周五\n测试项目,质量组,周三\n内容生产,内容组,周五'
+}
+
+function renderPreview(path) {
+  previewTitle.textContent = path
+  previewBody.replaceChildren()
+  if (/\.png$/i.test(path)) {
+    const placeholder = document.createElement('div')
+    placeholder.className = 'preview-image-placeholder'
+    placeholder.textContent = '图片预览（原型模拟）'
+    previewBody.appendChild(placeholder)
+    return
+  }
+  previewBody.textContent = PREVIEW_CONTENT[path] || `# ${path.split('/').pop()}\n\n这是 ${path} 的原型模拟预览内容。\n\n在真实宿主中，点击产物会调用文件预览能力打开该文件。`
+}
+
+function openPreview(path, trigger) {
+  lastArtifactTrigger = trigger || null
+  renderPreview(path)
+  previewSheet.hidden = false
+  previewClose.focus()
+}
+
+function closePreview() {
+  if (previewSheet.hidden) return
+  previewSheet.hidden = true
+  lastArtifactTrigger?.focus()
+  lastArtifactTrigger = null
+}
+
+previewClose.addEventListener('click', closePreview)
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !previewSheet.hidden) {
+    event.preventDefault()
+    closePreview()
+  }
+})
+
+document.addEventListener('click', (event) => {
+  const artifact = event.target.closest('.mw-envelope-artifact')
+  if (artifact) {
+    openPreview(artifact.dataset.artifactPath || '', artifact)
+    return
+  }
+  const more = event.target.closest('.mw-envelope-artifact-more')
+  if (more) {
+    const row = more.closest('.mw-envelope-artifacts')
+    const extra = [...row.querySelectorAll('[data-artifact-extra]')]
+    const expanded = more.getAttribute('aria-expanded') === 'true'
+    for (const item of extra) item.hidden = expanded
+    more.setAttribute('aria-expanded', String(!expanded))
+    more.textContent = expanded ? `还有 ${more.dataset.moreCount} 项` : '收起产物'
+  }
+})
+
+let toastTimer
+function showToast(text) {
+  toast.textContent = text || '设计原型：仅演示 block 展示，不发送真实消息'
+  const composerWrap = document.querySelector('.composer-wrap')
+  toast.style.bottom = ((composerWrap?.offsetHeight || 72) + 14) + 'px'
+  toast.classList.add('is-show')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => toast.classList.remove('is-show'), 1800)
+}
+document.getElementById('fake-send').addEventListener('click', () => {
+  const input = document.querySelector('.composer-input')
+  if ((input.textContent || '').trim() === '') input.textContent = ''
+  showToast()
+})
+
+document.getElementById('state-expand').addEventListener('click', () => {
+  setView('main')
+  const button = document.querySelector('#main-view .mw-envelope-toggle')
+  if (button) button.click()
+  button?.closest('.mw-envelope-block')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+})
+
+document.getElementById('state-assignment-expand').addEventListener('click', () => {
+  setView('worker')
+  const button = document.querySelector('#worker-view [data-long-assignment] .mw-envelope-toggle')
+  if (button) button.click()
+  button?.closest('.mw-envelope-block')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+})
+
+for (const btn of document.querySelectorAll('[data-jump]')) {
+  btn.addEventListener('click', () => {
+    const target = btn.dataset.jump
+    if (target === 'worker') {
+      setView('worker')
+      workerView.querySelector('.mw-envelope-block')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      return
+    }
+    setView('main')
+    const selector = target === 'main-complete'
+      ? '#main-view .mw-envelope-block.is-report:nth-of-type(1)' : null
+    const blocks = [...mainView.querySelectorAll('.mw-envelope-block.is-report')]
+    const block = target === 'main-complete' ? blocks[0]
+      : target === 'main-failed' ? blocks[1]
+        : blocks[2]
+    block?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  })
+}
+</script>
+</body>
+</html>

@@ -437,6 +437,12 @@ abstract class StoreContractTest {
 
             assertThat(stores.sessions().findOrCreate(scope, "s_contract_2", NOW.plusSeconds(12))
                     .sessionId()).isEqualTo("s_contract_2");
+
+            stores.sessions().save(new Session(
+                    "s_contract_node", scope, SessionStatus.ENDED, NOW.plusSeconds(13),
+                    SessionRole.WORKER, null, null, null, "node-a"));
+            assertThat(stores.sessions().find("s_contract_node")).get()
+                    .extracting(Session::nodeId).isEqualTo("node-a");
         }
     }
 
@@ -648,7 +654,7 @@ abstract class StoreContractTest {
             stores.sessions().adoptRoot(new Session("s_main_link", scope, SessionStatus.ACTIVE,
                     NOW, SessionRole.MAIN, null, null, null));
             stores.sessions().adoptWorker(new Session("s_linked", scope, SessionStatus.ACTIVE,
-                    NOW, SessionRole.WORKER, "t_link", "s_main_link", null));
+                    NOW, SessionRole.WORKER, "t_link", "s_main_link", null, "node-a"));
             // 模拟同时到达的 entry 采纳：task/parent 都是 null。
             stores.sessions().adoptRoot(new Session("s_linked", scope, SessionStatus.ACTIVE,
                     NOW, SessionRole.WORKER, null, null, null));
@@ -657,6 +663,7 @@ abstract class StoreContractTest {
             assertThat(linked.role()).isEqualTo(SessionRole.WORKER);
             assertThat(linked.taskId()).isEqualTo("t_link");
             assertThat(linked.parentSessionId()).isEqualTo("s_main_link");
+            assertThat(linked.nodeId()).isEqualTo("node-a");
         }
     }
 
@@ -774,6 +781,20 @@ abstract class StoreContractTest {
                     "s_worker_asg", "1", "msg_report_1")).reportId()).isEqualTo("rp_1");
             assertThat(stores.assignments().listReports("asg_1")).containsExactly(report);
             assertThat(stores.assignments().latestReport("asg_1")).contains(report);
+
+            for (AssignmentReportKind kind : List.of(
+                    AssignmentReportKind.PROGRESS, AssignmentReportKind.WAITING,
+                    AssignmentReportKind.BLOCKED, AssignmentReportKind.FAILED,
+                    AssignmentReportKind.DROPPED)) {
+                assertThat(stores.assignments().appendReport(new AssignmentReport(
+                        "rp_" + kind.dbValue(), "asg_1", kind, "摘要", "[]",
+                        NOW.plusSeconds(7), "s_worker_asg", "1",
+                        "msg_report_" + kind.dbValue()))).extracting(AssignmentReport::kind)
+                        .isEqualTo(kind);
+            }
+            assertThat(stores.assignments().listReports("asg_1"))
+                    .extracting(AssignmentReport::kind)
+                    .containsExactlyInAnyOrder(AssignmentReportKind.values());
 
             Assignment cancelled = first.requestCancel(NOW.plusSeconds(10))
                     .cancel(NOW.plusSeconds(11), "stopped");

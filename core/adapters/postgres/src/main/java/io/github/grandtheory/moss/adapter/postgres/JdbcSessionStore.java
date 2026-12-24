@@ -118,9 +118,9 @@ public final class JdbcSessionStore implements SessionStore {
                     INSERT INTO sessions (
                         session_id, tenant_id, principal_id, workspace_id, agent_id,
                         status, created_at, last_active_at, ended_at,
-                        role, task_id, parent_session_id, subagent_label)
+                        role, task_id, parent_session_id, subagent_label, node_id)
                     VALUES (?, ?, ?, ?, ?, ?, now(), ?, ?,
-                            ?, ?, ?, ?)
+                            ?, ?, ?, ?, ?)
                     ON CONFLICT (session_id) DO UPDATE SET
                         status = EXCLUDED.status,
                         last_active_at = EXCLUDED.last_active_at,
@@ -145,6 +145,7 @@ public final class JdbcSessionStore implements SessionStore {
                 statement.setString(10, session.taskId());
                 statement.setString(11, session.parentSessionId());
                 statement.setString(12, session.subagentLabel());
+                statement.setString(13, session.nodeId());
                 statement.executeUpdate();
                 return null;
             }
@@ -158,9 +159,9 @@ public final class JdbcSessionStore implements SessionStore {
                     INSERT INTO sessions (
                         session_id, tenant_id, principal_id, workspace_id, agent_id,
                         status, created_at, last_active_at, ended_at, source,
-                        role, task_id, parent_session_id, subagent_label)
+                        role, task_id, parent_session_id, subagent_label, node_id)
                     VALUES (?, ?, ?, ?, ?, ?, now(), ?, NULL, 'DSH',
-                            ?, ?, ?, ?)
+                            ?, ?, ?, ?, ?)
                     ON CONFLICT (session_id) DO NOTHING
                     """)) {
                 bindAdopted(statement, session);
@@ -200,9 +201,9 @@ public final class JdbcSessionStore implements SessionStore {
                     INSERT INTO sessions (
                         session_id, tenant_id, principal_id, workspace_id, agent_id,
                         status, created_at, last_active_at, ended_at, source,
-                        role, task_id, parent_session_id, subagent_label)
+                        role, task_id, parent_session_id, subagent_label, node_id)
                     VALUES (?, ?, ?, ?, ?, ?, now(), ?, NULL, 'DSH',
-                            ?, ?, ?, ?)
+                            ?, ?, ?, ?, ?)
                     ON CONFLICT (session_id) DO UPDATE SET
                         role = EXCLUDED.role,
                         task_id = EXCLUDED.task_id,
@@ -230,6 +231,7 @@ public final class JdbcSessionStore implements SessionStore {
         statement.setString(9, session.taskId());
         statement.setString(10, session.parentSessionId());
         statement.setString(11, session.subagentLabel());
+        statement.setString(12, session.nodeId());
     }
 
     @Override

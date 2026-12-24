@@ -2,12 +2,17 @@ package io.github.grandtheory.moss.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.Connection;
+import java.sql.DriverManager;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
+import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
+import io.github.grandtheory.moss.adapter.postgres.PostgresSettings;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
@@ -127,7 +132,12 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "notification_pairings_principal_idx",
                     "notification_devices_principal_idx",
                     "notification_events_created_idx",
-                    "notification_deliveries_device_idx")
+                    "notification_deliveries_device_idx",
+                    "assignments_target_idx", "assignments_dispatcher_idx",
+                    "assignments_workspace_idx",
+                    "assignment_deliveries_assignment_idx",
+                    "assignment_reports_assignment_idx",
+                    "attention_assignment_idx", "session_events_assignment_idx")
                     .doesNotContain("sessions_one_open", "sessions_one_open_moss");
 
             List<String> identityKeyColumns = database.connections().with(connection -> {
@@ -249,6 +259,40 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     List.of("tenant_id", "principal_id", "agent_id"),
                     List.of("task_id"),
                     List.of("parent_session_id"));
+
+            assertThat(constraintDefinitions(database, "attention_items", 'f'))
+                    .anySatisfy(definition -> assertThat(definition)
+                            .contains("FOREIGN KEY (assignment_id)", "REFERENCES assignments"));
+            String attentionNullable = database.connections().with(connection -> {
+                try (var statement = connection.prepareStatement("""
+                        SELECT is_nullable FROM information_schema.columns
+                        WHERE table_schema = 'public' AND table_name = 'attention_items'
+                          AND column_name = 'assignment_id'
+                        """)) {
+                    var rows = statement.executeQuery();
+                    assertThat(rows.next()).isTrue();
+                    return rows.getString(1);
+                }
+            });
+            assertThat(attentionNullable).isEqualTo("YES");
+            for (String table : List.of("session_events", "assignment_deliveries",
+                    "assignment_reports")) {
+                assertThat(constraintDefinitions(database, table, 'f'))
+                        .anySatisfy(definition -> assertThat(definition)
+                                .contains("FOREIGN KEY (assignment_id)",
+                                        "REFERENCES assignments"));
+            }
+            assertThat(constraintDefinitions(database, "assignments", 'f'))
+                    .anySatisfy(definition -> assertThat(definition)
+                            .contains("FOREIGN KEY (dispatcher_session_id)",
+                                    "REFERENCES sessions"))
+                    .anySatisfy(definition -> assertThat(definition)
+                            .contains("FOREIGN KEY (target_session_id)",
+                                    "REFERENCES sessions"));
+            assertThat(constraintDefinitions(database, "assignment_reports", 'c'))
+                    .anySatisfy(definition -> assertThat(definition)
+                            .contains("'progress'", "'waiting'", "'ready'", "'blocked'",
+                                    "'failed'", "'dropped'"));
 
             int sequences = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -374,9 +418,13 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(history(first, "4")).isEqualTo(1);
             assertThat(history(first, "5")).isEqualTo(1);
             assertThat(history(first, "6")).isEqualTo(1);
+            assertThat(history(first, "7")).isEqualTo(1);
+            assertThat(history(first, "8")).isEqualTo(1);
+            assertThat(history(first, "9")).isEqualTo(1);
             assertThat(history(first, "10")).isEqualTo(1);
             assertThat(history(first, "11")).isEqualTo(1);
             assertThat(history(first, "12")).isEqualTo(1);
+            assertThat(history(first, "13")).isEqualTo(1);
         }
         try (var second = open()) {
             assertThat(history(second, "1")).isEqualTo(1);
@@ -385,9 +433,13 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(history(second, "4")).isEqualTo(1);
             assertThat(history(second, "5")).isEqualTo(1);
             assertThat(history(second, "6")).isEqualTo(1);
+            assertThat(history(second, "7")).isEqualTo(1);
+            assertThat(history(second, "8")).isEqualTo(1);
+            assertThat(history(second, "9")).isEqualTo(1);
             assertThat(history(second, "10")).isEqualTo(1);
             assertThat(history(second, "11")).isEqualTo(1);
             assertThat(history(second, "12")).isEqualTo(1);
+            assertThat(history(second, "13")).isEqualTo(1);
         }
     }
 
@@ -419,6 +471,145 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(history(database, "1")).isEqualTo(1);
             assertThat(history(database, "2")).isEqualTo(1);
             assertThat(history(database, "3")).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void v13MigratesLegacyV12RowsWithDefaults() throws Exception {
+        String baseUrl = POSTGRES.getJdbcUrl();
+        String legacyUrl = baseUrl.substring(0, baseUrl.lastIndexOf('/') + 1) + "legacy_v12";
+        try (Connection admin = DriverManager.getConnection(
+                baseUrl, POSTGRES.getUsername(), POSTGRES.getPassword())) {
+            try (var statement = admin.createStatement()) {
+                statement.execute("DROP DATABASE IF EXISTS legacy_v12 WITH (FORCE)");
+                statement.execute("CREATE DATABASE legacy_v12");
+            }
+        }
+        try {
+            Flyway.configure()
+                    .dataSource(legacyUrl, POSTGRES.getUsername(), POSTGRES.getPassword())
+                    .locations("classpath:db/migration")
+                    .target("12")
+                    .load()
+                    .migrate();
+            try (Connection connection = DriverManager.getConnection(
+                    legacyUrl, POSTGRES.getUsername(), POSTGRES.getPassword())) {
+                connection.setAutoCommit(true);
+                try (var statement = connection.createStatement()) {
+                    try (var rows = statement.executeQuery(
+                            "SELECT count(*) FROM flyway_schema_history WHERE version = '13'")) {
+                        assertThat(rows.next()).isTrue();
+                        assertThat(rows.getInt(1)).isZero();
+                    }
+                    try (var rows = statement.executeQuery(
+                            "SELECT count(*) FROM flyway_schema_history WHERE version = '12'")) {
+                        assertThat(rows.next()).isTrue();
+                        assertThat(rows.getInt(1)).isEqualTo(1);
+                    }
+                    statement.execute("""
+                            INSERT INTO tenants (tenant_id, name, status)
+                            VALUES ('t_v12', 'Legacy', 'ACTIVE')
+                            """);
+                    statement.execute("""
+                            INSERT INTO principals
+                                (principal_id, tenant_id, kind, display_name, os_uid, status)
+                            VALUES ('p_v12', 't_v12', 'HUMAN', 'Legacy', 31001, 'ACTIVE')
+                            """);
+                    statement.execute("""
+                            INSERT INTO workspaces
+                                (workspace_id, tenant_id, principal_id, relative_path, status)
+                            VALUES ('ws_v12', 't_v12', 'p_v12', 'principals/p_v12', 'ACTIVE')
+                            """);
+                    statement.execute("""
+                            INSERT INTO agents
+                                (agent_id, tenant_id, principal_id, kind, display_name, status)
+                            VALUES ('a_v12', 't_v12', 'p_v12', 'MAIN', 'Main', 'ACTIVE')
+                            """);
+                    statement.execute("""
+                            INSERT INTO tasks
+                                (task_id, tenant_id, principal_id, workspace_id, title, relative_path)
+                            VALUES ('t_task_v12', 't_v12', 'p_v12', 'ws_v12', 'Legacy',
+                                    'tasks/t_task_v12')
+                            """);
+                    statement.execute("""
+                            INSERT INTO sessions
+                                (session_id, tenant_id, principal_id, workspace_id, agent_id,
+                                 status, last_active_at, role, task_id, parent_session_id)
+                            VALUES ('s_v12_main', 't_v12', 'p_v12', 'ws_v12', 'a_v12',
+                                    'ACTIVE', now(), 'MAIN', NULL, NULL)
+                            """);
+                    statement.execute("""
+                            INSERT INTO sessions
+                                (session_id, tenant_id, principal_id, workspace_id, agent_id,
+                                 status, last_active_at, role, task_id, parent_session_id)
+                            VALUES ('s_v12', 't_v12', 'p_v12', 'ws_v12', 'a_v12',
+                                    'ACTIVE', now(), 'WORKER', 't_task_v12', 's_v12_main')
+                            """);
+                    statement.execute("""
+                            INSERT INTO attention_items
+                                (attention_id, tenant_id, principal_id, task_id, session_id,
+                                 kind, state, title)
+                            VALUES ('att_v12', 't_v12', 'p_v12', 't_task_v12', 's_v12',
+                                    'CLARIFICATION', 'OPEN', 'legacy attention')
+                            """);
+                    statement.execute("""
+                            INSERT INTO session_events
+                                (event_id, tenant_id, principal_id, task_id, session_id,
+                                 type, payload, occurred_at)
+                            VALUES ('evt_v12', 't_v12', 'p_v12', 't_task_v12', 's_v12',
+                                    'TURN_ENDED', '{}'::jsonb, now())
+                            """);
+                }
+            }
+            try (PostgresDatabase database = PostgresDatabase.open(
+                    new PostgresSettings(legacyUrl, POSTGRES.getUsername(),
+                            POSTGRES.getPassword(), 2))) {
+                database.connections().with(connection -> {
+                    try (var statement = connection.prepareStatement("""
+                            SELECT node_id FROM tasks WHERE task_id = 't_task_v12'
+                            """)) {
+                        var rows = statement.executeQuery();
+                        assertThat(rows.next()).isTrue();
+                        assertThat(rows.getString(1)).isEqualTo("server");
+                    }
+                    try (var statement = connection.prepareStatement("""
+                            SELECT node_id FROM sessions WHERE session_id = 's_v12'
+                            """)) {
+                        var rows = statement.executeQuery();
+                        assertThat(rows.next()).isTrue();
+                        assertThat(rows.getString(1)).isEqualTo("server");
+                    }
+                    try (var statement = connection.prepareStatement("""
+                            SELECT assignment_id, source, message_id
+                            FROM session_events WHERE event_id = 'evt_v12'
+                            """)) {
+                        var rows = statement.executeQuery();
+                        assertThat(rows.next()).isTrue();
+                        assertThat(rows.getString("assignment_id")).isNull();
+                        assertThat(rows.getString("source")).isEqualTo("SYSTEM");
+                        assertThat(rows.getString("message_id")).isNull();
+                    }
+                    try (var statement = connection.prepareStatement("""
+                            SELECT assignment_id FROM attention_items
+                            WHERE attention_id = 'att_v12'
+                            """)) {
+                        var rows = statement.executeQuery();
+                        assertThat(rows.next()).isTrue();
+                        assertThat(rows.getString(1)).isNull();
+                    }
+                    return null;
+                });
+                assertThat(history(database, "12")).isEqualTo(1);
+                assertThat(history(database, "13")).isEqualTo(1);
+                assertThat(new JdbcSessionStore(database.connections()).find("s_v12")).get()
+                        .extracting(session -> session.nodeId()).isEqualTo("server");
+            }
+        } finally {
+            try (Connection admin = DriverManager.getConnection(
+                    baseUrl, POSTGRES.getUsername(), POSTGRES.getPassword());
+                 var statement = admin.createStatement()) {
+                statement.execute("DROP DATABASE IF EXISTS legacy_v12 WITH (FORCE)");
+            }
         }
     }
 

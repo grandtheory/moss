@@ -247,7 +247,7 @@
     <div class="kicker">Moss · Node Architecture · Deep Dive · 2026-12-24</div>
     <h1>主会话是控制面，节点是执行面</h1>
     <p class="lede">这份设计回答一个核心问题：怎样让用户只进一个主会话，就能看到并管理所有项目、任务和 Agent 会话，同时把任务派到服务器、Mac 或其他入网 Node 上执行，而文件、运行态和模型密钥不需要集中到服务器。</p>
-    <div class="thesis">先定控制面 / 节点协议、A2A Task 账本与对账，再写调度器和界面。Node 主动出站，项目与会话绑定节点；Assignment 是 Control 持有的委托账本，不是用户要看的明细表。</div>
+    <div class="thesis">先定控制面 / 节点协议、Assignment 账本与对账；界面只把现有聊天流里的委托与回传渲染为卡片，多节点调度器留到后续版本。Node 主动出站，项目与会话绑定节点；Assignment 是 Control 持有的委托账本，不是用户要看的明细表。</div>
     <div class="draft-note">v37 单节点目标基线已锁定（2026-12-24）；多节点部分仍为后续版本调研与目标</div>
   </header>
 
@@ -683,7 +683,7 @@
       <article class="card">
         <span class="tag">wire contract · 内部</span>
         <h3><code>Moss Agent Envelope v1</code></h3>
-        <p>Agent 之间走结构化信封；系统侧归属与受信任元数据不依赖正文前缀（可读正文为兼容模型与既有提示词仍保留旧前缀，但不可信）。人类消息保持普通文本。信封由受信任的插件 / Control 写入，模型看到可读 <code>parts</code>，前端按 schema 渲染卡片。</p>
+        <p>Agent 之间走结构化信封；系统侧归属与受信任元数据不依赖正文前缀（可读正文为兼容模型与既有提示词仍保留旧前缀，但不可信）。人类消息保持普通文本。信封由受信任的插件 / Control 写入；模型看到可读 <code>parts</code>，前端仅对「旧前缀 + 末尾 canonical 信封」渲染 ASSIGNMENT/REPORT 卡片。</p>
         <pre class="codeblock">{
   "schema": "moss.agent.v1",
   "messageId": "msg_...",
@@ -882,7 +882,7 @@
             <ul>
               <li><strong>Node-aware 模型</strong>：内置 <code>server</code> 节点；<code>Project/Session.node_id</code>；<code>assignments</code> / <code>assignment_deliveries</code> / <code>assignment_reports</code>；<code>attention_items.assignment_id</code>；<code>session_events</code> 增加 <code>assignment_id</code> / <code>source</code> / <code>message_id</code>；PG 迁移 + 内存契约。</li>
               <li><strong>协议与写路径</strong>：内部 <code>Moss Agent Envelope v1</code>（A2A 风格）；<code>session_continue / spawn / dispatch</code> 在 prompt 前建 Assignment；同 requestId 幂等；停止/清队/投递失败写 cancel 事实；按 Assignment 幂等存 Report，不覆盖同 Session 其它委托；Attention 关联。</li>
-              <li><strong>事实与派生</strong>：不落 <code>status</code>/<code>stage</code>；Control 统一从 facts 派生阶段；单节点内置适配器可立即 ack；重启对账与只读摘要 API；不改 UI。</li>
+              <li><strong>事实与派生</strong>：不落 <code>status</code>/<code>stage</code>；Control 统一从 facts 派生阶段；单节点内置适配器可立即 ack；重启对账与摘要 API；v37-E 聊天流信封 block 展示层（不新增页面/侧栏入口/引用回复）。</li>
             </ul>
           </div>
           <div>

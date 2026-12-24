@@ -69,6 +69,535 @@ window.__ModuleLoader__.load({
       return Array.from(typeof value === 'string' ? value : '').length
     }
 
+    const MOSS_ENVELOPE_SCHEMA = 'moss.agent.v1'
+    const MOSS_ENVELOPE_RULE_ID = 'moss-agent-envelope'
+    const MOSS_ENVELOPE_ARTIFACT_MAX = 20
+    const MOSS_ENVELOPE_ARTIFACT_VISIBLE = 4
+    const MOSS_ENVELOPE_COLLAPSE_LINES = 12
+    const MOSS_ENVELOPE_COLLAPSE_CHARS = 1000
+    const MOSS_ENVELOPE_NOTICE_MS = 1800
+    const MOSS_ENVELOPE_COPIED_MS = 1600
+    let mossEnvelopeInstanceSeq = 0
+
+    /** 校验 canonical Moss Agent Envelope 形状；不合法一律回退普通文本。 */
+    function mossEnvelopeIsCanonical(envelope) {
+      if (envelope === null || typeof envelope !== 'object' || Array.isArray(envelope)) return false
+      if (envelope.schema !== MOSS_ENVELOPE_SCHEMA) return false
+      if (envelope.kind !== 'ASSIGNMENT' && envelope.kind !== 'REPORT') return false
+      if (typeof envelope.messageId !== 'string' || envelope.messageId.trim() === '') return false
+      const metadata = envelope.metadata
+      if (metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)) return false
+      if (typeof metadata.assignmentId !== 'string' || metadata.assignmentId.trim() === '') return false
+      if (typeof metadata.fromSessionId !== 'string' || metadata.fromSessionId.trim() === '') return false
+      if (typeof metadata.toSessionId !== 'string' || metadata.toSessionId.trim() === '') return false
+      return true
+    }
+
+    /** 产物统一为 Session 工作区相对路径；拒绝绝对路径、..、空段、Unicode 行/格式控制与未配对代理项。 */
+    function mossEnvelopeHasForbiddenControl(value) {
+      return /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(value)
+    }
+
+    function mossEnvelopeHasUnpairedSurrogate(value) {
+      for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index)
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = value.charCodeAt(index + 1)
+          if (!(next >= 0xdc00 && next <= 0xdfff)) return true
+          index += 1
+        } else if (code >= 0xdc00 && code <= 0xdfff) {
+          return true
+        }
+      }
+      return false
+    }
+
+    function mossEnvelopeArtifactPath(value) {
+      if (typeof value !== 'string' || mossEnvelopeHasUnpairedSurrogate(value)) return ''
+      if (mossEnvelopeHasForbiddenControl(value)) return ''
+      const raw = value.trim().replace(/\\/g, '/')
+      if (raw === '') return ''
+      const stripped = raw.replace(/^(?:\.\/)+/u, '')
+      if (stripped === '') return ''
+      if (stripped.startsWith('/') || /^[A-Za-z]:\//u.test(stripped)) return ''
+      const segments = stripped.split('/')
+      if (segments.some(segment => segment === '' || segment === '.' || segment === '..')) return ''
+      const cleaned = segments.join('/')
+      return cleaned === 'files' || cleaned.startsWith('files/') ? cleaned : 'files/' + cleaned
+    }
+
+    /**
+     * 剥离发送方生成的 REPORT 内部行：仅正文首行的 header `项目 id/会话 id` 行、
+     * 仅末尾的 task_get 提示，以及仅在信封 artifacts 数组非空时存在的尾部生成
+     * `产物：` 列表；Worker 正文内容（含正文内类似行、失败输出里的产物列表与多空行）保持原样。
+     */
+    function mossEnvelopeCleanReportBody(value, hasGeneratedArtifacts = false) {
+      if (typeof value !== 'string' || value === '') return ''
+      const lines = value.split(/\r?\n/u)
+      let taskGetIndex = -1
+      for (let index = lines.length - 1; index >= 0; index -= 1) {
+        if (lines[index].trim() === '') continue
+        if (/^\s*完整结果可用 task_get 查看项目\s+.*。\s*$/u.test(lines[index])) taskGetIndex = index
+        break
+      }
+      let generatedStart = -1
+      if (hasGeneratedArtifacts && taskGetIndex > 0) {
+        let cursor = taskGetIndex - 1
+        while (cursor >= 0 && lines[cursor].trim() === '') cursor -= 1
+        const bulletEnd = cursor
+        while (cursor >= 0 && /^\s*-\s+/u.test(lines[cursor])) cursor -= 1
+        if (cursor >= 0 && /^\s*产物：\s*$/u.test(lines[cursor]) && bulletEnd > cursor) {
+          generatedStart = cursor
+        }
+      }
+      const removed = new Set()
+      let removedHeader = false
+      for (let index = 0; index < lines.length; index += 1) {
+        if (lines[index].trim() === '') continue
+        if (/^\s*项目 id：.*(?:；|;)\s*会话 id：/u.test(lines[index])) {
+          removedHeader = true
+          removed.add(index)
+        }
+        break
+      }
+      if (generatedStart !== -1) {
+        for (let index = generatedStart; index <= taskGetIndex; index += 1) removed.add(index)
+        if (generatedStart > 0 && lines[generatedStart - 1].trim() === '') {
+          removed.add(generatedStart - 1)
+        }
+      } else if (taskGetIndex !== -1) {
+        removed.add(taskGetIndex)
+        if (taskGetIndex > 0 && lines[taskGetIndex - 1].trim() === '') {
+          removed.add(taskGetIndex - 1)
+        }
+      }
+      const kept = lines.filter((_, index) => !removed.has(index))
+      if (removedHeader) {
+        while (kept.length > 0 && kept[0].trim() === '') kept.shift()
+      }
+      return kept.join('\n')
+    }
+
+    /**
+     * 把 Moss Agent Envelope 渲染成 Assignment / Report block 的数据。
+     * 展示字段只保留可读正文、旧前缀摘要、状态/原因与产物路径；
+     * artifactSessionId 是隐藏的产物路由字段，不显示、不复制。
+     */
+    function mossEnvelopeView(envelope, readable) {
+      const kind = envelope.kind === 'REPORT' ? 'REPORT' : 'ASSIGNMENT'
+      const title = kind === 'REPORT' ? '子会话回报' : '主会话指派'
+      const metadata = envelope.metadata !== null && typeof envelope.metadata === 'object'
+        ? envelope.metadata : {}
+      const internalIds = new Set(
+        [metadata.fromSessionId, metadata.toSessionId]
+          .filter(value => typeof value === 'string' && value.trim() !== '')
+          .map(value => value.trim()))
+      const isLikelyInternalId = value => internalIds.has(value)
+        || /^[ts]_[0-9a-f]{12}$/iu.test(value)
+        || /^(?:session-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(value)
+      const envelopeArtifacts = Array.isArray(envelope.artifacts) ? envelope.artifacts : []
+      const rawArtifacts = envelopeArtifacts
+        .map(mossEnvelopeArtifactPath)
+        .filter(item => item !== '')
+      let meta = ''
+      let status = ''
+      let reason = ''
+      let body = typeof readable === 'string' ? readable : ''
+      const source = typeof readable === 'string' ? readable : ''
+      const assignmentPrefix = '【来自主会话'
+      const reportPrefix = '【来自子会话'
+      if (source.startsWith(assignmentPrefix) || source.startsWith(reportPrefix)) {
+        const prefix = source.startsWith(assignmentPrefix) ? assignmentPrefix : reportPrefix
+        const closeMatch = /】(?=\r?\n|$)/u.exec(source.slice(prefix.length))
+        const close = closeMatch === null ? -1 : prefix.length + closeMatch.index
+        if (close !== -1) {
+          const inner = source.slice(prefix.length, close).replace(/^｜/u, '').trim()
+          const after = source.slice(close + 1)
+          body = after.replace(/^\r?\n/u, '').replace(/^\r?\n/u, '')
+          if (prefix === assignmentPrefix) {
+            meta = inner.replace(/\s+/gu, ' ').trim()
+          } else {
+            const metaParts = []
+            for (const part of inner.split('｜')) {
+              const item = part.replace(/\s+/gu, ' ').trim()
+              if (item === '') continue
+              if (item.startsWith('状态：')) status = item.slice('状态：'.length).trim()
+              else if (item.startsWith('原因：')) {
+                const value = item.slice('原因：'.length).trim()
+                if (value !== '') reason = '原因：' + value
+              } else if (item.startsWith('会话：')
+                  && isLikelyInternalId(item.slice('会话：'.length).trim())) {
+                continue
+              } else if (item.startsWith('项目：')
+                  && isLikelyInternalId(item.slice('项目：'.length).trim())) {
+                continue
+              } else metaParts.push(item)
+            }
+            meta = metaParts.join(' · ')
+            body = mossEnvelopeCleanReportBody(body, envelopeArtifacts.length > 0)
+          }
+        }
+      }
+      const artifacts = rawArtifacts.slice(0, MOSS_ENVELOPE_ARTIFACT_MAX)
+      const artifactSessionId = typeof metadata.fromSessionId === 'string' ? metadata.fromSessionId.trim() : ''
+      const failed = kind === 'REPORT' && status.includes('失败')
+      const statusKind = kind !== 'REPORT' || status === ''
+        ? ''
+        : failed ? 'error' : status === '已完成' ? 'success' : 'neutral'
+      return {
+        kind,
+        title,
+        meta,
+        status,
+        reason,
+        statusKind,
+        body,
+        artifacts,
+        artifactTotal: rawArtifacts.length,
+        artifactSessionId,
+      }
+    }
+
+    function mossEnvelopeLineCount(value) {
+      if (typeof value !== 'string' || value === '') return 0
+      const normalized = value.replace(/(?:\r?\n)+$/u, '')
+      return normalized === '' ? 0 : normalized.split(/\r?\n/u).length
+    }
+
+    function mossEnvelopeNeedsCollapse(body) {
+      return typeof body === 'string'
+        && (mossEnvelopeLineCount(body) > MOSS_ENVELOPE_COLLAPSE_LINES
+          || charCount(body) > MOSS_ENVELOPE_COLLAPSE_CHARS)
+    }
+
+    /** UserText rule：仅把「旧前缀 + 末尾 canonical Moss 信封」整条识别成结构化节点。 */
+    function createMossEnvelopeRule() {
+      return {
+        id: MOSS_ENVELOPE_RULE_ID,
+        order: 0,
+        match(text, from) {
+          if (from !== 0 || typeof text !== 'string') return undefined
+          if (!text.startsWith('【来自主会话') && !text.startsWith('【来自子会话')) return undefined
+          const marker = '{"schema":"' + MOSS_ENVELOPE_SCHEMA + '"'
+          const index = text.lastIndexOf(marker)
+          if (index <= 0) return undefined
+          const tail = text.slice(index)
+          let envelope
+          try {
+            envelope = JSON.parse(tail)
+          } catch {
+            return undefined
+          }
+          if (!mossEnvelopeIsCanonical(envelope) || JSON.stringify(envelope) !== tail) return undefined
+          const readable = text.slice(0, index)
+          if (envelope.kind === 'ASSIGNMENT' && !readable.startsWith('【来自主会话')) return undefined
+          if (envelope.kind === 'REPORT' && !readable.startsWith('【来自子会话')) return undefined
+          return {
+            id: MOSS_ENVELOPE_RULE_ID,
+            start: 0,
+            end: text.length,
+            data: mossEnvelopeView(envelope, readable),
+          }
+        },
+      }
+    }
+
+    function mossEnvelopeSvg(className, strokeWidth, children, extra = {}) {
+      return h('svg', {
+        className,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+        ...extra,
+      }, ...children)
+    }
+
+    function mossEnvelopeHeaderIcon(kind, failed) {
+      if (kind !== 'REPORT') {
+        return mossEnvelopeSvg('', 1.6, [
+          h('path', { key: 'a', d: 'M3 8h9M8.5 4.5L12 8l-3.5 3.5' }),
+        ])
+      }
+      if (failed) {
+        return mossEnvelopeSvg('', 1.6, [
+          h('path', { key: 'a', d: 'M8 3.2l5.2 9.1H2.8z' }),
+          h('path', { key: 'b', d: 'M8 6.3v2.6' }),
+          h('circle', { key: 'c', cx: 8, cy: 10.7, r: 0.6, fill: 'currentColor', stroke: 'none' }),
+        ])
+      }
+      return mossEnvelopeSvg('', 1.6, [
+        h('path', { key: 'a', d: 'M3.5 8.2l2.8 2.8 6.2-6.2' }),
+      ])
+    }
+
+    function mossEnvelopeCopyIcon() {
+      return mossEnvelopeSvg('copy-icon', 1.4, [
+        h('rect', { key: 'a', x: 5.5, y: 3, width: 7.5, height: 9.5, rx: 1.5 }),
+        h('path', { key: 'b', d: 'M3.5 5.5v6A1.5 1.5 0 0 0 5 13h5.2' }),
+      ])
+    }
+
+    function mossEnvelopeCopiedIcon() {
+      return mossEnvelopeSvg('copy-check', 1.6, [
+        h('path', { key: 'a', d: 'M3.5 8.2l2.8 2.8 6.2-6.2' }),
+      ])
+    }
+
+    function mossEnvelopeChevronIcon() {
+      return mossEnvelopeSvg('', 1.7, [
+        h('path', { key: 'a', d: 'M4 6.2L8 10l4-3.8' }),
+      ])
+    }
+
+    function mossEnvelopeFileIcon() {
+      return mossEnvelopeSvg('', 1.4, [
+        h('path', { key: 'a', d: 'M4 2.5h5l3 3v8H4z' }),
+        h('path', { key: 'b', d: 'M9 2.5v3h3' }),
+      ])
+    }
+
+    /** 写入干净正文；不支持或失败时返回 false，由调用方提示。 */
+    async function mossCopyPlainText(text) {
+      const value = typeof text === 'string' ? text : ''
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard
+            && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(value)
+          return true
+        }
+      } catch { /* fall through to textarea fallback */ }
+      let area
+      const previousFocus = typeof document !== 'undefined' ? document.activeElement : null
+      try {
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !document.body) return false
+        area = document.createElement('textarea')
+        area.value = value
+        area.setAttribute('readonly', '')
+        area.style.position = 'fixed'
+        area.style.top = '0'
+        area.style.left = '0'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        if (typeof area.focus === 'function') area.focus()
+        if (typeof area.select === 'function') area.select()
+        return typeof document.execCommand === 'function' && document.execCommand('copy') === true
+      } catch {
+        return false
+      } finally {
+        try {
+          if (area) {
+            if (typeof area.remove === 'function') area.remove()
+            else if (area.parentNode) area.parentNode.removeChild(area)
+          }
+        } catch { /* ignore cleanup failure */ }
+        if (previousFocus && typeof previousFocus.focus === 'function') {
+          try { previousFocus.focus() } catch { /* ignore focus restore failure */ }
+        }
+      }
+    }
+
+    /** 与 dsh-util-workspace-path 的 sessionFileAddress 保持同一地址语法。 */
+    function mossSessionFileAddress(sessionId, path) {
+      const encodeSegment = segment => encodeURIComponent(segment).replace(/%3A/gi, ':')
+      const normalized = mossEnvelopeArtifactPath(path)
+      const encodedPath = normalized.split('/').map(encodeSegment).join('/')
+      return 'dsh-resource://file/session/' + encodeSegment(String(sessionId)) + '/' + encodedPath
+    }
+
+    /** 聊天消息中的 Assignment 指派 / Report 回报 block；隐藏原始信封与内部 ID。 */
+    function MossEnvelopeBlock({ node, sessionId, openArtifact, interactive }) {
+      const data = node?.data ?? {}
+      const isReport = data.kind === 'REPORT'
+      const isFailed = isReport && (data.statusKind === 'error'
+        || (typeof data.status === 'string' && data.status.includes('失败')))
+      const title = typeof data.title === 'string' && data.title !== ''
+        ? data.title : isReport ? '子会话回报' : '主会话指派'
+      const body = typeof data.body === 'string' ? data.body : ''
+      const artifacts = Array.isArray(data.artifacts) ? data.artifacts : []
+      const artifactTotal = Number.isInteger(data.artifactTotal) && data.artifactTotal >= artifacts.length
+        ? data.artifactTotal : artifacts.length
+      const collapsible = mossEnvelopeNeedsCollapse(body)
+      const [expanded, setExpanded] = useState(false)
+      const [artifactsExpanded, setArtifactsExpanded] = useState(false)
+      const [copied, setCopied] = useState(false)
+      const [notice, setNotice] = useState('')
+      const aliveRef = useRef(true)
+      const copyTimerRef = useRef(null)
+      const noticeTimerRef = useRef(null)
+      const bodyIdRef = useRef(null)
+      if (bodyIdRef.current === null) {
+        mossEnvelopeInstanceSeq += 1
+        bodyIdRef.current = 'mw-envelope-body-' + String(mossEnvelopeInstanceSeq)
+      }
+
+      useEffect(() => {
+        aliveRef.current = true
+        return () => {
+          aliveRef.current = false
+          if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
+          if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
+        }
+      }, [])
+
+      const showNotice = text => {
+        setNotice(text)
+        if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
+        noticeTimerRef.current = setTimeout(() => {
+          noticeTimerRef.current = null
+          if (aliveRef.current) setNotice('')
+        }, MOSS_ENVELOPE_NOTICE_MS)
+      }
+
+      const handleCopy = () => {
+        mossCopyPlainText(body).then(ok => {
+          if (!aliveRef.current) return
+          if (!ok) {
+            setCopied(false)
+            showNotice('无法复制正文')
+            return
+          }
+          setCopied(true)
+          showNotice('已复制正文')
+          if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
+          copyTimerRef.current = setTimeout(() => {
+            copyTimerRef.current = null
+            if (aliveRef.current) setCopied(false)
+          }, MOSS_ENVELOPE_COPIED_MS)
+        }).catch(() => {
+          if (aliveRef.current) showNotice('无法复制正文')
+        })
+      }
+
+      const handleArtifact = path => {
+        try {
+          if (typeof openArtifact !== 'function') throw new Error('sidebarRight unavailable')
+          const targetSession = typeof data.artifactSessionId === 'string' && data.artifactSessionId !== ''
+            ? data.artifactSessionId : sessionId
+          if (typeof targetSession !== 'string' || targetSession === '') throw new Error('session unavailable')
+          const result = openArtifact(targetSession, path)
+          if (result === false) throw new Error('open failed')
+          if (result && typeof result.catch === 'function') {
+            result.catch(() => { if (aliveRef.current) showNotice('无法打开该产物') })
+          }
+        } catch {
+          if (aliveRef.current) showNotice('无法打开该产物')
+        }
+      }
+
+      const status = typeof data.status === 'string' ? data.status : ''
+      const reason = typeof data.reason === 'string' ? data.reason : ''
+      const meta = typeof data.meta === 'string' ? data.meta : ''
+      const statusKind = typeof data.statusKind === 'string' && data.statusKind !== ''
+        ? data.statusKind : isFailed ? 'error' : ''
+      const bodyId = collapsible ? bodyIdRef.current : undefined
+
+      if (interactive === false) {
+        const preview = body.replace(/\s+/gu, ' ').trim()
+        const label = isReport
+          ? title + (status !== '' ? ' · ' + status : '')
+          : title + (meta !== '' ? ' · ' + meta : '')
+        return h('span', {
+          className: 'mw-envelope-compact ' + (isReport ? 'is-report' : 'is-assignment'),
+        }, preview !== '' ? label + '：' + preview : label)
+      }
+
+      const head = h('span', { className: 'mw-envelope-head' },
+        h('span', { className: 'mw-envelope-identity' },
+          h('span', { className: 'mw-envelope-icon', 'aria-hidden': 'true' },
+            mossEnvelopeHeaderIcon(isReport ? 'REPORT' : 'ASSIGNMENT', isFailed)),
+          h('span', { className: 'mw-envelope-title' }, title),
+          status !== ''
+            ? h('span', {
+              className: 'mw-envelope-status' + (statusKind === 'neutral' ? ' is-neutral' : ''),
+            }, status)
+            : null),
+        h('span', { className: 'mw-envelope-actions' },
+          h('button', {
+            type: 'button',
+            className: 'mw-envelope-copy' + (copied ? ' is-copied' : ''),
+            'aria-label': '复制正文',
+            onClick: handleCopy,
+          }, mossEnvelopeCopyIcon(), mossEnvelopeCopiedIcon())))
+
+      const metaLine = meta !== '' || reason !== ''
+        ? h('span', { className: 'mw-envelope-meta' },
+          meta !== '' ? h('span', null, meta) : null,
+          reason !== ''
+            ? h('span', { className: 'mw-envelope-reason' }, reason)
+            : null)
+        : null
+
+      const bodySection = body !== ''
+        ? h('span', {
+          className: 'mw-envelope-body-wrap' + (collapsible && !expanded ? ' is-collapsed' : ''),
+        },
+        h('span', {
+          className: 'mw-envelope-body',
+          id: bodyId,
+          'data-envelope-body': '',
+          ...(collapsible && !expanded ? { 'aria-hidden': 'true' } : {}),
+        }, body),
+        collapsible
+          ? h('button', {
+            type: 'button',
+            className: 'mw-envelope-toggle',
+            'aria-expanded': expanded,
+            'aria-controls': bodyId,
+            onClick: () => setExpanded(value => !value),
+          }, mossEnvelopeChevronIcon(),
+          h('span', { className: 'mw-envelope-toggle-label' }, expanded ? '收起' : '展开全文'))
+          : null)
+        : null
+
+      let artifactsSection = null
+      if (artifacts.length > 0) {
+        const visible = artifactsExpanded
+          ? artifacts
+          : artifacts.slice(0, MOSS_ENVELOPE_ARTIFACT_VISIBLE)
+        const moreCount = Math.max(0, artifactTotal - MOSS_ENVELOPE_ARTIFACT_VISIBLE)
+        artifactsSection = h('span', { className: 'mw-envelope-artifacts' },
+          h('span', { className: 'mw-envelope-artifacts-label' }, '产物'),
+          ...visible.map((path, index) => h('button', {
+            key: String(index) + ':' + path,
+            type: 'button',
+            className: 'mw-envelope-artifact',
+            'aria-label': '打开产物 ' + path,
+            onClick: () => handleArtifact(path),
+          }, mossEnvelopeFileIcon(), h('span', null, path))),
+          artifacts.length > MOSS_ENVELOPE_ARTIFACT_VISIBLE
+            ? h('button', {
+              type: 'button',
+              className: 'mw-envelope-artifact-more',
+              'aria-expanded': artifactsExpanded,
+              onClick: () => setArtifactsExpanded(value => !value),
+            }, artifactsExpanded ? '收起产物' : '还有 ' + String(moreCount) + ' 项')
+            : null,
+          artifactsExpanded && artifactTotal > artifacts.length
+            ? h('span', { className: 'mw-envelope-artifacts-overflow' }, '等共 ' + String(artifactTotal) + ' 项')
+            : null)
+      }
+
+      return h('span', {
+        role: 'group',
+        className: 'mw-envelope-block ' + (isReport ? 'is-report' : 'is-assignment')
+          + (isFailed ? ' is-failed' : ''),
+        'aria-label': title,
+        'data-moss-envelope': isReport ? 'REPORT' : 'ASSIGNMENT',
+      },
+      h('span', { className: 'mw-envelope-sr-only', role: 'status', 'aria-live': 'polite' }, notice),
+      notice !== ''
+        ? h('span', { className: 'mw-envelope-notice', 'aria-hidden': 'true' }, notice)
+        : null,
+      head,
+      metaLine,
+      bodySection,
+      artifactsSection)
+    }
+
     /**
      * 运行中的会话集合：自身状态流/快照，加上仍在跑的子代理后代。
      * DSH 的 running 只覆盖具体 agent；父会话 turn 结束但子代理未结束时，
@@ -3521,6 +4050,28 @@ window.__ModuleLoader__.load({
         inject: () => injected,
       }, AttentionTrailing))
 
+      // v37：展示层把 Moss Agent Envelope 渲染成 Assignment / Report block；
+      // 仅改绘制文本，模型输入与 DSH JSONL 仍保留完整信封（供恢复与归因）。
+      if (ctx.uiConversation?.userText?.register) {
+        ctx.effect(() => ctx.uiConversation.userText.register(createMossEnvelopeRule()),
+          'moss-workbench: agent envelope rule')
+      }
+      ctx.slots.inject('conversation.user.text.node', () => ctx.slots.register({
+        name: 'conversation.user.text.node',
+        key: MOSS_ENVELOPE_RULE_ID,
+        priority: 100,
+        inject: () => ({
+          openArtifact: (targetSessionId, path) => {
+            const sidebarRight = ctx.sidebarRight
+              ?? (typeof ctx.get === 'function' ? ctx.get('sidebarRight') : undefined)
+            if (!sidebarRight || typeof sidebarRight.openResource !== 'function') {
+              throw new Error('moss-workbench: sidebarRight.openResource unavailable')
+            }
+            sidebarRight.openResource(mossSessionFileAddress(targetSessionId, path))
+          },
+        }),
+      }, MossEnvelopeBlock))
+
       // 会话归属由创建入口决定，这里不再提供任务切换；原生工作区标签
       // 只保留静态的任务名，下拉菜单整体留空。
       ctx.slots.inject('conversation.hero.workspace', () => ctx.slots.register({
@@ -3539,7 +4090,7 @@ window.__ModuleLoader__.load({
     exports.apply = apply
     exports.inject = [
       'slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts',
-      'contextMenus', 'workspaces', 'connection',
+      'contextMenus', 'workspaces', 'connection', 'uiConversation', 'sidebarRight',
     ]
     return module.exports
   },
@@ -3759,6 +4310,66 @@ button[aria-label="选择工作区"]>svg:last-child{display:none}
   .mw-attention-actions .mw-button{flex:1 1 auto}
   .mw-reconnect-banner{top:calc(12px + env(safe-area-inset-top))}
   .mw-empty{padding:24px 0}
+}
+/* v37：Agent 信封消息保持右侧位置，以独立彩色卡片展示；隐藏信封与内部字段。 */
+:is([data-chat-flow-kind="user"]:has(.mw-envelope-block), [data-chat-flow-kind="steering"]:has(.mw-envelope-block)) [data-slot-factory="conversation.chat.user.content"]>div:has([data-message-bubble] .mw-envelope-block){max-width:min(620px,92%)!important;width:100%!important}
+:is([data-chat-flow-kind="user"]:has(.mw-envelope-block), [data-chat-flow-kind="steering"]:has(.mw-envelope-block)) [data-message-bubble]:has(.mw-envelope-block){max-width:none!important;width:100%!important;padding:0!important;background:transparent!important;border-radius:0!important;white-space:normal!important;word-break:normal!important}
+.mw-envelope-compact{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-envelope-block{--env-accent:var(--dsw-alias-state-business-primary);--env-bg:color-mix(in srgb,var(--dsw-alias-state-business-primary) 6%,var(--dsw-alias-bg-base));--env-border:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,var(--dsw-alias-border-l2));--env-border-strong:color-mix(in srgb,var(--dsw-alias-state-business-primary) 44%,var(--dsw-alias-border-l2));--env-shadow:0 3px 14px color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent),0 1px 2px rgba(0,0,0,.05);position:relative;box-sizing:border-box;display:block;width:min(620px,92%);max-width:100%;margin:0;padding:13px 15px 14px;text-align:left;white-space:normal;color:var(--dsw-alias-label-primary);background:var(--env-bg);border:1px solid var(--env-border);border-radius:15px;box-shadow:var(--env-shadow);transition:border-color .16s ease,box-shadow .16s ease;font-size:14px;line-height:22px}
+:is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]):has(.mw-envelope-block) .mw-envelope-block{width:100%}
+@media (hover:hover){.mw-envelope-block:hover{border-color:var(--env-border-strong);box-shadow:0 6px 20px color-mix(in srgb,var(--env-accent) 13%,transparent),0 1px 2px rgba(0,0,0,.05)}}
+.mw-envelope-block.is-assignment{--env-accent:var(--dsw-alias-state-business-primary);--env-bg:color-mix(in srgb,var(--dsw-alias-state-business-primary) 6%,var(--dsw-alias-bg-base));--env-border:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,var(--dsw-alias-border-l2));--env-border-strong:color-mix(in srgb,var(--dsw-alias-state-business-primary) 44%,var(--dsw-alias-border-l2));--env-shadow:0 3px 14px color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent),0 1px 2px rgba(0,0,0,.05)}
+.mw-envelope-block.is-report{--env-accent:var(--dsw-alias-state-success-primary);--env-bg:color-mix(in srgb,var(--dsw-alias-state-success-primary) 6%,var(--dsw-alias-bg-base));--env-border:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2));--env-border-strong:color-mix(in srgb,var(--dsw-alias-state-success-primary) 44%,var(--dsw-alias-border-l2));--env-shadow:0 3px 14px color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,transparent),0 1px 2px rgba(0,0,0,.05)}
+.mw-envelope-block.is-report.is-failed{--env-accent:var(--dsw-alias-state-error-primary);--env-bg:color-mix(in srgb,var(--dsw-alias-state-error-primary) 6%,var(--dsw-alias-bg-base));--env-border:color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,var(--dsw-alias-border-l2));--env-border-strong:color-mix(in srgb,var(--dsw-alias-state-error-primary) 44%,var(--dsw-alias-border-l2));--env-shadow:0 3px 14px color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent),0 1px 2px rgba(0,0,0,.05)}
+.mw-envelope-head{display:flex;align-items:flex-start;gap:8px;min-width:0;margin-bottom:5px}
+.mw-envelope-identity{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;flex:1}
+.mw-envelope-icon{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;flex:none;color:var(--env-accent);background:color-mix(in srgb,var(--env-accent) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--env-accent) 16%,transparent)}
+.mw-envelope-icon svg{width:14px;height:14px;display:block}
+.mw-envelope-title{font-size:13px;font-weight:650;line-height:22px;letter-spacing:.01em;color:var(--dsw-alias-label-primary)}
+.mw-envelope-status{display:inline-flex;align-items:center;gap:4px;height:21px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;line-height:21px;background:color-mix(in srgb,var(--env-accent) 13%,transparent);color:var(--env-accent);flex:none}
+.mw-envelope-status::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
+.mw-envelope-status.is-neutral{background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 14%,transparent);color:var(--dsw-alias-label-secondary)}
+.mw-envelope-actions{display:flex;align-items:center;gap:2px;flex:none;margin:-2px -4px 0 0}
+.mw-envelope-copy{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;transition:background .14s ease,color .14s ease;font:inherit}
+.mw-envelope-copy svg{width:13px;height:13px;display:block;flex:none}
+.mw-envelope-copy .copy-check{display:none}
+.mw-envelope-copy:hover{background:color-mix(in srgb,var(--env-accent) 11%,transparent);color:var(--env-accent)}
+.mw-envelope-copy:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.mw-envelope-copy.is-copied{color:var(--env-accent)}
+.mw-envelope-copy.is-copied .copy-icon{display:none}
+.mw-envelope-copy.is-copied .copy-check{display:block}
+.mw-envelope-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
+.mw-envelope-reason{display:inline-flex;align-items:center;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 11%,transparent);color:var(--dsw-alias-state-error-primary);font-weight:500;overflow-wrap:anywhere}
+.mw-envelope-body-wrap{position:relative;display:block}
+.mw-envelope-body{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary);font-size:14px;line-height:22px}
+.mw-envelope-body-wrap.is-collapsed .mw-envelope-body{max-height:176px;overflow:hidden}
+.mw-envelope-body-wrap.is-collapsed::after{content:"";position:absolute;left:0;right:0;bottom:33px;height:46px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--env-bg))}
+.mw-envelope-toggle{appearance:none;display:inline-flex;align-items:center;gap:3px;margin-top:5px;padding:4px 8px 4px 2px;border:0;border-radius:6px;background:transparent;color:var(--env-accent);cursor:pointer;font:inherit;font-size:12px;font-weight:500;line-height:20px}
+.mw-envelope-toggle svg{width:14px;height:14px;display:block;transition:transform .18s ease}
+.mw-envelope-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
+.mw-envelope-toggle:hover{background:color-mix(in srgb,var(--env-accent) 10%,transparent)}
+.mw-envelope-toggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.mw-envelope-artifacts{display:flex;align-items:flex-start;flex-wrap:wrap;gap:5px 6px;margin-top:11px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--env-accent) 16%,transparent);color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
+.mw-envelope-artifacts-label{display:inline-flex;align-items:center;height:24px;color:var(--dsw-alias-label-tertiary);flex:none}
+.mw-envelope-artifact{appearance:none;display:inline-flex;align-items:center;gap:4px;max-width:100%;min-height:24px;padding:2px 7px;border:1px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--env-accent) 8%,transparent);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:18px;cursor:pointer;transition:background .14s ease,border-color .14s ease,color .14s ease}
+.mw-envelope-artifact svg{width:12px;height:12px;display:block;flex:none;opacity:.72}
+.mw-envelope-artifact span{overflow-wrap:anywhere}
+.mw-envelope-artifact:hover{background:color-mix(in srgb,var(--env-accent) 14%,transparent);border-color:color-mix(in srgb,var(--env-accent) 24%,transparent);color:var(--env-accent)}
+.mw-envelope-artifact:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.mw-envelope-artifact-more{appearance:none;display:inline-flex;align-items:center;min-height:24px;padding:2px 7px;border:1px dashed color-mix(in srgb,var(--env-accent) 30%,var(--dsw-alias-border-l2));border-radius:6px;background:transparent;color:var(--env-accent);cursor:pointer;font:inherit;font-size:11.5px;font-weight:500;line-height:18px}
+.mw-envelope-artifact-more:hover{background:color-mix(in srgb,var(--env-accent) 10%,transparent)}
+.mw-envelope-artifact-more:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.mw-envelope-artifacts-overflow{display:inline-flex;align-items:center;min-height:24px;color:var(--dsw-alias-label-tertiary);font-size:11.5px;line-height:18px}
+.mw-envelope-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.mw-envelope-notice{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;padding:5px 10px;border-radius:8px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base);font-size:12px;line-height:18px;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.16);pointer-events:none}
+@media (max-width:767px){
+  :is([data-chat-flow-kind="user"]:has(.mw-envelope-block), [data-chat-flow-kind="steering"]:has(.mw-envelope-block)) [data-slot-factory="conversation.chat.user.content"]>div:has([data-message-bubble] .mw-envelope-block){max-width:94%!important}
+  .mw-envelope-block{padding:12px 13px 13px}
+  .mw-envelope-copy{width:32px;height:32px}
+  .mw-envelope-toggle{min-height:44px}
+}
+@media (prefers-reduced-motion:reduce){
+  .mw-envelope-block,.mw-envelope-copy,.mw-envelope-artifact,.mw-envelope-toggle svg{transition:none}
 }
 `,
       },

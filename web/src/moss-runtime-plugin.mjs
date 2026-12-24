@@ -13,8 +13,10 @@ import {
 } from './moss-assignment-client.mjs'
 import {
   envelopeFromMessage,
+  normalizeArtifactRef,
   promptContent,
   reportEnvelope,
+  sanitizeLegacyPrefixField,
 } from './moss-envelope.mjs'
 
 const controlUrl = () => process.env.MOSS_WEB_CONTROL_URL
@@ -528,13 +530,17 @@ function buildReportText({
   status, reasonKind, errorCode, errorMessage, taskId, taskTitle, sessionId, label,
   summary, openQuestions, nextSteps, artifacts, lastAssistantMessage, associationReason,
 }) {
-  const statusLabel = status === 'completed' ? '已完成' : `失败｜原因：${reasonKind}`
+  const safeTaskTitle = sanitizeLegacyPrefixField(taskTitle) || '未知项目'
+  const safeLabel = sanitizeLegacyPrefixField(label) || '项目会话'
+  const safeReasonKind = sanitizeLegacyPrefixField(reasonKind) || 'unknown'
+  const statusLabel = status === 'completed' ? '已完成' : `失败｜原因：${safeReasonKind}`
   const lines = [
-    `【来自子会话｜项目：${taskTitle}｜会话：${label}｜状态：${statusLabel}】`,
+    `【来自子会话｜项目：${safeTaskTitle}｜会话：${safeLabel}｜状态：${statusLabel}】`,
     `项目 id：${taskId ?? '（未知）'}；会话 id：${sessionId}`,
   ]
   if (typeof associationReason === 'string' && associationReason.trim() !== '') {
-    lines.push(`关联：${clipText(associationReason.trim(), REPORT_ITEM_MAX_CHARS)}`)
+    const safeReason = sanitizeLegacyPrefixField(associationReason)
+    if (safeReason !== '') lines.push(`关联：${clipText(safeReason, REPORT_ITEM_MAX_CHARS)}`)
   }
   lines.push('')
   if (status === 'completed') {
@@ -548,7 +554,7 @@ function buildReportText({
       errorCode === null || errorCode === '' ? '' : `[${errorCode}]`,
       errorMessage ?? '',
     ].filter(part => part !== '').join(' ').trim()
-    lines.push(`失败原因：${detail === '' ? reasonKind : detail}`, '')
+    lines.push(`失败原因：${detail === '' ? safeReasonKind : detail}`, '')
     const output = clipText(lastAssistantMessage, REPORT_SUMMARY_MAX_CHARS).trim() || '（无）'
     lines.push('最后输出：', output, '')
   }
@@ -612,8 +618,17 @@ async function deliverTurnReport(ctx, {
   const freshContext = context !== undefined && contextTurn !== null
     && typeof contextTurn === 'object' && contextTurn.turn === turn
     ? context : undefined
-  const taskTitle = freshContext?.taskTitle ?? origin.taskTitle ?? origin.taskId ?? '未知项目'
-  const label = freshContext?.label ?? origin.label ?? session.id
+  const cleanReportField = (value, id) => {
+    const cleaned = sanitizeLegacyPrefixField(value)
+    if (cleaned === '') return undefined
+    return cleaned === String(id ?? '').trim() ? undefined : cleaned
+  }
+  const contextTitle = cleanReportField(freshContext?.taskTitle, freshContext?.taskId)
+  const originTitle = cleanReportField(origin.taskTitle, origin.taskId ?? freshContext?.taskId)
+  const contextLabel = cleanReportField(freshContext?.label, session.id)
+  const originLabel = cleanReportField(origin.label, session.id)
+  const taskTitle = contextTitle ?? originTitle ?? '未知项目'
+  const label = contextLabel ?? originLabel ?? '项目会话'
   const taskId = freshContext?.taskId ?? origin.taskId ?? null
   const hasCurrentAssistant = typeof freshContext?.lastAssistantMessage === 'string'
     && freshContext.lastAssistantMessage !== ''
@@ -628,6 +643,9 @@ async function deliverTurnReport(ctx, {
     : ''
   const contextAssistant = hasCurrentAssistant
     ? freshContext.lastAssistantMessage : lastAssistantMessage
+  const artifactList = Array.isArray(latestResult?.artifacts)
+    ? latestResult.artifacts.map(normalizeArtifactRef).filter(item => item !== '')
+    : []
   const text = buildReportText({
     status,
     reasonKind: failure.reasonKind,
@@ -640,7 +658,7 @@ async function deliverTurnReport(ctx, {
     summary,
     openQuestions: latestResult?.openQuestions,
     nextSteps: latestResult?.nextSteps,
-    artifacts: latestResult?.artifacts,
+    artifacts: artifactList,
     lastAssistantMessage: contextAssistant,
     associationReason: origin.reason,
   })
@@ -664,9 +682,6 @@ async function deliverTurnReport(ctx, {
     }
   }
   const reportKind = status === 'completed' ? 'ready' : 'failed'
-  const artifactList = Array.isArray(latestResult?.artifacts)
-    ? latestResult.artifacts.filter(item => typeof item === 'string' && item.trim() !== '')
-    : []
   const reportDetail = status === 'completed'
     ? (clipText(summary, REPORT_SUMMARY_MAX_CHARS).trim() || '（无最终回复）')
     : clipText([

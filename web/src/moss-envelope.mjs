@@ -9,12 +9,67 @@ export const ENVELOPE_SCHEMA = 'moss.agent.v1'
 
 const isText = value => typeof value === 'string' && value.trim() !== ''
 
+const FORBIDDEN_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u
+
+function hasUnpairedSurrogate(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1)
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true
+      index += 1
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true
+    }
+  }
+  return false
+}
+
+function toWellFormed(value) {
+  if (typeof value.toWellFormed === 'function') return value.toWellFormed()
+  return value.replace(/\p{Cs}/gu, '�')
+}
+
 export function messageIdFor(prefix = 'msg') {
   return `${prefix}_${randomUUID()}`
 }
 
 export function textPart(text) {
   return { type: 'text', text: String(text ?? '') }
+}
+
+/**
+ * 产物路径统一为 Session 工作区相对路径：结果包/旧前缀里的 artifacts 是相对
+ * 项目 files/ 的路径，而 DSH 预览地址按 Session 工作区根解析。
+ * 拒绝绝对路径、`..`/空路径段与换行/控制字符，避免路径逃出项目 files/。
+ */
+export function normalizeArtifactRef(value) {
+  if (typeof value !== 'string' || hasUnpairedSurrogate(value)) return ''
+  if (FORBIDDEN_CONTROLS.test(value)) return ''
+  const raw = value.trim().replace(/\\/g, '/')
+  if (raw === '') return ''
+  const stripped = raw.replace(/^(?:\.\/)+/u, '')
+  if (stripped === '') return ''
+  if (stripped.startsWith('/') || /^[A-Za-z]:\//u.test(stripped)) return ''
+  const segments = stripped.split('/')
+  if (segments.some(segment => segment === '' || segment === '.' || segment === '..')) return ''
+  const cleaned = segments.join('/')
+  if (cleaned === 'files' || cleaned.startsWith('files/')) return cleaned
+  return `files/${cleaned}`
+}
+
+/** 旧前缀单行字段里不能出现换行、Unicode 行/格式控制、全角竖线或结束括号。 */
+export function sanitizeLegacyPrefixField(value) {
+  return toWellFormed(String(value ?? ''))
+    .replace(new RegExp(FORBIDDEN_CONTROLS.source, 'gu'), ' ')
+    .replace(/｜/gu, '|')
+    .replace(/】/gu, ']')
+    .trim()
+}
+
+/** 主会话旧前缀 + 空行 + 可读正文；所有派发路径共用的兼容格式。 */
+export function legacyAssignmentText(reason, message) {
+  return `【来自主会话｜关联：${sanitizeLegacyPrefixField(reason)}】\n\n${message}`
 }
 
 /**
@@ -70,7 +125,9 @@ export function reportEnvelope({
     messageId,
     kind: 'REPORT',
     parts: [textPart(text ?? '')],
-    artifacts: Array.isArray(artifacts) ? artifacts : [],
+    artifacts: Array.isArray(artifacts)
+      ? artifacts.map(normalizeArtifactRef).filter(item => item !== '')
+      : [],
     metadata: {
       assignmentId,
       requestId: requestId ?? null,

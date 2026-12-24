@@ -14,6 +14,7 @@ import {
 } from './moss-assignment-client.mjs'
 import {
   assignmentEnvelope,
+  legacyAssignmentText,
   messageIdFor,
   promptContent,
 } from './moss-envelope.mjs'
@@ -383,7 +384,7 @@ function sessionContinueTool(ctx) {
       }
       const requestId = randomUUID()
       const messageId = messageIdFor('msg')
-      const text = `【来自主会话｜关联：${reason}】\n\n${message}`
+      const text = legacyAssignmentText(reason, message)
       const assignmentTitle = codePointSlice(
         typeof context.label === 'string' && context.label !== ''
           ? context.label : `接续 ${sessionId}`, 200)

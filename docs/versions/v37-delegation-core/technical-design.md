@@ -11,7 +11,7 @@
 - **Control 是权威**：`MossWebControl` + `AssignmentService` + store；MAIN / Worker 通过 Control API 读写，不直连 PG。
 - **只存控制事实**：聊天、prompt、思考、工具输出、完整 Report 正文与产物内容留在 DSH JSONL / artifact；PG 只存摘要与引用。
 - **不改 DSH 内核**：内部信封用 stock prompt content 的 `text` parts 承载；不 fork / patch DSH。S1 Spike 另验证本地节点与代理；v37 只跑内置 `server` 节点。
-- **不改 UI / 工具面**：不新增模型工具、不改 MAIN/WORKER 提示词；旧 `session_events`、`SESSION_CONTINUED`、`SESSION_REPORTED`、`ResultPack`、`lastTurn` 继续保留。
+- **不改工具面、UI 仅做展示层**：不新增模型工具、不改 MAIN 提示词与工具面；WORKER 提示词只补一句：关联为「新建项目会话 …」的指派是主会话刚创建的初始任务，属于本会话（避免新建会话把初始指派误判为不属于本会话）；工作台只注册 userText rule 与 keyed renderer 渲染信封 block，不 fork/修改 DSH 内核，不改模型输入、JSONL 与 Control/PG；旧 `session_events`、`SESSION_CONTINUED`、`SESSION_REPORTED`、`ResultPack`、`lastTurn` 继续保留。
 
 ## 2. 分层与组件
 
@@ -21,7 +21,7 @@
 | `application` | `AssignmentService`、`AssignmentStageProjector`、`AssignmentException`；`port/AssignmentStore` | 幂等创建、写入事实、派生阶段、取消、重启 reconcile；摘要视图由 Control 构建 |
 | `adapters/postgres` | `JdbcAssignmentStore`、`V13__assignments.sql` | 三表 + 既有表增量列；唯一约束幂等；PG 实现 |
 | `harness` | `MossWebControl` Assignment API、`MossAssembly` 装配、`memory/InMemoryAssignmentStore` | 回环 Control 接口、内存实现、测试与无数据库模式 |
-| `web/src` | `moss-envelope.mjs`、`moss-assignment-client.mjs`、`moss-session-tools.mjs`、`moss-task-tools.mjs`、`moss-main-dispatch.mjs`、`moss-runtime-plugin.mjs`；Attention 插件未改（关联由 Control 推导） | 派发前创建 Assignment、发送/解析信封、Report 写入、事件归因、取消/停止落账 |
+| `web/src` | `moss-envelope.mjs`、`moss-assignment-client.mjs`、`moss-session-tools.mjs`、`moss-task-tools.mjs`、`moss-main-dispatch.mjs`、`moss-runtime-plugin.mjs`；`moss-workbench-client` 信封 block 展示层；Attention 插件未改（关联由 Control 推导） | 派发前创建 Assignment、发送/解析信封、Report 写入、事件归因、取消/停止落账、聊天流 block 渲染 |
 
 不改 `core/adapters/dsh` 与 `@deepseek-ai/*`；节点协议与 Node Bridge 留给 v38。
 
@@ -219,7 +219,7 @@ AssignmentReport(
 
 - v37 不修改 DSH。**在 stock DSH prompt content 只接受文本 parts 的约束下，通过多个 `text` part 承载**：第一个 part 是现有可读文本；第二个 part 是 canonical JSON envelope（`JSON.stringify`，不含换行）。
 - `web/src/moss-envelope.mjs` 提供 `assignmentEnvelope(...)`、`reportEnvelope(...)`、`envelopePart(...)`、`promptContent(...)`、`parseAgentEnvelope(...)`、`envelopeFromMessage(...)`；只由受信任工具/插件调用。人类输入永远不经过该 helper。
-- 受信任性由 Control 与插件共同保证：事件写入校验 `assignmentId` 属于当前 Principal 且 session 为 target/dispatcher、`messageId` 符合 ID 格式；Report 写入校验 `sourceSessionId == targetSessionId` 与 `(assignment_id, message_id)` 幂等；runtime plugin 只接受本 Host 实际投出的 report requestId + 匹配信封；用户正文里的 JSON 不会被当成 Agent 消息；v37 不改 UI。
+- 受信任性由 Control 与插件共同保证：事件写入校验 `assignmentId` 属于当前 Principal 且 session 为 target/dispatcher、`messageId` 符合 ID 格式；Report 写入校验 `sourceSessionId == targetSessionId` 与 `(assignment_id, message_id)` 幂等；runtime plugin 只接受本 Host 实际投出的 report requestId + 匹配信封；用户正文里的 JSON 不会被当成 Agent 消息。展示层只做绘制，不把前端判断当作受信任依据。
 - 若 S1 证明 stock DSH / 本地代理不能可靠保留多 text parts，可回退为「单 text part 内含 canonical JSON block」；协议形状不变，但在技术设计备注记录；v37 先按 part 承载实现并用测试固定。
 
 ### 5.3 事件归因
@@ -229,6 +229,19 @@ AssignmentReport(
 - **stock DSH 顺序**：DSH 先 append `turn/start`，随后在 `preStep()` 里 `inbox.claim()` 才发 `agent/inbox/claimed`。因此 `moss-runtime-plugin` 在 `turn/start` 时先挂起 `TURN_STARTED`，等 `claimed`/`pre-step` 匹配到来源（或 origin 恢复落定、报告信封校验）后补发并带归因；同步 claim 循环结束后仍未匹配的消息才判 `HUMAN`；`turn/end` 前 await 在途 flush（POST 完成后才清理 pending 条目）再发 `TURN_ENDED`；`TURN_STARTED` 上报失败只记日志，不产生未处理拒绝。
 - 报告轮：`source=CHILD_REPORT`；主会话派发轮：`source=MAIN_ASSIGNMENT`；人类直接轮：`source=HUMAN`；带 ASSIGNMENT 信封但无法恢复归属的轮次不标 `HUMAN`（落 `SYSTEM`）。
 - 不复制 turn 正文；`lastAssistantMessage` 等既有字段保持不变。
+
+### 5.4 展示层 block（v37 界面定稿）
+
+权威规格与视觉见 [`interface.md`](interface.md) 与 [`interface-preview.html`](interface-preview.html)；[`interface-prototype.html`](interface-prototype.html) 仅作交互演示。实现位于 `web/src/moss-workbench-client/client.js`（client-capable package），不新增独立插件包。
+
+- **识别规则**：`uiConversation.userText.register` 一个 rule（id `moss-agent-envelope`，order 0），只在 `from === 0`、文本以 `【来自主会话` / `【来自子会话` 开头、末尾是 `{"schema":"moss.agent.v1"` 开头的 canonical JSON（`JSON.stringify(envelope) === tail`、形状校验 `messageId` / `metadata.assignmentId/fromSessionId/toSessionId` 非空、前缀与 `kind` 一致）时返回整段范围的节点；否则返回 `undefined`，人类消息、旧前缀无信封、损坏/非 canonical/缺前缀消息保持原普通文本。所有派发路径（含 `session_spawn` / `session_dispatch new_session`）由发送侧生成旧前缀（`legacyAssignmentText`），字段清理换行/`｜`/`】`/控制字符，避免裸 brief 绕过 rule；`mossEnvelopeView` 以行尾结束 `】` 解析前缀（字段内可含 `】`），兼容旧消息里的换行/分隔符异常。
+- **展示数据**：`mossEnvelopeView` 解析旧前缀：ASSIGNMENT 取 `关联：…`；REPORT 取项目/会话摘要（先清洗首尾空白与控制字符；与内部 session id 相同或呈内部 ID 形状的 fallback label 不展示）、状态（`已完成` → success、含 `失败` → error、其他 → neutral）与 `原因：…`；正文为旧前缀后的文本（保留换行）。REPORT 旧正文只剥离发送方生成的头部 `项目 id/会话 id` 行、`task_get` 提示，以及仅当信封 `artifacts` 非空时存在的尾部 `产物：…` 生成块（含其前一个空行分隔）；Worker 正文自带的产物列表、多空行、正文中间的头/尾形态行保留。`artifacts` 统一规范化为 Session 工作区相对路径（旧信封裸路径补 `files/` 前缀，拒绝绝对路径/盘符/`..`/空段/控制字符/孤立代理项）、最多 20 项并另存 `artifactTotal`；`fromSessionId` 存入隐藏路由字段 `artifactSessionId`（trim 后），仅供产物预览定位会话，不渲染、不复制。展示数据除该隐藏路由字段外不携带 `assignmentId` / `requestId` / `messageId` / session id，`artifactSessionId` 也不进入渲染文本或复制正文。v37 发送方不写 ASSIGNMENT `artifacts`，展示层结构兼容处理。
+- **渲染组件**：`conversation.user.text.node` keyed renderer（key `moss-agent-envelope`，priority 100）输出语义化 `span role="group"` 卡片：头部图标块 + 标题 + 状态胶囊 + 纯图标复制按钮（`aria-label="复制正文"`，成功图标变对勾并显示 `已复制正文` 状态提示，失败提示 `无法复制正文`），摘要行（`原因：…` 红色标签），正文与折叠按钮（>12 行或 >1000 字符时折叠 8 行 / 176px，`aria-expanded`/`aria-controls`，折叠时正文容器 `aria-hidden="true"`，渐变遮罩 + 展开全文/收起；末尾换行不计额外行），产物行（文件图标路径按钮、前 4 项 + `还有 N 项` / `收起产物`，展开最多 20 项，>20 末尾 `等共 N 项`）。`interactive:false`（队列/待发送预览）只渲染单行紧凑文本，不渲染卡片按钮/产物/原始信封；宿主 QueueDock 的 Edit 编辑器仍显示原始文本（见已知限制）。
+- **复制正文**：`mossCopyPlainText` 优先 `navigator.clipboard.writeText`，不可用时回退隐藏 `readonly` textarea（fixed top/left 0）+ `execCommand('copy')`（`finally` 移除 textarea 并恢复原焦点）；只复制渲染数据里的完整干净 `body`，不含信封、元数据、发送方生成的旧 ID 行/尾部产物列表与产物路径；展开/折叠与复制计时器只用组件本地状态，卸载时清理。
+- **产物预览**：客户端插件把 `sidebarRight` 列入 `exports.inject` 与 `package.json` 依赖声明；`conversation.user.text.node` slot 的 `inject` 提供 `openArtifact(sessionId, path)`，调用时从 `ctx.sidebarRight` 或 `ctx.get('sidebarRight')` 取能力，以 `artifactSessionId`（缺省并 trim 当前会话）和 `dsh-resource://file/session/<sessionId>/<path>` 地址调用 `sidebarRight.openResource(address)`，打开宿主右侧文件预览；能力缺失（无 `sidebarRight`/`openResource`）、抛错或返回 rejected Promise 时显示 `无法打开该产物` 状态提示，不跳转、不丢卡片状态；文件缺失/越界等异步读取错误由宿主预览器自行报错。
+- **外壳重置与主题**：用语义选择器 `:is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]):has(.mw-envelope-block)` + `[data-slot-factory="conversation.chat.user.content"]>div:has([data-message-bubble] .mw-envelope-block)`（宿主 factory anchor 本身是 `display:contents`，宽度上限必须落在实际 `.userStack` 盒子）+ `[data-message-bubble]:has(.mw-envelope-block)` 去掉蓝色气泡底/内边距并把卡片容器上限设为 `min(620px, 92%)`（窄屏 94%），保持右对齐；样式使用 `--dsw-alias-*` 语义变量 + `color-mix`，§2 的精确尺寸/圆角按定稿实现，自动跟随明暗主题；`:has` 不可用时卡片仍以自身宽度和隐藏内部字段回退。不依赖易变哈希类名。
+- **不做**：引用回复、Assignment 明细页、产物下载/分享/外部应用打开、自建文件预览器；宿主消息操作区原复制行为不变。
+- **已知限制**：宿主队列/待发送的 Edit 编辑器按原始消息文本编辑（会显示信封 JSON，保存后可能破坏信封识别），v37 不改宿主 QueueDock；卡片内复制、折叠、产物预览与队列紧凑预览不受影响。
 
 ## 6. Control API
 
@@ -310,8 +323,9 @@ session_continue / session_spawn / session_dispatch execute
 | `core/adapters/postgres/.../JdbcAssignmentStore.java`、`V13__assignments.sql`、`JdbcAttentionStore.java`、`JdbcSessionStore.java`、`JdbcTaskStore.java`、`JdbcSessionEventStore.java` | 新 store、迁移、既有表映射 |
 | `core/harness/.../MossWebControl.java`、`MossAssembly.java`、`memory/InMemoryAssignmentStore.java`、`core/portal/.../DshHostLauncher.java` | Control API、装配、内存实现、生产 Host 装配同步 |
 | `web/src/moss-envelope.mjs`、`moss-assignment-client.mjs`、`moss-session-tools.mjs`、`moss-task-tools.mjs`、`moss-main-dispatch.mjs`、`moss-runtime-plugin.mjs`、`install-profile.mjs` | 派发/报告/事件/Attention 接入、共享 helper 随插件复制 |
+| `web/src/moss-workbench-client/client.js`、`package.json` | 信封 block 展示层：rule、renderer、复制、产物预览、折叠与 CSS 外壳重置；依赖声明补 `sidebarRight` |
 | `web/test/*.test.mjs`、`core/**/src/test/**` | 契约、插件、迁移、回归测试 |
-| 文档：`docs/architecture/overview.md`、`code-map.md`、`README.md`、ADR `0038`、`docs/architecture/multi-node-assignment/` | 实现完成后同步；ADR 由 `next_number.py` 确认 |
+| 文档：`docs/versions/v37-delegation-core/{interface.md,interface-preview.html,interface-prototype.html}`、`docs/architecture/overview.md`、`code-map.md`、`README.md`、`docs/versions/v24-prompt-layers/prompts.md`、ADR `0038`、`docs/architecture/multi-node-assignment/` | 界面定稿与实现同步；WORKER 提示词澄清与 `prompts.md` 逐字同步；ADR 由 `next_number.py` 确认 |
 
 ## 9. 分步实现（v37-A/B/C/D）
 
@@ -319,6 +333,7 @@ session_continue / session_spawn / session_dispatch execute
 2. **v37-B**：`AssignmentService` + `AssignmentStageProjector` + `MossWebControl` Assignment API + Envelope helper/校验 + 单测。
 3. **v37-C**：派发工具（continue/spawn/dispatch）、runtime plugin、Report/取消/Attention/事件归因接入；更新既有测试。
 4. **v37-D**：重启对账、读取摘要 additive 字段、全量回归、ADR/架构文档、PR。
+5. **v37-E（界面）**：`moss-workbench-client` 信封 block rule/renderer/CSS、复制与产物预览、折叠与多产物交互、单测与预发 UI 走查；以界面定稿 `interface.md` 为准。
 
 每一步独立可测；v37-A/B 不依赖 S1 Spike 结论；v37-C 的 envelope/代理细节若 S1 有变，以 S1 结论调整并记录。
 

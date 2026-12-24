@@ -429,7 +429,10 @@ test('spawns a root worker only after native approval', async () => {
   assert.equal(prompted[0].request.sessionId, result.sessionId)
   assert.equal(prompted[0].request.mode, 'queue')
   assert.equal(prompted[0].request.content.length, 2)
-  assert.deepEqual(prompted[0].request.content[0], { type: 'text', text: '收集三家定价' })
+  assert.deepEqual(prompted[0].request.content[0], {
+    type: 'text',
+    text: '【来自主会话｜关联：新建项目会话 定价收集】\n\n收集三家定价',
+  })
   const envelope = JSON.parse(prompted[0].request.content[1].text)
   assert.equal(envelope.schema, 'moss.agent.v1')
   assert.equal(envelope.kind, 'ASSIGNMENT')

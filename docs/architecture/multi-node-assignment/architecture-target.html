@@ -570,7 +570,7 @@
       <article class="card">
         <span class="index">内部消息</span>
         <h3><code>Moss Agent Envelope v1</code></h3>
-        <p>Agent 之间走结构化信封；系统侧的归属、幂等与受信任元数据不依赖正文前缀（可读正文为兼容模型与既有提示词仍保留旧前缀，但不可信）。人类消息保持普通文本，不带 envelope；信封元数据由受信任的插件/Control 写入，前端按 schema 渲染卡片。</p>
+        <p>Agent 之间走结构化信封；系统侧的归属、幂等与受信任元数据不依赖正文前缀（可读正文为兼容模型与既有提示词仍保留旧前缀，但不可信）。人类消息保持普通文本，不带 envelope；信封元数据由受信任的插件/Control 写入；前端仅对「旧前缀 + 末尾 canonical 信封」渲染 ASSIGNMENT/REPORT 卡片。</p>
         <pre class="codeblock">{
   "schema": "moss.agent.v1",
   "messageId": "msg_...",
@@ -590,7 +590,7 @@
         <span class="index">协议边界</span>
         <h3>内部 A2A 风格，外部 A2A 兼容</h3>
         <p>内部先用对齐 A2A 语义的轻量信封：<code>Assignment ↔ Task</code>、<code>Message ↔ Message</code>、<code>Report/Artifact ↔ Artifact</code>、<code>Attention ↔ INPUT_REQUIRED / AUTH_REQUIRED</code>。完整 A2A 的 AgentCard、HTTP/gRPC、流式与认证留给外部 Gateway，不把跨组织协议复杂度塞进内部。</p>
-        <p class="small muted" style="margin-top:10px">当前 v37 不改聊天 UI；信封先保证归属、幂等与后续卡片渲染有稳定元数据。</p>
+        <p class="small muted" style="margin-top:10px">v37-E 在既有聊天流内把信封渲染为 ASSIGNMENT/REPORT 卡片（保留左右区分，不新增页面/侧栏入口/引用回复）；信封元数据保证归属、幂等与后续卡片渲染。</p>
       </article>
     </div>
 
@@ -736,7 +736,7 @@
             <ul>
               <li><strong>领域与存储</strong>：内置 <code>server</code> 节点；<code>Project/Session.node_id</code>；<code>assignments</code> / <code>assignment_deliveries</code> / <code>assignment_reports</code>；<code>attention_items.assignment_id</code>；<code>session_events</code> 增加 <code>assignment_id</code> / <code>source</code> / <code>message_id</code>。事实 + 派生 stage，不落 <code>status</code> 状态机。</li>
               <li><strong>协议与写路径</strong>：内部 <code>Moss Agent Envelope v1</code>（A2A 风格）；<code>session_continue / spawn / dispatch</code> 在 prompt 前建 Assignment；同 requestId 幂等；停止/清队/投递失败写 cancel 事实；Report 按 Assignment 幂等保存。</li>
-              <li><strong>报告与恢复</strong>：Report 不覆盖同 Session 其它委托；Attention 关联；Host 重启后按 delivery / report / session_events 对账；只加 Control 读接口，不改 UI。</li>
+              <li><strong>报告与恢复</strong>：Report 不覆盖同 Session 其它委托；Attention 关联；Host 重启后按 delivery / report / session_events 对账；Control 读写接口 + v37-E 聊天流信封 block 展示层（不新增页面/侧栏入口/引用回复）。</li>
             </ul>
           </div>
           <div>

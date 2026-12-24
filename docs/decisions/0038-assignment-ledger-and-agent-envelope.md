@@ -29,7 +29,8 @@ v27/v33/v34 已经有 `session_continue`、`session_spawn`、`session_dispatch` 
   - 子会话完成/失败先写 `assignment_reports` 再唤醒 MAIN，唤醒消息带 `REPORT` 信封；报告写入失败只记日志，不阻断原有回传。重复 `turn/end` 用确定性的 report `messageId` 幂等；迟到报告可按 `requestId` 找回 `assignmentId`。
   - `session_stop` 按当前轮归因精确取消 `stopped`，`clearQueue` 按 `clearedRequestIds` 逐条写 `queue-cleared`；排队中的其他 Assignment 不被误取消；已有终态 Report 不被覆盖；取消只追加/更新取消事实，不删除事实。
   - Attention 创建可选携带 `assignmentId`；未显式携带时优先跟随该 Session 当前未结束 `TURN_STARTED` 的归因，只有完全没有轮次事件时才按当前未终态最新 Assignment best-effort 关联；人类直接轮次不伪造历史关联；读取视图 additive 暴露 `assignmentId`，用它参与 `WAITING_INPUT` 派生。
-- **不做**：不新增 WorkItem/工单目录，不新增模型工具或改提示词，不改工作台 UI（聊天消息/消息卡仍从 DSH JSONL 读），不做跨节点调度；真实远端信封代理留待 S1/v38 验证。
+- **聊天流信封 block 展示层**：`moss-workbench-client` 注册 `uiConversation.userText` rule 与 `conversation.user.text.node` keyed renderer，只把「旧前缀 + 末尾 canonical `moss.agent.v1`」消息渲染为右侧独立彩色卡片（ASSIGNMENT 靛蓝 / REPORT 绿色 / 失败红色），隐藏原始信封与内部 ID（真实 REPORT 旧正文里由发送方生成的头部 ID 行、仅当信封 `artifacts` 非空时的尾部产物生成列表与 `task_get` 提示由展示层剥离，Worker 自带列表保留）；产物路径统一规范化为 `files/...` Session 工作区相对路径，经宿主 `sidebarRight.openResource` 打开右侧文件预览；支持长正文折叠、纯图标复制干净正文、多产物先显示 4 项且最多 20 项；人类/旧消息/损坏信封保持普通文本；只改展示层，不改 DSH 内核、模型输入、JSONL 或 Control/PG；规格见 [`interface.md`](../versions/v37-delegation-core/interface.md)。
+- **不做**：不新增 WorkItem/工单目录，不新增模型工具、不改 MAIN 提示词与工具面（仅 WORKER 补一句「新建项目会话」初始任务归属澄清并同步 `prompts.md`），不做任务面改版/Assignment 明细页/通用聊天卡片体系/引用回复（普通消息与 block 统一引用留待后续版本），不做跨节点调度；真实远端信封代理留待 S1/v38 验证。
 
 ## 理由
 
@@ -38,7 +39,7 @@ v27/v33/v34 已经有 `session_continue`、`session_spawn`、`session_dispatch` 
 - **PG 只放控制事实**：正文留在 DSH JSONL，账本只存引用与小摘要，避免在 Control 复制聊天内容与第二份正文真相。
 - **Envelope 放文本 part**：stock DSH prompt 只接受 text/image，不改内核、不 fork；多 text part 保留可读正文同时携带结构化元数据，S1 再验证远端承载。
 - **取消是事实不是 Report**：停止/清队/投递失败不是 Worker 的完成结论；写成 cancel 事实与原因，避免向 MAIN 伪造 `failed` 报告。
-- **拒绝的替代方案**：在 Host 内存维护完整委托状态（重启即丢）；把 Assignment 做成用户可见工单对象并加 WorkItem 层级（超出 Session-centric 方向）；新增状态机表/列（多份真相）；新增模型工具或卡片 UI（v37 只做地基）。
+- **拒绝的替代方案**：在 Host 内存维护完整委托状态（重启即丢）；把 Assignment 做成用户可见工单对象并加 WorkItem 层级（超出 Session-centric 方向）；新增状态机表/列（多份真相）；新增模型工具或通用消息卡片/引用体系（v37 只做账本地基与信封展示层 block）。
 
 ## 后果
 
@@ -47,4 +48,5 @@ v27/v33/v34 已经有 `session_continue`、`session_spawn`、`session_dispatch` 
 - `node_id` 目前只有 `server`；delivery lease 过期/失联且未 ack 时读取即派生 `UNKNOWN`，启动/按需 `reconcile` 写 `reconciled_at` 事实，不自动重发或改派。
 - Attention 的 `assignmentId` 未显式提供时优先跟随该 Session 当前未结束 `TURN_STARTED` 的事件归因；只有完全没有轮次事件时才回退到当前未终态最新 Assignment 的 best-effort。人类直接轮次不会关联到历史 active Assignment。
 - 新增共享 helper `web/src/moss-envelope.mjs`、`web/src/moss-assignment-client.mjs`，由 `install-profile.mjs` 随单文件插件复制到各插件目录。
+- 工作台展示层只增加 `moss-workbench-client` 的 rule/renderer/CSS、`package.json` 的 `sidebarRight` 依赖声明与客户端注入；不新增独立插件包、不 fork `@deepseek-ai/*`；产物预览复用宿主右侧文件预览器，文件缺失/越界等异步错误由宿主预览器报错。
 - 迁移 `V13__assignments.sql` 为 additive 变更；旧 `SessionEvent`/`AttentionItem`/`Session`/`Task` 构造重载保留，现有接口与 UI 不回归。

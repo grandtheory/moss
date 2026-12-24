@@ -575,7 +575,10 @@ test('execute runs create_project, new_session with taskRef and continue_session
   assert.equal(spawnPrompt.request.requestId, spawned.requestId)
   assert.equal(spawnPrompt.request.mode, 'queue')
   assert.equal(spawnPrompt.request.content.length, 2)
-  assert.deepEqual(spawnPrompt.request.content[0], { type: 'text', text: '先调研再写结论' })
+  assert.deepEqual(spawnPrompt.request.content[0], {
+    type: 'text',
+    text: '【来自主会话｜关联：新建项目会话 会话A】\n\n先调研再写结论',
+  })
   const spawnEnvelope = JSON.parse(spawnPrompt.request.content[1].text)
   assert.equal(spawnEnvelope.schema, 'moss.agent.v1')
   assert.equal(spawnEnvelope.kind, 'ASSIGNMENT')

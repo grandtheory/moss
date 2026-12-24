@@ -982,6 +982,78 @@ test('v33: spawn completion reports to MAIN and wakes it', async () => {
   assert.equal(services.mossMainDispatch.match('s_worker', ['req-spawn']), undefined)
 })
 
+test('v37: report prefix sanitizes fields and suppresses id-equal fallback labels', async () => {
+  const fallback = await configured()
+  const fallbackController = fakeMainController()
+  fallback.services.sessionController = fallbackController
+  fallback.control.state.reportContext = {
+    ...REPORT_CONTEXT,
+    taskId: 't_1',
+    taskTitle: ' t_1 ',
+    sessionId: 's_worker_x',
+    label: ' s_worker_x ',
+    lastAssistantMessage: '完成',
+    latestResult: {
+      ...REPORT_CONTEXT.latestResult,
+      taskId: 't_1',
+      sessionId: 's_worker_x',
+      summary: '完成',
+    },
+  }
+  fallback.services.mossMainDispatch.register({
+    sessionId: 's_worker_x',
+    requestId: 'req-fallback-id',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: ' t_1 ',
+    label: ' s_worker_x ',
+  })
+  const fallbackWorker = { id: 's_worker_x', header: {} }
+  await enterTurn(fallback.handlers, fallbackWorker, 1, [rpcMessage('req-fallback-id')])
+  await completeTurn(fallback.handlers, fallbackWorker, 1, '完成')
+  await waitFor(() => fallbackController.calls.length === 1)
+  const fallbackText = fallbackController.calls[0].request.content[0].text
+  assert.ok(fallbackText.startsWith(
+    '【来自子会话｜项目：未知项目｜会话：项目会话｜状态：已完成】'))
+
+  const sanitized = await configured()
+  const sanitizedController = fakeMainController()
+  sanitized.services.sessionController = sanitizedController
+  sanitized.control.state.reportContext = {
+    ...REPORT_CONTEXT,
+    taskId: 't_1',
+    taskTitle: '项目\n名｜称】',
+    sessionId: 's_sanitize',
+    label: '会话｜一\n二',
+    lastAssistantMessage: '完成',
+    latestResult: {
+      ...REPORT_CONTEXT.latestResult,
+      taskId: 't_1',
+      sessionId: 's_sanitize',
+      summary: '完成',
+    },
+  }
+  sanitized.services.mossMainDispatch.register({
+    sessionId: 's_sanitize',
+    requestId: 'req-sanitize',
+    mainSessionId: 's_main',
+    tool: 'session_continue',
+    taskId: 't_1',
+    taskTitle: '项目\n名｜称】',
+    label: '会话｜一\n二',
+    reason: '关联\n一｜二】',
+  })
+  const sanitizedWorker = { id: 's_sanitize', header: {} }
+  await enterTurn(sanitized.handlers, sanitizedWorker, 1, [rpcMessage('req-sanitize')])
+  await completeTurn(sanitized.handlers, sanitizedWorker, 1, '完成')
+  await waitFor(() => sanitizedController.calls.length === 1)
+  const sanitizedText = sanitizedController.calls[0].request.content[0].text
+  assert.ok(sanitizedText.startsWith(
+    '【来自子会话｜项目：项目 名|称]｜会话：会话|一 二｜状态：已完成】'))
+  assert.ok(sanitizedText.includes('关联：关联 一|二]'))
+})
+
 test('v33: continue completion carries ResultPack fields', async () => {
   const { control, handlers, services } = await configured()
   const controller = fakeMainController()
@@ -1270,10 +1342,10 @@ test('v33: report caps long fields and falls back when report-context fails', as
   assert.equal(capText.includes('- q4'), false)
   assert.ok(capText.includes('- n1\n- n2'))
   assert.equal(capText.includes('- n3'), false)
-  assert.ok(capText.includes(`- ${'选'.repeat(200)}`))
-  assert.equal(capText.includes('选'.repeat(201)), false)
-  assert.ok(capText.includes('- a10'))
-  assert.equal(capText.includes('- a11'), false)
+  assert.ok(capText.includes(`- files/${'选'.repeat(194)}`))
+  assert.equal(capText.includes('选'.repeat(195)), false)
+  assert.ok(capText.includes('- files/a10'))
+  assert.equal(capText.includes('a11'), false)
 
   const fallback = await configured()
   const fallbackController = fakeMainController()
@@ -1712,7 +1784,7 @@ test('v37: assignment turn events, report ledger before wake, and report wake at
     latestResult: {
       ...REPORT_CONTEXT.latestResult,
       summary: '定价：A 12 元',
-      artifacts: ['files/price-compare.md'],
+      artifacts: ['price-compare.md'],
     },
   }
   services.mossMainDispatch.register({
@@ -1760,8 +1832,11 @@ test('v37: assignment turn events, report ledger before wake, and report wake at
 
   const content = controller.calls[0].request.content
   assert.equal(content.length, 2)
+  assert.ok(content[0].text.includes('产物：\n- files/price-compare.md'))
+  assert.ok(content[0].text.includes('项目：竞品分析｜会话：定价收集｜状态：已完成'))
   const envelope = JSON.parse(content[1].text)
   assert.equal(envelope.kind, 'REPORT')
+  assert.deepEqual(envelope.artifacts, ['files/price-compare.md'])
   assert.equal(envelope.metadata.assignmentId, 'asg_v37')
   assert.equal(envelope.metadata.source, 'CHILD_REPORT')
   assert.equal(envelope.messageId, report.body.messageId)

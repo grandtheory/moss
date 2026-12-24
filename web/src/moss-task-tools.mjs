@@ -20,6 +20,7 @@ import {
 } from './moss-assignment-client.mjs'
 import {
   assignmentEnvelope,
+  legacyAssignmentText,
   messageIdFor,
   promptContent,
 } from './moss-envelope.mjs'
@@ -554,7 +555,7 @@ function sessionSpawnTool(ctx) {
         sessionId: childId,
         requestId,
         mode: 'queue',
-        content: promptContent(brief, envelope),
+        content: promptContent(legacyAssignmentText(`新建项目会话 ${label}`, brief), envelope),
       }, exec.signal)
     } catch (error) {
       if (assignmentId !== undefined) {

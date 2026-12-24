@@ -190,6 +190,7 @@ async function withFakeDocument(run) {
 
 function fakeContext(options = {}) {
   const registrations = []
+  const userTextRules = []
   const effects = []
   const opened = []
   const archived = []
@@ -331,6 +332,14 @@ function fakeContext(options = {}) {
         return () => {}
       },
     },
+    uiConversation: {
+      userText: {
+        register(rule) {
+          userTextRules.push(rule)
+          return () => {}
+        },
+      },
+    },
     contextMenus: {
       open(target, point) {
         menus.push(['open', target, point])
@@ -346,7 +355,7 @@ function fakeContext(options = {}) {
     },
   }
   return {
-    ctx, registrations, effects, opened, archived, panels, mounted, calls, menus, connection,
+    ctx, registrations, userTextRules, effects, opened, archived, panels, mounted, calls, menus, connection,
   }
 }
 
@@ -362,7 +371,7 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
 
   assert.deepEqual(module.inject,
     ['slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts',
-      'contextMenus', 'workspaces', 'connection'])
+      'contextMenus', 'workspaces', 'connection', 'uiConversation', 'sidebarRight'])
   assert.equal(fake.mounted.length, 1)
   assert.equal(fake.mounted[0].package, '@moss/workbench-client')
   assert.deepEqual(
@@ -1941,4 +1950,808 @@ test('v35 deep link waits for sessions then times out with fallback and clears t
   } finally {
     mock.timers.reset()
   }
+})
+
+function v37EnvelopeMessage(kind, readable, options = {}) {
+  const envelope = {
+    schema: 'moss.agent.v1',
+    messageId: options.messageId ?? `msg_${kind.toLowerCase()}_secret`,
+    kind,
+    parts: [{ type: 'text', text: readable }],
+    ...(options.artifacts !== undefined ? { artifacts: options.artifacts } : {}),
+    metadata: {
+      assignmentId: options.assignmentId ?? `asg_${kind.toLowerCase()}_secret`,
+      requestId: options.requestId ?? 'req_v37_secret',
+      fromSessionId: options.fromSessionId ?? (kind === 'REPORT' ? 's_worker_secret' : 's_main_secret'),
+      toSessionId: options.toSessionId ?? (kind === 'REPORT' ? 's_main_secret' : 's_worker_secret'),
+      nodeId: 'server',
+      source: kind === 'REPORT' ? 'CHILD_REPORT' : 'MAIN_ASSIGNMENT',
+      ...(options.metadata ?? {}),
+    },
+  }
+  return { envelope, text: readable + JSON.stringify(envelope) }
+}
+
+function v37RuleMatch(rule, text) {
+  return rule.match(text, 0, { read: () => undefined })
+}
+
+async function v37Fixture() {
+  const hooks = effectHooks()
+  const { module } = loadClient({}, hooks)
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+  assert.equal(fake.userTextRules.length, 1)
+  const rule = fake.userTextRules[0]
+  assert.equal(rule.id, 'moss-agent-envelope')
+  const block = fake.registrations.find(entry =>
+    entry.options.name === 'conversation.user.text.node'
+    && entry.options.key === 'moss-agent-envelope')
+  assert.ok(block, 'envelope block renderer was not registered')
+  const cleanup = () => {
+    for (const dispose of fake.effects.splice(0)) {
+      if (typeof dispose === 'function') dispose()
+    }
+    hooks.unmount?.()
+  }
+  return { hooks, fake, rule, block, cleanup }
+}
+
+function v37Find(tree, className) {
+  return collectElements(tree).filter(node => classHas(node, className))
+}
+
+test('v37: envelope rule requires legacy prefix + canonical envelope and falls back on humans', async t => {
+  const { rule, cleanup } = await v37Fixture()
+  t.after(cleanup)
+
+  const assignmentReadable = '【来自主会话｜关联：测试指派】\n\n第一行\n第二行'
+  const assignment = v37EnvelopeMessage('ASSIGNMENT', assignmentReadable, {
+    artifacts: ['files/report.md', '  files/outline with space.md  ', 'price\\list.md', '', 42, null],
+  })
+  const assignmentNode = v37RuleMatch(rule, assignment.text)
+  assert.ok(assignmentNode)
+  assert.equal(assignmentNode.id, 'moss-agent-envelope')
+  assert.equal(assignmentNode.start, 0)
+  assert.equal(assignmentNode.end, assignment.text.length)
+  assert.equal(assignmentNode.data.kind, 'ASSIGNMENT')
+  assert.equal(assignmentNode.data.title, '主会话指派')
+  assert.equal(assignmentNode.data.meta, '关联：测试指派')
+  assert.equal(assignmentNode.data.status, '')
+  assert.equal(assignmentNode.data.statusKind, '')
+  assert.equal(assignmentNode.data.body, '第一行\n第二行')
+  assert.deepEqual(assignmentNode.data.artifacts,
+    ['files/report.md', 'files/outline with space.md', 'files/price/list.md'])
+  assert.equal(assignmentNode.data.artifactTotal, 3)
+  assert.equal(assignmentNode.data.artifactSessionId, 's_main_secret')
+  const displayData = JSON.stringify({ ...assignmentNode.data, artifactSessionId: undefined })
+  for (const hidden of ['asg_assignment_secret', 'req_v37_secret', 'msg_assignment_secret', 's_main_secret', 's_worker_secret']) {
+    assert.equal(displayData.includes(hidden), false, `${hidden} must stay hidden`)
+  }
+
+  const reportReadable = '【来自子会话｜项目：打招呼测试｜会话：回复你好｜状态：已完成】\n项目 id：t_830d49ecd7e2；会话 id：90d72ab9\n\n结论：\nv37-smoke-1'
+  const report = v37EnvelopeMessage('REPORT', reportReadable)
+  const reportNode = v37RuleMatch(rule, report.text)
+  assert.ok(reportNode)
+  assert.equal(reportNode.data.kind, 'REPORT')
+  assert.equal(reportNode.data.title, '子会话回报')
+  assert.equal(reportNode.data.status, '已完成')
+  assert.equal(reportNode.data.statusKind, 'success')
+  assert.equal(reportNode.data.reason, '')
+  assert.equal(reportNode.data.meta, '项目：打招呼测试 · 会话：回复你好')
+  assert.equal(reportNode.data.body, '结论：\nv37-smoke-1')
+
+  const realReportReadable = [
+    '【来自子会话｜项目：研究项目｜会话：调研会话｜状态：已完成】',
+    '项目 id：t_830d49ecd7e2；会话 id：s_hidden_session',
+    '关联：核验价格',
+    '',
+    '结论：',
+    '整理完成',
+    '',
+    '产物：',
+    '- price.md',
+    '',
+    '完整结果可用 task_get 查看项目 t_830d49ecd7e2。',
+  ].join('\n')
+  const realReport = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT', realReportReadable, { artifacts: ['price.md'] }).text)
+  assert.equal(realReport.data.body, '关联：核验价格\n\n结论：\n整理完成')
+  for (const hidden of ['t_830d49ecd7e2', 's_hidden_session', '项目 id', '会话 id', 'task_get', '产物：']) {
+    assert.equal(realReport.data.body.includes(hidden), false, `${hidden} must stay out of the clean body`)
+  }
+
+  // 失败报告没有生成产物段：最后输出里的产物列表是 Worker 正文，必须保留。
+  const failedReportReadable = [
+    '【来自子会话｜项目：研究项目｜会话：调研会话｜状态：失败｜原因：error】',
+    '项目 id：t_830d49ecd7e2；会话 id：s_hidden_session',
+    '',
+    '失败原因：',
+    '数据源不可达',
+    '',
+    '最后输出：',
+    '部分结果',
+    '',
+    '产物：',
+    '- files/partial.md',
+    '',
+    '完整结果可用 task_get 查看项目 t_830d49ecd7e2。',
+  ].join('\n')
+  const failedReport = v37RuleMatch(rule, v37EnvelopeMessage('REPORT', failedReportReadable).text)
+  assert.ok(failedReport.data.body.includes('产物：\n- files/partial.md'))
+  assert.equal(failedReport.data.body.includes('task_get'), false)
+
+  // 总结内自带产物列表 + 发送方生成列表：只剥离最后生成的列表，保留 Worker 内容与多空行。
+  const embeddedReportReadable = [
+    '【来自子会话｜项目：研究项目｜会话：调研会话｜状态：已完成】',
+    '项目 id：t_830d49ecd7e2；会话 id：s_hidden_session',
+    '',
+    '结论：',
+    '第一段',
+    '',
+    '',
+    '',
+    '第二段',
+    '',
+    '产物：',
+    '- 最终报告',
+    '',
+    '产物：',
+    '- files/final.md',
+    '',
+    '完整结果可用 task_get 查看项目 t_830d49ecd7e2。',
+  ].join('\n')
+  const embeddedReport = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT', embeddedReportReadable, { artifacts: ['final.md'] }).text)
+  assert.equal(embeddedReport.data.body,
+    '结论：\n第一段\n\n\n\n第二段\n\n产物：\n- 最终报告')
+  assert.equal(embeddedReport.data.body.includes('files/final.md'), false)
+
+  const idMetaReport = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT',
+      '【来自子会话｜项目：t_830d49ecd7e2｜会话：s_worker_secret｜状态：已完成】\n结论').text)
+  assert.equal(idMetaReport.data.meta, '')
+  const legitMetaReport = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT',
+      '【来自子会话｜项目：t_shirt｜会话：s_plan｜状态：已完成】\n结论').text)
+  assert.equal(legitMetaReport.data.meta, '项目：t_shirt · 会话：s_plan')
+
+  const bracketHeaderReport = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT',
+      '【来自子会话｜项目：修复【登录】｜会话：S｜状态：已完成】\n\n结论').text)
+  assert.equal(bracketHeaderReport.data.status, '已完成')
+  assert.equal(bracketHeaderReport.data.meta, '项目：修复【登录】 · 会话：S')
+  assert.equal(bracketHeaderReport.data.body, '结论')
+
+  const preservedLinesReport = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT', [
+      '【来自子会话｜项目：研究项目｜会话：调研会话｜状态：已完成】',
+      '项目 id：t_header；会话 id：s_header',
+      '',
+      '结论：',
+      '项目 id：t_worker；会话 id：s_worker',
+      '完整结果可用 task_get 查看项目 t_worker。',
+      '保留',
+      '完整结果可用 task_get 查看项目 t_header。',
+    ].join('\n')).text)
+  assert.ok(preservedLinesReport.data.body.includes('项目 id：t_worker；会话 id：s_worker'))
+  assert.ok(preservedLinesReport.data.body.includes('完整结果可用 task_get 查看项目 t_worker。'))
+  assert.equal(preservedLinesReport.data.body.includes('t_header'), false)
+
+  const trailingBlankReport = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT', [
+      '【来自子会话｜项目：p｜会话：s｜状态：失败｜原因：error】',
+      '项目 id：t；会话 id：s',
+      '',
+      '最后输出：',
+      'line',
+      '',
+      '',
+      '',
+      '完整结果可用 task_get 查看项目 t。',
+    ].join('\n')).text)
+  assert.ok(trailingBlankReport.data.body.includes('line\n\n'))
+
+  const invalidOnlyArtifactsReport = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT', [
+      '【来自子会话｜项目：p｜会话：s｜状态：已完成】',
+      '项目 id：t；会话 id：s',
+      '',
+      '结论：',
+      '完成',
+      '',
+      '产物：',
+      '- ../secret.md',
+      '',
+      '完整结果可用 task_get 查看项目 t。',
+    ].join('\n'), { artifacts: ['../secret.md'] }).text)
+  assert.deepEqual(invalidOnlyArtifactsReport.data.artifacts, [])
+  assert.equal(invalidOnlyArtifactsReport.data.body.includes('产物：'), false)
+  assert.equal(invalidOnlyArtifactsReport.data.body.includes('../secret.md'), false)
+
+  const trimmedSession = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT',
+      '【来自子会话｜项目：p｜会话：s｜状态：已完成】\n结论',
+      { fromSessionId: ' s_worker ' }).text)
+  assert.equal(trimmedSession.data.artifactSessionId, 's_worker')
+
+  const unsafeArtifacts = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT', '【来自子会话｜项目：p｜会话：s｜状态：已完成】\n结论', {
+      artifacts: ['../secret.md', '/etc/passwd', 'C:/Users/me/x.md', 'bad\nname.md', 'files/ok.md'],
+    }).text)
+  assert.deepEqual(unsafeArtifacts.data.artifacts, ['files/ok.md'])
+  assert.equal(unsafeArtifacts.data.artifactTotal, 1)
+
+  const multilineAssignment = v37RuleMatch(rule,
+    v37EnvelopeMessage('ASSIGNMENT', '【来自主会话｜关联：第一行\n第二行｜补充】\n\n\n保留前导\n正文').text)
+  assert.equal(multilineAssignment.data.meta, '关联：第一行 第二行｜补充')
+  assert.equal(multilineAssignment.data.body, '\n保留前导\n正文')
+  const multilineReport = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT',
+      '【来自子会话｜项目：第一行\n第二行｜会话：测试｜状态：失败｜原因：原因一\n原因二】\n\n失败正文').text)
+  assert.equal(multilineReport.data.status, '失败')
+  assert.equal(multilineReport.data.statusKind, 'error')
+  assert.equal(multilineReport.data.reason, '原因：原因一 原因二')
+  assert.equal(multilineReport.data.meta, '项目：第一行 第二行 · 会话：测试')
+  assert.equal(multilineReport.data.body, '失败正文')
+
+  const failedReadable = '【来自子会话｜项目：竞品分析｜会话：定价收集｜状态：失败｜原因：error】\n\n采集失败'
+  const failedNode = v37RuleMatch(rule, v37EnvelopeMessage('REPORT', failedReadable).text)
+  assert.ok(failedNode)
+  assert.equal(failedNode.data.status, '失败')
+  assert.equal(failedNode.data.statusKind, 'error')
+  assert.equal(failedNode.data.reason, '原因：error')
+  assert.equal(failedNode.data.meta, '项目：竞品分析 · 会话：定价收集')
+
+  const neutralNode = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT', '【来自子会话｜项目：p｜会话：s｜状态：等待中】\n正文').text)
+  assert.equal(neutralNode.data.statusKind, 'neutral')
+
+  const missingStatusNode = v37RuleMatch(rule,
+    v37EnvelopeMessage('REPORT', '【来自子会话｜项目：p｜会话：s】\n正文').text)
+  assert.equal(missingStatusNode.data.status, '')
+  assert.equal(missingStatusNode.data.statusKind, '')
+
+  // Human text / malformed / non-canonical forms stay plain text.
+  assert.equal(v37RuleMatch(rule, '普通人类消息'), undefined)
+  assert.equal(v37RuleMatch(rule, assignment.envelope === null ? '' : JSON.stringify(assignment.envelope)), undefined)
+  assert.equal(v37RuleMatch(rule, `${assignmentReadable}${JSON.stringify(assignment.envelope)}\n`), undefined)
+  assert.equal(v37RuleMatch(rule, `${assignmentReadable}${JSON.stringify(assignment.envelope, null, 2)}`), undefined)
+  assert.equal(v37RuleMatch(rule, '【来自主会话｜关联：损坏】\n\n正文 {bad json'), undefined)
+  assert.equal(v37RuleMatch(rule, `正文 ${JSON.stringify(v37EnvelopeMessage('REPORT', reportReadable).envelope)}`), undefined)
+  assert.equal(v37RuleMatch(rule, '【来自主会话｜关联：错配】\n\n' + JSON.stringify(v37EnvelopeMessage('REPORT', reportReadable).envelope)), undefined)
+  assert.equal(v37RuleMatch(rule, '【来自子会话｜项目：p｜会话：s｜状态：已完成】\n正文' + JSON.stringify(v37EnvelopeMessage('ASSIGNMENT', assignmentReadable).envelope)), undefined)
+  assert.equal(rule.match(assignment.text, 1, { read: () => undefined }), undefined)
+
+  const brokenMetadata = v37EnvelopeMessage('REPORT', reportReadable, { metadata: { assignmentId: '' } })
+  assert.equal(v37RuleMatch(rule, brokenMetadata.text), undefined)
+  const missingFrom = v37EnvelopeMessage('REPORT', reportReadable, { metadata: { fromSessionId: '' } })
+  assert.equal(v37RuleMatch(rule, missingFrom.text), undefined)
+  const missingTo = v37EnvelopeMessage('REPORT', reportReadable, { metadata: { toSessionId: '   ' } })
+  assert.equal(v37RuleMatch(rule, missingTo.text), undefined)
+  const missingMessageId = v37EnvelopeMessage('REPORT', reportReadable, { messageId: '   ' })
+  assert.equal(v37RuleMatch(rule, missingMessageId.text), undefined)
+  const nonObjectEnvelope = '【来自子会话｜项目：p｜会话：s｜状态：已完成】\n正文' + JSON.stringify([{ schema: 'moss.agent.v1' }])
+  assert.equal(v37RuleMatch(rule, nonObjectEnvelope), undefined)
+})
+
+test('v37: renders Assignment/Report cards with copy action, full body and no internal ids', async t => {
+  const { hooks, fake, rule, block, cleanup } = await v37Fixture()
+  t.after(cleanup)
+  const readable = [
+    '【来自子会话｜项目：内容生产｜会话：周报整理｜状态：已完成】',
+    '项目 id：t_secret_project；会话 id：s_secret_worker',
+    '',
+    '结论：',
+    'v37-smoke-1',
+    '',
+    '产物：',
+    '- v37-smoke.md',
+    '',
+    '完整结果可用 task_get 查看项目 t_secret_project。',
+  ].join('\n')
+  const message = v37EnvelopeMessage('REPORT', readable, { artifacts: ['v37-smoke.md'] })
+  const node = v37RuleMatch(rule, message.text)
+  const tree = await hooks.render(block.component, {
+    node,
+    sessionId: 's_current_secret',
+    openArtifact: () => {},
+  })
+  assert.equal(tree.type, 'span')
+  assert.equal(tree.props.role, 'group')
+  assert.equal(tree.props['aria-label'], '子会话回报')
+  assert.equal(tree.props['data-moss-envelope'], 'REPORT')
+  assert.ok(classHas(tree, 'mw-envelope-block'))
+  assert.ok(classHas(tree, 'is-report'))
+  const text = textOf(tree)
+  assert.ok(text.includes('子会话回报'))
+  assert.ok(text.includes('已完成'))
+  assert.ok(text.includes('项目：内容生产 · 会话：周报整理'))
+  assert.ok(text.includes('v37-smoke-1'))
+  assert.ok(text.includes('files/v37-smoke.md'))
+  for (const hidden of ['asg_report_secret', 'req_v37_secret', 'msg_report_secret',
+    's_worker_secret', 's_main_secret', 's_current_secret', 'moss.agent.v1',
+    't_secret_project', 's_secret_worker', '项目 id', '会话 id', 'task_get', '产物：']) {
+    assert.equal(text.includes(hidden), false, `${hidden} must not be rendered`)
+  }
+  const copyButton = v37Find(tree, 'mw-envelope-copy')[0]
+  assert.ok(copyButton)
+  assert.equal(copyButton.props['aria-label'], '复制正文')
+  assert.equal(copyButton.props.title, undefined)
+  assert.equal(textOf(copyButton), '')
+  assert.equal(v37Find(copyButton, 'copy-icon').length, 1)
+  assert.equal(v37Find(copyButton, 'copy-check').length, 1)
+  const artifactButton = v37Find(tree, 'mw-envelope-artifact')[0]
+  assert.ok(artifactButton)
+  assert.equal(artifactButton.props['aria-label'], '打开产物 files/v37-smoke.md')
+  assert.equal(v37Find(tree, 'mw-envelope-toggle').length, 0)
+  assert.equal(fake.opened.length, 0)
+
+  const assignment = v37EnvelopeMessage('ASSIGNMENT',
+    '【来自主会话｜关联：整理周报】\n\n汇总本周进展\n列出风险')
+  const assignmentTree = await hooks.render(block.component, {
+    node: v37RuleMatch(rule, assignment.text),
+    sessionId: 's_worker_secret',
+    openArtifact: () => {},
+  })
+  assert.equal(assignmentTree.props['aria-label'], '主会话指派')
+  assert.equal(v37Find(assignmentTree, 'mw-envelope-status').length, 0)
+  const assignmentText = textOf(assignmentTree)
+  assert.ok(assignmentText.includes('主会话指派'))
+  assert.ok(assignmentText.includes('关联：整理周报'))
+  assert.ok(assignmentText.includes('汇总本周进展\n列出风险'))
+  for (const hidden of ['asg_assignment_secret', 'req_v37_secret', 'msg_assignment_secret',
+    's_main_secret', 's_worker_secret', 'moss.agent.v1']) {
+    assert.equal(assignmentText.includes(hidden), false, `${hidden} must not be rendered`)
+  }
+
+  const failed = v37EnvelopeMessage('REPORT', '【来自子会话｜项目：竞品分析｜会话：定价收集｜状态：失败｜原因：error】\n\n采集失败')
+  const failedTree = await hooks.render(block.component, {
+    node: v37RuleMatch(rule, failed.text),
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  assert.ok(classHas(failedTree, 'is-failed'))
+  assert.ok(textOf(failedTree).includes('失败'))
+  assert.ok(textOf(failedTree).includes('原因：error'))
+
+  const neutral = v37EnvelopeMessage('REPORT',
+    '【来自子会话｜项目：等待项目｜会话：等待会话｜状态：等待中】\n\n需要确认')
+  const neutralTree = await hooks.render(block.component, {
+    node: v37RuleMatch(rule, neutral.text),
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  const neutralBadge = v37Find(neutralTree, 'mw-envelope-status')[0]
+  assert.ok(neutralBadge)
+  assert.ok(classHas(neutralBadge, 'is-neutral'))
+  assert.equal(textOf(neutralBadge), '等待中')
+  assert.equal(classHas(neutralTree, 'is-failed'), false)
+
+  const longReportBody = Array.from({ length: 13 }, (_, index) => `第 ${index + 1} 行`).join('\n')
+  const longReport = v37EnvelopeMessage('REPORT',
+    `【来自子会话｜项目：内容生产｜会话：周报整理｜状态：已完成】\n${longReportBody}`)
+  const longReportNode = v37RuleMatch(rule, longReport.text)
+  let longReportTree = await hooks.render(block.component, {
+    node: longReportNode,
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  let reportToggle = v37Find(longReportTree, 'mw-envelope-toggle')[0]
+  assert.ok(reportToggle)
+  assert.equal(reportToggle.props['aria-expanded'], false)
+  const reportBodyId = v37Find(longReportTree, 'mw-envelope-body')[0].props.id
+  assert.equal(reportToggle.props['aria-controls'], reportBodyId)
+  assert.equal(v37Find(longReportTree, 'mw-envelope-body')[0].props['aria-hidden'], 'true')
+  reportToggle.props.onClick()
+  longReportTree = await hooks.render(block.component, {
+    node: longReportNode,
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  reportToggle = v37Find(longReportTree, 'mw-envelope-toggle')[0]
+  assert.equal(reportToggle.props['aria-expanded'], true)
+  assert.equal(v37Find(longReportTree, 'mw-envelope-body')[0].props['aria-hidden'], undefined)
+  assert.equal(textOf(reportToggle), '收起')
+  reportToggle.props.onClick()
+  longReportTree = await hooks.render(block.component, {
+    node: longReportNode,
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  assert.equal(v37Find(longReportTree, 'mw-envelope-toggle')[0].props['aria-expanded'], false)
+
+  const longBody = Array.from({ length: 13 }, (_, index) => `第 ${index + 1} 行`).join('\n')
+  const longAssignment = v37EnvelopeMessage('ASSIGNMENT', `【来自主会话｜关联：长指派】\n\n${longBody}`)
+  const longNode = v37RuleMatch(rule, longAssignment.text)
+  let longTree = await hooks.render(block.component, {
+    node: longNode,
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  let toggle = v37Find(longTree, 'mw-envelope-toggle')[0]
+  assert.ok(toggle)
+  assert.equal(toggle.props['aria-expanded'], false)
+  assert.equal(textOf(toggle), '展开全文')
+  assert.ok(classHas(v37Find(longTree, 'mw-envelope-body-wrap')[0], 'is-collapsed'))
+  toggle.props.onClick()
+  longTree = await hooks.render(block.component, {
+    node: longNode,
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  toggle = v37Find(longTree, 'mw-envelope-toggle')[0]
+  assert.equal(toggle.props['aria-expanded'], true)
+  assert.equal(textOf(toggle), '收起')
+  assert.equal(classHas(v37Find(longTree, 'mw-envelope-body-wrap')[0], 'is-collapsed'), false)
+  toggle.props.onClick()
+  longTree = await hooks.render(block.component, {
+    node: longNode,
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  assert.equal(v37Find(longTree, 'mw-envelope-toggle')[0].props['aria-expanded'], false)
+
+  const charLong = v37EnvelopeMessage('ASSIGNMENT', `【来自主会话｜关联：长字符】\n\n${'字'.repeat(1001)}`)
+  const charLongTree = await hooks.render(block.component, {
+    node: v37RuleMatch(rule, charLong.text),
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  assert.equal(v37Find(charLongTree, 'mw-envelope-toggle').length, 1)
+
+  const charExact = v37EnvelopeMessage('ASSIGNMENT', `【来自主会话｜关联：刚好】\n\n${'字'.repeat(1000)}`)
+  const charExactTree = await hooks.render(block.component, {
+    node: v37RuleMatch(rule, charExact.text),
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  assert.equal(v37Find(charExactTree, 'mw-envelope-toggle').length, 0)
+
+  const exactlyTwelveLines = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 行`).join('\n')
+  const shortTree = await hooks.render(block.component, {
+    node: v37RuleMatch(rule,
+      v37EnvelopeMessage('ASSIGNMENT', `【来自主会话｜关联：短】\n\n${exactlyTwelveLines}`).text),
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  assert.equal(v37Find(shortTree, 'mw-envelope-toggle').length, 0)
+
+  const trailingNewlineTree = await hooks.render(block.component, {
+    node: v37RuleMatch(rule,
+      v37EnvelopeMessage('ASSIGNMENT',
+        `【来自主会话｜关联：尾换行】\n\n${exactlyTwelveLines}\n`).text),
+    sessionId: 's_current',
+    openArtifact: () => {},
+  })
+  assert.equal(v37Find(trailingNewlineTree, 'mw-envelope-toggle').length, 0)
+
+  const compactTree = await hooks.render(block.component, {
+    node: longReportNode,
+    sessionId: 's_current',
+    interactive: false,
+    openArtifact: () => {},
+  })
+  assert.ok(classHas(compactTree, 'mw-envelope-compact'))
+  assert.equal(v37Find(compactTree, 'mw-envelope-block').length, 0)
+  assert.equal(v37Find(compactTree, 'mw-envelope-copy').length, 0)
+  assert.equal(v37Find(compactTree, 'mw-envelope-artifact').length, 0)
+  const compactText = textOf(compactTree)
+  assert.ok(compactText.includes('子会话回报'))
+  assert.ok(compactText.includes('已完成'))
+  for (const hidden of ['s_worker_secret', 'asg_report_secret', 'moss.agent.v1']) {
+    assert.equal(compactText.includes(hidden), false, `${hidden} must stay hidden in compact preview`)
+  }
+})
+
+test('v37: copies only the full clean body and toggles the icon feedback', async t => {
+  const { hooks, rule, block, cleanup } = await v37Fixture()
+  t.after(cleanup)
+  const bodyLines = Array.from({ length: 13 }, (_, index) => `正文第 ${index + 1} 行`).join('\n')
+  const body = `结论：\n${bodyLines}`
+  const message = v37EnvelopeMessage('REPORT',
+    [
+      '【来自子会话｜项目：项目甲｜会话：会话乙｜状态：已完成】',
+      '项目 id：t_copy_secret；会话 id：s_copy_secret',
+      '',
+      body,
+      '',
+      '产物：',
+      '- files/a.md',
+      '',
+      '完整结果可用 task_get 查看项目 t_copy_secret。',
+    ].join('\n'),
+    { artifacts: ['files/a.md'] })
+  const node = v37RuleMatch(rule, message.text)
+  const props = { node, sessionId: 's_current', openArtifact: () => {} }
+  const copied = []
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { clipboard: { writeText: async value => { copied.push(value) } } },
+  })
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    let tree = await hooks.render(block.component, props)
+    const copy = () => v37Find(tree, 'mw-envelope-copy')[0]
+    assert.equal(copy().props['aria-label'], '复制正文')
+    copy().props.onClick()
+    await Promise.resolve()
+    await Promise.resolve()
+    assert.deepEqual(copied, [body])
+    tree = await hooks.render(block.component, props)
+    assert.ok(classHas(copy(), 'is-copied'))
+    assert.ok(v37Find(tree, 'mw-envelope-notice').length === 1)
+    assert.equal(textOf(v37Find(tree, 'mw-envelope-notice')[0]), '已复制正文')
+    mock.timers.tick(1600)
+    tree = await hooks.render(block.component, props)
+    assert.equal(classHas(copy(), 'is-copied'), false)
+    assert.equal(v37Find(tree, 'mw-envelope-notice').length, 1)
+    mock.timers.tick(200)
+    tree = await hooks.render(block.component, props)
+    assert.equal(v37Find(tree, 'mw-envelope-notice').length, 0)
+    // Copy failure still leaves the card usable and announces the failure.
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: {} } })
+    copy().props.onClick()
+    await Promise.resolve()
+    await Promise.resolve()
+    tree = await hooks.render(block.component, props)
+    assert.equal(textOf(v37Find(tree, 'mw-envelope-notice')[0]), '无法复制正文')
+    assert.ok(v37Find(tree, 'mw-envelope-copy').length === 1)
+  } finally {
+    mock.timers.reset()
+    if (previousNavigator === undefined) delete globalThis.navigator
+    else Object.defineProperty(globalThis, 'navigator', previousNavigator)
+  }
+})
+
+test('v37: copies through the textarea fallback, cleans up and restores focus', async t => {
+  const { hooks, rule, block, cleanup } = await v37Fixture()
+  t.after(cleanup)
+  const node = v37RuleMatch(rule,
+    v37EnvelopeMessage('ASSIGNMENT', '【来自主会话｜关联：复制回退】\n\n回退正文').text)
+  const props = { node, sessionId: 's_current', openArtifact: () => {} }
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} })
+  let focused = 0
+  let appended = null
+  let removed = null
+  let copySucceeds = true
+  const area = {
+    style: {},
+    value: '',
+    setAttribute() {},
+    focus() {},
+    select() {},
+    remove() { removed = area },
+  }
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      activeElement: { focus() { focused += 1 } },
+      body: {
+        appendChild(element) { appended = element },
+        removeChild(element) { removed = element },
+      },
+      createElement(tag) {
+        assert.equal(tag, 'textarea')
+        return area
+      },
+      execCommand(command) {
+        assert.equal(command, 'copy')
+        if (!copySucceeds) throw new Error('copy failed')
+        return true
+      },
+    },
+  })
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    let tree = await hooks.render(block.component, props)
+    v37Find(tree, 'mw-envelope-copy')[0].props.onClick()
+    await Promise.resolve()
+    await Promise.resolve()
+    assert.equal(appended, area)
+    assert.equal(removed, area)
+    assert.equal(area.value, '回退正文')
+    assert.equal(area.style.position, 'fixed')
+    assert.equal(area.style.top, '0')
+    assert.equal(area.style.left, '0')
+    assert.equal(focused, 1)
+    tree = await hooks.render(block.component, props)
+    assert.equal(textOf(v37Find(tree, 'mw-envelope-notice')[0]), '已复制正文')
+    mock.timers.tick(2000)
+    tree = await hooks.render(block.component, props)
+    assert.equal(v37Find(tree, 'mw-envelope-notice').length, 0)
+
+    copySucceeds = false
+    appended = null
+    removed = null
+    v37Find(tree, 'mw-envelope-copy')[0].props.onClick()
+    await Promise.resolve()
+    await Promise.resolve()
+    assert.equal(appended, area)
+    assert.equal(removed, area)
+    assert.equal(focused, 2)
+    tree = await hooks.render(block.component, props)
+    assert.equal(textOf(v37Find(tree, 'mw-envelope-notice')[0]), '无法复制正文')
+  } finally {
+    mock.timers.reset()
+    if (previousNavigator === undefined) delete globalThis.navigator
+    else Object.defineProperty(globalThis, 'navigator', previousNavigator)
+    if (previousDocument === undefined) delete globalThis.document
+    else Object.defineProperty(globalThis, 'document', previousDocument)
+  }
+})
+
+test('v37: opens artifacts through sidebarRight with sender-session authority and folds many', async t => {
+  const { hooks, fake, rule, block, cleanup } = await v37Fixture()
+  t.after(cleanup)
+  const opened = []
+  fake.ctx.get = name => name === 'sidebarRight'
+    ? { openResource: address => { opened.push(address) } }
+    : undefined
+  const injected = block.options.inject()
+  const artifacts = Array.from({ length: 25 }, (_, index) =>
+    index === 0 ? 'price list.md' : `artifact-${index + 1}.md`)
+  const message = v37EnvelopeMessage('REPORT',
+    '【来自子会话｜项目：竞品分析｜会话：定价收集｜状态：已完成】\n\n结论',
+    { artifacts })
+  const node = v37RuleMatch(rule, message.text)
+  const props = { node, sessionId: 's_current_secret', ...injected }
+  let tree = await hooks.render(block.component, props)
+  assert.equal(v37Find(tree, 'mw-envelope-artifact').length, 4)
+  assert.equal(textOf(v37Find(tree, 'mw-envelope-artifact-more')[0]), '还有 21 项')
+  const first = v37Find(tree, 'mw-envelope-artifact')[0]
+  first.props.onClick()
+  assert.deepEqual(opened, ['dsh-resource://file/session/s_worker_secret/files/price%20list.md'])
+
+  const more = v37Find(tree, 'mw-envelope-artifact-more')[0]
+  assert.equal(more.props['aria-expanded'], false)
+  more.props.onClick()
+  tree = await hooks.render(block.component, props)
+  assert.equal(v37Find(tree, 'mw-envelope-artifact').length, 20)
+  assert.equal(v37Find(tree, 'mw-envelope-artifact-more')[0].props['aria-expanded'], true)
+  assert.equal(textOf(v37Find(tree, 'mw-envelope-artifact-more')[0]), '收起产物')
+  assert.equal(textOf(v37Find(tree, 'mw-envelope-artifacts-overflow')[0]), '等共 25 项')
+  v37Find(tree, 'mw-envelope-artifact-more')[0].props.onClick()
+  tree = await hooks.render(block.component, props)
+  assert.equal(v37Find(tree, 'mw-envelope-artifact').length, 4)
+
+  const noSidebarTree = await hooks.render(block.component, {
+    node,
+    sessionId: 's_current_secret',
+  })
+  assert.equal(v37Find(noSidebarTree, 'mw-envelope-notice').length, 0)
+  v37Find(noSidebarTree, 'mw-envelope-artifact')[0].props.onClick()
+  const failedTree = await hooks.render(block.component, {
+    node,
+    sessionId: 's_current_secret',
+  })
+  assert.equal(textOf(v37Find(failedTree, 'mw-envelope-notice')[0]), '无法打开该产物')
+
+  fake.ctx.get = name => name === 'sidebarRight'
+    ? { openResource: () => { throw new Error('gone') } }
+    : undefined
+  const throwingTree = await hooks.render(block.component, {
+    node,
+    sessionId: 's_current_secret',
+    ...block.options.inject(),
+  })
+  v37Find(throwingTree, 'mw-envelope-artifact')[0].props.onClick()
+  const thrownNotice = await hooks.render(block.component, {
+    node,
+    sessionId: 's_current_secret',
+    ...block.options.inject(),
+  })
+  assert.equal(textOf(v37Find(thrownNotice, 'mw-envelope-notice')[0]), '无法打开该产物')
+
+  // 5–20 项：前 4 项 + 还有 N 项；展开后全部可见且无 overflow。
+  const fiveMessage = v37EnvelopeMessage('REPORT',
+    '【来自子会话｜项目：p｜会话：s｜状态：已完成】\n\n结论',
+    { artifacts: ['a.md', 'b.md', 'c.md', 'd.md', 'e.md'] })
+  const fiveNode = v37RuleMatch(rule, fiveMessage.text)
+  let fiveTree = await hooks.render(block.component, {
+    node: fiveNode, sessionId: 's_current', ...block.options.inject(),
+  })
+  assert.equal(v37Find(fiveTree, 'mw-envelope-artifact').length, 4)
+  assert.equal(textOf(v37Find(fiveTree, 'mw-envelope-artifact-more')[0]), '还有 1 项')
+  v37Find(fiveTree, 'mw-envelope-artifact-more')[0].props.onClick()
+  fiveTree = await hooks.render(block.component, {
+    node: fiveNode, sessionId: 's_current', ...block.options.inject(),
+  })
+  assert.equal(v37Find(fiveTree, 'mw-envelope-artifact').length, 5)
+  assert.equal(textOf(v37Find(fiveTree, 'mw-envelope-artifact-more')[0]), '收起产物')
+  assert.equal(v37Find(fiveTree, 'mw-envelope-artifacts-overflow').length, 0)
+  assert.deepEqual(
+    v37Find(fiveTree, 'mw-envelope-artifact').map(button => button.props['aria-label']),
+    ['打开产物 files/a.md', '打开产物 files/b.md', '打开产物 files/c.md',
+      '打开产物 files/d.md', '打开产物 files/e.md'])
+  v37Find(fiveTree, 'mw-envelope-artifact-more')[0].props.onClick()
+  fiveTree = await hooks.render(block.component, {
+    node: fiveNode, sessionId: 's_current', ...block.options.inject(),
+  })
+  assert.equal(v37Find(fiveTree, 'mw-envelope-artifact').length, 4)
+  assert.equal(textOf(v37Find(fiveTree, 'mw-envelope-artifact-more')[0]), '还有 1 项')
+
+  const twentyMessage = v37EnvelopeMessage('REPORT',
+    '【来自子会话｜项目：p｜会话：s｜状态：已完成】\n\n结论',
+    { artifacts: Array.from({ length: 20 }, (_, index) => `item-${index + 1}.md`) })
+  const twentyNode = v37RuleMatch(rule, twentyMessage.text)
+  let twentyTree = await hooks.render(block.component, {
+    node: twentyNode, sessionId: 's_current', ...block.options.inject(),
+  })
+  assert.equal(textOf(v37Find(twentyTree, 'mw-envelope-artifact-more')[0]), '还有 16 项')
+  v37Find(twentyTree, 'mw-envelope-artifact-more')[0].props.onClick()
+  twentyTree = await hooks.render(block.component, {
+    node: twentyNode, sessionId: 's_current', ...block.options.inject(),
+  })
+  assert.equal(v37Find(twentyTree, 'mw-envelope-artifact').length, 20)
+  assert.equal(v37Find(twentyTree, 'mw-envelope-artifacts-overflow').length, 0)
+
+  // Missing routing metadata falls back to the current session.
+  fake.ctx.get = name => name === 'sidebarRight'
+    ? { openResource: address => { opened.push(address) } }
+    : undefined
+  const fallbackNode = { ...node, data: { ...node.data, artifactSessionId: '' } }
+  const fallbackTree = await hooks.render(block.component, {
+    node: fallbackNode,
+    sessionId: 's_fallback',
+    ...block.options.inject(),
+  })
+  v37Find(fallbackTree, 'mw-envelope-artifact')[0].props.onClick()
+  assert.equal(opened.at(-1),
+    'dsh-resource://file/session/s_fallback/files/price%20list.md')
+})
+
+test('v37: async artifact open rejection announces failure', async t => {
+  const { hooks, rule, block, cleanup } = await v37Fixture()
+  t.after(cleanup)
+  const node = v37RuleMatch(rule, v37EnvelopeMessage('REPORT',
+    '【来自子会话｜项目：p｜会话：s｜状态：已完成】\n\n结论',
+    { artifacts: ['note.md'] }).text)
+  const props = {
+    node,
+    sessionId: 's_current',
+    openArtifact: () => Promise.reject(new Error('preview failed')),
+  }
+  let tree = await hooks.render(block.component, props)
+  v37Find(tree, 'mw-envelope-artifact')[0].props.onClick()
+  await Promise.resolve()
+  await Promise.resolve()
+  tree = await hooks.render(block.component, props)
+  assert.equal(textOf(v37Find(tree, 'mw-envelope-notice')[0]), '无法打开该产物')
+})
+
+test('v37: false artifact open result announces failure', async t => {
+  const { hooks, rule, block, cleanup } = await v37Fixture()
+  t.after(cleanup)
+  const node = v37RuleMatch(rule, v37EnvelopeMessage('REPORT',
+    '【来自子会话｜项目：p｜会话：s｜状态：已完成】\n\n结论',
+    { artifacts: ['note.md'] }).text)
+  const props = {
+    node,
+    sessionId: 's_current',
+    openArtifact: () => false,
+  }
+  let tree = await hooks.render(block.component, props)
+  v37Find(tree, 'mw-envelope-artifact')[0].props.onClick()
+  tree = await hooks.render(block.component, props)
+  assert.equal(textOf(v37Find(tree, 'mw-envelope-notice')[0]), '无法打开该产物')
+})
+
+test('v37: envelope CSS resets the user bubble shell and keeps card semantics', () => {
+  const flow = ':is([data-chat-flow-kind="user"]:has(.mw-envelope-block), [data-chat-flow-kind="steering"]:has(.mw-envelope-block))'
+  assert.ok(source.includes(flow + ' [data-message-bubble]:has(.mw-envelope-block){max-width:none!important;width:100%!important;padding:0!important'))
+  assert.ok(source.includes(flow + ' [data-slot-factory="conversation.chat.user.content"]>div:has([data-message-bubble] .mw-envelope-block){max-width:min(620px,92%)!important;width:100%!important}'))
+  assert.doesNotMatch(source, /\[data-slot-factory="conversation\.chat\.user\.content"\]\{max-width/)
+  assert.ok(source.includes('@media (max-width:767px){\n  ' + flow + ' [data-slot-factory="conversation.chat.user.content"]>div:has([data-message-bubble] .mw-envelope-block){max-width:94%!important}'))
+  assert.ok(source.includes(':is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]):has(.mw-envelope-block) .mw-envelope-block{width:100%}'))
+  assert.match(source, /\.mw-envelope-compact\{[^}]*text-overflow:ellipsis;white-space:nowrap/)
+  assert.match(source, /\.mw-envelope-block\.is-report\.is-failed\{--env-accent:var\(--dsw-alias-state-error-primary\)/)
+  assert.match(source, /\.mw-envelope-copy\{[^}]*width:28px;height:28px/)
+  assert.match(source, /@media \(max-width:767px\)\{[\s\S]*?\.mw-envelope-copy\{width:32px;height:32px\}/)
+  assert.match(source, /@media \(prefers-reduced-motion:reduce\)\{/)
+  assert.doesNotMatch(source, /\.mw-envelope-badge\{/)
 })
