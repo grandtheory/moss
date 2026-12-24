@@ -73,7 +73,7 @@ open docs/architecture/multi-node-assignment/node-architecture-deep-dive.html
 - **完成判据**：跨节点 3+ 并行 Assignment 按容量运行；同 Session 串行、队列、停止、取消可观察；Attention 回答恢复同一 Session；Report 恰好投递一次；重启不重复唤醒；worktree 仅 coding skill 启用。
 - **状态**：未开始。
 
-### [ ] v40 · M4 · 可靠性与多端收口
+### [ ] v41 · M4 · 可靠性与多端收口
 
 - **对应**：M4；断网、休眠、撤销、升级和多端通知都能解释。
 - **范围**：

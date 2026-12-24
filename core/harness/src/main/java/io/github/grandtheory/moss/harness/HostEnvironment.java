@@ -7,7 +7,8 @@ import java.util.Map;
  * DSH Host 子进程的环境白名单/脱敏。
  *
  * <p>Host 里的 Agent 工具不能看到网关的数据库、云凭据或 portal 的 OIDC/Spring
- * 配置；模型 key 是明确的例外（当前只保留 {@code XIAOMI_API_KEY}）。
+ * 配置；模型 key 是明确的例外（当前只保留 {@code XIAOMI_API_KEY} 与
+ * {@code DEEPSEEK_API_KEY}）。
  */
 public final class HostEnvironment {
 
@@ -16,7 +17,7 @@ public final class HostEnvironment {
 
     public static void scrub(Map<String, String> env) {
         env.keySet().removeIf(key -> {
-            if ("XIAOMI_API_KEY".equals(key)) {
+            if ("XIAOMI_API_KEY".equals(key) || "DEEPSEEK_API_KEY".equals(key)) {
                 return false;
             }
             String upper = key.toUpperCase(Locale.ROOT);

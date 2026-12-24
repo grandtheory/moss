@@ -4,7 +4,8 @@
  *
  * The profile is stock DSH (`dsh-base` + `dsh-web-app`) plus the Moss Host
  * plugins. No DSH controller or client half is replaced; the Host-side
- * additions are `plugins/moss-attention`, `plugins/moss-runtime-plugin`,
+ * additions are `plugins/moss-attention`, `plugins/moss-model-router`,
+ * `plugins/moss-runtime-plugin`,
  * `plugins/moss-tool-guard`, `plugins/moss-task-tools`, `plugins/moss-agent-tools`,
  * `plugins/moss-session-tools`, `plugins/moss-main-dispatch`, `plugins/moss-role-tools`,
  * `plugins/moss-session-prompt`, `plugins/moss-skillmaster`,
@@ -24,7 +25,7 @@
  *
  * The standard preset override is generated from the installed DSH
  * (`--dsh-command-json` first, then the bundle under `--dsh-root`); it closes
- * the skill roots and adds the MiMo compaction policy. Install fails closed
+ * the skill roots and adds the model-scoped compaction policies. Install fails closed
  * when the source lacks `preset-standard`, `skill-filesystem`, or
  * `compaction-basic`, or when `compaction-basic` already has a config block.
  */
@@ -94,11 +95,17 @@ function presetBlockFromPatch(text) {
 // retainTokens below lands near 16% real tokens. maxTokens also caps the
 // summary output below DSH's default so a checkpoint cannot grow unbounded.
 const COMPACTION_POLICY = {
-  provider: 'xiaomi',
-  model: 'mimo-v2.6-flash',
   retainTokens: 86016,
   maxTokens: 16384,
 }
+
+// v40：新会话默认 moss/auto，用户也可切 deepseek；三者共用同一保留预算，
+// 避免默认模型变化绕过 v37/v38 的压缩策略。
+const COMPACTION_TARGETS = [
+  { provider: 'moss', model: 'auto' },
+  { provider: 'deepseek', model: 'deepseek-flash' },
+  { provider: 'xiaomi', model: 'mimo-v2.6-flash' },
+]
 
 /** Add the model-scoped compaction policy to the stock compaction-basic row. */
 function setCompactionPolicy(block) {
@@ -119,13 +126,15 @@ function setCompactionPolicy(block) {
     throw new Error('standard preset compaction-basic already has config; review before overriding')
   }
   const child = `${indent}  `
-  lines.splice(next, 0,
-    `${child}config:`,
-    `${child}  modelPolicies:`,
-    `${child}    - provider: ${COMPACTION_POLICY.provider}`,
-    `${child}      model: ${COMPACTION_POLICY.model}`,
-    `${child}      retainTokens: ${COMPACTION_POLICY.retainTokens}`,
-    `${child}      maxTokens: ${COMPACTION_POLICY.maxTokens}`)
+  const policies = []
+  for (const target of COMPACTION_TARGETS) {
+    policies.push(
+      `${child}    - provider: ${target.provider}`,
+      `${child}      model: ${target.model}`,
+      `${child}      retainTokens: ${COMPACTION_POLICY.retainTokens}`,
+      `${child}      maxTokens: ${COMPACTION_POLICY.maxTokens}`)
+  }
+  lines.splice(next, 0, `${child}config:`, `${child}  modelPolicies:`, ...policies)
   return lines.join('\n')
 }
 
@@ -285,7 +294,7 @@ if (/[\r\n]/.test(consoleUrl)) {
 }
 
 for (const plugin of [
-  'moss-attention', 'moss-runtime-plugin', 'moss-tool-guard',
+  'moss-attention', 'moss-model-router', 'moss-runtime-plugin', 'moss-tool-guard',
   'moss-task-tools', 'moss-agent-tools', 'moss-session-tools', 'moss-main-dispatch',
   'moss-role-tools', 'moss-session-prompt',
   'moss-visualize-guidance', 'moss-visualize-skill', 'moss-confirmations',

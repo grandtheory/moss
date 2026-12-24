@@ -69,10 +69,10 @@ moss:
     dsh:
       version: ${MOSS_DSH_VERSION:0.2.3-alpha.3}
       profile: ${MOSS_DSH_PROFILE:moss-poc}
-      provider: ${MOSS_PROVIDER:xiaomi}
-      model: ${MOSS_MODEL:mimo-v2.6-flash}
+      provider: ${MOSS_PROVIDER:moss}
+      model: ${MOSS_MODEL:}
       base-home: ${MOSS_DSH_HOME:${user.home}/.config/moss/dsh-uat}
-      api-key-env: ${MOSS_API_KEY_ENV:XIAOMI_API_KEY}
+      api-key-env: ${MOSS_API_KEY_ENV:}
       request-timeout: ${MOSS_DSH_INIT_TIMEOUT:60s}
       shutdown-grace: ${MOSS_DSH_SHUTDOWN_TIMEOUT:10s}
       command: ${MOSS_DSH_COMMAND:}

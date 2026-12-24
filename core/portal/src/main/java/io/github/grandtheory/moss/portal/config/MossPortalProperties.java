@@ -149,10 +149,10 @@ public record MossPortalProperties(
     public record Dsh(
             @DefaultValue("0.2.3-alpha.3") String version,
             @DefaultValue("moss-poc") String profile,
-            @DefaultValue("xiaomi") String provider,
-            @DefaultValue("mimo-v2.6-flash") String model,
+            @DefaultValue("moss") String provider,
+            @DefaultValue("") String model,
             @DefaultValue("${user.home}/.config/moss/dsh-uat") Path baseHome,
-            @DefaultValue("XIAOMI_API_KEY") String apiKeyEnv,
+            @DefaultValue("") String apiKeyEnv,
             @DefaultValue("60s") Duration requestTimeout,
             @DefaultValue("10s") Duration shutdownGrace,
             List<String> command) {
@@ -160,11 +160,19 @@ public record MossPortalProperties(
         public Dsh {
             version = version == null || version.isBlank() ? "0.2.3-alpha.3" : version;
             profile = profile == null || profile.isBlank() ? "moss-poc" : profile;
-            provider = provider == null || provider.isBlank() ? "xiaomi" : provider;
-            model = model == null || model.isBlank() ? "mimo-v2.6-flash" : model;
+            provider = provider == null || provider.isBlank() ? "moss" : provider;
+            if (model == null || model.isBlank()) {
+                model = switch (provider) {
+                    case "xiaomi" -> "mimo-v2.6-flash";
+                    case "deepseek" -> "deepseek-flash";
+                    default -> "auto";
+                };
+            }
             Path fallback = Path.of(System.getProperty("user.home"), ".config", "moss", "dsh-uat");
             baseHome = baseHome == null ? fallback : baseHome.toAbsolutePath().normalize();
-            apiKeyEnv = apiKeyEnv == null || apiKeyEnv.isBlank() ? "XIAOMI_API_KEY" : apiKeyEnv;
+            if (apiKeyEnv == null || apiKeyEnv.isBlank()) {
+                apiKeyEnv = "deepseek".equals(provider) ? "DEEPSEEK_API_KEY" : "XIAOMI_API_KEY";
+            }
             requestTimeout = requestTimeout == null ? Duration.ofSeconds(60) : requestTimeout;
             shutdownGrace = shutdownGrace == null ? Duration.ofSeconds(10) : shutdownGrace;
             command = command == null ? List.of() : List.copyOf(command);

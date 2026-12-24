@@ -20,6 +20,28 @@ import org.springframework.core.io.ClassPathResource;
 class MossPortalPropertiesTest {
 
     @Test
+    void defaultsModelSelectionToMossAuto() throws IOException {
+        MossPortalProperties properties = bind(Map.of());
+
+        assertThat(properties.dsh().provider()).isEqualTo("moss");
+        assertThat(properties.dsh().model()).isEqualTo("auto");
+        assertThat(properties.toMossConfig().dsh().provider()).isEqualTo("moss");
+        assertThat(properties.toMossConfig().dsh().model()).isEqualTo("auto");
+    }
+
+    @Test
+    void providerOnlyOverrideDerivesModelAndKeyEnv() throws IOException {
+        MossPortalProperties deepseek = bind(Map.of("MOSS_PROVIDER", "deepseek"));
+        assertThat(deepseek.dsh().provider()).isEqualTo("deepseek");
+        assertThat(deepseek.dsh().model()).isEqualTo("deepseek-flash");
+        assertThat(deepseek.dsh().apiKeyEnv()).isEqualTo("DEEPSEEK_API_KEY");
+
+        MossPortalProperties xiaomi = bind(Map.of("MOSS_PROVIDER", "xiaomi"));
+        assertThat(xiaomi.dsh().model()).isEqualTo("mimo-v2.6-flash");
+        assertThat(xiaomi.dsh().apiKeyEnv()).isEqualTo("XIAOMI_API_KEY");
+    }
+
+    @Test
     void applicationYamlDefaultsHostIdleToEightHours() throws IOException {
         MossPortalProperties properties = bind(Map.of());
 

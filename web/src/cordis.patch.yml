@@ -1,5 +1,5 @@
 # moss-web profile: keep the stock DSH web controllers and Agent, add the
-# Moss runtime plugin plus the MiMo provider. No controller is replaced.
+# Moss runtime plugin plus the MiMo / DeepSeek providers. No controller is replaced.
 #
 # MiMo 的 OpenAI 兼容流会在并行工具调用时复用同一个 tool_calls[].index，
 # pi-ai 按 index 归并后把两组参数拼成非法 JSON。官方 Anthropic Messages
@@ -10,6 +10,7 @@
   config:
     providers:
       xiaomi:
+        displayName: Xiaomi MiMo
         apiKeyEnv: XIAOMI_API_KEY
         api: anthropic-messages
         baseURL: https://api.xiaomimimo.com/anthropic
@@ -21,9 +22,23 @@
           - id: mimo-v2.6-flash
             name: MiMo V2.6 Flash
             contextWindow: 1048576
+      # v40：DeepSeek V4.1 Flash 走 Anthropic Messages 端点；端点默认 thinking
+      # 开启且不校验签名，但要求回传 thinking 块，因此同样开启 allowEmptySignature。
+      deepseek:
+        displayName: DeepSeek
+        apiKeyEnv: DEEPSEEK_API_KEY
+        api: anthropic-messages
+        baseURL: https://api.deepseek.com/anthropic
+        compat:
+          allowEmptySignature: true
+        models:
+          - id: deepseek-flash
+            name: DeepSeek V4.1 Flash
+            contextWindow: 1000000
 
-# The Web entry exposes exactly one platform-configured model. Keep the
-# stock DeepSeek provider rows out of the model catalog.
+# The Web entry exposes exactly the three platform-configured choices:
+# moss/auto（自动，由 moss-model-router 插件注册）, deepseek/deepseek-flash,
+# xiaomi/mimo-v2.6-flash. Keep the stock DeepSeek provider rows out of the catalog.
 - id: llm-deepseek
   disabled: true
 - id: llm-deepseek-account
@@ -31,8 +46,8 @@
 
 - id: agent-default-model
   config:
-    provider: xiaomi
-    model: mimo-v2.6-flash
+    provider: moss
+    model: auto
 
 # v24.1：Moss 的默认工作细节显示用 compact。
 # DSH 默认是 detailed，会把 reasoning（思考）的首行预览显示在回答上方；
@@ -112,6 +127,10 @@
     # 服务插件排在消费者之前；消费者用 inject: ['mossAttention'] 拿到 client。
     - id: moss-attention
       name: ./plugins/moss-attention/index.mjs
+    # v40：注册「自动」provider（moss/auto），按 DeepSeek 峰谷把每轮委托给
+    # xiaomi 或 deepseek；不写进 llm-pi-ai 的 providers，避免与其路由冲突。
+    - id: moss-model-router
+      name: ./plugins/moss-model-router/index.mjs
     - id: moss-runtime-plugin
       name: ./plugins/moss-runtime-plugin/index.mjs
     - id: moss-tool-guard

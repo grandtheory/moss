@@ -663,23 +663,54 @@ public final class MossAssembly implements AutoCloseable {
     }
 
     /**
-     * K1 只内置 Xiaomi 一条 Provider；真实 DSH 启动时其它 provider 不能借用小米端点。
-     *
-     * <p>把任意 {@code --provider} 套进 Xiaomi 描述会把该 provider 的密钥发往小米，
-     * 因此默认命令下不匹配时启动前拒绝。{@code --dsh-command} 是测试/自定义注入，
-     * 不消费 patch，保留 v2 起的任意 provider 行为。
+     * 内置 Provider 目录：xiaomi、deepseek 与 moss/auto。默认命令下只接受这三个
+     * provider id；{@code --dsh-command} 是测试/自定义注入，不消费 patch，保留任意
+     * provider 的旧行为。
      */
     static ModelProviderCatalog providerCatalog(DshSettings settings) {
-        if (settings.usesDefaultCommand()
-                && !StaticModelProviderCatalog.XIAOMI_PROVIDER_ID.equals(settings.provider())) {
-            throw new IllegalArgumentException(
-                    "K1 只内置 xiaomi Provider；--provider=" + settings.provider()
-                            + " 需要部署侧 Provider 描述（后续 Provider 接入单元）");
+        String providerId = settings.provider();
+        boolean customCommand = !settings.usesDefaultCommand();
+        if (customCommand
+                && !StaticModelProviderCatalog.XIAOMI_PROVIDER_ID.equals(providerId)
+                && !StaticModelProviderCatalog.DEEPSEEK_PROVIDER_ID.equals(providerId)
+                && !StaticModelProviderCatalog.AUTO_PROVIDER_ID.equals(providerId)) {
+            return new StaticModelProviderCatalog(List.of(
+                    StaticModelProviderCatalog.xiaomi(
+                            providerId, settings.model(),
+                            settings.resolvedApiKeyEnvName())));
         }
+        if (!StaticModelProviderCatalog.XIAOMI_PROVIDER_ID.equals(providerId)
+                && !StaticModelProviderCatalog.DEEPSEEK_PROVIDER_ID.equals(providerId)
+                && !StaticModelProviderCatalog.AUTO_PROVIDER_ID.equals(providerId)) {
+            throw new IllegalArgumentException(
+                    "只内置 xiaomi / deepseek / moss（自动）Provider；--provider="
+                            + providerId + " 不支持");
+        }
+        if (StaticModelProviderCatalog.AUTO_PROVIDER_ID.equals(providerId)
+                && !StaticModelProviderCatalog.AUTO_MODEL_ID.equals(settings.model())) {
+            throw new IllegalArgumentException(
+                    "moss（自动）Provider 只支持 --model=auto；收到: " + settings.model());
+        }
+        String xiaomiModel = StaticModelProviderCatalog.XIAOMI_PROVIDER_ID.equals(providerId)
+                ? settings.model() : "mimo-v2.6-flash";
+        String xiaomiKey = StaticModelProviderCatalog.XIAOMI_PROVIDER_ID.equals(providerId)
+                && settings.resolvedApiKeyEnvName() != null
+                ? settings.resolvedApiKeyEnvName() : "XIAOMI_API_KEY";
+        String deepseekModel = StaticModelProviderCatalog.DEEPSEEK_PROVIDER_ID.equals(providerId)
+                ? settings.model() : "deepseek-flash";
+        String deepseekKey = StaticModelProviderCatalog.DEEPSEEK_PROVIDER_ID.equals(providerId)
+                && settings.resolvedApiKeyEnvName() != null
+                ? settings.resolvedApiKeyEnvName() : "DEEPSEEK_API_KEY";
         return new StaticModelProviderCatalog(List.of(
                 StaticModelProviderCatalog.xiaomi(
-                        settings.provider(), settings.model(),
-                        settings.resolvedApiKeyEnvName())));
+                        StaticModelProviderCatalog.XIAOMI_PROVIDER_ID,
+                        xiaomiModel, xiaomiKey),
+                StaticModelProviderCatalog.deepseek(
+                        StaticModelProviderCatalog.DEEPSEEK_PROVIDER_ID,
+                        deepseekModel, deepseekKey),
+                StaticModelProviderCatalog.mossAuto(
+                        StaticModelProviderCatalog.AUTO_PROVIDER_ID,
+                        StaticModelProviderCatalog.AUTO_MODEL_ID)));
     }
 
     /** 隔离模式到 launcher 的唯一选择点；单测直接钉住，避免 required 静默退化成同 UID。 */
