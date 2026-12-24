@@ -173,10 +173,12 @@
   .proj-icon { color: var(--dsw-label-tertiary); display: inline-flex; flex: none; }
   .proj-icon.active { color: var(--dsw-business); }
   .proj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; }
-  .proj-node-inline { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-left: 1px; font-size: 10.5px; line-height: 16px; color: var(--dsw-label-tertiary); white-space: nowrap; }
-  .proj-node-inline.warn { color: var(--dsw-warn); }
-  .proj-node-inline.danger { color: var(--dsw-error); }
-  .proj-node-inline .dot { width: 6px; height: 6px; }
+  .proj-node-inline { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 18px; padding: 0 5px; border-radius: 5px; background: #eef1ed; color: #68736b; font-size: 10.5px; line-height: 18px; white-space: nowrap; }
+  .proj-node-inline .ic { flex: none; }
+  .proj-node-inline.online { background: #e7f5ee; color: #176b4b; }
+  .proj-node-inline.incompat { background: #fff3df; color: #9a6200; }
+  .proj-node-inline.revoked { background: #fdecea; color: var(--dsw-error); }
+  .proj-node-inline.unknown { background: #f0f2f0; color: #7d877f; }
   .proj-acts { display: flex; align-items: center; gap: 0; padding-top: 4px; opacity: 0; visibility: hidden; flex: none; }
   .proj-row:hover .proj-acts, .proj-row.selected .proj-acts { opacity: 1; visibility: visible; }
   .proj-acts .ic-btn { width: 22px; height: 24px; }
@@ -555,7 +557,7 @@
 
       <div class="panel-card">
         <h2>节点状态 · 我的 Mac</h2>
-        <p>切换后同步影响侧栏行内状态点、项目详情、设置与工作台内嵌本地会话。</p>
+        <p>切换后同步影响侧栏行内节点徽标、项目详情、设置与工作台内嵌本地会话。</p>
         <div class="ctl-row" id="nodeStateCtl">
           <button type="button" class="chip-ctl" data-state="online" onclick="setNodeState('online')"><span class="dot online"></span>在线</button>
           <button type="button" class="chip-ctl" data-state="offline" onclick="setNodeState('offline')"><span class="dot offline"></span>离线</button>
@@ -614,6 +616,7 @@ const ICON = {
   panelRight: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M15 4.5v15"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l1.8 2h7.2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  device: '<rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/>',
   folderOpen: '<path d="M3.5 8V6.5a2 2 0 0 1 2-2h4l1.8 2h5.7a2 2 0 0 1 2 2V10"/><path d="M4.2 10h16.3a1.5 1.5 0 0 1 1.45 1.88l-1.5 5.7a2 2 0 0 1-1.94 1.42H5.3a2 2 0 0 1-1.94-1.5L2.3 11.8A1.5 1.5 0 0 1 3.8 10z"/>',
   details: '<rect x="4" y="4.5" width="16" height="15" rx="2.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/>',
   more: '<circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.2" fill="currentColor" stroke="none"/>',
@@ -1045,12 +1048,10 @@ function projectNodeBadge(p) {
   if (p.nodeId === 'server') return '';
   const st = nodeStatus(p.nodeId);
   const n = NODES[p.nodeId];
-  const cls = st === 'incompat' ? ' warn' : st === 'revoked' ? ' danger' : '';
-  const short = { online: '', offline: '离线', incompat: '版本不兼容', revoked: '已撤销', unknown: '状态未知' }[st];
   let title = `运行节点：${n.name} · ${STATUS_TEXT[st]}`;
   if (st === 'offline' && nodeLastSeen(p.nodeId)) title += `，上次在线 ${nodeLastSeen(p.nodeId)}`;
   if (st === 'incompat') title += '，请升级 moss node';
-  return `<span class="proj-node-inline${cls}" title="${esc(title)}" aria-label="${esc(title)}"><span class="dot ${st}"></span>${short ? `<span>${esc(short)}</span>` : ''}</span>`;
+  return `<span class="proj-node-inline ${st}" title="${esc(title)}" aria-label="${esc(title)}">${icon('device', 11)}<span>${esc(STATUS_TEXT[st])}</span></span>`;
 }
 
 function sidebarHtml() {
