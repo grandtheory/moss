@@ -16,7 +16,10 @@ public record SessionEvent(
         String sessionId,
         SessionEventType type,
         String payload,
-        Instant occurredAt) {
+        Instant occurredAt,
+        String assignmentId,
+        SessionEventSource source,
+        String messageId) {
 
     public SessionEvent {
         if (seq < 0) {
@@ -32,5 +35,22 @@ public record SessionEvent(
         DomainChecks.requirePresent(type, "type");
         DomainChecks.requirePresent(payload, "payload");
         DomainChecks.requirePresent(occurredAt, "occurredAt");
+        if (assignmentId != null) {
+            DomainChecks.requireId(assignmentId, "assignmentId");
+        }
+        if (source == null) {
+            source = SessionEventSource.SYSTEM;
+        }
+        if (messageId != null) {
+            DomainChecks.requireId(messageId, "messageId");
+        }
+    }
+
+    /** 兼容 v37 之前的调用：默认无 Assignment 归因、SYSTEM、无消息 id。 */
+    public SessionEvent(long seq, String eventId, String tenantId, String principalId,
+                        String taskId, String sessionId, SessionEventType type,
+                        String payload, Instant occurredAt) {
+        this(seq, eventId, tenantId, principalId, taskId, sessionId, type, payload,
+                occurredAt, null, SessionEventSource.SYSTEM, null);
     }
 }

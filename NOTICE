@@ -10,3 +10,9 @@ Licensed under the MIT License.
 Upstream: https://github.com/mexiaosqwq/dsh-web-mobile
 Vendored at web/src/moss-mobile-ui (see web/src/moss-mobile-ui/FORK.md);
 Moss adds the profile entry index.mjs.
+
+@nagi-ovo/dsh-visualize 0.1.11
+Copyright (c) 2026 Jesse Zhang
+Licensed under the BSD-3-Clause License.
+Upstream: https://github.com/Nagi-ovo/dsh-visualize
+Installed as a dependency of the moss-web DSH profile.

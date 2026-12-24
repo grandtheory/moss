@@ -39,8 +39,10 @@ const ROLE_TIMEOUT_MS = 2000
 
 /** 只有主会话可用的管理与全局读工具。 */
 const MAIN_ONLY = Object.freeze([
-  'task_create', 'task_update', 'task_spawn', 'task_list', 'task_get',
-  'attention_list', 'create_goal', 'get_goal', 'update_goal',
+  'task_create', 'task_update', 'session_spawn', 'task_list', 'task_get',
+  'session_overview', 'session_detail', 'session_dispatch', 'session_continue', 'session_stop',
+  'attention_list', 'attention_answer', 'attention_decide',
+  'create_goal', 'get_goal', 'update_goal',
   'present',
 ])
 
@@ -49,13 +51,13 @@ const WORKER_ONLY = Object.freeze(['result_submit'])
 
 /** v20 的委派/直接子级管理工具；持久会话可见，PENDING 与 SUBAGENT 由 deny 隐藏。 */
 const MOSS_AGENT_TOOLS = Object.freeze([
-  'agent_spawn', 'list_my_agents', 'message_agent',
+  'subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop',
 ])
 
 /**
  * 与 Project/Task 模型无关或模型不需要的高风险工具；持久会话都隐藏，但不卸载。
  *
- * - list_agents / send_message：原生整树语义；v20 由 list_my_agents / message_agent
+ * - list_agents / send_message：原生整树语义；v20 由 subagent_list / subagent_message
  *   接管，只允许直接子级。
  * - subagent / subagent_fork：dsh-web-app 的 per-session preset 会重新挂一份，
  *   profile 顶层的 `disabled: true` 管不到 preset 里的副本（2026-12-12 本地
@@ -94,7 +96,12 @@ const PENDING_DENY = Object.freeze([
   ...new Set([...MAIN_ONLY, ...WORKER_ONLY, ...REMOVED, ...MOSS_AGENT_TOOLS, WAIT_AGENT]),
 ])
 const SUBAGENT_DENY = Object.freeze([
-  ...new Set([...MAIN_ONLY, ...WORKER_ONLY, ...REMOVED, ...MOSS_AGENT_TOOLS, WAIT_AGENT]),
+  ...new Set([
+    ...MAIN_ONLY, ...WORKER_ONLY, ...REMOVED, ...MOSS_AGENT_TOOLS, WAIT_AGENT,
+    // 子代理的回复给父会话读，卡片对用户不可见；直接收走工具，
+    // 不靠提示词说“不要出卡片”。
+    'visualize',
+  ]),
 ])
 
 function mainPathText() {
@@ -184,6 +191,8 @@ function canonical(path) {
 
 export function apply(ctx) {
   const roleOf = new Map()        // Agent -> 'MAIN' | 'WORKER' | 'SUBAGENT'
+  const roleBySession = new Map() // Session id -> role；给提示词插件读
+  const roleOwnerBySession = new Map() // Session id -> Agent；防旧 agent 释放时删掉新缓存
   const restriction = new Map()   // Agent -> dispose
   const applied = new Map()       // Agent -> boolean（精确列表是否全部应用）
   const context = new Map()       // Agent -> dispose
@@ -191,6 +200,21 @@ export function apply(ctx) {
   const disposed = new Set()      // Agent 已 disposed；迟到的 fetchRole 不再写限制
   const knownCache = new Map()    // Agent -> Set；首次应用时缓存的完整可收紧名字
   let closed = false              // 插件已卸载
+
+  /**
+   * 提示词插件只读角色，不复制分类规则。优先用 agent/created 已采纳的角色；
+   * 没有时按 session 形状预分类（不发网络请求，装配路径不能等 Control）。
+   */
+  function roleOfSession(session) {
+    const id = session?.id
+    if (typeof id === 'string' && id !== '') {
+      const known = roleBySession.get(id)
+      if (known !== undefined) return known
+    }
+    return localRole({ session })
+  }
+
+  ctx.provide?.('mossRole', { roleOfSession })
 
   function active(agent) {
     return !closed && !disposed.has(agent)
@@ -341,6 +365,11 @@ export function apply(ctx) {
   function setRole(agent, role) {
     if (!active(agent)) return
     roleOf.set(agent, role)
+    const sessionId = agent.session?.id
+    if (typeof sessionId === 'string' && sessionId !== '') {
+      roleBySession.set(sessionId, role)
+      roleOwnerBySession.set(sessionId, agent)
+    }
     applyDeny(agent, denyFor(role))
     if (role === 'MAIN') ensureMainContext(agent)
   }
@@ -403,6 +432,12 @@ export function apply(ctx) {
       }
       map.delete(agent)
     }
+    const sessionId = agent.session?.id
+    if (typeof sessionId === 'string' && sessionId !== ''
+        && roleOwnerBySession.get(sessionId) === agent) {
+      roleOwnerBySession.delete(sessionId)
+      roleBySession.delete(sessionId)
+    }
     roleOf.delete(agent)
     applied.delete(agent)
     resolving.delete(agent)
@@ -424,6 +459,8 @@ export function apply(ctx) {
 
   ctx.effect(() => () => {
     closed = true
+    roleBySession.clear()
+    roleOwnerBySession.clear()
     for (const agent of new Set([...restriction.keys(), ...context.keys()])) {
       detach(agent)
     }

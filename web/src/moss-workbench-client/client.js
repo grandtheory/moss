@@ -39,6 +39,619 @@ window.__ModuleLoader__.load({
     const TASK_PANEL = 'moss-task-detail'
     const ATTENTION_PANEL = 'moss-attention'
 
+    /** 通知点击带来的目标会话查询参数；读取后由首次导航决定打开还是回退。 */
+    function readOpenSessionParam() {
+      if (typeof window === 'undefined' || !window.location) return null
+      try {
+        const url = new URL(window.location.href)
+        const value = url.searchParams.get('moss_open_session')
+        return typeof value === 'string' && value !== '' ? value : null
+      } catch {
+        return null
+      }
+    }
+
+    function clearOpenSessionParam() {
+      if (typeof window === 'undefined' || !window.location) return
+      try {
+        if (typeof window.history?.replaceState !== 'function') return
+        const url = new URL(window.location.href)
+        if (!url.searchParams.has('moss_open_session')) return
+        url.searchParams.delete('moss_open_session')
+        const search = url.searchParams.toString()
+        const next = `${url.pathname}${search === '' ? '' : `?${search}`}${url.hash}`
+        window.history.replaceState(window.history.state ?? null, '', next)
+      } catch { /* 无历史 API 的宿主里保持原 URL */ }
+    }
+
+    /** 与服务端一致：8000 上限按 Unicode code point 计数，不按 UTF-16 单元。 */
+    function charCount(value) {
+      return Array.from(typeof value === 'string' ? value : '').length
+    }
+
+    const MOSS_ENVELOPE_SCHEMA = 'moss.agent.v1'
+    const MOSS_ENVELOPE_RULE_ID = 'moss-agent-envelope'
+    const MOSS_ENVELOPE_ARTIFACT_MAX = 20
+    const MOSS_ENVELOPE_ARTIFACT_VISIBLE = 4
+    const MOSS_ENVELOPE_COLLAPSE_LINES = 12
+    const MOSS_ENVELOPE_COLLAPSE_CHARS = 1000
+    const MOSS_ENVELOPE_NOTICE_MS = 1800
+    const MOSS_ENVELOPE_COPIED_MS = 1600
+    let mossEnvelopeInstanceSeq = 0
+
+    /** 校验 canonical Moss Agent Envelope 形状；不合法一律回退普通文本。 */
+    function mossEnvelopeIsCanonical(envelope) {
+      if (envelope === null || typeof envelope !== 'object' || Array.isArray(envelope)) return false
+      if (envelope.schema !== MOSS_ENVELOPE_SCHEMA) return false
+      if (envelope.kind !== 'ASSIGNMENT' && envelope.kind !== 'REPORT') return false
+      if (typeof envelope.messageId !== 'string' || envelope.messageId.trim() === '') return false
+      const metadata = envelope.metadata
+      if (metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)) return false
+      if (typeof metadata.assignmentId !== 'string' || metadata.assignmentId.trim() === '') return false
+      if (typeof metadata.fromSessionId !== 'string' || metadata.fromSessionId.trim() === '') return false
+      if (typeof metadata.toSessionId !== 'string' || metadata.toSessionId.trim() === '') return false
+      return true
+    }
+
+    /** 产物统一为 Session 工作区相对路径；拒绝绝对路径、..、空段、Unicode 行/格式控制与未配对代理项。 */
+    function mossEnvelopeHasForbiddenControl(value) {
+      return /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(value)
+    }
+
+    function mossEnvelopeHasUnpairedSurrogate(value) {
+      for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index)
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = value.charCodeAt(index + 1)
+          if (!(next >= 0xdc00 && next <= 0xdfff)) return true
+          index += 1
+        } else if (code >= 0xdc00 && code <= 0xdfff) {
+          return true
+        }
+      }
+      return false
+    }
+
+    function mossEnvelopeSanitizeField(value) {
+      let text = String(value ?? '')
+      try {
+        text = typeof text.toWellFormed === 'function'
+          ? text.toWellFormed()
+          : text.replace(/\p{Cs}/gu, '\uFFFD')
+      } catch { /* ignore malformed surrogate cleanup */ }
+      return text
+        .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, ' ')
+        .replace(/\s+/gu, ' ')
+        .trim()
+    }
+
+    function mossEnvelopeArtifactPath(value) {
+      if (typeof value !== 'string' || mossEnvelopeHasUnpairedSurrogate(value)) return ''
+      if (mossEnvelopeHasForbiddenControl(value)) return ''
+      const raw = value.trim().replace(/\\/g, '/')
+      if (raw === '') return ''
+      const stripped = raw.replace(/^(?:\.\/)+/u, '')
+      if (stripped === '') return ''
+      if (stripped.startsWith('/') || /^[A-Za-z]:\//u.test(stripped)) return ''
+      const segments = stripped.split('/')
+      if (segments.some(segment => segment === '' || segment === '.' || segment === '..')) return ''
+      const cleaned = segments.join('/')
+      return cleaned === 'files' || cleaned.startsWith('files/') ? cleaned : 'files/' + cleaned
+    }
+
+    /**
+     * 剥离发送方生成的 REPORT 内部行：仅正文首行的 header `项目 id/会话 id` 行、
+     * 仅末尾的 task_get 提示，以及仅在信封 artifacts 数组非空时存在的尾部生成
+     * `产物：` 列表；Worker 正文内容（含正文内类似行、失败输出里的产物列表与多空行）保持原样。
+     */
+    function mossEnvelopeCleanReportBody(value, hasGeneratedArtifacts = false) {
+      if (typeof value !== 'string' || value === '') return ''
+      const lines = value.split(/\r?\n/u)
+      let taskGetIndex = -1
+      for (let index = lines.length - 1; index >= 0; index -= 1) {
+        if (lines[index].trim() === '') continue
+        if (/^\s*完整结果可用 task_get 查看项目\s+.*。\s*$/u.test(lines[index])) taskGetIndex = index
+        break
+      }
+      let generatedStart = -1
+      if (hasGeneratedArtifacts && taskGetIndex > 0) {
+        let cursor = taskGetIndex - 1
+        while (cursor >= 0 && lines[cursor].trim() === '') cursor -= 1
+        const bulletEnd = cursor
+        while (cursor >= 0 && /^\s*-\s+/u.test(lines[cursor])) cursor -= 1
+        if (cursor >= 0 && /^\s*产物：\s*$/u.test(lines[cursor]) && bulletEnd > cursor) {
+          generatedStart = cursor
+        }
+      }
+      const removed = new Set()
+      let removedHeader = false
+      for (let index = 0; index < lines.length; index += 1) {
+        if (lines[index].trim() === '') continue
+        if (/^\s*项目 id：.*(?:；|;)\s*会话 id：/u.test(lines[index])) {
+          removedHeader = true
+          removed.add(index)
+        }
+        break
+      }
+      if (generatedStart !== -1) {
+        for (let index = generatedStart; index <= taskGetIndex; index += 1) removed.add(index)
+        if (generatedStart > 0 && lines[generatedStart - 1].trim() === '') {
+          removed.add(generatedStart - 1)
+        }
+        for (let index = taskGetIndex + 1; index < lines.length; index += 1) {
+          if (lines[index].trim() !== '') break
+          removed.add(index)
+        }
+      } else if (taskGetIndex !== -1) {
+        removed.add(taskGetIndex)
+        if (taskGetIndex > 0 && lines[taskGetIndex - 1].trim() === '') {
+          removed.add(taskGetIndex - 1)
+        }
+        for (let index = taskGetIndex + 1; index < lines.length; index += 1) {
+          if (lines[index].trim() !== '') break
+          removed.add(index)
+        }
+      }
+      const kept = lines.filter((_, index) => !removed.has(index))
+      if (removedHeader) {
+        while (kept.length > 0 && kept[0].trim() === '') kept.shift()
+      }
+      return kept.join('\n')
+    }
+
+    /**
+     * 把 Moss Agent Envelope 渲染成 Assignment / Report block 的数据。
+     * 展示字段只保留可读正文、旧前缀摘要、状态/原因与产物路径；
+     * artifactSessionId 是隐藏的产物路由字段，不显示、不复制。
+     */
+    function mossEnvelopeView(envelope, readable) {
+      const kind = envelope.kind === 'REPORT' ? 'REPORT' : 'ASSIGNMENT'
+      const title = kind === 'REPORT' ? '子会话回报' : '主会话指派'
+      const metadata = envelope.metadata !== null && typeof envelope.metadata === 'object'
+        ? envelope.metadata : {}
+      const internalIds = new Set(
+        [metadata.fromSessionId, metadata.toSessionId]
+          .filter(value => typeof value === 'string' && value.trim() !== '')
+          .map(value => value.trim()))
+      const isLikelyInternalId = value => internalIds.has(value)
+        || /^[ts]_[0-9a-f]{12}$/iu.test(value)
+        || /^(?:session-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(value)
+      const envelopeArtifacts = Array.isArray(envelope.artifacts) ? envelope.artifacts : []
+      const rawArtifacts = envelopeArtifacts
+        .map(mossEnvelopeArtifactPath)
+        .filter(item => item !== '')
+      let meta = ''
+      let status = ''
+      let reason = ''
+      let body = typeof readable === 'string' ? readable : ''
+      const source = typeof readable === 'string' ? readable : ''
+      const assignmentPrefix = '【来自主会话'
+      const reportPrefix = '【来自子会话'
+      if (source.startsWith(assignmentPrefix) || source.startsWith(reportPrefix)) {
+        const prefix = source.startsWith(assignmentPrefix) ? assignmentPrefix : reportPrefix
+        const closeMatch = /】(?=\r?\n|$)/u.exec(source.slice(prefix.length))
+        const close = closeMatch === null ? -1 : prefix.length + closeMatch.index
+        if (close !== -1) {
+          const inner = mossEnvelopeSanitizeField(
+            source.slice(prefix.length, close).replace(/^｜/u, ''))
+          const after = source.slice(close + 1)
+          body = after.replace(/^\r?\n/u, '').replace(/^\r?\n/u, '')
+          if (prefix === assignmentPrefix) {
+            meta = inner
+          } else {
+            const metaParts = []
+            for (const part of inner.split('｜')) {
+              const item = mossEnvelopeSanitizeField(part)
+              if (item === '') continue
+              if (item.startsWith('状态：')) status = mossEnvelopeSanitizeField(item.slice('状态：'.length))
+              else if (item.startsWith('原因：')) {
+                const value = mossEnvelopeSanitizeField(item.slice('原因：'.length))
+                if (value !== '') reason = '原因：' + value
+              } else if (item.startsWith('会话：')
+                  && isLikelyInternalId(mossEnvelopeSanitizeField(item.slice('会话：'.length)))) {
+                continue
+              } else if (item.startsWith('项目：')
+                  && isLikelyInternalId(mossEnvelopeSanitizeField(item.slice('项目：'.length)))) {
+                continue
+              } else metaParts.push(item)
+            }
+            meta = metaParts.join(' · ')
+            body = mossEnvelopeCleanReportBody(
+              body, envelopeArtifacts.length > 0 && !status.includes('失败'))
+          }
+        }
+      }
+      const artifacts = rawArtifacts.slice(0, MOSS_ENVELOPE_ARTIFACT_MAX)
+      const artifactTotal = Number.isInteger(envelope.artifactTotal)
+        && envelope.artifactTotal >= rawArtifacts.length
+        ? envelope.artifactTotal : rawArtifacts.length
+      const artifactSessionId = typeof metadata.fromSessionId === 'string' ? metadata.fromSessionId.trim() : ''
+      const failed = kind === 'REPORT' && status.includes('失败')
+      const statusKind = kind !== 'REPORT' || status === ''
+        ? ''
+        : failed ? 'error' : status === '已完成' ? 'success' : 'neutral'
+      return {
+        kind,
+        title,
+        meta,
+        status,
+        reason,
+        statusKind,
+        body,
+        artifacts,
+        artifactTotal,
+        artifactSessionId,
+      }
+    }
+
+    function mossEnvelopeLineCount(value) {
+      if (typeof value !== 'string' || value === '') return 0
+      const normalized = value.replace(/(?:\r?\n)+$/u, '')
+      return normalized === '' ? 0 : normalized.split(/\r?\n/u).length
+    }
+
+    function mossEnvelopeNeedsCollapse(body) {
+      return typeof body === 'string'
+        && (mossEnvelopeLineCount(body) > MOSS_ENVELOPE_COLLAPSE_LINES
+          || charCount(body) > MOSS_ENVELOPE_COLLAPSE_CHARS)
+    }
+
+    /** UserText rule：仅把「旧前缀 + 末尾 canonical Moss 信封」整条识别成结构化节点。 */
+    function createMossEnvelopeRule() {
+      return {
+        id: MOSS_ENVELOPE_RULE_ID,
+        order: 0,
+        match(text, from) {
+          if (from !== 0 || typeof text !== 'string') return undefined
+          if (!text.startsWith('【来自主会话') && !text.startsWith('【来自子会话')) return undefined
+          const marker = '{"schema":"' + MOSS_ENVELOPE_SCHEMA + '"'
+          const index = text.lastIndexOf(marker)
+          if (index <= 0) return undefined
+          const tail = text.slice(index)
+          let envelope
+          try {
+            envelope = JSON.parse(tail)
+          } catch {
+            return undefined
+          }
+          if (!mossEnvelopeIsCanonical(envelope) || JSON.stringify(envelope) !== tail) return undefined
+          const readable = text.slice(0, index)
+          if (envelope.kind === 'ASSIGNMENT' && !readable.startsWith('【来自主会话')) return undefined
+          if (envelope.kind === 'REPORT' && !readable.startsWith('【来自子会话')) return undefined
+          return {
+            id: MOSS_ENVELOPE_RULE_ID,
+            start: 0,
+            end: text.length,
+            data: mossEnvelopeView(envelope, readable),
+          }
+        },
+      }
+    }
+
+    function mossEnvelopeSvg(className, strokeWidth, children, extra = {}) {
+      return h('svg', {
+        className,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+        ...extra,
+      }, ...children)
+    }
+
+    function mossEnvelopeHeaderIcon(kind, failed) {
+      if (kind !== 'REPORT') {
+        return mossEnvelopeSvg('', 1.6, [
+          h('path', { key: 'a', d: 'M3 8h9M8.5 4.5L12 8l-3.5 3.5' }),
+        ])
+      }
+      if (failed) {
+        return mossEnvelopeSvg('', 1.6, [
+          h('path', { key: 'a', d: 'M8 3.2l5.2 9.1H2.8z' }),
+          h('path', { key: 'b', d: 'M8 6.3v2.6' }),
+          h('circle', { key: 'c', cx: 8, cy: 10.7, r: 0.6, fill: 'currentColor', stroke: 'none' }),
+        ])
+      }
+      return mossEnvelopeSvg('', 1.6, [
+        h('path', { key: 'a', d: 'M3.5 8.2l2.8 2.8 6.2-6.2' }),
+      ])
+    }
+
+    function mossEnvelopeCopyIcon() {
+      return mossEnvelopeSvg('copy-icon', 1.4, [
+        h('rect', { key: 'a', x: 5.5, y: 3, width: 7.5, height: 9.5, rx: 1.5 }),
+        h('path', { key: 'b', d: 'M3.5 5.5v6A1.5 1.5 0 0 0 5 13h5.2' }),
+      ])
+    }
+
+    function mossEnvelopeCopiedIcon() {
+      return mossEnvelopeSvg('copy-check', 1.6, [
+        h('path', { key: 'a', d: 'M3.5 8.2l2.8 2.8 6.2-6.2' }),
+      ])
+    }
+
+    function mossEnvelopeChevronIcon() {
+      return mossEnvelopeSvg('', 1.7, [
+        h('path', { key: 'a', d: 'M4 6.2L8 10l4-3.8' }),
+      ])
+    }
+
+    function mossEnvelopeFileIcon() {
+      return mossEnvelopeSvg('', 1.4, [
+        h('path', { key: 'a', d: 'M4 2.5h5l3 3v8H4z' }),
+        h('path', { key: 'b', d: 'M9 2.5v3h3' }),
+      ])
+    }
+
+    /** 写入干净正文；不支持或失败时返回 false，由调用方提示。 */
+    async function mossCopyPlainText(text) {
+      const value = typeof text === 'string' ? text : ''
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard
+            && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(value)
+          return true
+        }
+      } catch { /* fall through to textarea fallback */ }
+      let area
+      const previousFocus = typeof document !== 'undefined' ? document.activeElement : null
+      try {
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !document.body) return false
+        area = document.createElement('textarea')
+        area.value = value
+        area.setAttribute('readonly', '')
+        area.style.position = 'fixed'
+        area.style.top = '0'
+        area.style.left = '0'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        if (typeof area.focus === 'function') area.focus()
+        if (typeof area.select === 'function') area.select()
+        return typeof document.execCommand === 'function' && document.execCommand('copy') === true
+      } catch {
+        return false
+      } finally {
+        try {
+          if (area) {
+            if (typeof area.remove === 'function') area.remove()
+            else if (area.parentNode) area.parentNode.removeChild(area)
+          }
+        } catch { /* ignore cleanup failure */ }
+        if (previousFocus && typeof previousFocus.focus === 'function') {
+          try { previousFocus.focus() } catch { /* ignore focus restore failure */ }
+        }
+      }
+    }
+
+    /** 与 dsh-util-workspace-path 的 sessionFileAddress 保持同一地址语法。 */
+    function mossSessionFileAddress(sessionId, path) {
+      const encodeSegment = segment => encodeURIComponent(segment).replace(/%3A/gi, ':')
+      const normalized = mossEnvelopeArtifactPath(path)
+      const encodedPath = normalized.split('/').map(encodeSegment).join('/')
+      return 'dsh-resource://file/session/' + encodeSegment(String(sessionId)) + '/' + encodedPath
+    }
+
+    /** 聊天消息中的 Assignment 指派 / Report 回报 block；隐藏原始信封与内部 ID。 */
+    function MossEnvelopeBlock({ node, sessionId, openArtifact, interactive }) {
+      const data = node?.data ?? {}
+      const isReport = data.kind === 'REPORT'
+      const isFailed = isReport && (data.statusKind === 'error'
+        || (typeof data.status === 'string' && data.status.includes('失败')))
+      const title = typeof data.title === 'string' && data.title !== ''
+        ? data.title : isReport ? '子会话回报' : '主会话指派'
+      const body = typeof data.body === 'string' ? data.body : ''
+      const artifacts = Array.isArray(data.artifacts) ? data.artifacts : []
+      const artifactTotal = Number.isInteger(data.artifactTotal) && data.artifactTotal >= artifacts.length
+        ? data.artifactTotal : artifacts.length
+      const collapsible = mossEnvelopeNeedsCollapse(body)
+      const [expanded, setExpanded] = useState(false)
+      const [artifactsExpanded, setArtifactsExpanded] = useState(false)
+      const [copied, setCopied] = useState(false)
+      const [notice, setNotice] = useState('')
+      const aliveRef = useRef(true)
+      const copyTimerRef = useRef(null)
+      const noticeTimerRef = useRef(null)
+      const bodyIdRef = useRef(null)
+      if (bodyIdRef.current === null) {
+        mossEnvelopeInstanceSeq += 1
+        bodyIdRef.current = 'mw-envelope-body-' + String(mossEnvelopeInstanceSeq)
+      }
+
+      useEffect(() => {
+        aliveRef.current = true
+        return () => {
+          aliveRef.current = false
+          if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
+          if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
+        }
+      }, [])
+
+      const showNotice = text => {
+        setNotice(text)
+        if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
+        noticeTimerRef.current = setTimeout(() => {
+          noticeTimerRef.current = null
+          if (aliveRef.current) setNotice('')
+        }, MOSS_ENVELOPE_NOTICE_MS)
+      }
+
+      const handleCopy = () => {
+        mossCopyPlainText(body).then(ok => {
+          if (!aliveRef.current) return
+          if (!ok) {
+            setCopied(false)
+            showNotice('无法复制正文')
+            return
+          }
+          setCopied(true)
+          showNotice('已复制正文')
+          if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
+          copyTimerRef.current = setTimeout(() => {
+            copyTimerRef.current = null
+            if (aliveRef.current) setCopied(false)
+          }, MOSS_ENVELOPE_COPIED_MS)
+        }).catch(() => {
+          if (aliveRef.current) showNotice('无法复制正文')
+        })
+      }
+
+      const handleArtifact = path => {
+        try {
+          if (typeof openArtifact !== 'function') throw new Error('sidebarRight unavailable')
+          const targetSession = typeof data.artifactSessionId === 'string' && data.artifactSessionId !== ''
+            ? data.artifactSessionId : sessionId
+          if (typeof targetSession !== 'string' || targetSession === '') throw new Error('session unavailable')
+          const result = openArtifact(targetSession, path)
+          if (result === false) throw new Error('open failed')
+          if (result && typeof result.catch === 'function') {
+            result.catch(() => { if (aliveRef.current) showNotice('无法打开该产物') })
+          }
+        } catch {
+          if (aliveRef.current) showNotice('无法打开该产物')
+        }
+      }
+
+      const status = typeof data.status === 'string' ? data.status : ''
+      const reason = typeof data.reason === 'string' ? data.reason : ''
+      const meta = typeof data.meta === 'string' ? data.meta : ''
+      const statusKind = typeof data.statusKind === 'string' && data.statusKind !== ''
+        ? data.statusKind : isFailed ? 'error' : ''
+      const bodyId = collapsible ? bodyIdRef.current : undefined
+
+      if (interactive === false) {
+        const preview = body.replace(/\s+/gu, ' ').trim()
+        const label = isReport
+          ? title + (status !== '' ? ' · ' + status : '')
+          : title + (meta !== '' ? ' · ' + meta : '')
+        return h('span', {
+          className: 'mw-envelope-compact ' + (isReport ? 'is-report' : 'is-assignment'),
+        }, preview !== '' ? label + '：' + preview : label)
+      }
+
+      const head = h('span', { className: 'mw-envelope-head' },
+        h('span', { className: 'mw-envelope-identity' },
+          h('span', { className: 'mw-envelope-icon', 'aria-hidden': 'true' },
+            mossEnvelopeHeaderIcon(isReport ? 'REPORT' : 'ASSIGNMENT', isFailed)),
+          h('span', { className: 'mw-envelope-title' }, title),
+          status !== ''
+            ? h('span', {
+              className: 'mw-envelope-status' + (statusKind === 'neutral' ? ' is-neutral' : ''),
+            }, status)
+            : null),
+        h('span', { className: 'mw-envelope-actions' },
+          h('button', {
+            type: 'button',
+            className: 'mw-envelope-copy' + (copied ? ' is-copied' : ''),
+            'aria-label': '复制正文',
+            onClick: handleCopy,
+          }, mossEnvelopeCopyIcon(), mossEnvelopeCopiedIcon())))
+
+      const metaLine = meta !== '' || reason !== ''
+        ? h('span', { className: 'mw-envelope-meta' },
+          meta !== '' ? h('span', null, meta) : null,
+          reason !== ''
+            ? h('span', { className: 'mw-envelope-reason' }, reason)
+            : null)
+        : null
+
+      const bodySection = body !== ''
+        ? h('span', {
+          className: 'mw-envelope-body-wrap' + (collapsible && !expanded ? ' is-collapsed' : ''),
+        },
+        h('span', {
+          className: 'mw-envelope-body',
+          id: bodyId,
+          'data-envelope-body': '',
+          ...(collapsible && !expanded ? { 'aria-hidden': 'true' } : {}),
+        }, body),
+        collapsible
+          ? h('button', {
+            type: 'button',
+            className: 'mw-envelope-toggle',
+            'aria-expanded': expanded,
+            'aria-controls': bodyId,
+            onClick: () => setExpanded(value => !value),
+          }, mossEnvelopeChevronIcon(),
+          h('span', { className: 'mw-envelope-toggle-label' }, expanded ? '收起' : '展开全文'))
+          : null)
+        : null
+
+      let artifactsSection = null
+      if (artifacts.length > 0) {
+        const visible = artifactsExpanded
+          ? artifacts
+          : artifacts.slice(0, MOSS_ENVELOPE_ARTIFACT_VISIBLE)
+        const moreCount = Math.max(0, artifactTotal - MOSS_ENVELOPE_ARTIFACT_VISIBLE)
+        artifactsSection = h('span', { className: 'mw-envelope-artifacts' },
+          h('span', { className: 'mw-envelope-artifacts-label' }, '产物'),
+          ...visible.map((path, index) => h('button', {
+            key: String(index) + ':' + path,
+            type: 'button',
+            className: 'mw-envelope-artifact',
+            'aria-label': '打开产物 ' + path,
+            onClick: () => handleArtifact(path),
+          }, mossEnvelopeFileIcon(), h('span', null, path))),
+          artifacts.length > MOSS_ENVELOPE_ARTIFACT_VISIBLE
+            ? h('button', {
+              type: 'button',
+              className: 'mw-envelope-artifact-more',
+              'aria-expanded': artifactsExpanded,
+              onClick: () => setArtifactsExpanded(value => !value),
+            }, artifactsExpanded ? '收起产物' : '还有 ' + String(moreCount) + ' 项')
+            : null,
+          artifactsExpanded && artifactTotal > artifacts.length
+            ? h('span', { className: 'mw-envelope-artifacts-overflow' }, '等共 ' + String(artifactTotal) + ' 项')
+            : null)
+      }
+
+      return h('span', {
+        role: 'group',
+        className: 'mw-envelope-block ' + (isReport ? 'is-report' : 'is-assignment')
+          + (isFailed ? ' is-failed' : ''),
+        'aria-label': title,
+        'data-moss-envelope': isReport ? 'REPORT' : 'ASSIGNMENT',
+      },
+      h('span', { className: 'mw-envelope-sr-only', role: 'status', 'aria-live': 'polite' }, notice),
+      notice !== ''
+        ? h('span', { className: 'mw-envelope-notice', 'aria-hidden': 'true' }, notice)
+        : null,
+      head,
+      metaLine,
+      bodySection,
+      artifactsSection)
+    }
+
+    /**
+     * 运行中的会话集合：自身状态流/快照，加上仍在跑的子代理后代。
+     * DSH 的 running 只覆盖具体 agent；父会话 turn 结束但子代理未结束时，
+     * 父会话仍处于运行中，不能先显示成已结束。
+     */
+    function sessionRunningIds(statuses, sessions) {
+      const byId = sessions?.byId ?? {}
+      const running = new Set()
+      for (const [sessionId, status] of statuses ?? []) {
+        if (status?.running === true) running.add(sessionId)
+      }
+      for (const [sessionId, summary] of Object.entries(byId)) {
+        if (summary?.running === true) running.add(sessionId)
+      }
+      // 只沿 DSH 子代理谱系回流：side 会话与普通 fork 也会带 parentId，但不是子代理。
+      for (const sessionId of [...running]) {
+        let row = byId[sessionId]
+        const seen = new Set([sessionId])
+        while (row?.origin === 'subagent' && typeof row.parentId === 'string'
+            && !seen.has(row.parentId)) {
+          seen.add(row.parentId)
+          running.add(row.parentId)
+          row = byId[row.parentId]
+        }
+      }
+      return running
+    }
+
     function codec(typeSymbol) {
       return {
         mode: 'strict',
@@ -77,6 +690,9 @@ window.__ModuleLoader__.load({
       method('linkSessionBranch', 'LinkSessionBranchRequest'),
       method('resolveAttention', 'ResolveAttentionRequest'),
       method('getResultPack', 'GetResultPackRequest'),
+      method('getPreferences'),
+      method('savePreferences', 'SavePreferencesRequest'),
+      method('getPromptDefaults'),
     ]
 
     const EMPTY = Object.freeze({
@@ -197,9 +813,11 @@ window.__ModuleLoader__.load({
       return display
     }
 
-    function statusDot({ needs, running, done, focused }) {
-      if (focused) return null
-      const state = needs ? 'warning' : running ? 'ongoing' : done ? 'done' : null
+    function statusDotState({ needs, running, done }) {
+      return needs ? 'warning' : running ? 'ongoing' : done ? 'done' : null
+    }
+
+    function statusDotElement(state) {
       if (state === null) return null
       const label = state === 'warning'
         ? '待处理' : state === 'ongoing' ? '进行中' : '本轮完成'
@@ -211,11 +829,25 @@ window.__ModuleLoader__.load({
       })
     }
 
+    function statusDot({ needs, running, done, focused }) {
+      if (focused) return null
+      return statusDotElement(statusDotState({ needs, running, done }))
+    }
+
+    function activeStatusDot(state) {
+      return statusDotElement(
+        state === 'needs' ? 'warning' : state === 'running' ? 'ongoing' : 'done')
+    }
+
     function WorkbenchSidebar(props) {
       const { workbench, actions } = props
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const sessions = props.useSessions(state => state)
       const statuses = props.useSessionStatus(state => state)
+      const runningSessions = useMemo(
+        () => sessionRunningIds(statuses, sessions), [statuses, sessions])
+      const runningSessionsRef = useRef(runningSessions)
+      runningSessionsRef.current = runningSessions
       const panelInfo = props.usePanelInfo(info => info)
       const [creating, setCreating] = useState(false)
       const [searching, setSearching] = useState(false)
@@ -226,8 +858,11 @@ window.__ModuleLoader__.load({
       const [groupBy, setGroupBy] = useState('task')
       const [archivedFilter, setArchivedFilter] = useState('default')
       const [sessionArchived, setSessionArchived] = useState('hide')
+      const [view, setView] = useState('all')
       const [optionsOpen, setOptionsOpen] = useState(false)
       const [rowMenuTaskId, setRowMenuTaskId] = useState(null)
+      const [archiveDialog, setArchiveDialog] = useState(null)
+      const [archiveBusy, setArchiveBusy] = useState(false)
       const searchRef = useRef(null)
       const searchInputRef = useRef(null)
 
@@ -306,8 +941,14 @@ window.__ModuleLoader__.load({
         snapshot.mainSessionId, snapshot.tasks])
 
       // 打开根地址 / 新标签页时，DSH 会恢复上次选中的会话；Moss 的默认页永远是主会话。
-      // 首次加载只导航一次：空白 root 先归档，项目会话直接回主会话；之后用户怎么点都保留。
+      // 首次加载只导航一次：通知深链优先；否则空白 root 先归档，项目会话直接回主会话。
       const initialNavDone = useRef(false)
+      const pendingOpenSession = useRef(undefined)
+      const sessionsRef = useRef(sessions)
+      sessionsRef.current = sessions
+      if (pendingOpenSession.current === undefined) {
+        pendingOpenSession.current = readOpenSessionParam()
+      }
       useEffect(() => {
         if (initialNavDone.current || snapshot.loading) return
         const mainId = snapshot.mainSessionId
@@ -320,6 +961,37 @@ window.__ModuleLoader__.load({
           if (initialNavDone.current) return
           const current = workbench.getSnapshot()
           if (current.loading || current.internalActivity > 0) return
+          const target = pendingOpenSession.current
+          if (target !== null) {
+            const targetTask = target === current.mainSessionId
+              ? undefined
+              : current.tasks.find(task =>
+                (task.sessions ?? []).some(session => session.sessionId === target))
+            if (target !== current.mainSessionId
+                && (current.errors?.tasks === true
+                    || (targetTask !== undefined && targetTask.detailError === true)
+                    || (targetTask === undefined
+                        && current.tasks.some(task => task.detailError === true)))) {
+              // 任务列表暂时读取失败时先继续等待，避免把可用项目会话误判为不可用。
+              return
+            }
+            initialNavDone.current = true
+            pendingOpenSession.current = null
+            clearOpenSessionParam()
+            const targetTaskVisible = targetTask !== undefined
+              && targetTask.archived !== true
+            if (target === current.mainSessionId) {
+              actions.openMain()
+            } else if (sessions.byId?.[target] !== undefined
+                && !archivedSessionIds.has(target)
+                && targetTaskVisible) {
+              actions.openSession(target)
+            } else {
+              actions.openMain()
+              actions.notify?.('目标会话不可用，已打开主会话。')
+            }
+            return
+          }
           const focused = typeof props.focusedSessionId === 'function'
             ? props.focusedSessionId() : focusedSession
           const row = sessions.byId?.[focused]
@@ -339,11 +1011,33 @@ window.__ModuleLoader__.load({
         }, 60)
         return () => clearTimeout(timer)
       }, [snapshot.loading, snapshot.mainSessionId, snapshot.internalActivity,
-        snapshot.tasks, snapshot.errors, sessions, panelInfo, focusedSession])
+        snapshot.tasks, snapshot.errors, sessions, panelInfo, focusedSession,
+        archivedSessionIds])
+
+      // 深链等待会话目录就绪最多 15s；超时清理参数并回退主会话提示。
+      useEffect(() => {
+        if (pendingOpenSession.current === null) return undefined
+        const timer = setTimeout(() => {
+          if (initialNavDone.current) return
+          initialNavDone.current = true
+          pendingOpenSession.current = null
+          clearOpenSessionParam()
+          const current = workbench.getSnapshot()
+          const liveSessions = sessionsRef.current
+          if (current.mainSessionId !== null
+              && liveSessions?.byId?.[current.mainSessionId] !== undefined) {
+            actions.openMain()
+          }
+          actions.notify?.('目标会话不可用，已打开主会话。')
+        }, 15000)
+        return () => clearTimeout(timer)
+      }, [])
 
       // 归档当前会话后 DSH 会停在“选择工作区”；Moss 的默认页永远是主会话。
-      // 仅在没有打开任何面板、也不在新建 / 分支期间时补一次导航。
+      // 仅在没有打开任何面板、不在新建 / 分支期间、且首次导航完成后补一次导航。
       useEffect(() => {
+        if (!initialNavDone.current) return
+        if (pendingOpenSession.current !== null) return
         if (snapshot.loading || snapshot.mainSessionId === null) return
         // DSH catalog 还没加载完时 retain 会抛 unknown session，进而打崩整个 slot。
         if (sessions.byId?.[snapshot.mainSessionId] === undefined) return
@@ -367,12 +1061,8 @@ window.__ModuleLoader__.load({
 
       // 新的一轮开始运行后，上一轮的“已读”就不再适用；完成后应重新亮绿点。
       useEffect(() => {
-        const running = []
-        for (const [sessionId, status] of statuses) {
-          if (status?.running === true) running.push(sessionId)
-        }
-        actions.clearSeen(running)
-      }, [statuses])
+        actions.clearSeen([...runningSessions])
+      }, [runningSessions])
 
       // 橙色提醒有两个来源：Moss 的待处理项，以及 DSH 原生的待审批/提问。
       const needsSessions = useMemo(() => {
@@ -410,46 +1100,44 @@ window.__ModuleLoader__.load({
 
       const seenDone = useMemo(() => new Set(snapshot.seenDone), [snapshot.seenDone])
 
-      // 任何会话状态变化都展开父任务；排序只由“需要处理”决定。
-      const statusKeyRef = useRef(null)
-      const statusTaskSessionsRef = useRef(new Map())
-      useEffect(() => {
-        const previous = statusKeyRef.current
-        const next = new Map()
-        const taskSessions = new Map()
-        for (const task of snapshot.tasks) {
-          if (task.detailError) {
-            // 只冻结这个任务的状态键；恢复后按旧键比较，不把手动收起强行展开。
-            const known = statusTaskSessionsRef.current.get(task.taskId)
-            if (known !== undefined) {
-              taskSessions.set(task.taskId, known)
-              if (previous !== null) {
-                for (const sessionId of known) {
-                  if (previous.has(sessionId)) next.set(sessionId, previous.get(sessionId))
-                }
-              }
-            }
-            continue
-          }
-          const ids = []
+      // 活跃视图：完全从既有状态派生（needs > running > done），不新增后端字段。
+      // 排除规则与项目树一致：遵循项目归档筛选与 sessionVisible。
+      const activeEntries = useMemo(() => {
+        const entries = []
+        for (const task of shownTasks) {
           for (const session of task.sessions ?? []) {
-            const status = statuses.get(session.sessionId)
-            const key = needsSessions.has(session.sessionId)
-              ? 'needs'
-              : status?.running === true
-                ? 'running'
-                : status?.completionUnread === true ? 'done' : 'idle'
-            next.set(session.sessionId, key)
-            ids.push(session.sessionId)
-            if (previous !== null && previous.get(session.sessionId) !== key) {
-              actions.expandTask(task.taskId)
-            }
+            if (sessionArchived !== 'show'
+                && archivedSessionIds.has(session.sessionId)) continue
+            const sessionId = session.sessionId
+            const status = statuses.get(sessionId)
+            let state = null
+            if (needsSessions.has(sessionId)) state = 'needs'
+            else if (runningSessions.has(sessionId)) state = 'running'
+            else if (status?.completionUnread === true && !seenDone.has(sessionId)) state = 'done'
+            if (state === null) continue
+            entries.push({ task, session, state })
           }
-          taskSessions.set(task.taskId, ids)
         }
-        statusKeyRef.current = next
-        statusTaskSessionsRef.current = taskSessions
-      }, [snapshot.tasks, statuses, needsSessions])
+        const rank = { needs: 0, running: 1, done: 2 }
+        entries.sort((a, b) => {
+          const order = rank[a.state] - rank[b.state]
+          if (order !== 0) return order
+          const active = String(b.session.lastActiveAt ?? '')
+            .localeCompare(String(a.session.lastActiveAt ?? ''))
+          if (active !== 0) return active
+          return String(a.session.sessionId).localeCompare(String(b.session.sessionId))
+        })
+        return entries
+      }, [shownTasks, sessionArchived, archivedSessionIds, statuses,
+        needsSessions, seenDone, runningSessions])
+
+      const activeAvailable = activeEntries.length > 0 && !snapshot.loading
+        && !snapshot.error && !snapshot.errors?.tasks
+      const effectiveView = view === 'active' && activeAvailable ? 'active' : 'all'
+
+      useEffect(() => {
+        if (view === 'active' && activeEntries.length === 0) setView('all')
+      }, [view, activeEntries.length])
 
       // 蓝/绿不重排：会话首次出现时固定顺序，“需要处理”只在置顶区临时前移。
       useEffect(() => {
@@ -477,7 +1165,7 @@ window.__ModuleLoader__.load({
         const status = statuses.get(sessionId)
         return statusDot({
           needs: needsSessions.has(sessionId),
-          running: status?.running === true || sessions.byId?.[sessionId]?.running === true,
+          running: runningSessions.has(sessionId),
           done: status?.completionUnread === true && !seenDone.has(sessionId),
           focused: focusedSession === sessionId,
         })
@@ -532,6 +1220,42 @@ window.__ModuleLoader__.load({
       }
 
       const rows = []
+
+      const hasNeeds = activeEntries.some(entry => entry.state === 'needs')
+      const viewToggle = activeAvailable
+        ? h('div', { key: 'view-toggle', className: 'mw-view-toggle' }, [
+          h('div', {
+            key: 'tabs',
+            className: 'mw-segmented',
+            role: 'tablist',
+            'aria-label': '会话视图',
+          }, [
+            h('button', {
+              key: 'all',
+              type: 'button',
+              role: 'tab',
+              'aria-selected': effectiveView === 'all' ? 'true' : 'false',
+              className: effectiveView === 'all' ? 'is-active' : undefined,
+              onClick: () => setView('all'),
+            }, '全部'),
+            h('button', {
+              key: 'active',
+              type: 'button',
+              role: 'tab',
+              'aria-selected': effectiveView === 'active' ? 'true' : 'false',
+              'aria-label': `活跃会话 ${activeEntries.length}`,
+              className: effectiveView === 'active' ? 'is-active' : undefined,
+              onClick: () => setView('active'),
+            }, [
+              '活跃 ',
+              h('span', {
+                key: 'count',
+                className: `mw-count${hasNeeds ? ' has-warn' : ''}`,
+              }, String(activeEntries.length)),
+            ]),
+          ]),
+        ])
+        : null
 
       // 对齐原生 DSH 工作区搜索：放大镜在标题行内展开输入框，
       // 标题和右侧操作按钮让位；Esc / 清除按钮收起。
@@ -689,6 +1413,7 @@ window.__ModuleLoader__.load({
             },
           }, h(IconProjectAddOutlineRegular, { size: 14 })),
       ]))
+      if (viewToggle !== null) rows.push(viewToggle)
 
       if (searching && query.trim() !== '') {
         if (snapshot.error || snapshot.errors?.tasks) {
@@ -715,8 +1440,8 @@ window.__ModuleLoader__.load({
         const searchText = query.trim().toLowerCase()
         const taskHits = shownTasks.filter(task =>
           task.title.toLowerCase().includes(searchText)
-          || (task.goal ?? '').toLowerCase().includes(searchText)
-          || (task.acceptance ?? '').toLowerCase().includes(searchText))
+          || (task.description ?? task.descriptionPreview ?? '')
+            .toLowerCase().includes(searchText))
         const sessionHits = []
         if (searchText !== '') {
           const mainTitle = '主会话'
@@ -766,7 +1491,7 @@ window.__ModuleLoader__.load({
           rows.push(h('div', { key: 'h-task', className: 'mw-group-head' },
             h('span', null, '项目')))
           for (const task of taskHits) {
-            rows.push(hit(`hit-task-${task.taskId}`, task.title, task.goal, () => {
+            rows.push(hit(`hit-task-${task.taskId}`, task.title, task.descriptionPreview, () => {
               closeSearch()
               actions.selectTask(task.taskId)
             }))
@@ -855,6 +1580,39 @@ window.__ModuleLoader__.load({
           && !snapshot.errors?.main) {
         rows.push(h('div', { key: 'no-main', className: 'mw-hint' },
           '主会话还没有准备好，暂时不能新建项目会话。'))
+      }
+
+      // 活跃视图：跨项目平铺当前需要关注/进行中/完成未读的会话，替代项目树。
+      if (effectiveView === 'active') {
+        for (const entry of activeEntries) {
+          const { task, session, state } = entry
+          const focused = focusedSession === session.sessionId
+          const label = sessionLabel(session, task, sessions)
+          rows.push(h('button', {
+            key: `active-${session.sessionId}`,
+            type: 'button',
+            className: `mw-row mw-session-row mw-flat-session${
+              focused ? ' selected' : ''}${
+              archivedSessionIds.has(session.sessionId) ? ' is-archived' : ''}`,
+            'data-session-id': session.sessionId,
+            'data-active-state': state,
+            onClick: () => openSessionRow(session),
+            onContextMenu: menuHandler(session, task),
+            onKeyDown: menuKeyHandler(session, task),
+          }, [
+            h('span', { key: 'title', className: 'mw-title', title: label }, label),
+            h('span', { key: 'task', className: 'mw-flat-task', title: task.title },
+              task.title),
+            h('span', { key: 'dot', className: 'mw-dot' }, activeStatusDot(state)),
+          ]))
+        }
+        rows.push(h(TaskCreateDialog, {
+          key: 'create-dialog',
+          open: creating,
+          onClose: () => setCreating(false),
+          onCreate: handleCreateTask,
+        }))
+        return h('div', { className: 'mw-sidebar' }, rows)
       }
 
       // 单列表：不显示任务行，把所有项目会话铺成一列。
@@ -997,7 +1755,7 @@ window.__ModuleLoader__.load({
               items: archived
                 ? [{
                   id: 'restore',
-                  label: '取消归档',
+                  label: '恢复',
                   icon: h(IconUnarchiveOutlineRegular, { size: 16 }),
                 }]
                 : [{
@@ -1007,9 +1765,7 @@ window.__ModuleLoader__.load({
                 }],
               onSelect: id => {
                 setRowMenuTaskId(null)
-                void actions.updateTask(task.taskId, { archived: id === 'archive' })
-                  .catch(() => actions.notify?.(id === 'archive'
-                    ? '归档失败，请重试。' : '取消归档失败，请重试。'))
+                void (id === 'archive' ? archiveTask(task) : restoreTask(task))
               },
               onClose: () => setRowMenuTaskId(null),
               align: 'end',
@@ -1066,23 +1822,490 @@ window.__ModuleLoader__.load({
         onClose: () => setCreating(false),
         onCreate: handleCreateTask,
       }))
-      return h('div', { className: 'mw-sidebar' }, rows)
+
+      /** 项目行归档：运行中直接提示，非空项目走与详情页一致的确认弹窗。 */
+      async function archiveTask(target) {
+        const running = (target.sessions ?? []).some(session =>
+          runningSessions.has(session.sessionId))
+        if (running) {
+          actions.notify?.('有会话正在运行，先等它结束或停止后再归档。')
+          return
+        }
+        let detail
+        try {
+          detail = await actions.getTask(target.taskId)
+        } catch {
+          actions.notify?.('无法读取项目，请重试。')
+          return
+        }
+        const stillRunning = (detail.sessions ?? []).some(session =>
+          runningSessionsRef.current.has(session.sessionId))
+        if (stillRunning) {
+          actions.notify?.('有会话正在运行，先等它结束或停止后再归档。')
+          return
+        }
+        const sessionCount = (detail.sessions ?? []).length
+        const resultCount = (detail.results ?? []).length
+        if (sessionCount === 0 && resultCount === 0) {
+          await setTaskArchived(target.taskId, true)
+          return
+        }
+        setArchiveDialog({
+          taskId: target.taskId,
+          title: target.title,
+          sessionCount,
+          resultCount,
+          error: null,
+        })
+      }
+
+      async function restoreTask(target) {
+        await setTaskArchived(target.taskId, false)
+      }
+
+      async function setTaskArchived(taskId, archived) {
+        try {
+          await actions.updateTask(taskId, { archived })
+          if (archived) setArchiveDialog(null)
+          actions.notify?.(archived ? '已归档，可在“已归档”里恢复。' : '已恢复。')
+        } catch (error) {
+          const code = error instanceof Error ? error.message : String(error)
+          const message = archived && code.includes('E_TASK_BUSY')
+            ? '有会话正在运行，先等它结束或停止后再归档。'
+            : archived ? '归档失败，请重试。' : '恢复失败，请重试。'
+          if (archived && archiveDialog !== null) {
+            setArchiveDialog(current =>
+              current === null ? null : { ...current, error: message })
+          } else {
+            actions.notify?.(message)
+          }
+        }
+      }
+
+      async function confirmArchive() {
+        if (archiveDialog === null || archiveBusy) return
+        const taskId = archiveDialog.taskId
+        setArchiveBusy(true)
+        setArchiveDialog(current =>
+          current === null ? null : { ...current, error: null })
+        try {
+          await setTaskArchived(taskId, true)
+        } finally {
+          setArchiveBusy(false)
+        }
+      }
+
+      return h('div', { className: 'mw-sidebar' }, [
+        ...rows,
+        archiveDialog === null ? null : h(Modal, {
+          key: 'archive-confirm',
+          open: true,
+          onClose: () => {
+            if (!archiveBusy) setArchiveDialog(null)
+          },
+          title: '归档项目？',
+          closeLabel: '关闭',
+          className: 'mw-task-dialog mw-confirm-dialog',
+          footer: [
+            h(Button, {
+              key: 'cancel',
+              variant: 'outline',
+              onClick: () => setArchiveDialog(null),
+              disabled: archiveBusy,
+            }, '取消'),
+            h(Button, {
+              key: 'archive',
+              variant: 'primary',
+              onClick: () => { void confirmArchive() },
+              disabled: archiveBusy,
+            }, archiveBusy ? '归档中…' : '归档'),
+          ],
+        }, h('div', { className: 'mw-dialog-body' }, [
+          h('p', { key: 'title', className: 'mw-confirm-title' }, archiveDialog.title),
+          h('p', { key: 'text', className: 'mw-confirm-text' },
+            `这个项目有 ${archiveDialog.sessionCount} 条会话、`
+            + `${archiveDialog.resultCount} 个结果包。`
+            + '归档后默认列表不再显示，可以随时恢复。'),
+          archiveDialog.error === null
+            ? null
+            : h('div', { key: 'error', className: 'mw-dialog-error' }, archiveDialog.error),
+        ])),
+      ])
     }
 
-    /** 新建任务卡片：名称、目标、验收标准一次配置完，目录由任务自动创建。 */
+    const PREFERENCE_STYLES = [
+      { value: 'CONCISE', label: '简洁', hint: '简洁：简单问题 1–3 句，复杂任务不超过 8 行。' },
+      { value: 'STANDARD', label: '标准', hint: '标准：简单问题 2–5 句，复杂任务不超过 15 行。' },
+      { value: 'DETAILED', label: '详细', hint: '详细：按需展开；结论先行，不重复过程。' },
+    ]
+    const PREFERENCE_LANGUAGES = [
+      { value: 'FOLLOW', label: '跟随用户' },
+      { value: 'ZH', label: '中文' },
+      { value: 'EN', label: '英文' },
+    ]
+    const PREFERENCE_FORMATS = [
+      { value: 'MINIMAL', label: '极简' },
+      { value: 'STANDARD', label: '标准' },
+    ]
+    const PREFERENCE_LAYERS = [
+      { key: 'commonPrompt', defaultKey: 'common', label: '公共层' },
+      { key: 'mainPrompt', defaultKey: 'main', label: '主会话（MAIN）' },
+      { key: 'workerPrompt', defaultKey: 'worker', label: '项目会话（WORKER）' },
+      { key: 'subagentPrompt', defaultKey: 'subagent', label: '子代理（SUBAGENT）' },
+    ]
+    const PREFERENCE_EMPTY = Object.freeze({
+      responseStyle: 'CONCISE',
+      language: 'FOLLOW',
+      formatting: 'MINIMAL',
+      instructions: '',
+      commonPrompt: '',
+      mainPrompt: '',
+      workerPrompt: '',
+      subagentPrompt: '',
+    })
+    const PREFERENCE_LIMIT = 8000
+
+    function preferenceValue(value) {
+      return typeof value === 'string' ? value : ''
+    }
+
+    function preferenceSnapshot(raw) {
+      const value = raw !== null && typeof raw === 'object' ? raw : {}
+      return {
+        responseStyle: PREFERENCE_STYLES.some(item => item.value === value.responseStyle)
+          ? value.responseStyle : 'CONCISE',
+        language: PREFERENCE_LANGUAGES.some(item => item.value === value.language)
+          ? value.language : 'FOLLOW',
+        formatting: PREFERENCE_FORMATS.some(item => item.value === value.formatting)
+          ? value.formatting : 'MINIMAL',
+        instructions: preferenceValue(value.instructions),
+        commonPrompt: preferenceValue(value.commonPrompt),
+        mainPrompt: preferenceValue(value.mainPrompt),
+        workerPrompt: preferenceValue(value.workerPrompt),
+        subagentPrompt: preferenceValue(value.subagentPrompt),
+      }
+    }
+
+    function PreferenceSegmented(props) {
+      const { value, options, onChange, disabled } = props
+      return h('div', { className: 'mw-segmented' }, options.map(option => h('button', {
+        key: option.value,
+        type: 'button',
+        className: value === option.value ? 'is-active' : undefined,
+        'aria-pressed': value === option.value,
+        disabled,
+        onClick: () => onChange(option.value),
+      }, option.label)))
+    }
+
+    function PreferenceTextarea(props) {
+      const { id, value, onChange, placeholder, rows, disabled } = props
+      const over = value.length > PREFERENCE_LIMIT
+      return h('div', { className: 'mw-textarea-wrap' }, [
+        h('textarea', {
+          key: 'input',
+          id,
+          className: 'mw-field-textarea mw-prefs-textarea',
+          rows: rows ?? 5,
+          value,
+          placeholder,
+          disabled,
+          onChange: event => onChange(event.target.value),
+        }),
+        h('span', {
+          key: 'count',
+          className: over ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
+        }, `${value.length}/${PREFERENCE_LIMIT}`),
+      ])
+    }
+
+    /**
+     * 设置面板里的“偏好”分区：风格/语言/格式、个人提示词、四层覆盖。
+     * 保存经 Host Remote 写 Control，再由 Host 更新提示词缓存。
+     */
+    function PreferencesSection(props) {
+      const { load, save, defaults } = props
+      const [preferences, setPreferences] = useState(PREFERENCE_EMPTY)
+      const [loading, setLoading] = useState(true)
+      const [loadError, setLoadError] = useState(false)
+      const [saving, setSaving] = useState(false)
+      const [saveError, setSaveError] = useState(null)
+      const [saved, setSaved] = useState(false)
+      const [dirty, setDirty] = useState(false)
+      const [advancedOpen, setAdvancedOpen] = useState(false)
+      const [layerOpen, setLayerOpen] = useState({})
+      const mounted = useRef(true)
+      const request = useRef(0)
+      const defaultsCache = useRef(null)
+      const savedSnapshot = useRef(PREFERENCE_EMPTY)
+      const dirtyRef = useRef(false)
+
+      async function read() {
+        const current = ++request.current
+        setLoading(true)
+        setLoadError(false)
+        try {
+          const value = resultValue(await load())
+          if (!mounted.current || request.current !== current) return
+          const snapshot = preferenceSnapshot(value)
+          savedSnapshot.current = snapshot
+          // 重试时若用户已在默认值上编辑，保留草稿；服务端值仍作为取消/保存基准。
+          if (!dirtyRef.current) setPreferences(snapshot)
+          setDirty(dirtyRef.current)
+          setLoadError(false)
+        } catch {
+          if (!mounted.current || request.current !== current) return
+          if (!dirtyRef.current) setPreferences(PREFERENCE_EMPTY)
+          setLoadError(true)
+        } finally {
+          if (mounted.current && request.current === current) setLoading(false)
+        }
+      }
+
+      useEffect(() => {
+        mounted.current = true
+        void read()
+        return () => { mounted.current = false }
+      }, [])
+
+      // 宿主设置壳没有关闭拦截 API；至少让页面刷新/关闭时浏览器提示。
+      useEffect(() => {
+        if (!dirty || typeof window === 'undefined') return undefined
+        const handler = event => {
+          event.preventDefault()
+          event.returnValue = ''
+        }
+        window.addEventListener('beforeunload', handler)
+        return () => window.removeEventListener('beforeunload', handler)
+      }, [dirty])
+
+      function update(key, value) {
+        setPreferences(current => ({ ...current, [key]: value }))
+        dirtyRef.current = true
+        setDirty(true)
+        setSaved(false)
+      }
+
+      const tooLong = Object.values(preferences).some(value =>
+        typeof value === 'string' && value.length > PREFERENCE_LIMIT)
+      const styleHint = (PREFERENCE_STYLES.find(item =>
+        item.value === preferences.responseStyle) ?? PREFERENCE_STYLES[0]).hint
+
+      async function submit() {
+        if (saving || loading || tooLong) return
+        setSaving(true)
+        setSaveError(null)
+        setSaved(false)
+        try {
+          const value = resultValue(await save({ ...preferences }))
+          if (!mounted.current) return
+          const snapshot = preferenceSnapshot(value)
+          savedSnapshot.current = snapshot
+          dirtyRef.current = false
+          setPreferences(snapshot)
+          setDirty(false)
+          setLoadError(false)
+          setSaved(true)
+        } catch {
+          if (mounted.current) setSaveError('保存失败，请重试。')
+        } finally {
+          if (mounted.current) setSaving(false)
+        }
+      }
+
+      function cancel() {
+        if (saving) return
+        dirtyRef.current = false
+        setPreferences(savedSnapshot.current)
+        setDirty(false)
+        setSaveError(null)
+        setSaved(false)
+        setLayerOpen({})
+      }
+
+      /**
+       * 空层点“自定义”时预填内置默认，用户从当前文本改起；
+       * 已有自定义则点“恢复默认”清空。
+       */
+      async function customize(layer, value) {
+        if (value !== '') {
+          update(layer.key, '')
+          setLayerOpen(current => ({ ...current, [layer.key]: false }))
+          return
+        }
+        setLayerOpen(current => ({ ...current, [layer.key]: true }))
+        if (defaultsCache.current === null) {
+          try {
+            const loaded = resultValue(await defaults())
+            defaultsCache.current = loaded !== null && typeof loaded === 'object'
+              ? loaded : {}
+          } catch {
+            defaultsCache.current = {}
+          }
+        }
+        if (!mounted.current) return
+        const text = defaultsCache.current?.[layer.defaultKey]
+        if (typeof text === 'string' && text.trim() !== '') {
+          update(layer.key, text)
+        }
+      }
+
+      return h('div', { className: 'mw-prefs' }, [
+        h('div', { key: 'header', className: 'mw-prefs-header' }, [
+          h('h2', { key: 'title' }, '偏好'),
+          h('p', { key: 'subtitle' }, '只影响你自己的主会话和项目会话；子代理不读取这些偏好。'),
+        ]),
+        loading
+          ? h('div', { key: 'loading', className: 'mw-hint' }, '正在读取偏好…')
+          : null,
+        loadError
+          ? h('div', { key: 'load-error', className: 'mw-prefs-error' }, [
+            h('span', { key: 'text' }, '无法读取偏好，已使用默认值。'),
+            h('button', {
+              key: 'retry',
+              type: 'button',
+              className: 'mw-button mw-button-ghost',
+              onClick: () => { void read() },
+            }, '重试'),
+          ])
+          : null,
+        saveError === null
+          ? null
+          : h('div', { key: 'save-error', className: 'mw-prefs-error' }, saveError),
+        saved
+          ? h('div', { key: 'saved', className: 'mw-prefs-success' }, '偏好已保存')
+          : null,
+        h('div', { key: 'style', className: 'mw-field' }, [
+          h('div', { key: 'label', className: 'mw-field-label' }, '回答风格'),
+          h(PreferenceSegmented, {
+            key: 'control',
+            value: preferences.responseStyle,
+            options: PREFERENCE_STYLES,
+            disabled: loading || saving,
+            onChange: value => update('responseStyle', value),
+          }),
+          h('div', { key: 'hint', className: 'mw-field-hint' }, styleHint),
+        ]),
+        h('div', { key: 'language', className: 'mw-field' }, [
+          h('div', { key: 'label', className: 'mw-field-label' }, '语言'),
+          h(PreferenceSegmented, {
+            key: 'control',
+            value: preferences.language,
+            options: PREFERENCE_LANGUAGES,
+            disabled: loading || saving,
+            onChange: value => update('language', value),
+          }),
+        ]),
+        h('div', { key: 'format', className: 'mw-field' }, [
+          h('div', { key: 'label', className: 'mw-field-label' }, '格式'),
+          h(PreferenceSegmented, {
+            key: 'control',
+            value: preferences.formatting,
+            options: PREFERENCE_FORMATS,
+            disabled: loading || saving,
+            onChange: value => update('formatting', value),
+          }),
+          h('div', { key: 'hint', className: 'mw-field-hint' },
+            '极简：不主动加标题、加粗、表格，正文以短段落为主，默认不用列表；'
+            + '标准：允许小标题和列表，必要时用表格。该开关只控制结构，'
+            + '不改变回答长度；长度由“回答风格”决定。'),
+        ]),
+        h('div', { key: 'instructions', className: 'mw-field' }, [
+          h('div', { key: 'label', className: 'mw-field-label' }, '我的提示词'),
+          h(PreferenceTextarea, {
+            key: 'input',
+            id: 'mw-prefs-instructions',
+            value: preferences.instructions,
+            placeholder: '例如：先给结论，再给依据；不要使用表情。',
+            disabled: loading || saving,
+            onChange: value => update('instructions', value),
+          }),
+          h('div', { key: 'hint', className: 'mw-field-hint' },
+            '对所有主会话和项目会话生效，不进入子代理。'),
+        ]),
+        h('div', { key: 'advanced', className: 'mw-prefs-advanced' }, [
+          h('button', {
+            key: 'toggle',
+            type: 'button',
+            className: 'mw-prefs-advanced-toggle',
+            'aria-expanded': advancedOpen,
+            disabled: loading || saving,
+            onClick: () => setAdvancedOpen(value => !value),
+          }, '高级：默认提示词'),
+          advancedOpen
+            ? h('div', { key: 'body', className: 'mw-prefs-advanced-body' }, [
+              h('div', { key: 'notice', className: 'mw-field-hint' },
+                '“当前角色”和“可见工具”由系统注入，不能在这里删除。'),
+              ...PREFERENCE_LAYERS.map(layer => {
+                const value = preferences[layer.key]
+                const open = layerOpen[layer.key] === true || value !== ''
+                return h('div', { key: layer.key, className: 'mw-prefs-layer' }, [
+                  h('div', { key: 'head', className: 'mw-prefs-layer-head' }, [
+                    h('span', { key: 'name', className: 'mw-prefs-layer-name' }, layer.label),
+                    h('span', { key: 'tag', className: 'mw-prefs-tag' },
+                      value === '' ? '使用内置默认' : '已自定义'),
+                    h('button', {
+                      key: 'action',
+                      type: 'button',
+                      className: 'mw-button mw-button-ghost',
+                      disabled: loading || saving,
+                      onClick: () => { void customize(layer, value) },
+                    }, value === '' ? '自定义' : '恢复默认'),
+                  ]),
+                  open
+                    ? h(PreferenceTextarea, {
+                      key: 'input',
+                      id: `mw-prefs-${layer.key}`,
+                      value,
+                      rows: 8,
+                      placeholder: '留空则使用内置默认。',
+                      disabled: loading || saving,
+                      onChange: next => update(layer.key, next),
+                    })
+                    : null,
+                ])
+              }),
+            ])
+            : null,
+        ]),
+        h('div', { key: 'footer', className: 'mw-prefs-footer' }, [
+          h('button', {
+            key: 'cancel',
+            type: 'button',
+            className: 'mw-button mw-button-ghost',
+            disabled: loading || saving || !dirty,
+            onClick: cancel,
+          }, '取消'),
+          h('button', {
+            key: 'save',
+            type: 'button',
+            className: 'mw-button',
+            disabled: loading || saving || tooLong || !dirty,
+            onClick: () => { void submit() },
+          }, saving ? '保存中…' : '保存'),
+          tooLong
+            ? h('span', { key: 'over', className: 'mw-prefs-error-text' }, '最多 8000 字符')
+            : null,
+        ]),
+      ])
+    }
+
+    /** 新建任务卡片：名称、描述、项目提示词；目录由任务自动创建。 */
     function TaskCreateDialog(props) {
       const { open, onClose, onCreate } = props
       const [title, setTitle] = useState('')
-      const [goal, setGoal] = useState('')
-      const [acceptance, setAcceptance] = useState('')
+      const [description, setDescription] = useState('')
+      const [instructions, setInstructions] = useState('')
       const [saving, setSaving] = useState(false)
       const [error, setError] = useState(null)
+      const descriptionTooLong = charCount(description) > 8000
+      const instructionsTooLong = charCount(instructions) > 8000
 
       useEffect(() => {
         if (!open) return
         setTitle('')
-        setGoal('')
-        setAcceptance('')
+        setDescription('')
+        setInstructions('')
         setSaving(false)
         setError(null)
       }, [open])
@@ -1102,13 +2325,21 @@ window.__ModuleLoader__.load({
           setError('项目名称不能为空')
           return
         }
+        if (descriptionTooLong) {
+          setError('项目描述最多 8000 字符')
+          return
+        }
+        if (instructionsTooLong) {
+          setError('项目提示词最多 8000 字符')
+          return
+        }
         setSaving(true)
         setError(null)
         try {
           await onCreate({
             title: title.trim(),
-            goal: goal.trim(),
-            acceptance: acceptance.trim(),
+            description: description.trim(),
+            instructions: instructions.trim(),
           })
           onClose()
         } catch (failure) {
@@ -1142,7 +2373,8 @@ window.__ModuleLoader__.load({
             key: 'create',
             variant: 'primary',
             onClick: () => { void submit() },
-            disabled: saving || title.trim() === '',
+            disabled: saving || title.trim() === ''
+              || descriptionTooLong || instructionsTooLong,
           }, saving ? '创建中…' : '创建项目'),
         ],
       }, h('div', { className: 'mw-dialog-body' }, [
@@ -1154,40 +2386,72 @@ window.__ModuleLoader__.load({
             id: 'mw-task-title',
             className: 'mw-field-input',
             value: title,
-            placeholder: '例如：竞品分析',
+            placeholder: '例如：官网改版调研',
+            disabled: saving,
             'data-modal-autofocus': '',
             onChange: event => setTitle(event.target.value),
             onKeyDown: submitOnShortcut,
           }),
         ]),
-        h('div', { key: 'goal', className: 'mw-field' }, [
-          h('label', { key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-goal' },
-            '目标'),
-          h('textarea', {
-            key: 'input',
-            id: 'mw-task-goal',
-            className: 'mw-field-textarea',
-            rows: 4,
-            value: goal,
-            placeholder: '这个项目要达成什么？',
-            onChange: event => setGoal(event.target.value),
-            onKeyDown: submitOnShortcut,
-          }),
-        ]),
-        h('div', { key: 'acceptance', className: 'mw-field' }, [
+        h('div', { key: 'description', className: 'mw-field' }, [
           h('label', {
-            key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-acceptance',
-          }, '验收标准'),
-          h('textarea', {
-            key: 'input',
-            id: 'mw-task-acceptance',
-            className: 'mw-field-textarea',
-            rows: 4,
-            value: acceptance,
-            placeholder: '做到什么程度算完成？',
-            onChange: event => setAcceptance(event.target.value),
-            onKeyDown: submitOnShortcut,
-          }),
+            key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-description',
+          }, '项目描述'),
+          h('div', { key: 'wrap', className: 'mw-textarea-wrap' }, [
+            h('textarea', {
+              key: 'input',
+              id: 'mw-task-description',
+              className: 'mw-field-textarea',
+              rows: 4,
+              value: description,
+              placeholder: '这个项目要解决什么、做到什么算完成。',
+              disabled: saving,
+              onChange: event => setDescription(event.target.value),
+              onKeyDown: submitOnShortcut,
+            }),
+            h('span', {
+              key: 'count',
+              className: descriptionTooLong
+                ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
+            }, `${charCount(description)}/8000`),
+          ]),
+          h('div', {
+            key: 'hint',
+            className: descriptionTooLong
+              ? 'mw-field-hint mw-prefs-error-text'
+              : 'mw-field-hint',
+          }, descriptionTooLong ? '最多 8000 字符' : '可选'),
+        ]),
+        h('div', { key: 'instructions', className: 'mw-field mw-task-instructions-field' }, [
+          h('label', {
+            key: 'label', className: 'mw-field-label', htmlFor: 'mw-task-instructions',
+          }, '项目提示词'),
+          h('div', { key: 'wrap', className: 'mw-textarea-wrap' }, [
+            h('textarea', {
+              key: 'input',
+              id: 'mw-task-instructions',
+              className: 'mw-field-textarea mw-project-instructions-edit',
+              rows: 4,
+              value: instructions,
+              placeholder: '例如：先列来源，再给结论；不要改项目目录外的文件。',
+              disabled: saving,
+              onChange: event => setInstructions(event.target.value),
+              onKeyDown: submitOnShortcut,
+            }),
+            h('span', {
+              key: 'count',
+              className: instructionsTooLong
+                ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
+            }, `${charCount(instructions)}/8000`),
+          ]),
+          h('div', {
+            key: 'hint',
+            className: instructionsTooLong
+              ? 'mw-field-hint mw-prefs-error-text'
+              : 'mw-field-hint',
+          },
+          `只对项目会话生效；不要放密钥或生产凭据。${
+            instructionsTooLong ? ' 最多 8000 字符' : ''}`),
         ]),
         error === null
           ? null
@@ -1212,6 +2476,8 @@ window.__ModuleLoader__.load({
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const sessions = props.useSessions(state => state)
       const statuses = props.useSessionStatus(state => state)
+      const runningSessions = useMemo(
+        () => sessionRunningIds(statuses, sessions), [statuses, sessions])
       const useWorkspaces = props.useWorkspaces ?? (selector => selector({}))
       const workspaces = useWorkspaces(state => state)
       const pinnedSessionIds = useMemo(
@@ -1219,8 +2485,10 @@ window.__ModuleLoader__.load({
       const archivedSessionIds = useMemo(
         () => new Set(workspaces?.archivedSessionIds ?? []), [workspaces])
       const [editing, setEditing] = useState(false)
-      const [goal, setGoal] = useState('')
-      const [acceptance, setAcceptance] = useState('')
+      const [description, setDescription] = useState('')
+      const [descriptionKnown, setDescriptionKnown] = useState(false)
+      const [instructions, setInstructions] = useState('')
+      const [instructionsKnown, setInstructionsKnown] = useState(false)
       const [saving, setSaving] = useState(false)
       const [saveError, setSaveError] = useState(null)
       const [archiveOpen, setArchiveOpen] = useState(false)
@@ -1233,6 +2501,8 @@ window.__ModuleLoader__.load({
 
       const task = snapshot.tasks.find(item => item.taskId === snapshot.selectedTaskId)
       const taskId = task?.taskId
+      const descriptionTooLong = editing && charCount(description) > 8000
+      const instructionsTooLong = editing && charCount(instructions) > 8000
 
       // 切换任务时退出编辑，避免把上一个任务的草稿带到下一个任务。
       useEffect(() => {
@@ -1241,6 +2511,8 @@ window.__ModuleLoader__.load({
         savingRef.current = false
         setSaving(false)
         setEditing(false)
+        setDescriptionKnown(false)
+        setInstructionsKnown(false)
         setSaveError(null)
         setArchiveOpen(false)
         setArchiveError(null)
@@ -1263,8 +2535,10 @@ window.__ModuleLoader__.load({
 
       function beginEdit() {
         if (task.archived === true) return
-        setGoal(task.goal ?? '')
-        setAcceptance(task.acceptance ?? '')
+        setDescription(task.description ?? '')
+        setDescriptionKnown(task.description !== undefined)
+        setInstructions(task.instructions ?? '')
+        setInstructionsKnown(task.instructions !== undefined)
         setSaveError(null)
         setEditing(true)
       }
@@ -1277,10 +2551,11 @@ window.__ModuleLoader__.load({
         setSaving(true)
         setSaveError(null)
         try {
-          await actions.updateTask(requestTaskId, {
-            goal: goal.trim(),
-            acceptance: acceptance.trim(),
-          })
+          const patch = {}
+          // 详情拉取失败时字段未知；不能把未知当成空串清空已保存内容。
+          if (descriptionKnown) patch.description = description.trim()
+          if (instructionsKnown) patch.instructions = instructions.trim()
+          await actions.updateTask(requestTaskId, patch)
           if (saveRequest.current === request) setEditing(false)
         } catch (error) {
           if (saveRequest.current === request) {
@@ -1306,14 +2581,48 @@ window.__ModuleLoader__.load({
         setArchiving(true)
         try {
           await actions.updateTask(requestTaskId, { archived })
-          if (archiveRequest.current === request) setArchiveOpen(false)
-        } catch {
           if (archiveRequest.current === request) {
-            setArchiveError(archived ? '归档失败，请重试。' : '取消归档失败，请重试。')
+            setArchiveOpen(false)
+            actions.notify?.(archived
+              ? '已归档，可在“已归档”里恢复。'
+              : '已恢复。')
+          }
+        } catch (error) {
+          if (archiveRequest.current === request) {
+            const code = error instanceof Error ? error.message : String(error)
+            if (archived && code === 'E_TASK_BUSY') {
+              setArchiveError('有会话正在运行，先等它结束或停止后再归档。')
+            } else {
+              setArchiveError(archived ? '归档失败，请重试。' : '恢复失败，请重试。')
+            }
           }
         } finally {
           if (archiveRequest.current === request) setArchiving(false)
         }
+      }
+
+      function requestArchive() {
+        // 详情没加载成功时数量未知，不能按空项目直接归档。
+        if (task.detailError) {
+          setArchiveOpen(false)
+          setArchiveError('无法读取项目，请刷新后重试。')
+          return
+        }
+        const sessionCount = (task.sessions ?? []).length
+        const resultCount = (task.results ?? []).length
+        const running = (task.sessions ?? []).some(session =>
+          runningSessions.has(session.sessionId))
+        if (running) {
+          setArchiveOpen(false)
+          setArchiveError('有会话正在运行，先等它结束或停止后再归档。')
+          return
+        }
+        if (sessionCount === 0 && resultCount === 0) {
+          void changeArchive(true)
+          return
+        }
+        setArchiveError(null)
+        setArchiveOpen(true)
       }
 
       if (task === undefined) {
@@ -1369,7 +2678,16 @@ window.__ModuleLoader__.load({
         }, '刷新'),
       ]
       const headerActions = archived
-        ? readActions
+        ? [
+          h('button', {
+            key: 'unarchive',
+            type: 'button',
+            className: 'mw-button',
+            onClick: () => { void changeArchive(false) },
+            disabled: archiving,
+          }, archiving ? '恢复中…' : '恢复项目'),
+          ...readActions,
+        ]
         : editing
         ? [
           h('button', {
@@ -1384,7 +2702,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'mw-button',
             onClick: () => { void saveEdit() },
-            disabled: saving,
+            disabled: saving || descriptionTooLong || instructionsTooLong,
           }, saving ? '保存中…' : '保存配置'),
         ]
         : [
@@ -1398,7 +2716,7 @@ window.__ModuleLoader__.load({
             key: 'archive',
             type: 'button',
             className: 'mw-button mw-button-ghost',
-            onClick: () => { void changeArchive(true) },
+            onClick: requestArchive,
           }, '归档项目'),
           h('button', {
             key: 'back',
@@ -1417,7 +2735,7 @@ window.__ModuleLoader__.load({
       const mobileItems = archived
         ? [
           { id: 'main', label: '回到主会话' },
-          { id: 'unarchive', label: archiving ? '取消归档中…' : '取消归档', disabled: archiving },
+          { id: 'unarchive', label: archiving ? '恢复中…' : '恢复项目', disabled: archiving },
           { id: 'refresh', label: '刷新' },
         ]
         : editing
@@ -1426,7 +2744,7 @@ window.__ModuleLoader__.load({
           { id: 'save', label: '保存配置', disabled: saving },
         ]
         : [
-          { id: 'edit', label: '编辑配置' },
+          // 移动端项目详情只读；项目提示词不提供移动编辑入口。
           { id: 'new-session', label: '新建会话', disabled: !creatable || busy },
           { id: 'archive', label: '归档项目' },
           { id: 'main', label: '回到主会话' },
@@ -1435,12 +2753,10 @@ window.__ModuleLoader__.load({
 
       function selectMobileAction(id) {
         setMenuOpen(false)
-        if (id === 'edit') beginEdit()
-        else if (id === 'new-session' && creatable && !busy) {
+        if (id === 'new-session' && creatable && !busy) {
           void actions.createTaskSession(task.taskId)
         } else if (id === 'archive') {
-          setArchiveError(null)
-          setArchiveOpen(true)
+          requestArchive()
         } else if (id === 'unarchive' && !archiving) { void changeArchive(false) }
         else if (id === 'cancel') setEditing(false)
         else if (id === 'save' && !saving) { void saveEdit() }
@@ -1496,35 +2812,78 @@ window.__ModuleLoader__.load({
             }, '重试'),
           ])
           : null,
-        h('section', { key: 'goal', className: 'mw-section' }, [
-          h('h2', { key: 'h' }, '目标'),
-          editing
-            ? h('textarea', {
-              key: 'edit',
-              className: 'mw-textarea',
-              rows: 3,
-              value: goal,
-              placeholder: '这个项目要达成什么？',
-              onChange: event => setGoal(event.target.value),
-            })
-            : task.goal
-              ? h('p', { key: 'p' }, task.goal)
-              : h('div', { key: 'empty', className: 'mw-hint' }, '还没有填写。'),
+        h('section', { key: 'description', className: 'mw-section' }, [
+          h('h2', { key: 'h' }, '项目描述'),
+          editing && descriptionKnown
+            ? h('div', { key: 'edit-wrap' }, [
+              h('div', { key: 'wrap', className: 'mw-textarea-wrap' }, [
+                h('textarea', {
+                  key: 'edit',
+                  className: 'mw-textarea',
+                  rows: 4,
+                  value: description,
+                  placeholder: '这个项目要解决什么、做到什么算完成。',
+                  disabled: saving,
+                  onChange: event => setDescription(event.target.value),
+                }),
+                h('span', {
+                  key: 'count',
+                  className: descriptionTooLong
+                    ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
+                }, `${charCount(description)}/8000`),
+              ]),
+            ])
+            : task.detailError
+              ? h('div', { key: 'unavailable', className: 'mw-hint' },
+                '项目描述暂时无法加载；本次保存不会改动它。')
+              : task.description
+                ? h('p', { key: 'p' }, task.description)
+                : h('div', { key: 'empty', className: 'mw-hint' }, '未填写'),
+          descriptionTooLong
+            ? h('div', { key: 'over', className: 'mw-field-hint mw-prefs-error-text' },
+              '最多 8000 字符')
+            : null,
         ]),
-        h('section', { key: 'acceptance', className: 'mw-section' }, [
-          h('h2', { key: 'h' }, '验收'),
-          editing
-            ? h('textarea', {
-              key: 'edit',
-              className: 'mw-textarea',
-              rows: 3,
-              value: acceptance,
-              placeholder: '做到什么程度算完成？',
-              onChange: event => setAcceptance(event.target.value),
-            })
-            : task.acceptance
-              ? h('p', { key: 'p' }, task.acceptance)
-              : h('div', { key: 'empty', className: 'mw-hint' }, '还没有填写。'),
+        h('section', {
+          key: 'instructions',
+          className: 'mw-section mw-task-prompt-section',
+        }, [
+          h('h2', { key: 'h' }, '项目提示词'),
+          editing && instructionsKnown
+            ? h('div', { key: 'edit-wrap' }, [
+              h('div', { key: 'wrap', className: 'mw-textarea-wrap' }, [
+                h('textarea', {
+                  key: 'edit',
+                  className: 'mw-textarea mw-project-instructions-edit',
+                  rows: 4,
+                  value: instructions,
+                  placeholder: '例如：先列来源，再给结论；不要改项目目录外的文件。',
+                  disabled: saving,
+                  onChange: event => setInstructions(event.target.value),
+                }),
+                h('span', {
+                  key: 'count',
+                  className: instructionsTooLong
+                    ? 'mw-prefs-counter is-over' : 'mw-prefs-counter',
+                }, `${charCount(instructions)}/8000`),
+              ]),
+              h('p', { key: 'readonly', className: 'mw-project-instructions-readonly' },
+                task.instructions || '未填写'),
+            ])
+            : task.detailError
+              ? h('div', { key: 'unavailable', className: 'mw-hint' },
+                '项目提示词暂时无法加载；本次保存不会改动它。')
+              : task.instructions
+                ? h('p', { key: 'p' }, task.instructions)
+                : h('div', { key: 'empty', className: 'mw-hint' }, '未填写'),
+          h('div', {
+            key: 'hint',
+            className: instructionsTooLong
+              ? 'mw-field-hint mw-prefs-error-text'
+              : 'mw-field-hint',
+          },
+          `只对项目会话生效；不要放密钥或生产凭据。${
+            instructionsTooLong ? ' 最多 8000 字符' : ''}`),
         ]),
         h('section', { key: 'sessions', className: 'mw-section' }, [
           h('h2', { key: 'h' }, '会话'),
@@ -1567,7 +2926,7 @@ window.__ModuleLoader__.load({
                       sessionLabel(session, task, sessions)),
                     h('span', { key: 'dot' }, statusDot({
                       needs: needsSessions.has(session.sessionId),
-                      running: status?.running === true,
+                      running: runningSessions.has(session.sessionId),
                       done: status?.completionUnread === true
                         && !seenDone.has(session.sessionId),
                       focused: false,
@@ -1633,7 +2992,9 @@ window.__ModuleLoader__.load({
           }, h('div', { className: 'mw-dialog-body' }, [
             h('p', { key: 'title', className: 'mw-confirm-title' }, task.title),
             h('p', { key: 'text', className: 'mw-confirm-text' },
-              '归档后项目会从列表隐藏，可以取消归档。'),
+              `这个项目有 ${(task.sessions ?? []).length} 条会话、`
+              + `${(task.results ?? []).length} 个结果包。`
+              + '归档后默认列表不再显示，可以随时恢复。'),
             archiveError === null
               ? null
               : h('div', { key: 'error', className: 'mw-dialog-error' }, archiveError),
@@ -1884,6 +3245,8 @@ window.__ModuleLoader__.load({
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const sessions = props.useSessions(state => state)
       const statuses = props.useSessionStatus(state => state)
+      const runningSessions = useMemo(
+        () => sessionRunningIds(statuses, sessions), [statuses, sessions])
       const panelInfo = props.usePanelInfo(info => info)
       const mainSessionId = snapshot.mainSessionId
       const hasMain = mainSessionId !== null && mainSessionId !== undefined
@@ -1892,8 +3255,7 @@ window.__ModuleLoader__.load({
         && panelInfo.activePanelId === null
         && (sessions.byId?.[mainSessionId]?.retainedBy?.mainView ?? 0) > 0
       const seenDone = new Set(snapshot.seenDone)
-      const running = status?.running === true
-        || sessions.byId?.[mainSessionId]?.running === true
+      const running = hasMain && runningSessions.has(mainSessionId)
 
       // DSH 对“主视图仍保留”的 Session 不暴露 completionUnread；主会话
       // 常驻主视图，所以这里用 running 的 true→false 边沿自己记一次完成。
@@ -2207,6 +3569,17 @@ window.__ModuleLoader__.load({
       }
       installConnectionRecovery(ctx)
       installPwaHead(ctx)
+      ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: 'moss-preferences',
+        order: 20,
+        label: () => '偏好',
+        inject: () => ({
+          load: () => remote.getPreferences(),
+          save: request => remote.savePreferences(request),
+          defaults: () => remote.getPromptDefaults(),
+        }),
+      }, PreferencesSection))
       const store = createStore()
       let refreshing = false
       let expandedInitialized = false
@@ -2456,6 +3829,9 @@ window.__ModuleLoader__.load({
           await refresh()
           return created
         },
+        async getTask(taskId) {
+          return resultValue(await remote.getTask({ taskId }))
+        },
         async updateTask(taskId, patch) {
           resultValue(await remote.updateTask({ taskId, ...patch }))
           await refresh()
@@ -2700,6 +4076,28 @@ window.__ModuleLoader__.load({
         inject: () => injected,
       }, AttentionTrailing))
 
+      // v37：展示层把 Moss Agent Envelope 渲染成 Assignment / Report block；
+      // 仅改绘制文本，模型输入与 DSH JSONL 仍保留完整信封（供恢复与归因）。
+      if (ctx.uiConversation?.userText?.register) {
+        ctx.effect(() => ctx.uiConversation.userText.register(createMossEnvelopeRule()),
+          'moss-workbench: agent envelope rule')
+      }
+      ctx.slots.inject('conversation.user.text.node', () => ctx.slots.register({
+        name: 'conversation.user.text.node',
+        key: MOSS_ENVELOPE_RULE_ID,
+        priority: 100,
+        inject: () => ({
+          openArtifact: (targetSessionId, path) => {
+            const sidebarRight = ctx.sidebarRight
+              ?? (typeof ctx.get === 'function' ? ctx.get('sidebarRight') : undefined)
+            if (!sidebarRight || typeof sidebarRight.openResource !== 'function') {
+              throw new Error('moss-workbench: sidebarRight.openResource unavailable')
+            }
+            sidebarRight.openResource(mossSessionFileAddress(targetSessionId, path))
+          },
+        }),
+      }, MossEnvelopeBlock))
+
       // 会话归属由创建入口决定，这里不再提供任务切换；原生工作区标签
       // 只保留静态的任务名，下拉菜单整体留空。
       ctx.slots.inject('conversation.hero.workspace', () => ctx.slots.register({
@@ -2718,7 +4116,7 @@ window.__ModuleLoader__.load({
     exports.apply = apply
     exports.inject = [
       'slots', 'remote', 'uiWorkspace', 'layout', 'sessions', 'shortcuts',
-      'contextMenus', 'workspaces', 'connection',
+      'contextMenus', 'workspaces', 'connection', 'uiConversation', 'sidebarRight',
     ]
     return module.exports
   },
@@ -2769,6 +4167,7 @@ html[data-moss-no-branch] button[aria-label="Ramifique para uma nova conversa"]{
 .mw-status-dot.is-warning{background:var(--dsw-alias-state-warn-primary)}
 .mw-status-dot.is-done{background:var(--dsw-alias-state-success-primary)}
 .mw-status-dot.is-ongoing{background:var(--dsw-alias-state-business-primary);animation:mw-main-light-breathe 2s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.mw-status-dot.is-ongoing{animation:none}}
 .mw-error{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 .mw-actions{display:flex;align-items:center;gap:1px;flex:none;opacity:0;visibility:hidden}
 .mw-task-row{display:flex;align-items:center;gap:2px;min-width:0;border-radius:var(--dsw-radius-md);padding-right:4px}
@@ -2798,6 +4197,13 @@ html[data-moss-no-branch] button[aria-label="Ramifique para uma nova conversa"]{
 .mw-search-box:not(.expanded):hover{background-color:var(--dsw-alias-interactive-bg-hover)}
 .mw-search-box.expanded{flex:1;min-width:0;margin-left:0;padding:0 4px;background-color:var(--dsw-alias-bg-base);border-color:var(--dsw-alias-border-l2)}
 .mw-group-head .mw-icon-button{width:26px;height:26px}
+.mw-view-toggle{display:flex;padding:0 4px 4px}
+.mw-view-toggle .mw-segmented{width:100%}
+.mw-view-toggle .mw-segmented button{flex:1;padding:4px 10px;font-size:12px;line-height:18px}
+.mw-count{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;margin-left:2px;border-radius:8px;box-sizing:border-box;font-size:11px;line-height:16px;background:color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);color:var(--dsw-alias-state-business-primary)}
+.mw-count.has-warn{background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 20%, transparent);color:var(--dsw-alias-state-warn-primary)}
+.mw-segmented button.is-active .mw-count{background:rgba(255,255,255,.2);color:#fff}
+.mw-segmented button.is-active .mw-count.has-warn{background:var(--dsw-alias-state-warn-primary);color:#fff}
 .mw-search-button{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;padding:0;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .mw-search-button:hover{color:var(--dsw-alias-label-primary)}
 .mw-search-button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
@@ -2837,6 +4243,41 @@ html[data-moss-no-branch] button[aria-label="Ramifique para uma nova conversa"]{
 .mw-field-textarea{min-height:140px;resize:vertical}
 .mw-field-input:focus,.mw-field-textarea:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-1px}
 .mw-field-hint{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.mw-prefs{display:flex;flex-direction:column;gap:20px;max-width:640px;min-width:0;padding:4px 0 24px}
+.mw-prefs-header h2{margin:0;font-size:18px;line-height:26px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.mw-prefs-header p{margin:4px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.mw-segmented{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);width:fit-content;max-width:100%}
+.mw-segmented button{appearance:none;border:0;border-radius:calc(var(--dsw-radius-sm) - 2px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;padding:5px 12px;cursor:pointer}
+.mw-segmented button:hover:not(:disabled){background:var(--dsw-alias-card-fill-hover);color:var(--dsw-alias-label-primary)}
+.mw-segmented button.is-active{background:var(--dsw-alias-state-business-primary);color:#fff}
+.mw-segmented button:disabled{opacity:.55;cursor:default}
+.mw-textarea-wrap{position:relative;min-width:0}
+.mw-prefs-textarea{padding-bottom:30px;min-height:120px}
+.mw-prefs-counter{position:absolute;right:10px;bottom:8px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);pointer-events:none}
+.mw-prefs-counter.is-over{color:var(--dsw-alias-state-error-primary)}
+.mw-prefs-error{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--dsw-alias-state-error-primary);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-state-error-primary);font-size:13px;line-height:20px}
+.mw-prefs-error-text{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}
+.mw-prefs-success{padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-state-business-primary);font-size:13px;line-height:20px}
+.mw-prefs-advanced{border-top:1px solid var(--dsw-alias-border-l2);padding-top:12px}
+.mw-prefs-advanced-toggle{appearance:none;border:0;background:transparent;padding:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;font-weight:500;cursor:pointer}
+.mw-prefs-advanced-body{display:flex;flex-direction:column;gap:14px;margin-top:12px}
+.mw-prefs-layer{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base)}
+.mw-prefs-layer-head{display:flex;align-items:center;gap:8px;min-width:0}
+.mw-prefs-layer-name{font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}
+.mw-prefs-tag{font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.mw-prefs-layer-head .mw-button{margin-left:auto}
+.mw-prefs-footer{display:flex;align-items:center;gap:12px;padding-top:4px}
+.mw-project-instructions-readonly{display:none}
+@media (max-width:1023px) and (pointer:coarse){
+  .mw-task-instructions-field,.mw-task-prompt-section,
+  .mw-project-instructions-edit{display:none}
+  .mw-project-instructions-readonly{display:block}
+}
+@media (max-width:767px){
+  .mw-prefs{max-width:none;padding-bottom:16px}
+  .mw-segmented{width:100%}
+  .mw-segmented button{flex:1;padding-left:6px;padding-right:6px}
+}
 .mw-folder{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px}
 .mw-folder-icon{display:inline-flex;color:var(--dsw-alias-label-tertiary)}
 .mw-dialog-error{padding:8px 10px;border:1px solid var(--dsw-alias-state-error-primary);border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-state-error-primary);font-size:13px;line-height:20px}
@@ -2895,6 +4336,66 @@ button[aria-label="选择工作区"]>svg:last-child{display:none}
   .mw-attention-actions .mw-button{flex:1 1 auto}
   .mw-reconnect-banner{top:calc(12px + env(safe-area-inset-top))}
   .mw-empty{padding:24px 0}
+}
+/* v37：Agent 信封消息保持右侧位置，以独立彩色卡片展示；隐藏信封与内部字段。 */
+:is([data-chat-flow-kind="user"]:has(.mw-envelope-block), [data-chat-flow-kind="steering"]:has(.mw-envelope-block)) [data-slot-factory="conversation.chat.user.content"]>div:has([data-message-bubble] .mw-envelope-block){max-width:min(620px,92%)!important;width:100%!important}
+:is([data-chat-flow-kind="user"]:has(.mw-envelope-block), [data-chat-flow-kind="steering"]:has(.mw-envelope-block)) [data-message-bubble]:has(.mw-envelope-block){max-width:none!important;width:100%!important;padding:0!important;background:transparent!important;border-radius:0!important;white-space:normal!important;word-break:normal!important}
+.mw-envelope-compact{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-envelope-block{--env-accent:var(--dsw-alias-state-business-primary);--env-bg:color-mix(in srgb,var(--dsw-alias-state-business-primary) 6%,var(--dsw-alias-bg-base));--env-border:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,var(--dsw-alias-border-l2));--env-border-strong:color-mix(in srgb,var(--dsw-alias-state-business-primary) 44%,var(--dsw-alias-border-l2));--env-shadow:0 3px 14px color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent),0 1px 2px rgba(0,0,0,.05);position:relative;box-sizing:border-box;display:block;width:min(620px,92%);max-width:100%;margin:0;padding:13px 15px 14px;text-align:left;white-space:normal;color:var(--dsw-alias-label-primary);background:var(--env-bg);border:1px solid var(--env-border);border-radius:15px;box-shadow:var(--env-shadow);transition:border-color .16s ease,box-shadow .16s ease;font-size:14px;line-height:22px}
+:is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]):has(.mw-envelope-block) .mw-envelope-block{width:100%}
+@media (hover:hover){.mw-envelope-block:hover{border-color:var(--env-border-strong);box-shadow:0 6px 20px color-mix(in srgb,var(--env-accent) 13%,transparent),0 1px 2px rgba(0,0,0,.05)}}
+.mw-envelope-block.is-assignment{--env-accent:var(--dsw-alias-state-business-primary);--env-bg:color-mix(in srgb,var(--dsw-alias-state-business-primary) 6%,var(--dsw-alias-bg-base));--env-border:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,var(--dsw-alias-border-l2));--env-border-strong:color-mix(in srgb,var(--dsw-alias-state-business-primary) 44%,var(--dsw-alias-border-l2));--env-shadow:0 3px 14px color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent),0 1px 2px rgba(0,0,0,.05)}
+.mw-envelope-block.is-report{--env-accent:var(--dsw-alias-state-success-primary);--env-bg:color-mix(in srgb,var(--dsw-alias-state-success-primary) 6%,var(--dsw-alias-bg-base));--env-border:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2));--env-border-strong:color-mix(in srgb,var(--dsw-alias-state-success-primary) 44%,var(--dsw-alias-border-l2));--env-shadow:0 3px 14px color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,transparent),0 1px 2px rgba(0,0,0,.05)}
+.mw-envelope-block.is-report.is-failed{--env-accent:var(--dsw-alias-state-error-primary);--env-bg:color-mix(in srgb,var(--dsw-alias-state-error-primary) 6%,var(--dsw-alias-bg-base));--env-border:color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,var(--dsw-alias-border-l2));--env-border-strong:color-mix(in srgb,var(--dsw-alias-state-error-primary) 44%,var(--dsw-alias-border-l2));--env-shadow:0 3px 14px color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent),0 1px 2px rgba(0,0,0,.05)}
+.mw-envelope-head{display:flex;align-items:flex-start;gap:8px;min-width:0;margin-bottom:5px}
+.mw-envelope-identity{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;flex:1}
+.mw-envelope-icon{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;flex:none;color:var(--env-accent);background:color-mix(in srgb,var(--env-accent) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--env-accent) 16%,transparent)}
+.mw-envelope-icon svg{width:14px;height:14px;display:block}
+.mw-envelope-title{font-size:13px;font-weight:650;line-height:22px;letter-spacing:.01em;color:var(--dsw-alias-label-primary)}
+.mw-envelope-status{display:inline-flex;align-items:center;gap:4px;height:21px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;line-height:21px;background:color-mix(in srgb,var(--env-accent) 13%,transparent);color:var(--env-accent);flex:none}
+.mw-envelope-status::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
+.mw-envelope-status.is-neutral{background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 14%,transparent);color:var(--dsw-alias-label-secondary)}
+.mw-envelope-actions{display:flex;align-items:center;gap:2px;flex:none;margin:-2px -4px 0 0}
+.mw-envelope-copy{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;transition:background .14s ease,color .14s ease;font:inherit}
+.mw-envelope-copy svg{width:13px;height:13px;display:block;flex:none}
+.mw-envelope-copy .copy-check{display:none}
+.mw-envelope-copy:hover{background:color-mix(in srgb,var(--env-accent) 11%,transparent);color:var(--env-accent)}
+.mw-envelope-copy:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.mw-envelope-copy.is-copied{color:var(--env-accent)}
+.mw-envelope-copy.is-copied .copy-icon{display:none}
+.mw-envelope-copy.is-copied .copy-check{display:block}
+.mw-envelope-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
+.mw-envelope-reason{display:inline-flex;align-items:center;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 11%,transparent);color:var(--dsw-alias-state-error-primary);font-weight:500;overflow-wrap:anywhere}
+.mw-envelope-body-wrap{position:relative;display:block}
+.mw-envelope-body{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary);font-size:14px;line-height:22px}
+.mw-envelope-body-wrap.is-collapsed .mw-envelope-body{max-height:176px;overflow:hidden}
+.mw-envelope-body-wrap.is-collapsed::after{content:"";position:absolute;left:0;right:0;bottom:33px;height:46px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--env-bg))}
+.mw-envelope-toggle{appearance:none;display:inline-flex;align-items:center;gap:3px;margin-top:5px;padding:4px 8px 4px 2px;border:0;border-radius:6px;background:transparent;color:var(--env-accent);cursor:pointer;font:inherit;font-size:12px;font-weight:500;line-height:20px}
+.mw-envelope-toggle svg{width:14px;height:14px;display:block;transition:transform .18s ease}
+.mw-envelope-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
+.mw-envelope-toggle:hover{background:color-mix(in srgb,var(--env-accent) 10%,transparent)}
+.mw-envelope-toggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.mw-envelope-artifacts{display:flex;align-items:flex-start;flex-wrap:wrap;gap:5px 6px;margin-top:11px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--env-accent) 16%,transparent);color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
+.mw-envelope-artifacts-label{display:inline-flex;align-items:center;height:24px;color:var(--dsw-alias-label-tertiary);flex:none}
+.mw-envelope-artifact{appearance:none;display:inline-flex;align-items:center;gap:4px;max-width:100%;min-height:24px;padding:2px 7px;border:1px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--env-accent) 8%,transparent);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:18px;cursor:pointer;transition:background .14s ease,border-color .14s ease,color .14s ease}
+.mw-envelope-artifact svg{width:12px;height:12px;display:block;flex:none;opacity:.72}
+.mw-envelope-artifact span{overflow-wrap:anywhere}
+.mw-envelope-artifact:hover{background:color-mix(in srgb,var(--env-accent) 14%,transparent);border-color:color-mix(in srgb,var(--env-accent) 24%,transparent);color:var(--env-accent)}
+.mw-envelope-artifact:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.mw-envelope-artifact-more{appearance:none;display:inline-flex;align-items:center;min-height:24px;padding:2px 7px;border:1px dashed color-mix(in srgb,var(--env-accent) 30%,var(--dsw-alias-border-l2));border-radius:6px;background:transparent;color:var(--env-accent);cursor:pointer;font:inherit;font-size:11.5px;font-weight:500;line-height:18px}
+.mw-envelope-artifact-more:hover{background:color-mix(in srgb,var(--env-accent) 10%,transparent)}
+.mw-envelope-artifact-more:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.mw-envelope-artifacts-overflow{display:inline-flex;align-items:center;min-height:24px;color:var(--dsw-alias-label-tertiary);font-size:11.5px;line-height:18px}
+.mw-envelope-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.mw-envelope-notice{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;padding:5px 10px;border-radius:8px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base);font-size:12px;line-height:18px;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.16);pointer-events:none}
+@media (max-width:767px){
+  :is([data-chat-flow-kind="user"]:has(.mw-envelope-block), [data-chat-flow-kind="steering"]:has(.mw-envelope-block)) [data-slot-factory="conversation.chat.user.content"]>div:has([data-message-bubble] .mw-envelope-block){max-width:94%!important}
+  .mw-envelope-block{padding:12px 13px 13px}
+  .mw-envelope-copy{width:32px;height:32px}
+  .mw-envelope-toggle{min-height:44px}
+}
+@media (prefers-reduced-motion:reduce){
+  .mw-envelope-block,.mw-envelope-copy,.mw-envelope-artifact,.mw-envelope-toggle svg{transition:none}
 }
 `,
       },

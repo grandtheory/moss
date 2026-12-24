@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-02T03:23:30+08:00",
+  "mode": "desktop external host",
+  "desktop": "Harness Dev 0.2.3-alpha.3-841f76d",
+  "host": "standalone dsh --profile web (127.0.0.1:51876)",
+  "model": "xiaomi/mimo-v2.6-flash",
+  "request": "外部 Host 往返测试：请只回复 EXTERNAL-HOST-OK。",
+  "response": "EXTERNAL-HOST-OK",
+  "desktopHostChild": false,
+  "injections": {
+    "source": "external Host GET / index HTML",
+    "rows": 10,
+    "kinds": {
+      "style": 1,
+      "global": 3,
+      "script": 3,
+      "script-preload": 2,
+      "script-src": 1
+    }
+  },
+  "patches": [
+    "host-process.ts: externalHostReady()",
+    "main.ts: skip welcome, direct workspace",
+    "main.ts: external locale fallback",
+    "main.ts: external onboarding-api-key fallback"
+  ],
+  "blockers": [
+    "empty injections -> window.__ModuleLoader__ bootstrap facade is missing",
+    "welcome backend missing -> locale/onboarding IPC errors"
+  ]
+}

@@ -38,6 +38,7 @@
     {"name": "team_task_update", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "todo_write", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "update_goal", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "visualize", "scope": "SELF", "risk": "WRITE", "requiresPath": false, "enabled": true},
     {"name": "wait_agent", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "web_fetch", "scope": "SELF", "risk": "EXTERNAL", "requiresPath": false, "enabled": true},
     {"name": "web_search", "scope": "SELF", "risk": "EXTERNAL", "requiresPath": false, "enabled": true},
@@ -45,13 +46,21 @@
     {"name": "write", "scope": "SELF", "risk": "WRITE", "requiresPath": true, "enabled": true},
     {"name": "task_create", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "task_update", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
-    {"name": "task_spawn", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "session_spawn", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "task_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "task_get", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "session_overview", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "session_detail", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "session_dispatch", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "session_continue", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "session_stop", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "result_submit", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "attention_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
-    {"name": "agent_spawn", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
-    {"name": "list_my_agents", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
-    {"name": "message_agent", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true}
+    {"name": "attention_answer", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "attention_decide", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "subagent_spawn", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "subagent_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "subagent_message", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
+    {"name": "subagent_stop", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true}
   ]
 }

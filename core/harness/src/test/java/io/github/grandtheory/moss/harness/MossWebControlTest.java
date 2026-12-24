@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -222,15 +223,21 @@ class MossWebControlTest {
 
         assertThat(post("/moss/web/session/disposed",
                 "{\"sessionId\":\"session-test-1\"}").statusCode()).isEqualTo(200);
-        HttpResponse<String> denied = post("/moss/web/turn/authorize",
+        Session dormant = assembly.sessionService().find("session-test-1").orElseThrow();
+        assertThat(dormant.status()).isEqualTo(SessionStatus.DORMANT);
+        assertThat(dormant.resumable()).isTrue();
+        // DORMANT 仍可续：Host 侧 disposedRoots 阻止恢复前跑 turn；Control 的
+        // 可续判定不再把它当成 ENDED。
+        HttpResponse<String> resumedTurn = post("/moss/web/turn/authorize",
                 "{\"sessionId\":\"session-test-1\",\"turn\":4}");
-        assertThat(denied.statusCode()).isEqualTo(200);
-        assertThat(denied.body())
-                .contains("\"allow\":false")
-                .contains("\"reason\":\"E_SESSION_ENDED\"");
+        assertThat(resumedTurn.statusCode()).isEqualTo(200);
+        assertThat(resumedTurn.body()).contains("\"allow\":true");
 
         assertThat(post("/moss/web/turn/ended",
                 "{\"sessionId\":\"session-test-1\",\"turn\":3,\"status\":\"completed\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/turn/ended",
+                "{\"sessionId\":\"session-test-1\",\"turn\":4,\"status\":\"completed\"}")
                 .statusCode()).isEqualTo(200);
     }
 
@@ -301,6 +308,8 @@ class MossWebControlTest {
 
         assertThat(post("/moss/web/session/disposed",
                 "{\"sessionId\":\"session-guard-1\"}").statusCode()).isEqualTo(200);
+        // Host dispose 只转为可续的 DORMANT；真正的终态才拒绝后续轮次。
+        assembly.sessionService().end("session-guard-1");
         HttpResponse<String> deniedTurn = post("/moss/web/turn/authorize",
                 "{\"sessionId\":\"session-guard-1\",\"turn\":2}");
         assertThat(deniedTurn.body())
@@ -313,18 +322,22 @@ class MossWebControlTest {
     }
 
     @Test
-    void reAdoptingAnEndedDshSessionRevivesIt() throws Exception {
+    void reAdoptingADormantDshSessionRevivesIt() throws Exception {
         start("record");
 
         assertThat(post("/moss/web/session/created",
                 "{\"sessionId\":\"session-revive\"}").statusCode()).isEqualTo(200);
         assertThat(post("/moss/web/session/disposed",
                 "{\"sessionId\":\"session-revive\"}").statusCode()).isEqualTo(200);
+        assertThat(assembly.sessionService().find("session-revive").orElseThrow().status())
+                .isEqualTo(SessionStatus.DORMANT);
 
         assertThat(post("/moss/web/session/created",
                 "{\"sessionId\":\"session-revive\"}").statusCode()).isEqualTo(200);
+        assertThat(assembly.sessionService().find("session-revive").orElseThrow().status())
+                .isEqualTo(SessionStatus.ACTIVE);
         HttpResponse<String> turn = post("/moss/web/turn/authorize",
-                "{\"sessionId\":\"session-revive\",\"turn\":1}");
+                "{\"sessionId\":\"session-revive\",\"turn\":2}");
         assertThat(turn.body()).contains("\"allow\":true");
     }
 
@@ -394,7 +407,7 @@ class MossWebControlTest {
                 .statusCode()).isEqualTo(403);
 
         HttpResponse<String> created = post("/moss/web/tasks",
-                "{\"title\":\"竞品分析\",\"goal\":\"对比 5 家\",\"acceptance\":\"一张表\"}");
+                "{\"title\":\"竞品分析\",\"description\":\"对比 5 家\"}");
         assertThat(created.statusCode()).isEqualTo(201);
         String taskId = field(created.body(), "taskId");
         assertThat(taskId).startsWith("t_");
@@ -633,16 +646,19 @@ class MossWebControlTest {
         assertThat(post("/moss/web/tasks",
                 "{\"title\":\"x\",\"actorSessionId\":\"s_entry_scope\"}").statusCode()).isEqualTo(403);
         HttpResponse<String> created = post("/moss/web/tasks",
-                "{\"title\":\"竞品分析\",\"goal\":\"对比 5 家\",\"actorSessionId\":\"s_main_scope\"}");
+                "{\"title\":\"竞品分析\",\"description\":\"对比 5 家\","
+                        + "\"actorSessionId\":\"s_main_scope\"}");
         assertThat(created.statusCode()).isEqualTo(201);
         String taskId = field(created.body(), "taskId");
         assertThat(patch("/moss/web/tasks/" + taskId,
-                "{\"goal\":\"\",\"actorSessionId\":\"s_entry_scope\"}").statusCode()).isEqualTo(403);
+                "{\"description\":\"\",\"actorSessionId\":\"s_entry_scope\"}").statusCode())
+                .isEqualTo(403);
         assertThat(patch("/moss/web/tasks/" + taskId, "{\"status\":\"DONE\"}").statusCode())
                 .isEqualTo(400);
-        // 显式空串清空目标；空 PATCH 不再写 TASK_UPDATED。
+        // 显式空串清空描述；空 PATCH 不再写 TASK_UPDATED。
         assertThat(patch("/moss/web/tasks/" + taskId,
-                "{\"goal\":\"\",\"actorSessionId\":\"s_main_scope\"}").statusCode()).isEqualTo(200);
+                "{\"description\":\"\",\"actorSessionId\":\"s_main_scope\"}").statusCode())
+                .isEqualTo(200);
         assertThat(get("/moss/web/tasks/" + taskId).body()).doesNotContain("对比 5 家");
 
         assertThat(post("/moss/web/task/reserve",
@@ -716,6 +732,422 @@ class MossWebControlTest {
         assertThat(patch("/moss/web/tasks/" + taskId, "{\"archived\":false}").statusCode())
                 .isEqualTo(200);
         assertThat(get("/moss/web/tasks?archived=hide").body()).contains(taskId);
+    }
+
+    @Test
+    void taskDescriptionReplacesGoalAndAcceptance() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_desc\"}").statusCode()).isEqualTo(200);
+
+        // 只给名称即可建项目；列表只给描述预览，不返回完整提示词。
+        HttpResponse<String> created = post("/moss/web/tasks",
+                "{\"title\":\"只有名称\",\"actorSessionId\":\"s_main_desc\"}");
+        assertThat(created.statusCode()).isEqualTo(201);
+        String taskId = field(created.body(), "taskId");
+        assertThat(created.body()).contains("\"description\":null");
+        assertThat(get("/moss/web/tasks?archived=all").body())
+                .contains("\"descriptionPreview\":null")
+                .doesNotContain("\"instructions\"");
+
+        // 缺名称被拒绝。
+        assertThat(post("/moss/web/tasks",
+                "{\"description\":\"没有名称\",\"actorSessionId\":\"s_main_desc\"}").body())
+                .contains("E_TITLE_REQUIRED");
+
+        // 旧字段被明确拒绝，不静默丢弃。
+        assertThat(post("/moss/web/tasks",
+                "{\"title\":\"旧字段\",\"goal\":\"g\",\"actorSessionId\":\"s_main_desc\"}")
+                .statusCode()).isEqualTo(400);
+        assertThat(post("/moss/web/tasks",
+                "{\"title\":\"旧字段\",\"acceptance\":\"a\",\"actorSessionId\":\"s_main_desc\"}")
+                .body()).contains("E_TASK_FIELD");
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"acceptance\":\"a\",\"actorSessionId\":\"s_main_desc\"}").body())
+                .contains("E_TASK_FIELD");
+
+        // 8000 通过，8001 拒绝。
+        String longDescription = "x".repeat(8000);
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"description\":\"" + longDescription + "\","
+                        + "\"actorSessionId\":\"s_main_desc\"}").statusCode()).isEqualTo(200);
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"description\":\"" + longDescription + "x\","
+                        + "\"actorSessionId\":\"s_main_desc\"}").body())
+                .contains("E_TASK_DESCRIPTION");
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"instructions\":\"" + longDescription + "x\","
+                        + "\"actorSessionId\":\"s_main_desc\"}").body())
+                .contains("E_TASK_INSTRUCTIONS");
+    }
+
+    @Test
+    void overviewDispatchContextStopAndArchiveGuard() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_dispatch\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"竞品分析\",\"description\":\"比较三家定价\","
+                        + "\"actorSessionId\":\"s_main_dispatch\"}").body(), "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_dispatch\","
+                        + "\"parentSessionId\":\"s_main_dispatch\",\"label\":\"定价收集\"}")
+                .statusCode()).isEqualTo(200);
+
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_dispatch\","
+                        + "\"actorSessionId\":\"s_worker_dispatch\","
+                        + "\"summary\":\"完成两部分\","
+                        + "\"openQuestions\":[\"官方价格页待补\"],"
+                        + "\"nextSteps\":[\"补价格页\"]}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_dispatch\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"还差官方价格页\"}}").statusCode())
+                .isEqualTo(200);
+
+        // 摘要：项目 + 会话 + 最新结果 + 待输入状态。
+        HttpResponse<String> overview = get(
+                "/moss/web/overview?actorSessionId=s_main_dispatch&sessions=3");
+        assertThat(overview.statusCode()).isEqualTo(200);
+        assertThat(overview.body())
+                .contains("\"taskId\":\"" + taskId + "\"")
+                .contains("\"descriptionPreview\":\"比较三家定价\"")
+                .contains("\"label\":\"定价收集\"")
+                .contains("\"routingState\":\"WAITING_INPUT\"")
+                .contains("\"summary\":\"还差官方价格页\"")
+                .contains("官方价格页待补")
+                .contains("\"lastAssistantMessage\":\"还差官方价格页\"");
+
+        // 归属上下文：归档/结束/进行中三种事实都由 Control 判定。
+        HttpResponse<String> context = get(
+                "/moss/web/session/s_worker_dispatch/dispatch-context"
+                        + "?actorSessionId=s_main_dispatch&taskId=" + taskId);
+        assertThat(context.statusCode()).isEqualTo(200);
+        assertThat(context.body())
+                .contains("\"taskTitle\":\"竞品分析\"")
+                .contains("\"label\":\"定价收集\"")
+                .contains("\"status\":\"ACTIVE\"")
+                .contains("\"running\":false")
+                .contains("\"archived\":false");
+        assertThat(get("/moss/web/session/s_worker_dispatch/dispatch-context"
+                + "?actorSessionId=s_main_dispatch&taskId=missing").body())
+                .contains("E_TASK_SESSION_MISMATCH");
+
+        // 跨 Principal 的 MAIN 看不到摘要，也不能写。
+        PrincipalContext other = assembly.server().resolve(
+                "t_default", "cli", "other", "Other");
+        assembly.server().adoptSession(other, "s_other_dispatch");
+        assertThat(get("/moss/web/overview?actorSessionId=s_other_dispatch").statusCode())
+                .isEqualTo(403);
+
+        // 一轮在途时：running=true、摘要为 RUNNING、归档被拒。
+        assertThat(post("/moss/web/turn/authorize",
+                "{\"sessionId\":\"s_worker_dispatch\",\"turn\":2}").statusCode())
+                .isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_dispatch").body())
+                .contains("\"running\":true")
+                .contains("\"routingState\":\"RUNNING\"");
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"archived\":true,\"actorSessionId\":\"s_main_dispatch\"}").body())
+                .contains("E_TASK_BUSY");
+
+        // stop 只停 Runtime，不结束 Session；响应如实给出 stopped。
+        HttpResponse<String> stopped = post("/moss/web/session/s_worker_dispatch/stop",
+                "{\"actorSessionId\":\"s_main_dispatch\",\"taskId\":\"" + taskId + "\","
+                        + "\"stopped\":true}");
+        assertThat(stopped.statusCode()).isEqualTo(200);
+        assertThat(stopped.body()).contains("\"stopped\":");
+        // 停止成功同时清掉在途登记，不依赖 turn/ended 一定到达。
+        assertThat(assembly.turnLedger().current("s_worker_dispatch")).isEmpty();
+        assertThat(get("/moss/web/session/s_worker_dispatch/dispatch-context"
+                + "?actorSessionId=s_main_dispatch").body())
+                .contains("\"status\":\"ACTIVE\"");
+        assertThat(assembly.workbenchEventService().latestOfType(
+                "s_worker_dispatch", SessionEventType.SESSION_CONTINUE_REJECTED)
+                .map(event -> event.payload()).orElse(""))
+                .contains("user-correction")
+                .contains("\"stopped\":true");
+
+        assertThat(post("/moss/web/turn/ended",
+                "{\"sessionId\":\"s_worker_dispatch\",\"turn\":2,\"status\":\"ENDED\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"archived\":true,\"actorSessionId\":\"s_main_dispatch\"}").statusCode())
+                .isEqualTo(200);
+        assertThat(get("/moss/web/session/s_worker_dispatch/dispatch-context"
+                + "?actorSessionId=s_main_dispatch").body())
+                .contains("\"archived\":true");
+        // 归档项目不再接受停止请求，Control 与插件的前置判定一致。
+        HttpResponse<String> stopArchived = post("/moss/web/session/s_worker_dispatch/stop",
+                "{\"actorSessionId\":\"s_main_dispatch\",\"taskId\":\"" + taskId + "\"}");
+        assertThat(stopArchived.statusCode()).isEqualTo(409);
+        assertThat(stopArchived.body()).contains("E_TASK_ARCHIVED");
+    }
+
+    @Test
+    void overviewLimitsRoutingStatesAndArchivedDefault() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_overview\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"摘要项目\",\"actorSessionId\":\"s_main_overview\"}").body(), "taskId");
+        for (String worker : new String[] {"s_worker_a", "s_worker_b"}) {
+            assertThat(post("/moss/web/task/reserve",
+                    "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"" + worker + "\","
+                            + "\"parentSessionId\":\"s_main_overview\",\"label\":\"" + worker + "\"}")
+                    .statusCode()).isEqualTo(200);
+        }
+        String base = "/moss/web/overview?actorSessionId=s_main_overview";
+        assertThat(count(get(base + "&sessions=1").body(), "\"sessionId\":\"")).isEqualTo(1);
+        assertThat(count(get(base + "&sessions=2").body(), "\"sessionId\":\"")).isEqualTo(2);
+        assertThat(get(base + "&sessions=0").body()).contains("E_OVERVIEW_LIMIT");
+        assertThat(get("/moss/web/session/dispatch-context").statusCode()).isEqualTo(404);
+        assertThat(get(base).body()).contains("\"routingState\":\"IDLE\"");
+
+        assembly.sessionService().end("s_worker_a");
+        assertThat(get(base).body()).contains("\"routingState\":\"ENDED\"");
+
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"archived\":true,\"actorSessionId\":\"s_main_overview\"}").statusCode())
+                .isEqualTo(200);
+        assertThat(get(base).body()).doesNotContain(taskId);
+        assertThat(get(base + "&archived=only").body()).contains(taskId);
+        assertThat(get(base + "&archived=all").body()).contains(taskId);
+    }
+
+    @Test
+    void reportContextLastTurnAndReportedEvent() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_report\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"回传项目\",\"actorSessionId\":\"s_main_report\"}").body(), "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_report\","
+                        + "\"parentSessionId\":\"s_main_report\",\"label\":\"调研会话\"}")
+                .statusCode()).isEqualTo(200);
+
+        // 还没有 TURN_ENDED：两处会话视图与 report-context 的 lastTurn 为 null。
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"lastTurn\":null");
+        HttpResponse<String> initial = get("/moss/web/session/s_worker_report/report-context"
+                + "?actorSessionId=s_main_report");
+        assertThat(initial.statusCode()).isEqualTo(200);
+        assertThat(initial.body())
+                .contains("\"taskId\":\"" + taskId + "\"")
+                .contains("\"taskTitle\":\"回传项目\"")
+                .contains("\"label\":\"调研会话\"")
+                .contains("\"lastTurn\":null")
+                .contains("\"latestResult\":null");
+        assertThat(get("/moss/web/session/s_worker_report/report-context"
+                + "?actorSessionId=s_worker_report").body())
+                .contains("E_NOT_MAIN_SESSION");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_completed\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"完成结论\"}}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"COMPLETED\"")
+                .contains("\"reason\":\"completed\"")
+                .contains("\"errorCode\":null")
+                .contains("\"errorMessage\":null")
+                .contains("\"turn\":1");
+        assertThat(get("/moss/web/tasks/" + taskId + "?actorSessionId=s_main_report").body())
+                .contains("\"lastTurn\":{")
+                .contains("\"status\":\"COMPLETED\"");
+        HttpResponse<String> completedContext = get(
+                "/moss/web/session/s_worker_report/report-context"
+                        + "?actorSessionId=s_main_report");
+        assertThat(completedContext.body())
+                .contains("\"lastAssistantMessage\":\"完成结论\"")
+                .contains("\"latestResult\":{")
+                .contains("\"summary\":\"完成结论\"");
+        var turn1Pack = assembly.resultPackService()
+                .findBySession("s_worker_report").orElseThrow();
+        long readyAfterTurn1 = assembly.workbenchEventService()
+                .listAfter("s_worker_report", 0, 100).stream()
+                .filter(event -> event.type() == SessionEventType.RESULT_READY)
+                .count();
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_error\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"error\","
+                        + "\"error\":{\"code\":\"RATE_LIMIT\",\"message\":\"模型限流\"}}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"FAILED\"")
+                .contains("\"reason\":\"error\"")
+                .contains("\"errorCode\":\"RATE_LIMIT\"")
+                .contains("\"errorMessage\":\"模型限流\"");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_blocked\","
+                        + "\"payload\":{\"turn\":3,\"reason\":{\"kind\":\"blocked\"}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/tasks/" + taskId + "?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"FAILED\"")
+                .contains("\"reason\":\"blocked\"");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_max_tokens\","
+                        + "\"payload\":{\"turn\":4,\"reason\":{\"kind\":\"max-tokens\"}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"FAILED\"")
+                .contains("\"reason\":\"max-tokens\"");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_stopped\","
+                        + "\"payload\":{\"turn\":5,\"reason\":{\"kind\":\"aborted\","
+                        + "\"reason\":{\"kind\":\"user\"}}}}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"STOPPED\"")
+                .contains("\"reason\":\"aborted/user\"");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_cancelled\","
+                        + "\"payload\":{\"turn\":6,\"reason\":{\"kind\":\"aborted\","
+                        + "\"reason\":{\"kind\":\"parent\"}}}}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"CANCELLED\"")
+                .contains("\"reason\":\"aborted/parent\"");
+
+        // 失败轮次不覆盖/不新增 ResultPack，也不新增 RESULT_READY。
+        assertThat(assembly.resultPackService().listByTask(taskId)).hasSize(1);
+        var packAfterFailures = assembly.resultPackService()
+                .findBySession("s_worker_report").orElseThrow();
+        assertThat(packAfterFailures.resultId()).isEqualTo(turn1Pack.resultId());
+        assertThat(packAfterFailures.summary()).isEqualTo(turn1Pack.summary());
+        assertThat(packAfterFailures.createdAt()).isEqualTo(turn1Pack.createdAt());
+        assertThat(assembly.workbenchEventService()
+                .listAfter("s_worker_report", 0, 100).stream()
+                .filter(event -> event.type() == SessionEventType.RESULT_READY)
+                .count()).isEqualTo(readyAfterTurn1);
+        long resultReadyBefore = assembly.workbenchEventService()
+                .listAfter("s_worker_report", 0, 100).stream()
+                .filter(event -> event.type() == SessionEventType.RESULT_READY)
+                .count();
+
+        // SESSION_REPORTED 落库按 eventId 幂等；不写结果包、不产生待处理。
+        String reported = "{\"sessionId\":\"s_worker_report\",\"type\":\"SESSION_REPORTED\","
+                + "\"eventId\":\"evt_report_test_1\",\"payload\":{\"status\":\"completed\","
+                + "\"delivered\":true,\"workerSessionId\":\"s_worker_report\"}}";
+        assertThat(post("/moss/web/events", reported).statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events", reported).statusCode()).isEqualTo(200);
+        assertThat(assembly.workbenchEventService().latestOfType(
+                "s_worker_report", SessionEventType.SESSION_REPORTED)
+                .map(event -> event.payload()).orElse(""))
+                .contains("\"delivered\":true");
+        assertThat(assembly.workbenchEventService().listAfter("s_worker_report", 0, 100)
+                .stream()
+                .filter(event -> event.type() == SessionEventType.SESSION_REPORTED)
+                .count()).isEqualTo(1L);
+        assertThat(assembly.resultPackService().listByTask(taskId)).hasSize(1);
+        long resultReadyAfter = assembly.workbenchEventService()
+                .listAfter("s_worker_report", 0, 100).stream()
+                .filter(event -> event.type() == SessionEventType.RESULT_READY)
+                .count();
+        assertThat(resultReadyAfter).isEqualTo(resultReadyBefore);
+
+        // lastAssistantMessage 在 report-context 截断到 2000 字。
+        String longAssistant = "长".repeat(2500);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_long\","
+                        + "\"payload\":{\"turn\":7,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"" + longAssistant + "\"}}")
+                .statusCode()).isEqualTo(200);
+        String truncatedContext = get("/moss/web/session/s_worker_report/report-context"
+                + "?actorSessionId=s_main_report").body();
+        assertThat(truncatedContext).contains("\"lastAssistantMessage\":\"" + "长".repeat(2000) + "\"");
+        assertThat(truncatedContext).doesNotContain("长".repeat(2001));
+        assertThat(truncatedContext).contains("\"latestResult\":{");
+
+        // 下一轮中途 result_submit 覆盖结果包但尚无新 TURN_ENDED：report-context 不得把
+        // 新包归到仍是最新的 turn 7，latestResult 应为 null（摘要仍取 turn 7 助手文本）。
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_report\","
+                        + "\"actorSessionId\":\"s_worker_report\","
+                        + "\"summary\":\"下一轮中途结论\","
+                        + "\"openQuestions\":[\"下一轮问题\"]}").statusCode()).isEqualTo(200);
+        String afterSubmit = get("/moss/web/session/s_worker_report/report-context"
+                + "?actorSessionId=s_main_report").body();
+        assertThat(afterSubmit)
+                .contains("\"turn\":7")
+                .contains("\"latestResult\":null")
+                .doesNotContain("下一轮中途结论")
+                .doesNotContain("下一轮问题");
+
+        // forked 是合成边界：读模型归入 CANCELLED，不当作失败。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_report\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_report_test_forked\","
+                        + "\"payload\":{\"turn\":8,\"reason\":{\"kind\":\"forked\"}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_report").body())
+                .contains("\"status\":\"CANCELLED\"")
+                .contains("\"reason\":\"forked\"");
+
+        // 不存在 / 缺 actor / 需要 MAIN 的 actor。
+        assertThat(get("/moss/web/session/s_missing_report/report-context"
+                + "?actorSessionId=s_main_report").body())
+                .contains("E_SESSION_NOT_FOUND");
+        assertThat(get("/moss/web/session/s_worker_report/report-context").body())
+                .contains("E_ACCESS_DENIED");
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"archived\":true,\"actorSessionId\":\"s_main_report\"}").statusCode())
+                .isEqualTo(200);
+        assertThat(get("/moss/web/session/s_worker_report/report-context"
+                + "?actorSessionId=s_main_report").statusCode()).isEqualTo(200);
+    }
+
+    private static int count(String text, String needle) {
+        int total = 0;
+        int index = text.indexOf(needle);
+        while (index >= 0) {
+            total++;
+            index = text.indexOf(needle, index + needle.length());
+        }
+        return total;
+    }
+
+    @Test
+    void overviewAndDispatchContextWorkWithoutTurnLedger() throws Exception {
+        // Tool Guard / TurnLedger 关闭时，摘要与会话上下文仍可用，running 恒为 false。
+        startWorkbench(false);
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_noguard\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"无守卫\",\"actorSessionId\":\"s_main_noguard\"}").body(), "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_noguard\","
+                        + "\"parentSessionId\":\"s_main_noguard\",\"label\":\"worker\"}")
+                .statusCode()).isEqualTo(200);
+        String longSummary = "长".repeat(250);
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_noguard\","
+                        + "\"actorSessionId\":\"s_worker_noguard\","
+                        + "\"summary\":\"" + longSummary + "\"}").statusCode())
+                .isEqualTo(200);
+
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_noguard").body())
+                .contains("\"running\":false")
+                .contains("\"routingState\":\"COMPLETED\"")
+                .contains("\"summary\":\"" + "长".repeat(199) + "…\"");
+        assertThat(get("/moss/web/session/s_worker_noguard/dispatch-context"
+                + "?actorSessionId=s_main_noguard").body())
+                .contains("\"running\":false");
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"archived\":true,\"actorSessionId\":\"s_main_noguard\"}").statusCode())
+                .isEqualTo(200);
     }
 
     @Test
@@ -815,7 +1247,7 @@ class MossWebControlTest {
         assertThat(post("/moss/web/session/adopted",
                 "{\"sessionId\":\"s_main_human\"}").statusCode()).isEqualTo(200);
         String taskId = field(post("/moss/web/tasks",
-                "{\"title\":\"渠道复盘\",\"goal\":\"找出掉量原因\","
+                "{\"title\":\"渠道复盘\",\"description\":\"找出掉量原因\","
                         + "\"actorSessionId\":\"s_main_human\"}").body(), "taskId");
 
         String taskBody = get("/moss/web/tasks/" + taskId).body();
@@ -1074,14 +1506,879 @@ class MossWebControlTest {
         assertThat(untouched.status()).isEqualTo(SessionStatus.ACTIVE);
     }
 
-    private void startWorkbench() throws IOException {
+    @Test
+    void preferencesAndProjectInstructionsRoundTrip() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_prefs_main\"}").statusCode()).isEqualTo(200);
+
+        HttpResponse<String> defaults = get("/moss/web/preferences");
+        assertThat(defaults.statusCode()).isEqualTo(200);
+        assertThat(defaults.body())
+                .contains("\"responseStyle\":\"CONCISE\"")
+                .contains("\"language\":\"FOLLOW\"")
+                .contains("\"formatting\":\"MINIMAL\"")
+                .contains("\"instructions\":null");
+
+        HttpResponse<String> saved = put("/moss/web/preferences", """
+                {"responseStyle":"STANDARD","language":"ZH","formatting":"STANDARD",
+                 "instructions":"先给结论","commonPrompt":"公共覆盖",
+                 "mainPrompt":"主会话覆盖","workerPrompt":null,"subagentPrompt":null}
+                """);
+        assertThat(saved.statusCode()).isEqualTo(200);
+        assertThat(saved.body())
+                .contains("\"responseStyle\":\"STANDARD\"")
+                .contains("\"language\":\"ZH\"")
+                .contains("\"instructions\":\"先给结论\"")
+                .contains("\"commonPrompt\":\"公共覆盖\"")
+                .contains("\"mainPrompt\":\"主会话覆盖\"")
+                .contains("\"updatedAt\":\"");
+        assertThat(get("/moss/web/preferences").body()).contains("\"responseStyle\":\"STANDARD\"");
+
+        HttpResponse<String> created = post("/moss/web/tasks", """
+                {"title":"带提示词的项目","description":"目标与验收",
+                 "instructions":"先列来源，再给结论。"}
+                """);
+        assertThat(created.statusCode()).isEqualTo(201);
+        String taskId = field(created.body(), "taskId");
+        assertThat(created.body()).contains("\"instructions\":\"先列来源，再给结论。\"");
+
+        HttpResponse<String> detail = get("/moss/web/tasks/" + taskId);
+        assertThat(detail.statusCode()).isEqualTo(200);
+        assertThat(detail.body()).contains("\"instructions\":\"先列来源，再给结论。\"");
+
+        HttpResponse<String> list = get("/moss/web/tasks?archived=all");
+        assertThat(list.body())
+                .contains("\"taskId\":\"" + taskId + "\"")
+                .doesNotContain("\"instructions\"");
+
+        HttpResponse<String> context = get("/moss/web/prompt-context");
+        assertThat(context.statusCode()).isEqualTo(200);
+        assertThat(context.body())
+                .contains("\"preferences\":{")
+                .contains("\"responseStyle\":\"STANDARD\"")
+                .contains("\"taskId\":\"" + taskId + "\"")
+                .contains("\"instructions\":\"先列来源，再给结论。\"");
+
+        HttpResponse<String> cleared = patch("/moss/web/tasks/" + taskId,
+                "{\"instructions\":\"\"}");
+        assertThat(cleared.statusCode()).isEqualTo(200);
+        assertThat(cleared.body()).contains("\"instructions\":null");
+
+        assertThat(post("/moss/web/prompt-context", null).statusCode()).isEqualTo(405);
+
+        assertThat(put("/moss/web/preferences",
+                "{\"responseStyle\":\"NOPE\"}").body())
+                .contains("E_PREFERENCE_FIELD");
+        assertThat(put("/moss/web/preferences",
+                "{\"instructions\":\"" + "x".repeat(8001) + "\"}").body())
+                .contains("E_PREFERENCE_TOO_LONG");
+        assertThat(post("/moss/web/tasks",
+                "{\"title\":\"too long\",\"instructions\":\"" + "x".repeat(8001) + "\"}").body())
+                .contains("E_TASK_INSTRUCTIONS");
+
+        // PUT 是完整替换：省略文本字段表示回到内置默认。
+        assertThat(put("/moss/web/preferences",
+                "{\"responseStyle\":\"CONCISE\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/preferences").body())
+                .contains("\"instructions\":null")
+                .contains("\"commonPrompt\":null");
+
+        // 跨 Principal：另一个身份看不到前一个的偏好与项目。
+        PrincipalContext other = assembly.server().resolve(
+                "t_default", "cli", "other", "Other");
+        assembly.provisionWorkspace(other);
+        control.bind(other);
+        assertThat(get("/moss/web/preferences").body())
+                .contains("\"responseStyle\":\"CONCISE\"")
+                .contains("\"instructions\":null");
+        assertThat(get("/moss/web/prompt-context").body())
+                .contains("\"tasks\":[]");
+    }
+
+    @Test
+    void preferencesReportUnavailableWithoutService() throws Exception {
         assembly = assembly("record");
         assembly.server().start();
         control = new MossWebControl(assembly.server(), "t_default", "cli", "owner", "Owner",
-                TOKEN, null, null, assembly.webTurns(), assembly.taskService(),
+                TOKEN, null, assembly.turnLedger(), assembly.webTurns(), assembly.taskService(),
                 assembly.attentionService(), assembly.resultPackService(),
                 assembly.workbenchEventService(), assembly.sessionService(),
-                assembly.attentionPolicyService());
+                assembly.attentionPolicyService(), null);
+        PrincipalContext identity = assembly.server().resolve(
+                "t_default", "cli", "owner", "Owner");
+        assembly.provisionWorkspace(identity);
+        control.bind(identity);
+        control.start();
+
+        assertThat(get("/moss/web/preferences").statusCode()).isEqualTo(503);
+        assertThat(get("/moss/web/prompt-context").statusCode()).isEqualTo(503);
+    }
+
+    @Test
+    void disposeMarksDormantKeepsHistoryAndReAdoptionRevives() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_dormant\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"休眠项目\",\"actorSessionId\":\"s_main_dormant\"}").body(),
+                "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_dormant\","
+                        + "\"parentSessionId\":\"s_main_dormant\",\"label\":\"休眠会话\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_dormant\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"休眠前的结论\"}}").statusCode())
+                .isEqualTo(200);
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_dormant\","
+                        + "\"actorSessionId\":\"s_worker_dormant\",\"summary\":\"休眠前的结果\"}")
+                .statusCode()).isEqualTo(200);
+
+        assertThat(post("/moss/web/session/disposed",
+                "{\"sessionId\":\"s_worker_dormant\"}").statusCode()).isEqualTo(200);
+        Session dormant = assembly.sessionService().find("s_worker_dormant").orElseThrow();
+        assertThat(dormant.status()).isEqualTo(SessionStatus.DORMANT);
+        assertThat(dormant.resumable()).isTrue();
+        assertThat(assembly.workbenchEventService().latestOfType(
+                "s_worker_dormant", SessionEventType.SESSION_DISPOSED)
+                .map(event -> event.payload()).orElse(""))
+                .contains("\"reason\":\"host-disposed\"");
+        assertThat(assembly.workbenchEventService().listAfter("s_worker_dormant", 0, 50))
+                .noneMatch(event -> event.type() == SessionEventType.SESSION_ENDED);
+
+        HttpResponse<String> context = get(
+                "/moss/web/session/s_worker_dormant/dispatch-context"
+                        + "?actorSessionId=s_main_dormant&taskId=" + taskId);
+        assertThat(context.statusCode()).isEqualTo(200);
+        assertThat(context.body())
+                .contains("\"status\":\"DORMANT\"")
+                .contains("\"resumable\":true")
+                .contains("\"dormant\":true")
+                .contains("\"lifecycle\":\"DORMANT\"");
+
+        HttpResponse<String> detail = get(
+                "/moss/web/session/s_worker_dormant/detail?actorSessionId=s_main_dormant");
+        assertThat(detail.statusCode()).isEqualTo(200);
+        assertThat(detail.body())
+                .contains("\"status\":\"DORMANT\"")
+                .contains("\"state\":\"DORMANT\"")
+                .contains("\"resumable\":true")
+                .contains("\"dormant\":true")
+                .contains("\"summary\":\"休眠前的结果\"")
+                .contains("\"lastAssistantMessage\":\"休眠前的结论\"");
+
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_worker_dormant\"}").statusCode()).isEqualTo(200);
+        Session revived = assembly.sessionService().find("s_worker_dormant").orElseThrow();
+        assertThat(revived.status()).isEqualTo(SessionStatus.ACTIVE);
+        assertThat(revived.role()).isEqualTo(SessionRole.WORKER);
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_dormant\"}").statusCode()).isEqualTo(200);
+        assertThat(assembly.sessionService().find("s_main_dormant").orElseThrow().status())
+                .isEqualTo(SessionStatus.ACTIVE);
+    }
+
+    @Test
+    void sessionDetailReturnsReadModelAndRestrictsActors() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_detail\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"详情项目\",\"actorSessionId\":\"s_main_detail\"}").body(),
+                "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_detail\","
+                        + "\"parentSessionId\":\"s_main_detail\",\"label\":\"详情会话\"}")
+                .statusCode()).isEqualTo(200);
+        HttpResponse<String> openAttention = post("/moss/web/attention",
+                "{\"producer\":\"moss.tools\",\"kind\":\"TOOL_APPROVAL\",\"title\":\"等确认\","
+                        + "\"refs\":{\"taskId\":\"" + taskId + "\","
+                        + "\"sessionId\":\"s_worker_detail\"},"
+                        + "\"dedupeKey\":\"detail-open\"}");
+        assertThat(openAttention.statusCode()).isEqualTo(201);
+        String openId = field(openAttention.body(), "attentionId");
+        HttpResponse<String> closedAttention = post("/moss/web/attention",
+                "{\"producer\":\"moss.tools\",\"kind\":\"TOOL_APPROVAL\",\"title\":\"已确认\","
+                        + "\"refs\":{\"taskId\":\"" + taskId + "\","
+                        + "\"sessionId\":\"s_worker_detail\"},"
+                        + "\"dedupeKey\":\"detail-closed\"}");
+        String closedId = field(closedAttention.body(), "attentionId");
+        assertThat(post("/moss/web/attention/" + closedId + "/transition",
+                "{\"to\":\"RESOLVED\",\"by\":\"user\"}").statusCode()).isEqualTo(200);
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_detail\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"" + "x".repeat(2500) + "\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_detail\","
+                        + "\"actorSessionId\":\"s_worker_detail\",\"summary\":\"详情摘要\","
+                        + "\"openQuestions\":[\"问题1\",\"问题2\",\"问题3\",\"问题4\"],"
+                        + "\"nextSteps\":[\"下一步1\",\"下一步2\",\"下一步3\"]}")
+                .statusCode()).isEqualTo(200);
+
+        HttpResponse<String> detail = get(
+                "/moss/web/session/s_worker_detail/detail?actorSessionId=s_main_detail");
+        assertThat(detail.statusCode()).isEqualTo(200);
+        assertThat(detail.body())
+                .contains("\"taskId\":\"" + taskId + "\"")
+                .contains("\"taskTitle\":\"详情项目\"")
+                .contains("\"archived\":false")
+                .contains("\"sessionId\":\"s_worker_detail\"")
+                .contains("\"label\":\"详情会话\"")
+                .contains("\"role\":\"WORKER\"")
+                .contains("\"state\":\"NEEDS\"")
+                .contains("\"resumable\":true")
+                .contains("\"dormant\":false")
+                .contains("\"running\":false")
+                .contains("\"status\":\"COMPLETED\"")
+                .contains("\"latestResult\":{")
+                .contains("详情摘要")
+                .contains("问题4")
+                .contains("下一步3")
+                .contains("\"lastAssistantMessage\":\"" + "x".repeat(2000) + "\"")
+                .doesNotContain("x".repeat(2001))
+                .contains("\"attention\":[")
+                .contains(openId)
+                .doesNotContain(closedId);
+
+        HttpResponse<String> mainDetail = get(
+                "/moss/web/session/s_main_detail/detail?actorSessionId=s_main_detail");
+        assertThat(mainDetail.statusCode()).isEqualTo(200);
+        assertThat(mainDetail.body())
+                .contains("\"taskId\":null")
+                .contains("\"role\":\"MAIN\"")
+                .contains("\"latestResult\":null");
+
+        assertThat(get("/moss/web/session/s_worker_detail/detail").statusCode())
+                .isEqualTo(400);
+        assertThat(get("/moss/web/session/s_worker_detail/detail"
+                + "?actorSessionId=s_worker_detail").statusCode()).isEqualTo(403);
+        assertThat(get("/moss/web/attention/" + openId
+                + "?actorSessionId=s_main_detail").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/attention/" + openId
+                + "?actorSessionId=s_worker_detail").statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void overviewFiltersByStateAndCountsAllSessions() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_states\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"状态项目\",\"actorSessionId\":\"s_main_states\"}").body(),
+                "taskId");
+        for (String worker : List.of("s_needs", "s_running", "s_waiting", "s_done",
+                "s_idle", "s_dormant", "s_ended")) {
+            assertThat(post("/moss/web/task/reserve",
+                    "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"" + worker + "\","
+                            + "\"parentSessionId\":\"s_main_states\","
+                            + "\"label\":\"" + worker + "\"}").statusCode())
+                    .isEqualTo(200);
+        }
+        assertThat(post("/moss/web/attention",
+                "{\"producer\":\"moss.tools\",\"kind\":\"TOOL_APPROVAL\",\"title\":\"待处理\","
+                        + "\"refs\":{\"taskId\":\"" + taskId + "\","
+                        + "\"sessionId\":\"s_needs\"},"
+                        + "\"dedupeKey\":\"states-needs\"}").statusCode()).isEqualTo(201);
+        assertThat(post("/moss/web/turn/authorize",
+                "{\"sessionId\":\"s_running\",\"turn\":1}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_waiting\","
+                        + "\"actorSessionId\":\"s_waiting\",\"summary\":\"待输入\","
+                        + "\"openQuestions\":[\"还差什么\"]}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_done\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"完成\"}}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/session/disposed",
+                "{\"sessionId\":\"s_dormant\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/session/s_ended/unresumable",
+                "{\"actorSessionId\":\"s_main_states\",\"taskId\":\"" + taskId + "\","
+                        + "\"reason\":\"history-unavailable\"}").statusCode()).isEqualTo(200);
+
+        HttpResponse<String> limited = get("/moss/web/overview?actorSessionId=s_main_states"
+                + "&sessions=1");
+        assertThat(limited.statusCode()).isEqualTo(200);
+        assertThat(limited.body()).contains(
+                "\"counts\":{\"RUNNING\":1,\"NEEDS\":1,\"WAITING_INPUT\":1,"
+                        + "\"COMPLETED_UNREAD\":1,\"IDLE\":1,\"DORMANT\":1,\"ENDED\":1}");
+
+        for (String state : List.of("RUNNING", "NEEDS", "WAITING_INPUT",
+                "COMPLETED_UNREAD", "IDLE", "DORMANT", "ENDED")) {
+            HttpResponse<String> filtered = get("/moss/web/overview?actorSessionId=s_main_states"
+                    + "&state=" + state + "&sessions=10");
+            assertThat(filtered.statusCode()).isEqualTo(200);
+            String expected = switch (state) {
+                case "RUNNING" -> "s_running";
+                case "NEEDS" -> "s_needs";
+                case "WAITING_INPUT" -> "s_waiting";
+                case "COMPLETED_UNREAD" -> "s_done";
+                case "IDLE" -> "s_idle";
+                case "DORMANT" -> "s_dormant";
+                case "ENDED" -> "s_ended";
+                default -> "";
+            };
+            assertThat(filtered.body()).contains("\"sessionId\":\"" + expected + "\"");
+            assertThat(filtered.body()).contains(
+                    "\"counts\":{\"RUNNING\":1,\"NEEDS\":1,\"WAITING_INPUT\":1,"
+                            + "\"COMPLETED_UNREAD\":1,\"IDLE\":1,\"DORMANT\":1,\"ENDED\":1}");
+            for (String other : List.of("s_needs", "s_running", "s_waiting", "s_done",
+                    "s_idle", "s_dormant", "s_ended")) {
+                if (!other.equals(expected)) {
+                    assertThat(filtered.body()).doesNotContain("\"sessionId\":\"" + other + "\"");
+                }
+            }
+        }
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_states&state=BROKEN")
+                .statusCode()).isEqualTo(400);
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_states&state=BROKEN")
+                .body()).contains("E_OVERVIEW_STATE");
+        HttpResponse<String> taskFilter = get("/moss/web/overview?actorSessionId=s_main_states"
+                + "&taskId=" + taskId);
+        assertThat(taskFilter.body()).contains("\"taskId\":\"" + taskId + "\"");
+        HttpResponse<String> missingTask = get("/moss/web/overview?actorSessionId=s_main_states"
+                + "&taskId=t_missing");
+        assertThat(missingTask.body()).contains("\"tasks\":[]")
+                .contains("\"ENDED\":0");
+    }
+
+    @Test
+    void mainSessionCanBeMarkedUnresumableThenNewRootBecomesMain() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_lost\"}").statusCode()).isEqualTo(200);
+        HttpResponse<String> ended = post("/moss/web/session/s_main_lost/unresumable",
+                "{\"actorSessionId\":\"s_main_lost\",\"reason\":\"history-unavailable\"}");
+        assertThat(ended.statusCode()).isEqualTo(200);
+        assertThat(ended.body()).contains("\"status\":\"ENDED\"").contains("\"resumable\":false");
+        assertThat(assembly.workbenchEventService().listAfter("s_main_lost", 0, 50))
+                .anySatisfy(event -> {
+                    assertThat(event.type()).isEqualTo(SessionEventType.SESSION_ENDED);
+                    assertThat(event.payload())
+                            .contains("\"reason\":\"history-unavailable\"");
+                });
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_replacement\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/session/main").body())
+                .contains("\"sessionId\":\"s_main_replacement\"");
+    }
+
+    @Test
+    void unresumableEndsWorkerAndKeepsHistory() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_end\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"终态项目\",\"actorSessionId\":\"s_main_end\"}").body(), "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_end\","
+                        + "\"parentSessionId\":\"s_main_end\",\"label\":\"终态会话\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_end\",\"type\":\"TURN_ENDED\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"最后一条结论\"}}").statusCode())
+                .isEqualTo(200);
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_end\","
+                        + "\"actorSessionId\":\"s_worker_end\",\"summary\":\"已保存结果\"}")
+                .statusCode()).isEqualTo(200);
+
+        HttpResponse<String> ended = post("/moss/web/session/s_worker_end/unresumable",
+                "{\"actorSessionId\":\"s_main_end\",\"taskId\":\"" + taskId + "\","
+                        + "\"reason\":\"history-unavailable\"}");
+        assertThat(ended.statusCode()).isEqualTo(200);
+        assertThat(ended.body())
+                .contains("\"status\":\"ENDED\"")
+                .contains("\"resumable\":false")
+                .contains("\"dormant\":false");
+        assertThat(assembly.sessionService().find("s_worker_end").orElseThrow().status())
+                .isEqualTo(SessionStatus.ENDED);
+        assertThat(assembly.workbenchEventService().latestOfType(
+                "s_worker_end", SessionEventType.SESSION_ENDED)
+                .map(event -> event.payload()).orElse(""))
+                .contains("\"source\":\"MAIN\"")
+                .contains("\"reason\":\"history-unavailable\"");
+        // 重复调用幂等：不再追加 SESSION_ENDED。
+        assertThat(post("/moss/web/session/s_worker_end/unresumable",
+                "{\"actorSessionId\":\"s_main_end\",\"taskId\":\"" + taskId + "\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.workbenchEventService().listAfter("s_worker_end", 0, 50)
+                .stream()
+                .filter(event -> event.type() == SessionEventType.SESSION_ENDED)
+                .count()).isEqualTo(1);
+
+        // 真正结束后历史/结果仍可读，且拒绝非 MAIN / 错项目。
+        assertThat(get("/moss/web/session/s_worker_end/detail?actorSessionId=s_main_end").body())
+                .contains("\"status\":\"ENDED\"")
+                .contains("\"resumable\":false")
+                .contains("已保存结果")
+                .contains("最后一条结论");
+        assertThat(post("/moss/web/session/s_worker_end/unresumable",
+                "{\"actorSessionId\":\"s_worker_end\"}").statusCode()).isEqualTo(403);
+        assertThat(post("/moss/web/session/s_worker_end/unresumable",
+                "{\"actorSessionId\":\"s_main_end\",\"taskId\":\"t_other\"}").statusCode())
+                .isEqualTo(409);
+    }
+
+    @Test
+    void stopReportsClearedQueueAndRecordsAudit() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_stopq\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"清队列项目\",\"actorSessionId\":\"s_main_stopq\"}").body(),
+                "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_stopq\","
+                        + "\"parentSessionId\":\"s_main_stopq\",\"label\":\"清队列会话\"}")
+                .statusCode()).isEqualTo(200);
+        HttpResponse<String> stopped = post("/moss/web/session/s_worker_stopq/stop",
+                "{\"actorSessionId\":\"s_main_stopq\",\"taskId\":\"" + taskId + "\","
+                        + "\"stopped\":true,\"clearQueue\":true,\"clearedQueue\":2}");
+        assertThat(stopped.statusCode()).isEqualTo(200);
+        assertThat(stopped.body()).contains("\"stopped\":true")
+                .contains("\"clearedQueue\":2");
+        assertThat(assembly.workbenchEventService().latestOfType(
+                "s_worker_stopq", SessionEventType.SESSION_CONTINUE_REJECTED)
+                .map(event -> event.payload()).orElse(""))
+                .contains("\"clearQueue\":true")
+                .contains("\"clearedQueue\":2");
+        // clearQueue 不结束会话，仍可接续。
+        assertThat(assembly.sessionService().find("s_worker_stopq").orElseThrow().resumable())
+                .isTrue();
+    }
+
+    @Test
+    void dispatchedTaskCreationCarriesPlanAuditAndSpawnFailureEndsWithEvent() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_audit\"}").statusCode()).isEqualTo(200);
+        HttpResponse<String> created = post("/moss/web/tasks",
+                "{\"title\":\"批次项目\",\"planId\":\"dp_audit\","
+                        + "\"batchId\":\"db_audit\",\"index\":2}");
+        assertThat(created.statusCode()).isEqualTo(201);
+        String taskId = field(created.body(), "taskId");
+        assertThat(assembly.workbenchEventService().listAfter("task-" + taskId, 0, 50))
+                .anySatisfy(event -> {
+                    assertThat(event.type()).isEqualTo(SessionEventType.TASK_CREATED);
+                    assertThat(event.payload())
+                            .contains("\"planId\":\"dp_audit\"")
+                            .contains("\"batchId\":\"db_audit\"")
+                            .contains("\"index\":2");
+                });
+
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_fail\","
+                        + "\"parentSessionId\":\"s_main_audit\",\"label\":\"失败会话\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/task/spawn-failed",
+                "{\"sessionId\":\"s_worker_fail\"}").statusCode()).isEqualTo(200);
+        assertThat(assembly.sessionService().find("s_worker_fail").orElseThrow().resumable())
+                .isFalse();
+        assertThat(assembly.workbenchEventService().listAfter("s_worker_fail", 0, 50))
+                .anySatisfy(event -> {
+                    assertThat(event.type()).isEqualTo(SessionEventType.SESSION_ENDED);
+                    assertThat(event.payload()).contains("\"reason\":\"create-failed\"");
+                });
+    }
+
+    @Test
+    void dispatchEventsPersistAndAreIdempotent() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_dispatch_evt\"}").statusCode()).isEqualTo(200);
+        String proposed = "{\"sessionId\":\"s_main_dispatch_evt\","
+                + "\"type\":\"DISPATCH_PROPOSED\",\"eventId\":\"evt_dispatch_prop_dp_test\","
+                + "\"payload\":{\"planId\":\"dp_test\",\"targets\":[]}}";
+        assertThat(post("/moss/web/events", proposed).statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events", proposed).statusCode()).isEqualTo(200);
+        String executed = "{\"sessionId\":\"s_main_dispatch_evt\","
+                + "\"type\":\"DISPATCH_EXECUTED\",\"eventId\":\"evt_dispatch_exec_dp_test\","
+                + "\"payload\":{\"planId\":\"dp_test\",\"results\":[]}}";
+        assertThat(post("/moss/web/events", executed).statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events", executed).statusCode()).isEqualTo(200);
+        var events = assembly.workbenchEventService()
+                .listAfter("s_main_dispatch_evt", 0, 50);
+        assertThat(events.stream()
+                .filter(event -> event.type() == SessionEventType.DISPATCH_PROPOSED)
+                .count()).isEqualTo(1);
+        assertThat(events.stream()
+                .filter(event -> event.type() == SessionEventType.DISPATCH_EXECUTED)
+                .count()).isEqualTo(1);
+        assertThat(events).anyMatch(event -> event.payload().contains("\"planId\":\"dp_test\""));
+    }
+
+    @Test
+    void turnCompletionCreatesNotificationsAndSkipsChildReportsFailuresAndArchived() throws Exception {
+        startWorkbench();
+        PrincipalContext identity = assembly.server().resolve(
+                "t_default", "cli", "owner", "Owner");
+        var pairing = assembly.notificationService().startPairing(identity.principal());
+        String deviceId = assembly.notificationService()
+                .pairDevice(pairing.code(), "测试手机").deviceId();
+
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_notify\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"本地服务验证\",\"actorSessionId\":\"s_main_notify\"}").body(),
+                "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_notify\","
+                        + "\"parentSessionId\":\"s_main_notify\",\"label\":\"本地验证会话\"}")
+                .statusCode()).isEqualTo(200);
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_notify\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_notify_worker_1\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"结论：LOCAL_V34_OK。\"}}")
+                .statusCode()).isEqualTo(200);
+        var pending = assembly.notificationService().pendingForDevice(deviceId);
+        assertThat(pending).hasSize(1);
+        assertThat(pending.getFirst().title())
+                .isEqualTo("《本地服务验证》/《本地验证会话》已完成");
+        assertThat(pending.getFirst().body()).isEqualTo("结论：LOCAL_V34_OK。");
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_notify\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_notify_worker_aborted\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"aborted\"}}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).hasSize(1);
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_main_notify\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_notify_child_report\","
+                        + "\"payload\":{\"turn\":1,\"trigger\":\"CHILD_REPORT\","
+                        + "\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"自动回执\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).hasSize(1);
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_main_notify\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_notify_main_1\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"  第一行\\n\\n 第二行  \"}}")
+                .statusCode()).isEqualTo(200);
+        var withMain = assembly.notificationService().pendingForDevice(deviceId);
+        assertThat(withMain).hasSize(2);
+        assertThat(withMain.get(1).title()).isEqualTo("主会话已完成");
+        assertThat(withMain.get(1).body()).isEqualTo("第一行 第二行");
+
+        assertThat(patch("/moss/web/tasks/" + taskId,
+                "{\"archived\":true,\"actorSessionId\":\"s_main_notify\"}").statusCode())
+                .isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_notify\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_notify_worker_archived\","
+                        + "\"payload\":{\"turn\":3,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"归档后完成\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).hasSize(2);
+    }
+
+    @Test
+    void turnCompletionSkipsWaitingInputAndOpenAttention() throws Exception {
+        startWorkbench();
+        PrincipalContext identity = assembly.server().resolve(
+                "t_default", "cli", "owner", "Owner");
+        var pairing = assembly.notificationService().startPairing(identity.principal());
+        String deviceId = assembly.notificationService()
+                .pairDevice(pairing.code(), "测试手机").deviceId();
+
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_wait\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"等待输入验证\",\"actorSessionId\":\"s_main_wait\"}")
+                .body(), "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_wait\","
+                        + "\"parentSessionId\":\"s_main_wait\",\"label\":\"待输入会话\"}")
+                .statusCode()).isEqualTo(200);
+
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_wait\","
+                        + "\"actorSessionId\":\"s_worker_wait\","
+                        + "\"summary\":\"等待补充官方价格\","
+                        + "\"openQuestions\":[\"官方价格页待补\"]}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_wait\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_wait_input\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"还差官方价格页\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).isEmpty();
+
+        String attentionId = field(post("/moss/web/attention",
+                "{\"producer\":\"moss.approval\",\"kind\":\"APPROVAL\","
+                        + "\"title\":\"等审批\",\"refs\":{\"taskId\":\"" + taskId
+                        + "\",\"sessionId\":\"s_main_wait\"},"
+                        + "\"dedupeKey\":\"approval:notify:" + taskId + "\"}")
+                .body(), "attentionId");
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_main_wait\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_wait_attention\","
+                        + "\"payload\":{\"turn\":1,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"等待审批\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).isEmpty();
+
+        assertThat(post("/moss/web/attention/" + attentionId + "/transition",
+                "{\"to\":\"RESOLVED\",\"by\":\"user\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_main_wait\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_wait_attention_resolved\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"审批后完成\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).hasSize(1);
+
+        // 下一轮没有新的待决问题（result_submit 省略 openQuestions）应恢复完成通知，
+        // 不被上一轮遗留的 ResultPack.openQuestions 永久抑制。
+        assertThat(post("/moss/web/results",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_wait\","
+                        + "\"actorSessionId\":\"s_worker_wait\","
+                        + "\"summary\":\"已按答复补充\"}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_wait\",\"type\":\"TURN_ENDED\","
+                        + "\"eventId\":\"evt_wait_worker_resolved\","
+                        + "\"payload\":{\"turn\":2,\"reason\":{\"kind\":\"completed\"},"
+                        + "\"lastAssistantMessage\":\"已按答复补充\"}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(assembly.notificationService().pendingForDevice(deviceId)).hasSize(2);
+    }
+
+    @Test
+    void assignmentControlApiIsIdempotentAndStageDerived() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_asg_api\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"Assignment API\",\"actorSessionId\":\"s_main_asg_api\"}").body(),
+                "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_asg_api\","
+                        + "\"parentSessionId\":\"s_main_asg_api\",\"label\":\"worker\"}")
+                .statusCode()).isEqualTo(200);
+        HttpResponse<String> created = post("/moss/web/assignments",
+                "{\"requestId\":\"req_api_1\",\"actorSessionId\":\"s_main_asg_api\","
+                        + "\"targetSessionId\":\"s_worker_asg_api\",\"mode\":\"continue\","
+                        + "\"title\":\"调研\",\"briefMessageId\":\"msg_api_1\"}");
+        assertThat(created.statusCode()).isEqualTo(200);
+        assertThat(created.body()).contains("\"created\":true");
+        String assignmentId = field(created.body(), "assignmentId");
+        assertThat(assignmentId).isNotBlank();
+        assertThat(created.body()).contains("\"stage\":\"QUEUED\"");
+        HttpResponse<String> duplicate = post("/moss/web/assignments",
+                "{\"requestId\":\"req_api_1\",\"actorSessionId\":\"s_main_asg_api\","
+                        + "\"targetSessionId\":\"s_worker_asg_api\",\"mode\":\"continue\","
+                        + "\"title\":\"调研\",\"briefMessageId\":\"msg_api_1\"}");
+        assertThat(duplicate.statusCode()).isEqualTo(200);
+        assertThat(duplicate.body()).contains("\"created\":false")
+                .contains("\"assignmentId\":\"" + assignmentId + "\"");
+        assertThat(post("/moss/web/assignments",
+                "{\"requestId\":\"req_api_1\",\"actorSessionId\":\"s_main_asg_api\","
+                        + "\"targetSessionId\":\"s_worker_asg_api\",\"mode\":\"continue\","
+                        + "\"title\":\"不同标题\",\"briefMessageId\":\"msg_api_1\"}")
+                .statusCode()).isEqualTo(409);
+        assertThat(post("/moss/web/assignments",
+                "{\"requestId\":\"req_api_2\",\"actorSessionId\":\"s_main_asg_api\","
+                        + "\"targetSessionId\":\"s_main_asg_api\",\"mode\":\"continue\"}")
+                .statusCode()).isEqualTo(400);
+
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/delivery",
+                "{\"action\":\"dispatched\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"DISPATCHING\"");
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/delivery",
+                "{\"action\":\"acked\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"RUNNING\"");
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/reports",
+                "{\"messageId\":\"msg_api_report\",\"kind\":\"ready\","
+                        + "\"summary\":\"完成\",\"sourceSessionId\":\"s_worker_asg_api\","
+                        + "\"artifacts\":[\"files/a.md\",\"files/b.md\"],"
+                        + "\"sourceTurnId\":\"1\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/reports",
+                "{\"messageId\":\"msg_api_bad\",\"kind\":\"progress\","
+                        + "\"summary\":\"坏产物\",\"artifactRefs\":\"[not-json]\","
+                        + "\"sourceSessionId\":\"s_worker_asg_api\"}")
+                .statusCode()).isEqualTo(400);
+        HttpResponse<String> detail = get("/moss/web/assignments/" + assignmentId);
+        assertThat(detail.statusCode()).isEqualTo(200);
+        assertThat(detail.body()).contains("\"stage\":\"REPORTED\"")
+                .contains("\"kind\":\"ready\"")
+                .contains("\"artifactRefs\":[\"files/a.md\",\"files/b.md\"]")
+                .contains("\"messageId\":\"msg_api_report\"");
+        HttpResponse<String> sessionDetail = get(
+                "/moss/web/session/s_worker_asg_api/detail?actorSessionId=s_main_asg_api");
+        assertThat(sessionDetail.statusCode()).isEqualTo(200);
+        assertThat(sessionDetail.body())
+                .contains("\"latestAssignment\"")
+                .contains("\"assignmentId\":\"" + assignmentId + "\"")
+                .contains("\"stage\":\"REPORTED\"")
+                .contains("\"latestReport\"");
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_asg_api").body())
+                .contains("\"latestAssignment\"")
+                .contains("\"assignmentId\":\"" + assignmentId + "\"");
+        // 已有终态 Report 不被取消覆盖。
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/cancel",
+                "{\"reason\":\"stopped\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"REPORTED\"");
+        assertThat(get("/moss/web/assignments?requestId=req_api_1").body())
+                .contains("\"assignmentId\":\"" + assignmentId + "\"");
+    }
+
+    @Test
+    void assignmentAttachesEventsAttentionAndStopCancellation() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_asg_attr\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"Assignment 归因\",\"actorSessionId\":\"s_main_asg_attr\"}").body(),
+                "taskId");
+        assertThat(post("/moss/web/task/reserve",
+                "{\"taskId\":\"" + taskId + "\",\"sessionId\":\"s_worker_asg_attr\","
+                        + "\"parentSessionId\":\"s_main_asg_attr\",\"label\":\"worker\"}")
+                .statusCode()).isEqualTo(200);
+        String assignmentId = field(post("/moss/web/assignments",
+                "{\"requestId\":\"req_attr_1\",\"actorSessionId\":\"s_main_asg_attr\","
+                        + "\"targetSessionId\":\"s_worker_asg_attr\",\"mode\":\"continue\","
+                        + "\"title\":\"调研\",\"briefMessageId\":\"msg_attr_1\"}").body(),
+                "assignmentId");
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/delivery",
+                "{\"action\":\"dispatched\"}").statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/assignments/" + assignmentId + "/delivery",
+                "{\"action\":\"acked\"}").statusCode()).isEqualTo(200);
+
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_assignment\",\"assignmentId\":\""
+                        + assignmentId + "\",\"messageId\":\"msg_attr_1\","
+                        + "\"source\":\"MAIN_ASSIGNMENT\","
+                        + "\"payload\":{\"turn\":1}}")
+                .statusCode()).isEqualTo(200);
+        List<io.github.grandtheory.moss.domain.SessionEvent> stored =
+                assembly.workbenchEventService().listAfter("s_worker_asg_attr", 0, 50);
+        assertThat(stored).anySatisfy(event -> {
+            assertThat(event.eventId()).isEqualTo("evt_attr_assignment");
+            assertThat(event.assignmentId()).isEqualTo(assignmentId);
+            assertThat(event.messageId()).isEqualTo("msg_attr_1");
+            assertThat(event.source())
+                    .isEqualTo(io.github.grandtheory.moss.domain.SessionEventSource.MAIN_ASSIGNMENT);
+        });
+
+        // 主会话触发的轮次里产生 Attention：关联到当前轮 Assignment。
+        HttpResponse<String> attention = post("/moss/web/attention",
+                "{\"producer\":\"moss.tools\",\"kind\":\"ASK_QUESTION\","
+                        + "\"title\":\"等待选择\",\"refs\":{\"taskId\":\"" + taskId
+                        + "\",\"sessionId\":\"s_worker_asg_attr\"}}");
+        assertThat(attention.statusCode()).isEqualTo(201);
+        assertThat(attention.body()).contains("\"assignmentId\":\"" + assignmentId + "\"");
+        String attentionId = field(attention.body(), "attentionId");
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"WAITING_INPUT\"");
+        assertThat(post("/moss/web/attention/" + attentionId + "/transition",
+                "{\"to\":\"RESOLVED\",\"by\":\"user\"}").statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"RUNNING\"");
+
+        // 人类直接轮次即使同 Session 还有历史 active Assignment，也不能伪造关联。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_human\",\"source\":\"HUMAN\","
+                        + "\"payload\":{\"turn\":2}}")
+                .statusCode()).isEqualTo(200);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_bad_source\",\"source\":\"NOPE\","
+                        + "\"payload\":{\"turn\":3}}")
+                .statusCode()).isEqualTo(400);
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_unknown_assignment\","
+                        + "\"assignmentId\":\"asg_missing\",\"source\":\"MAIN_ASSIGNMENT\","
+                        + "\"payload\":{\"turn\":4}}")
+                .statusCode()).isEqualTo(400);
+        stored = assembly.workbenchEventService().listAfter("s_worker_asg_attr", 0, 50);
+        assertThat(stored).anySatisfy(event -> {
+            assertThat(event.eventId()).isEqualTo("evt_attr_human");
+            assertThat(event.source())
+                    .isEqualTo(io.github.grandtheory.moss.domain.SessionEventSource.HUMAN);
+            assertThat(event.assignmentId()).isNull();
+        });
+        HttpResponse<String> humanAttention = post("/moss/web/attention",
+                "{\"producer\":\"moss.tools\",\"kind\":\"ASK_QUESTION\","
+                        + "\"title\":\"人类轮次提问\",\"refs\":{\"taskId\":\"" + taskId
+                        + "\",\"sessionId\":\"s_worker_asg_attr\"}}");
+        assertThat(humanAttention.statusCode()).isEqualTo(201);
+        assertThat(humanAttention.body()).contains("\"assignmentId\":null");
+        assertThat(get("/moss/web/assignments/" + assignmentId).body())
+                .contains("\"stage\":\"RUNNING\"");
+        assertThat(post("/moss/web/attention/"
+                + field(humanAttention.body(), "attentionId") + "/transition",
+                "{\"to\":\"RESOLVED\",\"by\":\"user\"}").statusCode()).isEqualTo(200);
+
+        // 当前轮重新由 Assignment 触发；排队中的 B 不应被“只停当前轮”误取消。
+        assertThat(post("/moss/web/events",
+                "{\"sessionId\":\"s_worker_asg_attr\",\"type\":\"TURN_STARTED\","
+                        + "\"eventId\":\"evt_attr_assignment_running\",\"assignmentId\":\""
+                        + assignmentId + "\",\"messageId\":\"msg_attr_1\","
+                        + "\"source\":\"MAIN_ASSIGNMENT\",\"payload\":{\"turn\":3}}")
+                .statusCode()).isEqualTo(200);
+        String queuedId = field(post("/moss/web/assignments",
+                "{\"requestId\":\"req_attr_2\",\"actorSessionId\":\"s_main_asg_attr\","
+                        + "\"targetSessionId\":\"s_worker_asg_attr\",\"mode\":\"continue\","
+                        + "\"title\":\"排队任务\",\"briefMessageId\":\"msg_attr_2\"}").body(),
+                "assignmentId");
+        assertThat(post("/moss/web/assignments/" + queuedId + "/delivery",
+                "{\"action\":\"dispatched\"}").statusCode()).isEqualTo(200);
+
+        // session_stop 停当前轮写 stopped；清队列按 clearedRequestIds 写 queue-cleared；不伪造 Report。
+        assertThat(post("/moss/web/session/s_worker_asg_attr/stop",
+                "{\"actorSessionId\":\"s_main_asg_attr\",\"taskId\":\"" + taskId + "\","
+                        + "\"stopped\":true}").statusCode()).isEqualTo(200);
+        HttpResponse<String> stoppedDetail = get("/moss/web/assignments/" + assignmentId);
+        assertThat(stoppedDetail.body())
+                .contains("\"stage\":\"CANCELLED\"")
+                .contains("\"cancelReason\":\"stopped\"");
+        assertThat(get("/moss/web/assignments/" + queuedId).body())
+                .doesNotContain("\"stage\":\"CANCELLED\"")
+                .contains("\"stage\":\"DISPATCHING\"");
+        assertThat(post("/moss/web/session/s_worker_asg_attr/stop",
+                "{\"actorSessionId\":\"s_main_asg_attr\",\"taskId\":\"" + taskId + "\","
+                        + "\"stopped\":false,\"clearQueue\":true,\"clearedQueue\":1,"
+                        + "\"clearedRequestIds\":[\"req_attr_2\"]}")
+                .statusCode()).isEqualTo(200);
+        assertThat(get("/moss/web/assignments/" + queuedId).body())
+                .contains("\"stage\":\"CANCELLED\"")
+                .contains("\"cancelReason\":\"queue-cleared\"");
+    }
+
+    private void startWorkbench() throws IOException {
+        startWorkbench(true);
+    }
+
+    private void startWorkbench(boolean withTurnLedger) throws IOException {
+        assembly = assembly("record");
+        assembly.server().start();
+        control = new MossWebControl(assembly.server(), "t_default", "cli", "owner", "Owner",
+                TOKEN, null, withTurnLedger ? assembly.turnLedger() : null,
+                assembly.webTurns(), assembly.taskService(),
+                assembly.attentionService(), assembly.resultPackService(),
+                assembly.workbenchEventService(), assembly.sessionService(),
+                assembly.attentionPolicyService(), assembly.promptPreferencesService(),
+                assembly.notificationService(), assembly.assignmentService());
         PrincipalContext identity = assembly.server().resolve(
                 "t_default", "cli", "owner", "Owner");
         workbenchWorkspace = assembly.provisionWorkspace(identity).workspaceRoot();
@@ -1127,7 +2424,7 @@ class MossWebControlTest {
                 storage, false, dsh, null,
                 Duration.ofMinutes(1), Duration.ofSeconds(1),
                 Duration.ofSeconds(2), Duration.ofSeconds(1),
-                ToolGuardSettings.disabled());
+                ToolGuardSettings.disabled(), Map.of());
         return MossAssembly.open(config);
     }
 

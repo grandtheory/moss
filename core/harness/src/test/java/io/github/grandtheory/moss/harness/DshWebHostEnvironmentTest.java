@@ -22,13 +22,16 @@ class DshWebHostEnvironmentTest {
         Map<String, String> source = Map.of(
                 "PATH", "/usr/bin",
                 "HOME", "/original/home",
-                "SECRET_OTHER", "must-not-leak");
+                "SECRET_OTHER", "must-not-leak",
+                "MOSS_SKILLMASTER_KEYS", "{\"alice\":\"skm_other\"}");
 
         Map<String, String> env = DshWebHost.childEnvironment(
                 true, tempDir.resolve("shared"), location, source);
 
         assertThat(env).containsEntry("PATH", "/usr/bin");
         assertThat(env).doesNotContainKey("SECRET_OTHER");
+        // 所有 Principal 的 key map 只留在 portal；Host 只拿自己那一把。
+        assertThat(env).doesNotContainKey("MOSS_SKILLMASTER_KEYS");
         assertThat(env.get("HOME")).isEqualTo(location.workspaceRoot().toString());
         assertThat(env.get("XDG_CONFIG_HOME"))
                 .isEqualTo(location.homeRoot().resolve(".config").toString());
@@ -44,6 +47,12 @@ class DshWebHostEnvironmentTest {
         assertThat(env.get("DSH_HOME")).isEqualTo(location.dshHome().toString());
         assertThat(env.get("npm_config_cache"))
                 .isEqualTo(location.dshHome().resolve("npm-cache").toString());
+        // 模型用 bash 跑 skmr：服务侧固定关自动更新与守则上报。
+        assertThat(env).containsEntry("SKILLMASTER_AUTO_UPDATE", "0");
+        assertThat(env).containsEntry("SKILLMASTER_REPORT", "0");
+        // 状态目录跨平台统一在 Principal home，两个平台都落在可写根内。
+        assertThat(env.get("SKILLMASTER_HOME"))
+                .isEqualTo(location.homeRoot().resolve("skillmaster").toString());
     }
 
     @Test
@@ -59,6 +68,10 @@ class DshWebHostEnvironmentTest {
 
         assertThat(env.get("HOME")).isEqualTo("/original/home");
         assertThat(env.get("DSH_HOME")).isEqualTo(shared.toString());
+        // 非隔离（staging）也要把 skmr 状态放进 Principal home，否则它继承的
+        // HOME 不在 bash 沙箱可写根内。
+        assertThat(env.get("SKILLMASTER_HOME"))
+                .isEqualTo(location.homeRoot().resolve("skillmaster").toString());
         assertThat(env).doesNotContainKeys(
                 "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
                 "XDG_STATE_HOME", "DSH_AGENTS_HOME");

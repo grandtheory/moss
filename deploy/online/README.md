@@ -2,11 +2,11 @@
 
 生产是 `moss-prod` 上的**单实例**门户：一个 `moss-portal.service`、一个 release 目录、一个稳定主域名（旧域名仅 301）。决策见 [ADR 0011](../../docs/decisions/0011-production-principal-uid-launch.md)；单域名部署契约见 [v12 技术设计](../../docs/versions/v12-online-deploy/technical-design.md)，主/旧域名的现行规则见 [v21 技术设计](../../docs/versions/v21-domain-fallback/technical-design.md)。
 
-主机：`moss-prod` `106.15.67.224`（内网 `172.16.1.220`），2c4G。Hermes 0.23 继续在 8643 运行；**不要动**它的容器、compose、`.env.023` 与 `/opt/moss` 下 0.23 的目录。本目录的脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`（以及瞬态的 `moss-prod.conf.tmp.*` 与 `moss-prod.conf.bak.*`）、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`；bootstrap 还会创建 `moss` 系统用户（含 `/home/moss`）并 enable unit。不写 0.23 的目录。
+主机：`moss-prod` `106.15.67.224`（内网 `172.16.1.220`），2c8G。Hermes 0.23 的容器与目录保留在 8643（2026-12-14 起容器已停，不会自启）；**不要动**它的容器、compose、`.env.023` 与 `/opt/moss` 下 0.23 的目录。本目录的脚本只写 `/srv/moss/prod`、`/opt/moss/prod`、`/etc/moss`、`/etc/nginx/conf.d/moss-prod.conf`（以及瞬态的 `moss-prod.conf.tmp.*` 与 `moss-prod.conf.bak.*`）、`/etc/systemd/system/moss-portal.service`、`/usr/local/sbin/moss-online*.sh`、`/var/lib/moss/prod`、`/var/log/moss`、`/var/www/letsencrypt` 与运行时锁 `/run/lock/moss-online.lock`；bootstrap 还会创建 `moss` 系统用户（含 `/home/moss`）并 enable unit。不写 0.23 的目录。
 
 ## 一次性主机准备（所有者）
 
-1. 安装运行时：Java 25、Node 24.22.3+（或 26.13.1+，DSH 0.2.3 的 `engines`）、`dsh` 与 `pnpm`（确保 `dsh`/`pnpm` 在系统 PATH）、nginx、`curl`、`rsync` ≥ 3.1、`flock`、`iproute2`（`ss`）、`runuser`、`setpriv`、`setsid`、`cmp`、`mktemp`、`tar`、`openssl`（证书域名检查；缺 `-checkhost` 时该项跳过）；切换/回切验证还需要 `dig`（bind-utils，可在操作者机器上）。
+1. 安装运行时：Java 25、Node 24.22.3+（或 26.13.1+，DSH 0.2.3 的 `engines`）、`dsh` 与 `pnpm`（确保 `dsh`/`pnpm` 在系统 PATH）、nginx、`curl`、`rsync` ≥ 3.1、`flock`、`iproute2`（`ss`）、`runuser`、`setpriv`、`setsid`、`cmp`、`mktemp`、`tar`、`openssl`（证书域名检查；缺 `-checkhost` 时该项跳过）；切换/回切验证还需要 `dig`（bind-utils，可在操作者机器上）。SkillMaster CLI（`skmr`）不用手工装：bootstrap 按 `deploy/skmr.env` 钉住的版本下载并校验，装到 `/usr/local/bin`；每次部署再用发布产物刷新（同样校验）。
 2. DNS：主域名与（可选）旧域名的 A 记录都指向 `106.15.67.224`。当前主域名是 `moss.skillmasterai.com`（已备案），旧域名 `moss.grandtheory.cn` 只做 301。
 3. 证书：用 acme.sh 的阿里云 DNS 方式按域名分别签发，主域名装到独立目录，旧域名保留自己的目录（示例：`/etc/moss/tls-skillmaster/` 与 `/etc/moss/tls/`；目录 0700 root）：
 
@@ -41,7 +41,23 @@
 
    `MOSS_PROD_DOMAIN` 是唯一反代到 portal 的主域名；`MOSS_PROD_LEGACY_DOMAINS` 只允许一个旧域名（80 上除 ACME challenge 外 301、443 上 301 到主域名）。每个域名用自己的证书，路径由 `MOSS_TLS_*` / `MOSS_TLS_LEGACY_*` 给出；渲染逻辑在 `deploy/online/render-nginx.sh`，可离线跑 `deploy/online/test-render-nginx.sh` 验证。**裸跑 bootstrap（不带 `MOSS_*`）会拒绝移除当前配置里已有的任何 `server_name`（主或旧）**；必须显式传当前主/旧域名与证书，确实要移除时才设 `MOSS_ALLOW_DROP_LEGACY=1`。
 
-   bootstrap 幂等：建 `moss` 用户、`/srv/moss/prod`（含 `storage/`）、`/opt/moss/prod`、unit、nginx site；用 `dsh plugin install`（pnpm，stdin 关闭）安装共享 DSH profile 的依赖（安装后约 111 MB，首次下载缓存峰值可能到 GB 级），再启动一次 dsh 验证，最后写 `.moss-prewarmed` 与 `.moss-deps` 标记。bootstrap 会在 `install-profile.mjs` 之后补 `strictDepBuilds: false`，所以回滚到旧 SHA 也能安装；安装期间临时给 `moss` 写权限，任何退出路径都会恢复 root 属主与只读位。**依赖集变化**（`install-profile.mjs` 改了依赖）时必须重跑 bootstrap，部署会拒绝而不是静默使用旧 `node_modules`；只改插件文件时部署会自动刷新。安装中断后重跑会因 `.moss-deps` 缺失/不匹配而重新安装。
+   bootstrap 幂等：建 `moss` 用户、`/srv/moss/prod`（含 `storage/`）、`/opt/moss/prod`、unit、nginx site；按 `deploy/skmr.env` 安装钉住的 `skmr` 到 `/usr/local/bin`；用 `dsh plugin install`（pnpm，stdin 关闭）安装共享 DSH profile 的依赖（安装后约 111 MB，首次下载缓存峰值可能到 GB 级），再启动一次 dsh 验证，最后写 `.moss-prewarmed` 与 `.moss-deps` 标记。bootstrap 会在 `install-profile.mjs` 之后补 `strictDepBuilds: false`，所以回滚到旧 SHA 也能安装；安装期间临时给 `moss` 写权限，任何退出路径都会恢复 root 属主与只读位。**依赖集变化**（`install-profile.mjs` 改了依赖或 `pnpm-workspace.yaml` 的 overrides）时必须重跑 bootstrap，部署会拒绝而不是静默使用旧 `node_modules`；`.moss-deps` 只哈希 `package.json`，而 `package.json` 里记录了 workspace 文件的摘要，所以只改 overrides 也会触发重装。只改插件文件时部署会自动刷新。安装中断后重跑会因 `.moss-deps` 缺失/不匹配而重新安装。**已有主机刷新 profile 依赖前先 `systemctl stop moss-portal`**：bootstrap 会重写共享 `node_modules`，旧 Host 可能短时 import 失败；deploy 会重启 unit。**旧 jar 的 provision 会把 `storage/`、`principals/` 改回 0711**，所以 hotfix 的 bootstrap 与 deploy 之间保持 portal 停止，避免旧代码把权限改回去。
+
+### SkillMaster CLI（`skmr`）
+
+- 版本与各平台 tarball 的 SHA-256 钉在 `deploy/skmr.env`；构建时下载校验并随发布产物分发，bootstrap 与每次部署用同一份校验后原子装到 `/usr/local/bin/skmr`（root 属主、0755）。
+- bootstrap 同时装 `/usr/local/sbin/skmr` wrapper：DSH 的 bash 工具只注入 `DSH_*`，Host 进程里的 `SKILLMASTER_API_KEY` 不会进模型 shell；wrapper 优先用 `moss-skillmaster` 通过 shellEnv 注入的 `DSH_SKILLMASTER_HOME`（隔离模式可回退 `$DSH_HOME`）定位 Principal home，读取 `skillmaster/api.key`（0600，由 `moss-skillmaster` 在 `agent/created` 写入），再转成 `SKILLMASTER_API_KEY`/`SKILLMASTER_HOME` 调真实二进制。没有 key 时 wrapper 仍会设置 `SKILLMASTER_HOME`，`skmr` 按退出码 4 报凭据不可用。
+- Host 给 `skmr` 子进程强制 `SKILLMASTER_AUTO_UPDATE=0`；模型 bash 只拿 `DSH_*`，所以 wrapper 同时 `export SKILLMASTER_AUTO_UPDATE=0 SKILLMASTER_REPORT=0`，保证模型直接跑 `skmr` 时也不自升级/上报。升级流程：本地/预发 `skmr self update` 验证 → 改 `deploy/skmr.env` 的版本与 checksum（取自 `https://dl.skillmasterai.com/checksums.txt`）→ 跑 CI 与 A3/A5/A12 → 已有主机第一次装 wrapper 必须重跑一次 bootstrap；之后的正常部署只覆盖 `/usr/local/bin/skmr` 真实二进制，wrapper 保留。
+- `host-check.sh` 要求 `skmr` 在 `moss` 的 service PATH 里，并要求 `/usr/local/sbin/skmr` wrapper 与 `/usr/local/bin/skmr` 二进制都存在；没装或路径不可达会直接报 FAIL。
+
+### 出口代理（mihomo）
+
+- `deploy/egress/egress.env` 钉 mihomo 与 geosite 的版本、目标架构（`EGRESS_ARCH=amd64`）和 SHA-256；geosite 用 Loyalsoldier 的日期 tag（不可变），不跟随 MetaCubeX 的可变 `latest`。Online Build 用 `deploy/egress/fetch.sh` 下载校验，并用刚下载的 mihomo + geosite 解析一份假凭据配置（`mihomo -t`），再上传 `moss-online-egress`；主机不在运行期从 GitHub 下载。
+- Online Deploy 用 `deploy/egress/render.sh` 从 `PROD_EGRESS_PROXIES_JSON`（机场节点的 trojan JSON 数组）渲染 `mihomo-config.yaml` 与 `egress.conf`，随 `incoming/<sha>/` 上传；`deploy.sh` 的 `install_egress()` 在切 `current` 前校验 SHA、用新二进制跑 `mihomo -t`、备份现有文件、原子替换、装 `mihomo.service` 与 portal 的 `EnvironmentFile` drop-in，再 `systemctl enable mihomo` + `systemctl restart mihomo`。替换/`daemon-reload`/restart/健康检查失败会恢复上一份配置并重启旧配置，deploy 停在旧 release；`enable` 失败只告警。
+- 规则：私网/`GEOSITE,cn`/`DOMAIN-SUFFIX,cn`/`xiaomimimo.com`/`skillmasterai.com`/`aliyuncs.com`/`feedcoopapi.com`/`grandtheory.cn`/`qq.com` 直连，其余走机场节点（香港/台湾节点优先，自动 url-test；不通时故障转移到其余节点）；另有 7891 绑定 `egress` 选择组（默认机场、可切直连）、7892 强制直连，预留给未来的精细控制。模型不选择线路。
+- **从手工方案迁移**：首次用本版本部署前，先确认没有手工启动的 mihomo 进程占着 7890（`systemctl` 同名 unit 会被覆盖并 restart；手工进程不会被自动停）。部署后 `/etc/systemd/system/mihomo.service` 与 portal 的 drop-in 会被覆盖成生成版；确认 `/opt/moss/prod/egress/version` 存在、`host-check.sh` 的 egress 项全绿后，手工删除旧的 `/opt/mihomo/`（里面有旧配置与住宅凭据副本）和旧的 `upstream.url`/`sub.url` 等临时文件。旧 `/opt/mihomo` 不会被部署脚本自动删除。
+- 回滚到没有 egress 产物的旧 build：workflow 先用 GitHub API 判断目标 build 是否有 `moss-online-egress`，没有就跳过渲染/上传；确认有却下载失败会直接失败，不会静默沿用旧出口。`install_egress()` 保留主机现有安装；不会因为回滚删掉出口服务。
+- 网络连通性不在 `host-check.sh` 里硬判（避免住宅抖动阻塞部署）；用 `bash deploy/egress/smoke.sh` 单独验证外网站点与国内直连（国内端点拿到 2xx/3xx/4xx 即算连通，5xx 记失败；耗时只供人工参考）。Staging 不在 v31 范围。
 
 5. 检查主机：
 
@@ -66,9 +82,13 @@
 | variable | `PROD_DB_URL`、`PROD_DB_USER`；secret `PROD_DB_PASSWORD` |
 | variable | `PROD_DSH_PROFILE`（`moss-web`）、`PROD_PROVIDER`、`PROD_MODEL`；secret `PROD_MODEL_API_KEY` |
 | variable | `PROD_TOOL_GUARD_ALLOW`、`PROD_TENANT_ID`（默认 `t_prod`）、`PROD_HOST_MAX_ACTIVE`（未设置时生产默认 10）、`PROD_SESSION_*`（可选） |
+| secret | `PROD_SKILLMASTER_KEYS`（v29；Principal displayName → `skm_…` 的 JSON 对象；不设置时 SkillMaster 技能不可用，插件 skill 不受影响） |
+| variable | `PROD_SKILLMASTER_CONSOLE_URL`（v29 可选；不设置时用 `https://console.skillmasterai.com/`） |
+| secret | `PROD_EGRESS_PROXIES_JSON`（机场 trojan 节点 JSON 数组：`name/type/server/port/password/udp/sni`；部署时渲染进 mihomo 配置，不写进 `portal.env`，不进仓库） |
+| secret | `PROD_WEB_SEARCH_KEY`（v31；火山引擎联网搜索 API key；渲染进 `portal.env` 的 `WEB_SEARCH_KEY`，Host 插件读取） |
 | variable | `PROD_ANDROID_PACKAGE_NAME`、`PROD_ANDROID_SHA256_FINGERPRINTS`（可选；配置后 `/.well-known/assetlinks.json` 返回 200，供 TWA 使用，见 [`deploy/android-twa/README.md`](../../deploy/android-twa/README.md)） |
 
-用 `gh variable set` / `gh secret set --env production` 填入，不要把值写进仓库或命令历史。建议同时设置 `PROD_KNOWN_HOSTS`；缺省时 SSH 使用 `accept-new`。`PROD_PORT` 渲染进 `portal.env` 的 `MOSS_PORTAL_PORT`；主机 nginx 的 `MOSS_PROD_PORT` 必须与它一致（改端口后要带同一个值重跑 bootstrap），否则部署会被 `require_nginx_matches` 拒绝。
+用 `gh variable set` / `gh secret set --env production` 填入，不要把值写进仓库或命令历史。`PROD_SKILLMASTER_KEYS` 的键是 Moss 里显示的 Principal 名称（OIDC `name`，不是登录用户名）；手工跑 bootstrap 时如需非默认控制台，额外带 `MOSS_SKILLMASTER_CONSOLE_URL=…`（profile 安装时写进面板）。建议同时设置 `PROD_KNOWN_HOSTS`；缺省时 SSH 使用 `accept-new`。`PROD_PORT` 渲染进 `portal.env` 的 `MOSS_PORTAL_PORT`；主机 nginx 的 `MOSS_PROD_PORT` 必须与它一致（改端口后要带同一个值重跑 bootstrap），否则部署会被 `require_nginx_matches` 拒绝。
 
 ## 构建与部署
 
@@ -109,6 +129,8 @@ git checkout HEAD -- web/src
 ```
 
 bootstrap 用 main 的脚本与 unit、目标 SHA 的 `web/src` 重装共享 profile（pnpm 的 `strictDepBuilds: false` 由 bootstrap 自己补，不依赖旧 SHA 的脚本）；完成后再 dispatch 那个旧 SHA。
+
+> **2026-12-13 hotfix 后的回滚副作用**：回滚到 `0746e0a` 或更旧 SHA 后，旧 jar 的 provision 会把 `storage/` 与 `principals/` 改回 0711，附件上传再次失败；`/usr/local/sbin/skmr` wrapper 会保留，但旧版 `moss-skillmaster` 不写 `api.key`，SkillMaster 回到修复前状态。下次正向部署前必须再跑一次 bootstrap（并在 bootstrap 与 deploy 之间保持 portal 停止），否则新的 host-check 会失败。
 
 ## 域名切换与回切
 
@@ -226,17 +248,18 @@ bootstrap 用 main 的脚本与 unit、目标 SHA 的 `web/src` 重装共享 pro
 ## 容量
 
 - Host 懒启动，空闲 8 小时回收（`MOSS_PORTAL_HOST_IDLE` 可覆盖）；`MOSS_PORTAL_HOST_MAX_ACTIVE`（试点 10）只限制同时运行的 Host，不限制已建档 Principal 数。
-- 8 小时常驻意味着关掉页签后 Host 仍会保留约 8 小时（可能跨日），同时活着的 Host 数会比 30 分钟时更多。10 是上限，不预分配内存：2c4G 上 0.23 占约 1.4G，真正 10 个 Host 同时活着会不够。上线后按 `free -m` 和每个 dsh 进程的 RSS 观测；持续打满就调低上限或加机器。
+- 主机规格（2026-12-21 起）：`ecs.u1-c1m4.large`（2C 8G），40G ESSD，公网 `106.15.67.224`。8 小时常驻意味着关掉页签后 Host 仍会保留约 8 小时（可能跨日），同时活着的 Host 数会比 30 分钟时更多。10 是上限，不预分配内存，但每个 Principal UID 的 cgroup 有独立内存上限（见下）——同一 UID 的 Host、会话 runtime 与工具子进程共享该上限，单个用户的失控任务只在自己 cgroup 内被杀，不再拖死整机。上线后按 `free -m`、各 `host-<uid>/memory.current` 与 `memory.events` 观测；持续打满就调低上限或加机器。
 - 本机是单实例：Host 映射与 Spring 会话在进程内存。并发持续超过单机容量时，多机 + 负载均衡需要另开单元（粘性会话/共享状态），不是直接加机器。
 
 ## 生产隔离（按 Principal UID）
 
 - portal 以 `moss` 运行，带 `CAP_SETUID/SETGID/CHOWN/FOWNER/DAC_OVERRIDE/KILL`；`NoNewPrivileges=true`、`ProtectSystem=strict`、`PrivateTmp=true`。
-- 每个 Principal 的目录在 `/srv/moss/prod/storage/tenants/<tenant>/principals/<principal>`，由 `PosixWorkspaceFiles` 建 0700 并 `chown -R <osUid>`；中间 `tenants/<tenant>` 归 `moss`。DSH Host 用 `setpriv --reuid=<osUid> --regid=<osUid> --clear-groups --inh-caps=-all --ambient-caps=-all` 启动，`DSH_HOME` 是该 Principal 的 `.dsh-home`。
+- 每个 Principal 的目录在 `/srv/moss/prod/storage/tenants/<tenant>/principals/<principal>`，由 `PosixWorkspaceFiles` 建 0700 并 `chown -R <osUid>`；`storage`、`tenants/<tenant>` 与 `principals` 归 `moss`、**0755**。中间层不能是 0711：DSH 附件库持久化时会对 Principal home 的每一级祖先做 `open(O_RDONLY)` + fsync，Principal UID 没有读权限会在 `open(principals)` 处 EACCES，图片/文件上传全部失败；0755 只暴露目录名，Principal 根仍是 0700。DSH Host 用 `setpriv --reuid=<osUid> --regid=<osUid> --clear-groups --inh-caps=-all --ambient-caps=-all` 启动，`DSH_HOME` 是该 Principal 的 `.dsh-home`。
 - 非 0 → 非 0 的 UID 切换不会自动清 caps；必须显式清 inheritable/ambient，否则子进程保留 `CAP_DAC_OVERRIDE/CHOWN/KILL`。
 - 共享 profile `/opt/moss/prod/dsh-home/profiles/moss-web` root 所有：`profiles` 顶层 0755，profile 子树 0555/0444（owner 也无写位），other 可读可进入。DSH 每次启动都会重写 `cordis.yml`，所以 Principal 的 `.dsh-home/profiles` 不是整目录符号链接，而是**每 Principal 一份 overlay**：`cordis.yml` 与 `.plugin-manager` 是 Principal UID 可写的真实文件/目录，`node_modules`、`plugins`、`package.json`、`cordis.patch.yml` 等其余条目符号链接到共享 profile。`PosixWorkspaceFiles` 负责建立与迁移（旧的整目录符号链接会被替换）；共享 profile 仍是只读。
 - DSH 以 `HOME=<principal>/workspace` 启动（XDG、`DSH_AGENTS_HOME` 与 TMPDIR 仍在 Principal 的 `home/`、`tmp/`）。因此模型和用户在 DSH 里写 `~/x` 都落在该 Principal 的 workspace，与 shell 的 cwd 一致；Tool Guard 只在 `HOME == MOSS_WORKSPACE_PATH` 时把 `~/` 归一化为 workspace 相对路径，保证“授权检查的路径”与“实际写入的路径”是同一个（staging 的 `file-isolation=off` 继承 `HOME`，`~` 按无路径上报，需要路径的工具会被拒绝）。
 - 启动前校验（`MossRuntimeConfig` 委托 `MossIsolation`）：`setpriv`/`chown` 在 PATH、portal UID < 30000、共享 profile 与 `.moss-prewarmed` 存在且 other 可遍历、`package.json` 与 `.moss-deps` 的 sha256 一致。任一不满足 portal 拒绝启动，不降级为同 UID。
+- **内存隔离（[ADR 0037](../../docs/decisions/0037-host-memory-cgroup.md)）**：unit 用 `Delegate=yes` + `DelegateSubgroup=init.scope` 把 `/sys/fs/cgroup/system.slice/moss-portal.service`（不含 portal 自己的 `init.scope`）交给 `moss`；`HostCgroup` 在其中为每个 Principal UID 建 `host-<uid>` 父 cgroup（写 `memory.high`/`memory.max`/`memory.swap.max` 并启用 memory 控制器），每个受管进程再占一个 `host-<uid>/lease-<uuid>` 子 cgroup，父级限额对整个子树生效。同一 UID 的 Host、会话 runtime 与它们派生的全部工具子进程共享这一个上限；每个受管进程启动前在 portal journal 记一条 `Host cgroup ready uid=... path=...`（path 是该 lease）。8G 机型预设：每 Principal `3G`/`4G`/`256M`，整组兜底 `MemoryHigh=5.5G`、`MemoryMax=6.5G`、`MemorySwapMax=512M`、`OOMPolicy=continue`（工具子进程被 OOM 杀只影响该任务，不会停门户；Host 进程死亡时，下次进入 `/` 或 `/portal/enter` 由 `HostManager` 拉起）。阈值由 unit 的 `MOSS_HOST_CGROUP_ROOT`、`MOSS_HOST_MEMORY_HIGH`、`MOSS_HOST_MEMORY_MAX`、`MOSS_HOST_MEMORY_SWAP_MAX` 控制（`portal.env` 中的同名变量优先于 unit `Environment=`；`host-check.sh` 按生效值校验）：`MOSS_HOST_CGROUP_ROOT` 为空时关闭并忽略其余三个（本地开发/staging）；设置后三个限额都必填，取值是带可选 `K`/`M`/`G` 后缀的正整数（1024 进制），HIGH 不得大于 MAX。配置非法在门户启动即失败；目录/权限/写入失败在 Host 启动时 fail-closed，不降级为无限额。每个进程退出（或启动失败）只清理自己的 lease：写 `cgroup.kill`（内核 ≥ 5.14；更老内核回退为按 `cgroup.procs` 发 SIGKILL）清遗留后代，等成员退出（最多 500ms）后尽力删除空目录，同一 UID 最后一个 lease 释放后再尽力删除父目录；删除失败只记日志，下次启动复用并重写限额。清理时若仍有成员或失败，journal 会有 `host cgroup still has processes path=... pids=...`（INFO）或 `host cgroup cleanup failed path=...`（WARN）。`ProtectControlGroups=false` 放开的是整个 `/sys/fs/cgroup` 的只读挂载；普通 `moss` DAC 可写的只有委派给它的子树（其余仍属 root），但 portal 自身持有 `CAP_DAC_OVERRIDE`，不把这当作门户失陷后的隔离边界；Principal 子进程没有 caps 且对 cgroup 无写权限。
 
 T5 手工验证（用 T4 的两个真实账号，不依赖 harness）：
 

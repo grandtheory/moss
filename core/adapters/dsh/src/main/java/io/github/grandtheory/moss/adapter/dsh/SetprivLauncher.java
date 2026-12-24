@@ -7,6 +7,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
  * 用 util-linux 的 {@code setpriv} 以 Principal UID 启动 DSH。
  *
@@ -17,19 +20,55 @@ import java.util.Map;
  * portal 带着 {@code CAP_DAC_OVERRIDE}/{@code CAP_CHOWN}/{@code CAP_KILL} 运行，
  * 因此必须显式 {@code --inh-caps=-all --ambient-caps=-all}，否则 Principal 的
  * DSH 子进程能绕过 POSIX 边界。
+ *
+ * <p>可用时还会把子进程放入按 Principal UID 隔离的 cgroup v2 内存限额里，
+ * 见 {@link HostCgroup}；未配置 {@code MOSS_HOST_CGROUP_ROOT} 时不启用。
  */
 public final class SetprivLauncher implements DshProcessLauncher {
 
     /** 与 v3 的 principal_uid_seq 对齐，防止误用系统低 UID。 */
     public static final int MIN_PRINCIPAL_UID = 30000;
 
+    private static final Logger log = LoggerFactory.getLogger(SetprivLauncher.class);
+
+    private final HostCgroup cgroup;
+
+    public SetprivLauncher() {
+        this(HostCgroup.fromEnvironment(System.getenv()));
+    }
+
+    SetprivLauncher(HostCgroup cgroup) {
+        this.cgroup = cgroup;
+    }
+
     @Override
     public Process start(List<String> command, Path cwd,
                           Map<String, String> environment, int osUid) throws IOException {
         ensureDistinctFromCurrent(osUid);
+        List<String> wrapped = wrap(command, osUid);
+        Path cgroupLease = null;
+        if (cgroup.enabled()) {
+            try {
+                cgroupLease = cgroup.acquire(osUid);
+            } catch (IOException failure) {
+                throw new IOException(
+                        "无法建立内存限额：Host cgroup 准备失败（uid=" + osUid + "）", failure);
+            }
+            wrapped = HostCgroup.wrap(cgroupLease.resolve("cgroup.procs"), wrapped);
+            log.info("Host cgroup ready uid={} {} path={}", osUid, cgroup, cgroupLease);
+        }
         try {
-            return Launchers.start(wrap(command, osUid), cwd, environment);
+            Process process = Launchers.start(wrapped, cwd, environment);
+            if (cgroupLease != null) {
+                int uid = osUid;
+                Path lease = cgroupLease;
+                process.onExit().thenRun(() -> cgroup.release(uid, lease));
+            }
+            return process;
         } catch (IOException failure) {
+            if (cgroupLease != null) {
+                cgroup.release(osUid, cgroupLease);
+            }
             throw new IOException(
                     "无法建立文件隔离：setpriv 启动失败（uid=" + osUid + "）", failure);
         }

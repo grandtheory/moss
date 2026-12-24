@@ -179,6 +179,48 @@ class SessionServiceWorkbenchTest {
     }
 
     @Test
+    void markDormantIsResumableAndReAdoptionRevives() {
+        createTask("t_1", null);
+        service.adoptRoot(SCOPE, "s_main", NOW);
+        service.adoptWorker(SCOPE, "s_worker", "t_1", "s_main", "定价收集", NOW.plusSeconds(1));
+
+        assertThat(service.markDormant("s_worker")).get()
+                .extracting(Session::status).isEqualTo(SessionStatus.DORMANT);
+        Session dormant = service.find("s_worker").orElseThrow();
+        assertThat(dormant.status()).isEqualTo(SessionStatus.DORMANT);
+        assertThat(dormant.resumable()).isTrue();
+        // 幂等：重复 markDormant 不改变状态和 lastActiveAt。
+        assertThat(service.markDormant("s_worker")).get()
+                .extracting(Session::status).isEqualTo(SessionStatus.DORMANT);
+        assertThat(service.markDormant("s_worker").orElseThrow().lastActiveAt())
+                .isEqualTo(dormant.lastActiveAt());
+
+        Session revived = service.adoptWorker(
+                SCOPE, "s_worker", "t_1", "s_main", null, NOW.plusSeconds(5));
+        assertThat(revived.status()).isEqualTo(SessionStatus.ACTIVE);
+        assertThat(revived.subagentLabel()).isEqualTo("定价收集");
+
+        assertThat(service.markDormant("s_main")).get()
+                .extracting(Session::status).isEqualTo(SessionStatus.DORMANT);
+        Session mainRevived = service.adoptRoot(SCOPE, "s_main", NOW.plusSeconds(6));
+        assertThat(mainRevived.status()).isEqualTo(SessionStatus.ACTIVE);
+        assertThat(mainRevived.role()).isEqualTo(SessionRole.MAIN);
+    }
+
+    @Test
+    void markDormantKeepsEndedTerminal() {
+        createTask("t_1", null);
+        service.adoptRoot(SCOPE, "s_main", NOW);
+        service.adoptWorker(SCOPE, "s_worker", "t_1", "s_main", null, NOW.plusSeconds(1));
+        service.end("s_worker");
+        assertThat(service.find("s_worker").orElseThrow().status())
+                .isEqualTo(SessionStatus.ENDED);
+        assertThat(service.markDormant("s_worker")).get()
+                .extracting(Session::status).isEqualTo(SessionStatus.ENDED);
+        assertThat(service.find("s_worker").orElseThrow().resumable()).isFalse();
+    }
+
+    @Test
     void rejectsWorkerWithNonMainParent() {
         createTask("t_1", null);
         service.adoptRoot(SCOPE, "s_main", NOW);

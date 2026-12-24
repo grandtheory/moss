@@ -37,9 +37,12 @@ class TaskServiceTest {
                 "p_task_service", Workspace.relativePathFor("t_task_service", "p_task_service"),
                 WorkspaceStatus.ACTIVE);
 
-        Task created = service.create(principal, workspace, "竞品分析", "做对比", "两张表");
+        Task created = service.create(principal, workspace, "竞品分析", "做对比",
+                "先列来源");
         assertThat(created.taskId()).isEqualTo("t_1");
         assertThat(created.archived()).isFalse();
+        assertThat(created.description()).isEqualTo("做对比");
+        assertThat(created.instructions()).isEqualTo("先列来源");
         assertThat(created.relativePath()).isEqualTo("tasks/t_1");
         assertThat(locations).singleElement().satisfies(location -> {
             assertThat(location.principalRelativePath()).isEqualTo(workspace.relativePath());
@@ -49,12 +52,15 @@ class TaskServiceTest {
         assertThat(service.list("t_task_service", "p_task_service", ArchivedFilter.ALL))
                 .containsExactly(created);
 
-        Task updated = service.update("t_1", "竞品分析（终）", "做对比", "三张表");
+        Task updated = service.update("t_1", "竞品分析（终）", "做对比（终）", "换一条");
         assertThat(updated.title()).isEqualTo("竞品分析（终）");
+        assertThat(updated.description()).isEqualTo("做对比（终）");
+        assertThat(updated.instructions()).isEqualTo("换一条");
         assertThat(updated.archived()).isFalse();
 
         Task archived = service.archive("t_1");
         assertThat(archived.archived()).isTrue();
+        assertThat(archived.instructions()).isEqualTo("换一条");
         assertThat(archived.archivedAt()).isNotNull();
         assertThat(service.list("t_task_service", "p_task_service", ArchivedFilter.HIDE))
                 .isEmpty();
@@ -70,6 +76,11 @@ class TaskServiceTest {
                 .containsExactly(restored);
         assertThat(service.update("t_1", "可以再改", null, null).title())
                 .isEqualTo("可以再改");
+
+        assertThatThrownBy(() -> service.update(
+                "t_1", "太长", null, "x".repeat(8001)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("8000");
     }
 
     @Test

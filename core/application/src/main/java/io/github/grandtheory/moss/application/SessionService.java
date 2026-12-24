@@ -69,9 +69,10 @@ public final class SessionService {
             }
             Session current = existing;
             if ((existing.role() == SessionRole.MAIN || existing.taskId() != null)
-                    && !existing.resumable()) {
-                // Host 优雅停机时 DSH 会 dispose 全部会话；下次启动 resume 后同一 id 会被
-                // 再次采纳。这里把已归属会话从 ENDED 拉回 ACTIVE，避免历史会话永久判死。
+                    && (existing.status() == SessionStatus.DORMANT
+                        || !existing.resumable())) {
+                // Host 回收/重启后同一 id 被 DSH 再次采纳：DORMANT/ENDED 拉回 ACTIVE。
+                // DORMANT 是正常可续状态；ENDED 的复活只保留给 DSH 真实重新采纳的旧路径。
                 sessions.revive(sessionId, at);
                 current = sessions.find(sessionId).orElse(existing);
             }
@@ -83,7 +84,7 @@ public final class SessionService {
             }
             if (current.parentSessionId() == null
                     && sessions.findMain(scope.tenantId(), scope.principalId()).isEmpty()) {
-                if (!current.resumable()) {
+                if (current.status() == SessionStatus.DORMANT || !current.resumable()) {
                     sessions.revive(sessionId, at);
                     current = sessions.find(sessionId).orElse(current);
                 }
@@ -97,7 +98,7 @@ public final class SessionService {
     }
 
     /**
-     * 采纳 task_spawn 创建的 Worker；task_id 与 parentSessionId 必须同时存在。
+     * 采纳 session_spawn 创建的 Worker；task_id 与 parentSessionId 必须同时存在。
      */
     public Session adoptWorker(SessionScope scope, String sessionId, String taskId,
                                String parentSessionId, String subagentLabel, Instant at) {
@@ -119,10 +120,10 @@ public final class SessionService {
                     && !existing.parentSessionId().equals(parentSessionId)) {
                 throw new TenancyAccessException("Worker 的 parent 不一致: " + sessionId);
             }
-            if (!existing.resumable()) {
+            if (existing.status() == SessionStatus.DORMANT || !existing.resumable()) {
                 sessions.revive(sessionId, at);
             }
-            // 人创建路径不传 label；不能把它已经有的 task_spawn 标签抹掉。
+            // 人创建路径不传 label；不能把它已经有的 session_spawn 标签抹掉。
             String label = subagentLabel == null ? existing.subagentLabel() : subagentLabel;
             Session worker = sessions.find(sessionId).orElse(existing)
                     .asWorker(taskId, parentSessionId, label);
@@ -277,11 +278,27 @@ public final class SessionService {
         return sessions.find(sessionId);
     }
 
-    /** 结束会话；之后不能续跑。 */
+    /** 结束会话；之后不能续跑（真正终态）。 */
     public void end(String sessionId) {
         sessions.find(sessionId)
                 .ifPresent(session -> sessions.save(
                         session.withStatus(SessionStatus.ENDED, clock.now())));
+    }
+
+    /**
+     * Host 释放会话（停机/空闲回收/重启）时置为休眠：历史仍在，仍可用同一 id 唤醒。
+     * 真正的 ENDED 保持不变；重复调用幂等。
+     */
+    public java.util.Optional<Session> markDormant(String sessionId) {
+        return sessions.find(sessionId).map(session -> {
+            if (session.status() == SessionStatus.ENDED
+                    || session.status() == SessionStatus.DORMANT) {
+                return session;
+            }
+            Session dormant = session.withStatus(SessionStatus.DORMANT, session.lastActiveAt());
+            sessions.save(dormant);
+            return sessions.find(sessionId).orElse(dormant);
+        });
     }
 
     /**

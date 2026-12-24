@@ -12,7 +12,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,19 +41,25 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import io.github.grandtheory.moss.application.AssignmentException;
+import io.github.grandtheory.moss.application.AssignmentService;
 import io.github.grandtheory.moss.application.AttentionEnvelope;
 import io.github.grandtheory.moss.application.AttentionAccessException;
 import io.github.grandtheory.moss.application.AttentionNotFoundException;
 import io.github.grandtheory.moss.application.AttentionPolicyException;
 import io.github.grandtheory.moss.application.AttentionPolicyService;
 import io.github.grandtheory.moss.application.AttentionService;
+import io.github.grandtheory.moss.application.NotificationService;
 import io.github.grandtheory.moss.application.AttentionTransitionException;
 import io.github.grandtheory.moss.application.PrincipalContext;
+import io.github.grandtheory.moss.application.PromptPreferencesDraft;
+import io.github.grandtheory.moss.application.PromptPreferencesService;
 import io.github.grandtheory.moss.application.ResultPackService;
 import io.github.grandtheory.moss.application.SessionBranchException;
 import io.github.grandtheory.moss.application.SessionPendingException;
 import io.github.grandtheory.moss.application.SessionProject;
 import io.github.grandtheory.moss.application.SessionService;
+import io.github.grandtheory.moss.application.SessionStateProjector;
 import io.github.grandtheory.moss.application.TaskService;
 import io.github.grandtheory.moss.application.TenancyContext;
 import io.github.grandtheory.moss.application.WorkbenchEventService;
@@ -64,16 +75,29 @@ import io.github.grandtheory.moss.application.toolguard.ToolGuardException;
 import io.github.grandtheory.moss.application.toolguard.ToolGuardService;
 import io.github.grandtheory.moss.application.toolguard.ToolRequest;
 import io.github.grandtheory.moss.application.toolguard.TurnLedger;
+import io.github.grandtheory.moss.domain.Assignment;
+import io.github.grandtheory.moss.domain.AssignmentDelivery;
+import io.github.grandtheory.moss.domain.AssignmentMode;
+import io.github.grandtheory.moss.domain.AssignmentReport;
+import io.github.grandtheory.moss.domain.AssignmentReportKind;
+import io.github.grandtheory.moss.domain.AssignmentStage;
 import io.github.grandtheory.moss.domain.AttentionItem;
 import io.github.grandtheory.moss.domain.AttentionKinds;
 import io.github.grandtheory.moss.domain.AttentionPolicy;
 import io.github.grandtheory.moss.domain.AttentionState;
+import io.github.grandtheory.moss.domain.FormattingStyle;
+import io.github.grandtheory.moss.domain.PromptLanguage;
+import io.github.grandtheory.moss.domain.PromptPreferences;
+import io.github.grandtheory.moss.domain.ResponseStyle;
 import io.github.grandtheory.moss.domain.ResultPack;
 import io.github.grandtheory.moss.domain.Session;
 import io.github.grandtheory.moss.domain.SessionEvent;
+import io.github.grandtheory.moss.domain.SessionEventSource;
 import io.github.grandtheory.moss.domain.SessionRole;
 import io.github.grandtheory.moss.domain.SessionEventType;
 import io.github.grandtheory.moss.domain.SessionScope;
+import io.github.grandtheory.moss.domain.SessionState;
+import io.github.grandtheory.moss.domain.SessionStatus;
 import io.github.grandtheory.moss.domain.Task;
 import io.github.grandtheory.moss.domain.TenancyAccessException;
 
@@ -90,7 +114,7 @@ import io.github.grandtheory.moss.domain.TenancyAccessException;
 public final class MossWebControl implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(MossWebControl.class);
-    private static final int MAX_BODY = 64 * 1024;
+    private static final int MAX_BODY = 256 * 1024;
     private static final int RESULT_SUMMARY_MAX_CHARS = 2000;
     private static final int RESULT_ARTIFACT_MAX = 50;
     private static final int ATTENTION_BODY_MAX_CHARS = 2000;
@@ -112,6 +136,10 @@ public final class MossWebControl implements AutoCloseable {
     private final ResultPackService results;
     private final WorkbenchEventService events;
     private final SessionService sessions;
+    private final PromptPreferencesService promptPreferences;
+    private final NotificationService notifications;
+    private final AssignmentService assignments;
+    private final java.util.Map<String, Boolean> turnWaitingInput = new ConcurrentHashMap<>();
     private final ObjectMapper mapper = JsonMapper.builder().build();
 
     private final AtomicReference<TenancyContext> context = new AtomicReference<>();
@@ -172,6 +200,48 @@ public final class MossWebControl implements AutoCloseable {
                           AttentionService attention, ResultPackService results,
                           WorkbenchEventService events, SessionService sessions,
                           AttentionPolicyService attentionPolicies) {
+        this(server, tenantId, provider, accountId, displayName, serviceToken,
+                toolGuard, turnLedger, webTurns, tasks, attention, results,
+                events, sessions, attentionPolicies, null);
+    }
+
+    public MossWebControl(MossServer server, String tenantId, String provider,
+                          String accountId, String displayName, String serviceToken,
+                          ToolGuardService toolGuard, TurnLedger turnLedger,
+                          WebTurnStore webTurns, TaskService tasks,
+                          AttentionService attention, ResultPackService results,
+                          WorkbenchEventService events, SessionService sessions,
+                          AttentionPolicyService attentionPolicies,
+                          PromptPreferencesService promptPreferences) {
+        this(server, tenantId, provider, accountId, displayName, serviceToken,
+                toolGuard, turnLedger, webTurns, tasks, attention, results,
+                events, sessions, attentionPolicies, promptPreferences, null);
+    }
+
+    public MossWebControl(MossServer server, String tenantId, String provider,
+                          String accountId, String displayName, String serviceToken,
+                          ToolGuardService toolGuard, TurnLedger turnLedger,
+                          WebTurnStore webTurns, TaskService tasks,
+                          AttentionService attention, ResultPackService results,
+                          WorkbenchEventService events, SessionService sessions,
+                          AttentionPolicyService attentionPolicies,
+                          PromptPreferencesService promptPreferences,
+                          NotificationService notifications) {
+        this(server, tenantId, provider, accountId, displayName, serviceToken,
+                toolGuard, turnLedger, webTurns, tasks, attention, results,
+                events, sessions, attentionPolicies, promptPreferences, notifications, null);
+    }
+
+    public MossWebControl(MossServer server, String tenantId, String provider,
+                          String accountId, String displayName, String serviceToken,
+                          ToolGuardService toolGuard, TurnLedger turnLedger,
+                          WebTurnStore webTurns, TaskService tasks,
+                          AttentionService attention, ResultPackService results,
+                          WorkbenchEventService events, SessionService sessions,
+                          AttentionPolicyService attentionPolicies,
+                          PromptPreferencesService promptPreferences,
+                          NotificationService notifications,
+                          AssignmentService assignments) {
         this.server = server;
         this.tenantId = tenantId;
         this.provider = provider;
@@ -187,6 +257,9 @@ public final class MossWebControl implements AutoCloseable {
         this.results = results;
         this.events = events;
         this.sessions = sessions;
+        this.promptPreferences = promptPreferences;
+        this.notifications = notifications;
+        this.assignments = assignments;
     }
 
     /** {@code moss web} 启动时把解析好的固定身份交给 Control。 */
@@ -283,8 +356,20 @@ public final class MossWebControl implements AutoCloseable {
                 return;
             }
             String path = exchange.getRequestURI().getPath();
+            if (path.equals("/moss/web/preferences")) {
+                promptPreferences(exchange);
+                return;
+            }
+            if (path.equals("/moss/web/prompt-context")) {
+                promptContext(exchange);
+                return;
+            }
             if (path.equals("/moss/web/tasks")) {
                 taskCollection(exchange);
+                return;
+            }
+            if (path.equals("/moss/web/overview")) {
+                overview(exchange);
                 return;
             }
             if (path.startsWith("/moss/web/tasks/")) {
@@ -322,6 +407,19 @@ public final class MossWebControl implements AutoCloseable {
                 resultSubmit(exchange);
                 return;
             }
+            if (path.equals("/moss/web/assignments")) {
+                assignmentCollection(exchange);
+                return;
+            }
+            if (path.equals("/moss/web/assignments/reconcile")) {
+                assignmentReconcile(exchange);
+                return;
+            }
+            if (path.startsWith("/moss/web/assignments/")) {
+                assignmentPath(exchange,
+                        path.substring("/moss/web/assignments/".length()));
+                return;
+            }
             if (path.startsWith("/moss/web/results/")) {
                 resultItem(exchange, path.substring("/moss/web/results/".length()));
                 return;
@@ -343,6 +441,51 @@ public final class MossWebControl implements AutoCloseable {
                 sessionChildren(exchange, path.substring(
                         "/moss/web/session/".length(),
                         path.length() - "/children".length()));
+                return;
+            }
+            if (path.startsWith("/moss/web/session/") && path.endsWith("/detail")) {
+                String sessionId = pathId(path, "/detail");
+                if (sessionId == null) {
+                    error(exchange, 404, "E_SESSION_NOT_FOUND");
+                    return;
+                }
+                sessionDetail(exchange, sessionId);
+                return;
+            }
+            if (path.startsWith("/moss/web/session/") && path.endsWith("/unresumable")) {
+                String sessionId = pathId(path, "/unresumable");
+                if (sessionId == null) {
+                    error(exchange, 404, "E_SESSION_NOT_FOUND");
+                    return;
+                }
+                sessionUnresumable(exchange, sessionId);
+                return;
+            }
+            if (path.startsWith("/moss/web/session/") && path.endsWith("/dispatch-context")) {
+                String sessionId = pathId(path, "/dispatch-context");
+                if (sessionId == null) {
+                    error(exchange, 404, "E_SESSION_NOT_FOUND");
+                    return;
+                }
+                dispatchContext(exchange, sessionId);
+                return;
+            }
+            if (path.startsWith("/moss/web/session/") && path.endsWith("/report-context")) {
+                String sessionId = pathId(path, "/report-context");
+                if (sessionId == null) {
+                    error(exchange, 404, "E_SESSION_NOT_FOUND");
+                    return;
+                }
+                reportContext(exchange, sessionId);
+                return;
+            }
+            if (path.startsWith("/moss/web/session/") && path.endsWith("/stop")) {
+                String sessionId = pathId(path, "/stop");
+                if (sessionId == null) {
+                    error(exchange, 404, "E_SESSION_NOT_FOUND");
+                    return;
+                }
+                stopSession(exchange, sessionId);
                 return;
             }
             switch (path) {
@@ -386,6 +529,8 @@ public final class MossWebControl implements AutoCloseable {
             error(exchange, 403, "E_ACCESS_DENIED");
         } catch (AttentionTransitionException failure) {
             error(exchange, 409, "E_ATTENTION_TRANSITION");
+        } catch (AssignmentException failure) {
+            error(exchange, assignmentStatus(failure.code()), failure.code());
         } catch (IllegalStateException failure) {
             error(exchange, 503, "E_UNAVAILABLE");
         } catch (IllegalArgumentException failure) {
@@ -449,7 +594,7 @@ public final class MossWebControl implements AutoCloseable {
             PrincipalContext who = identity();
             ArrayNode array = mapper.createArrayNode();
             tasks.list(who.tenant().tenantId(), who.principal().principalId(), archived)
-                    .forEach(task -> array.add(taskView(task)));
+                    .forEach(task -> array.add(taskListView(task)));
             ObjectNode response = JsonNodeFactory.instance.objectNode();
             response.set("tasks", array);
             json(exchange, 200, response);
@@ -465,15 +610,397 @@ public final class MossWebControl implements AutoCloseable {
                 error(exchange, 400, "E_TITLE_REQUIRED");
                 return;
             }
+            if (request.has("goal") || request.has("acceptance")) {
+                error(exchange, 400, "E_TASK_FIELD");
+                return;
+            }
+            String description;
+            String instructions;
+            try {
+                description = strictOptionalText(request, "description");
+                instructions = strictOptionalText(request, "instructions");
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_TASK_FIELD");
+                return;
+            }
+            if (!withinTaskFieldLimit(description)) {
+                error(exchange, 400, "E_TASK_DESCRIPTION");
+                return;
+            }
+            if (!withinTaskFieldLimit(instructions)) {
+                error(exchange, 400, "E_TASK_INSTRUCTIONS");
+                return;
+            }
             PrincipalContext who = identity();
             Task task = tasks.create(who.principal(), who.workspace(), title,
-                    optionalText(request, "goal"), optionalText(request, "acceptance"));
+                    description, instructions);
+            ObjectNode createdPayload = taskView(task);
+            String planId = optionalText(request, "planId");
+            String batchId = optionalText(request, "batchId");
+            JsonNode indexNode = request.get("index");
+            if (planId != null) {
+                createdPayload.put("planId", planId);
+            }
+            if (batchId != null) {
+                createdPayload.put("batchId", batchId);
+            }
+            if (indexNode != null && indexNode.isIntegralNumber()) {
+                createdPayload.put("index", indexNode.asInt());
+            }
             recordEvent("task-" + task.taskId(), task.taskId(),
-                    SessionEventType.TASK_CREATED, taskView(task));
+                    SessionEventType.TASK_CREATED, createdPayload);
             json(exchange, 201, taskView(task));
             return;
         }
         error(exchange, 405, "E_METHOD");
+    }
+
+    private void overview(HttpExchange exchange) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "GET");
+        if (!requireMainSession(queryParam(exchange, "actorSessionId"), exchange)) {
+            return;
+        }
+        String archivedParam = queryParam(exchange, "archived");
+        ArchivedFilter archived;
+        try {
+            // 摘要是路由读模型：默认隐藏已归档项目，避免把已收起的项目当成候选。
+            archived = ArchivedFilter.parse(
+                    archivedParam == null || archivedParam.isBlank() ? "hide" : archivedParam);
+        } catch (IllegalArgumentException invalid) {
+            error(exchange, 400, "E_ARCHIVED_FILTER");
+            return;
+        }
+        String stateParam = queryParam(exchange, "state");
+        SessionState stateFilter = null;
+        if (stateParam != null && !stateParam.isBlank()) {
+            try {
+                stateFilter = SessionState.valueOf(stateParam.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_OVERVIEW_STATE");
+                return;
+            }
+        }
+        String taskFilter = queryParam(exchange, "taskId");
+        if (taskFilter != null && taskFilter.isBlank()) {
+            taskFilter = null;
+        }
+        int limit = 3;
+        String sessionsParam = queryParam(exchange, "sessions");
+        if (sessionsParam != null && !sessionsParam.isBlank()) {
+            try {
+                limit = Integer.parseInt(sessionsParam);
+            } catch (NumberFormatException invalid) {
+                error(exchange, 400, "E_OVERVIEW_LIMIT");
+                return;
+            }
+            if (limit < 1 || limit > 10) {
+                error(exchange, 400, "E_OVERVIEW_LIMIT");
+                return;
+            }
+        }
+        PrincipalContext who = identity();
+        Set<String> openAttentionSessions = openAttentionSessionIds(who);
+        ArrayNode array = mapper.createArrayNode();
+        List<SessionState> allStates = new ArrayList<>();
+        for (Task task : tasks.list(who.tenant().tenantId(),
+                who.principal().principalId(), archived)) {
+            if (taskFilter != null && !taskFilter.equals(task.taskId())) {
+                continue;
+            }
+            List<Session> taskSessions = new ArrayList<>(sessions.listByTask(
+                    who.tenant().tenantId(), who.principal().principalId(), task.taskId()));
+            taskSessions.sort(Comparator
+                    .comparing((Session session) -> !sessionRunning(session.sessionId()))
+                    .thenComparing(Session::lastActiveAt, Comparator.reverseOrder()));
+            Map<String, SessionState> states = new java.util.HashMap<>();
+            List<Session> matching = new ArrayList<>();
+            for (Session session : taskSessions) {
+                SessionState state = sessionState(session, openAttentionSessions);
+                states.put(session.sessionId(), state);
+                allStates.add(state);
+                if (stateFilter == null || state == stateFilter) {
+                    matching.add(session);
+                }
+            }
+            if (stateFilter != null && matching.isEmpty()) {
+                continue;
+            }
+            ObjectNode node = JsonNodeFactory.instance.objectNode();
+            node.put("taskId", task.taskId());
+            node.put("title", task.title());
+            node.put("descriptionPreview", preview(task.description(), 200));
+            node.put("archived", task.archived());
+            node.put("updatedAt", task.updatedAt().toString());
+            ArrayNode sessionNodes = mapper.createArrayNode();
+            for (int index = 0; index < matching.size() && index < limit; index++) {
+                Session session = matching.get(index);
+                sessionNodes.add(overviewSession(session, states.get(session.sessionId())));
+            }
+            node.set("sessions", sessionNodes);
+            array.add(node);
+        }
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.set("tasks", array);
+        ObjectNode counts = JsonNodeFactory.instance.objectNode();
+        Map<SessionState, Integer> aggregated = SessionStateProjector.counts(allStates);
+        for (SessionState state : SessionState.values()) {
+            counts.put(state.name(), aggregated.getOrDefault(state, 0));
+        }
+        response.set("counts", counts);
+        json(exchange, 200, response);
+    }
+
+    private Set<String> openAttentionSessionIds(PrincipalContext who) {
+        Set<String> ids = new HashSet<>();
+        if (attention == null) {
+            return ids;
+        }
+        for (AttentionItem item : attention.list(who.principal(),
+                new AttentionQuery(AttentionState.OPEN, null, null, null, null, 500))) {
+            if (item.sessionId() != null) {
+                ids.add(item.sessionId());
+            }
+        }
+        return ids;
+    }
+
+    private SessionState sessionState(Session session, Set<String> openAttentionSessions) {
+        boolean running = sessionRunning(session.sessionId());
+        ResultPack pack = results.findBySession(session.sessionId()).orElse(null);
+        boolean hasOpenQuestions = pack != null && hasItems(pack.openQuestions());
+        boolean hasOpenAttention = openAttentionSessions.contains(session.sessionId());
+        ObjectNode lastTurn = lastTurnView(session.sessionId());
+        boolean lastTurnCompleted = lastTurn != null
+                && "COMPLETED".equals(lastTurn.path("status").asText(""));
+        return SessionStateProjector.state(session.status(), running, hasOpenAttention,
+                hasOpenQuestions, lastTurnCompleted);
+    }
+
+    private ObjectNode overviewSession(Session session) {
+        return overviewSession(session, sessionState(session, openAttentionSessionIds(identity())));
+    }
+
+    private ObjectNode overviewSession(Session session, SessionState state) {
+        ObjectNode node = sessionView(session);
+        boolean running = sessionRunning(session.sessionId());
+        node.put("running", running);
+        node.put("label", session.subagentLabel() == null
+                ? session.sessionId() : session.subagentLabel());
+        node.put("state", state == null ? SessionState.IDLE.name() : state.name());
+        ResultPack pack = results.findBySession(session.sessionId()).orElse(null);
+        if (pack == null) {
+            node.set("latestResult", JsonNodeFactory.instance.nullNode());
+        } else {
+            ObjectNode result = JsonNodeFactory.instance.objectNode();
+            result.put("summary", preview(pack.summary(), 200));
+            result.set("openQuestions", limitedArray(pack.openQuestions(), 3));
+            result.set("nextSteps", limitedArray(pack.nextSteps(), 2));
+            result.put("submittedAt", pack.createdAt().toString());
+            node.set("latestResult", result);
+        }
+        String assistant = events.latestOfType(
+                        session.sessionId(), SessionEventType.TURN_ENDED)
+                .map(event -> payloadText(event.payload(), "lastAssistantMessage"))
+                .orElse(null);
+        node.put("lastAssistantMessage", preview(assistant, 200));
+        node.put("routingState", routingState(session, running, pack));
+        return node;
+    }
+
+    private String routingState(Session session, boolean running, ResultPack pack) {
+        if (session.status() == SessionStatus.ENDED) {
+            return "ENDED";
+        }
+        if (running) {
+            return "RUNNING";
+        }
+        if (session.status() == SessionStatus.DORMANT) {
+            return "DORMANT";
+        }
+        if (pack != null && hasItems(pack.openQuestions())) {
+            return "WAITING_INPUT";
+        }
+        if (pack != null) {
+            return "COMPLETED";
+        }
+        return "IDLE";
+    }
+
+    private boolean hasItems(String text) {
+        JsonNode value = jsonValue(text);
+        return value != null && value.isArray() && value.size() > 0;
+    }
+
+    private JsonNode limitedArray(String text, int limit) {
+        JsonNode value = jsonValue(text);
+        if (value == null || !value.isArray()) {
+            return value;
+        }
+        ArrayNode out = mapper.createArrayNode();
+        int count = 0;
+        for (JsonNode item : value) {
+            if (count++ >= limit) {
+                break;
+            }
+            out.add(item);
+        }
+        return out;
+    }
+
+    private String payloadText(String payload, String field) {
+        if (payload == null) {
+            return null;
+        }
+        try {
+            JsonNode node = mapper.readTree(payload);
+            JsonNode value = node.get(field);
+            return value != null && value.isTextual() ? value.asText() : null;
+        } catch (RuntimeException invalid) {
+            return null;
+        }
+    }
+
+    private void promptPreferences(HttpExchange exchange) throws IOException {
+        requireWorkbench();
+        if (promptPreferences == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        PrincipalContext who = identity();
+        if ("GET".equals(exchange.getRequestMethod())) {
+            json(exchange, 200, preferenceView(promptPreferences.get(who.principal())));
+            return;
+        }
+        if ("PUT".equals(exchange.getRequestMethod())) {
+            JsonNode request = body(exchange);
+            ResponseStyle responseStyle;
+            PromptLanguage language;
+            FormattingStyle formatting;
+            String instructions;
+            String commonPrompt;
+            String mainPrompt;
+            String workerPrompt;
+            String subagentPrompt;
+            try {
+                responseStyle = enumField(request, "responseStyle",
+                        ResponseStyle.class, ResponseStyle.CONCISE);
+                language = enumField(request, "language",
+                        PromptLanguage.class, PromptLanguage.FOLLOW);
+                formatting = enumField(request, "formatting",
+                        FormattingStyle.class, FormattingStyle.MINIMAL);
+                instructions = strictOptionalText(request, "instructions");
+                commonPrompt = strictOptionalText(request, "commonPrompt");
+                mainPrompt = strictOptionalText(request, "mainPrompt");
+                workerPrompt = strictOptionalText(request, "workerPrompt");
+                subagentPrompt = strictOptionalText(request, "subagentPrompt");
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_PREFERENCE_FIELD");
+                return;
+            }
+            if (!withinPromptLimit(instructions, commonPrompt, mainPrompt,
+                    workerPrompt, subagentPrompt)) {
+                error(exchange, 400, "E_PREFERENCE_TOO_LONG");
+                return;
+            }
+            PromptPreferences saved = promptPreferences.save(who.principal(),
+                    new PromptPreferencesDraft(responseStyle, language, formatting,
+                            instructions, commonPrompt, mainPrompt,
+                            workerPrompt, subagentPrompt));
+            json(exchange, 200, preferenceView(saved));
+            return;
+        }
+        error(exchange, 405, "E_METHOD");
+    }
+
+    private void promptContext(HttpExchange exchange) throws IOException {
+        requireWorkbench();
+        if (!"GET".equals(exchange.getRequestMethod())) {
+            error(exchange, 405, "E_METHOD");
+            return;
+        }
+        if (promptPreferences == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        PrincipalContext who = identity();
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.set("preferences", preferenceView(promptPreferences.get(who.principal())));
+        ArrayNode tasksNode = mapper.createArrayNode();
+        tasks.list(who.tenant().tenantId(), who.principal().principalId(), ArchivedFilter.ALL)
+                .forEach(task -> {
+                    ObjectNode node = JsonNodeFactory.instance.objectNode();
+                    node.put("taskId", task.taskId());
+                    node.put("title", task.title());
+                    node.put("description", task.description());
+                    node.put("instructions", task.instructions());
+                    tasksNode.add(node);
+                });
+        response.set("tasks", tasksNode);
+        json(exchange, 200, response);
+    }
+
+    private ObjectNode preferenceView(PromptPreferences preferences) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("responseStyle", preferences.responseStyle().name());
+        node.put("language", preferences.language().name());
+        node.put("formatting", preferences.formatting().name());
+        node.put("instructions", preferences.instructions());
+        node.put("commonPrompt", preferences.commonPrompt());
+        node.put("mainPrompt", preferences.mainPrompt());
+        node.put("workerPrompt", preferences.workerPrompt());
+        node.put("subagentPrompt", preferences.subagentPrompt());
+        node.put("updatedAt", preferences.updatedAt() == null
+                ? null : preferences.updatedAt().toString());
+        return node;
+    }
+
+    private static <E extends Enum<E>> E enumField(JsonNode node, String field,
+                                                   Class<E> type, E fallback) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull()) {
+            return fallback;
+        }
+        if (!value.isTextual()) {
+            throw new IllegalArgumentException(field);
+        }
+        return Enum.valueOf(type, value.asText());
+    }
+
+    private static String pathId(String path, String suffix) {
+        String prefix = "/moss/web/session/";
+        int end = path.length() - suffix.length();
+        if (end <= prefix.length()) {
+            return null;
+        }
+        return path.substring(prefix.length(), end);
+    }
+
+    private static boolean withinPromptLimit(String... values) {
+        for (String value : values) {
+            if (value != null && value.codePointCount(0, value.length())
+                    > PromptPreferences.MAX_PROMPT_LENGTH) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean withinTaskFieldLimit(String value) {
+        return value == null || value.codePointCount(0, value.length())
+                <= PromptPreferences.MAX_PROMPT_LENGTH;
+    }
+
+    /** Tool Guard 关闭时没有在途台账，任何会话都不算在跑。 */
+    private boolean sessionRunning(String sessionId) {
+        return turnLedger != null && turnLedger.current(sessionId).isPresent();
+    }
+
+    private boolean hasRunningSession(String taskId) {
+        PrincipalContext who = identity();
+        return sessions.listByTask(who.tenant().tenantId(), who.principal().principalId(), taskId)
+                .stream()
+                .anyMatch(session -> sessionRunning(session.sessionId()));
     }
 
     private void taskItem(HttpExchange exchange, String taskId) throws IOException {
@@ -510,17 +1037,32 @@ public final class MossWebControl implements AutoCloseable {
             if (!requireMainSession(actorSessionId, exchange)) {
                 return;
             }
-            if (request.has("status")) {
+            if (request.has("status") || request.has("goal") || request.has("acceptance")) {
                 error(exchange, 400, "E_TASK_FIELD");
                 return;
             }
             boolean hasTitle = request.has("title");
-            boolean hasGoal = request.has("goal");
-            boolean hasAcceptance = request.has("acceptance");
+            boolean hasDescription = request.has("description");
+            boolean hasInstructions = request.has("instructions");
             boolean hasArchived = request.has("archived");
             String title = optionalText(request, "title");
-            String goal = optionalText(request, "goal");
-            String acceptance = optionalText(request, "acceptance");
+            String description;
+            String instructions;
+            try {
+                description = strictOptionalText(request, "description");
+                instructions = strictOptionalText(request, "instructions");
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_TASK_FIELD");
+                return;
+            }
+            if (!withinTaskFieldLimit(description)) {
+                error(exchange, 400, "E_TASK_DESCRIPTION");
+                return;
+            }
+            if (!withinTaskFieldLimit(instructions)) {
+                error(exchange, 400, "E_TASK_INSTRUCTIONS");
+                return;
+            }
             if (hasTitle && title == null) {
                 error(exchange, 400, "E_TITLE_REQUIRED");
                 return;
@@ -534,25 +1076,23 @@ public final class MossWebControl implements AutoCloseable {
                 }
                 archived = node.asBoolean();
             }
-            if (hasGoal) {
-                goal = optionalText(request, "goal");
-            }
-            if (hasAcceptance) {
-                acceptance = optionalText(request, "acceptance");
-            }
-            boolean contentChanged = hasTitle || hasGoal || hasAcceptance;
+            boolean contentChanged = hasTitle || hasDescription || hasInstructions;
             if (task.archived() && contentChanged) {
                 error(exchange, 409, "E_TASK_ARCHIVED");
+                return;
+            }
+            boolean archivedChanged = archived != null && archived != task.archived();
+            if (archivedChanged && archived && hasRunningSession(taskId)) {
+                error(exchange, 409, "E_TASK_BUSY");
                 return;
             }
             Task updated = task;
             if (contentChanged) {
                 updated = tasks.update(taskId,
                         hasTitle ? title : task.title(),
-                        hasGoal ? goal : task.goal(),
-                        hasAcceptance ? acceptance : task.acceptance());
+                        hasDescription ? description : task.description(),
+                        hasInstructions ? instructions : task.instructions());
             }
-            boolean archivedChanged = archived != null && archived != task.archived();
             if (archivedChanged) {
                 updated = tasks.setArchived(taskId, archived);
                 if (archived) {
@@ -605,11 +1145,24 @@ public final class MossWebControl implements AutoCloseable {
                 error(exchange, 400, "E_ATTENTION_ACTION");
                 return;
             }
+            String resolvedAssignment = attentionAssignmentId(
+                    who, envelope, exchange);
+            if (resolvedAssignment == INVALID_ATTENTION_ASSIGNMENT) {
+                return;
+            }
+            if (!java.util.Objects.equals(resolvedAssignment, envelope.assignmentId())) {
+                envelope = new AttentionEnvelope(
+                        envelope.schemaVersion(), envelope.producer(), envelope.kind(),
+                        envelope.title(), envelope.body(), envelope.taskId(),
+                        envelope.sessionId(), envelope.actions(), envelope.dismissible(),
+                        envelope.dedupeKey(), envelope.expiresAt(), envelope.payload(),
+                        resolvedAssignment);
+            }
             if (AttentionKinds.APPROVAL.equals(envelope.kind())
                     && (AttentionPolicyService.DEFAULT_APPROVAL_PRODUCER.equals(
                             envelope.producer())
                         || "moss.task-tools".equals(envelope.producer()))) {
-                // 创建同意只属于 MainSession 的 task_spawn；Worker 不能开审批项。
+                // 创建同意只属于 MainSession 的 session_spawn；Worker 不能开审批项。
                 if (envelope.sessionId() == null) {
                     error(exchange, 403, "E_NOT_MAIN_SESSION");
                     return;
@@ -726,6 +1279,10 @@ public final class MossWebControl implements AutoCloseable {
         if (dedupeKey != null && dedupeKey.length() > 200) {
             throw new IllegalArgumentException("dedupeKey 超过 200 字符");
         }
+        String assignmentId = strictOptionalText(request, "assignmentId");
+        if (assignmentId == null && refs != null && refs.isObject()) {
+            assignmentId = strictOptionalText(refs, "assignmentId");
+        }
         return new AttentionEnvelope(
                 schemaVersion,
                 request.path("producer").asText(),
@@ -738,7 +1295,122 @@ public final class MossWebControl implements AutoCloseable {
                 dismissible,
                 dedupeKey,
                 expiresAt,
-                payloadNode == null || payloadNode.isNull() ? null : payloadNode.toString());
+                payloadNode == null || payloadNode.isNull() ? null : payloadNode.toString(),
+                assignmentId);
+    }
+
+    private static final String INVALID_ATTENTION_ASSIGNMENT = "\u0000invalid";
+
+    private boolean hasTurnStartEvent(String sessionId) {
+        return events != null && events.latestOfType(
+                sessionId, SessionEventType.TURN_STARTED).isPresent();
+    }
+
+    private String currentTurnAssignmentId(String sessionId) {
+        if (events == null) {
+            return null;
+        }
+        java.util.Optional<SessionEvent> start = events.latestOfType(
+                sessionId, SessionEventType.TURN_STARTED);
+        if (start.isEmpty()) {
+            return null;
+        }
+        java.util.Optional<SessionEvent> end = events.latestOfType(
+                sessionId, SessionEventType.TURN_ENDED);
+        if (end.isPresent() && end.get().seq() > start.get().seq()) {
+            return null;
+        }
+        String assignmentId = start.get().assignmentId();
+        return assignmentId == null || assignmentId.isBlank() ? null : assignmentId;
+    }
+
+    private String newestActiveAssignmentId(String tenantId, String principalId,
+                                            String sessionId) {
+        Instant now = Instant.now();
+        for (Assignment candidate : assignments.listByTarget(
+                tenantId, principalId, sessionId, 20)) {
+            if (candidate.cancelled()) {
+                continue;
+            }
+            if (assignments.stage(candidate, now) == AssignmentStage.REPORTED) {
+                continue;
+            }
+            return candidate.assignmentId();
+        }
+        return null;
+    }
+
+    private static java.util.List<String> clearedRequestIds(JsonNode request) {
+        JsonNode node = request == null ? null : request.get("clearedRequestIds");
+        if (node == null || !node.isArray()) {
+            return java.util.List.of();
+        }
+        java.util.List<String> result = new java.util.ArrayList<>();
+        for (JsonNode item : node) {
+            if (item != null && item.isTextual() && !item.asText().isBlank()) {
+                result.add(item.asText().trim());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 显式 assignmentId 必须属于当前 Principal 且指向同一 target Session；
+     * 未显式携带时优先按当前未结束 TURN_STARTED 的归因，只有完全没有轮次事件
+     * 时才按 Session 当前未终态的最新 Assignment best-effort 关联。
+     */
+    private String attentionAssignmentId(PrincipalContext who, AttentionEnvelope envelope,
+                                         HttpExchange exchange) throws IOException {
+        if (assignments == null) {
+            return envelope.assignmentId();
+        }
+        String tenantId = who.tenant().tenantId();
+        String principalId = who.principal().principalId();
+        if (envelope.assignmentId() != null) {
+            Assignment found = assignments.find(tenantId, principalId, envelope.assignmentId())
+                    .orElse(null);
+            if (found == null || (envelope.sessionId() != null
+                    && !found.targetSessionId().equals(envelope.sessionId()))) {
+                error(exchange, 400, "E_ASSIGNMENT_INVALID");
+                return INVALID_ATTENTION_ASSIGNMENT;
+            }
+            return found.assignmentId();
+        }
+        if (envelope.sessionId() == null || envelope.sessionId().isBlank()) {
+            return null;
+        }
+        // 有轮次事件时以当前轮归因为准：人类直接轮或子会话报告轮没有 Assignment，
+        // 不能因为 Session 上还有历史 active Assignment 就伪造关联。
+        if (events != null) {
+            java.util.Optional<SessionEvent> latestStart = events.latestOfType(
+                    envelope.sessionId(), SessionEventType.TURN_STARTED);
+            if (latestStart.isPresent()) {
+                java.util.Optional<SessionEvent> latestEnd = events.latestOfType(
+                        envelope.sessionId(), SessionEventType.TURN_ENDED);
+                if (latestEnd.isPresent() && latestEnd.get().seq() > latestStart.get().seq()) {
+                    return null;
+                }
+                String active = latestStart.get().assignmentId();
+                if (active == null || active.isBlank()) {
+                    return null;
+                }
+                Assignment found = assignments.find(tenantId, principalId, active).orElse(null);
+                return found != null && found.targetSessionId().equals(envelope.sessionId())
+                        ? found.assignmentId() : null;
+            }
+        }
+        Instant now = Instant.now();
+        for (Assignment candidate : assignments.listByTarget(
+                tenantId, principalId, envelope.sessionId(), 20)) {
+            if (candidate.cancelled()) {
+                continue;
+            }
+            if (assignments.stage(candidate, now) == AssignmentStage.REPORTED) {
+                continue;
+            }
+            return candidate.assignmentId();
+        }
+        return null;
     }
 
     private static String strictOptionalText(JsonNode node, String field) {
@@ -785,6 +1457,12 @@ public final class MossWebControl implements AutoCloseable {
             return;
         }
         requireMethod(exchange, "GET");
+        String actorSessionId = queryParam(exchange, "actorSessionId");
+        if (actorSessionId != null && !actorSessionId.isBlank()) {
+            if (!requireMainSession(actorSessionId, exchange)) {
+                return;
+            }
+        }
         AttentionItem item = attention.get(identity().principal(), attentionId);
         json(exchange, 200, attentionView(item));
     }
@@ -984,11 +1662,16 @@ public final class MossWebControl implements AutoCloseable {
             return;
         }
         try {
+            JsonNode openQuestionsNode = request.get("openQuestions");
+            String openQuestionsJson = jsonArrayText(openQuestionsNode);
             ResultPack pack = results.record(who.principal(), task, session, summary,
                     jsonArrayText(request.get("artifacts")),
                     jsonArrayText(request.get("evidence")),
-                    jsonArrayText(request.get("openQuestions")),
+                    openQuestionsJson,
                     jsonArrayText(request.get("nextSteps")));
+            turnWaitingInput.put(sessionId,
+                    openQuestionsNode != null && openQuestionsNode.isArray()
+                            && openQuestionsNode.size() > 0);
             recordEvent(sessionId, taskId, SessionEventType.RESULT_READY,
                     JsonNodeFactory.instance.objectNode()
                             .put("resultId", pack.resultId())
@@ -1020,7 +1703,7 @@ public final class MossWebControl implements AutoCloseable {
         json(exchange, 200, resultView(pack));
     }
 
-    /** task_spawn 在 DSH 原生审批通过后预留 Worker：把子会话挂到该 Task。 */
+    /** session_spawn 在 DSH 原生审批通过后预留 Worker：把子会话挂到该 Task。 */
     private void taskReserve(HttpExchange exchange) throws IOException {
         requireWorkbench();
         requireMethod(exchange, "POST");
@@ -1279,6 +1962,10 @@ public final class MossWebControl implements AutoCloseable {
         String sessionId = text(body(exchange), "sessionId");
         if (sessionId != null && server.ownsSession(identity(), sessionId)) {
             sessions.end(sessionId);
+            ObjectNode payload = JsonNodeFactory.instance.objectNode();
+            payload.put("actor", "HUMAN");
+            payload.put("reason", "create-failed");
+            recordEvent(sessionId, null, SessionEventType.SESSION_ENDED, payload);
         }
         ObjectNode response = JsonNodeFactory.instance.objectNode();
         response.put("accepted", true);
@@ -1318,14 +2005,104 @@ public final class MossWebControl implements AutoCloseable {
         if (taskId == null) {
             taskId = sessions.find(sessionId).map(Session::taskId).orElse(null);
         }
-        events.append(new SessionEvent(0, eventId, who.tenant().tenantId(),
-                who.principal().principalId(), taskId,
-                sessionId, eventType,
-                jsonText(payload), at));
+        String assignmentId = optionalText(request, "assignmentId");
+        String messageId = optionalText(request, "messageId");
+        if (assignmentId != null) {
+            if (assignments == null) {
+                error(exchange, 503, "E_UNAVAILABLE");
+                return;
+            }
+            Assignment linked = assignments.find(
+                    who.tenant().tenantId(), who.principal().principalId(), assignmentId)
+                    .orElse(null);
+            if (linked == null
+                    || (!sessionId.equals(linked.targetSessionId())
+                    && !sessionId.equals(linked.dispatcherSessionId()))) {
+                error(exchange, 400, "E_EVENT_ASSIGNMENT");
+                return;
+            }
+        }
+        String sourceText = optionalText(request, "source");
+        SessionEventSource source = SessionEventSource.SYSTEM;
+        if (sourceText != null && !sourceText.isBlank()) {
+            try {
+                source = SessionEventSource.valueOf(sourceText.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException invalid) {
+                error(exchange, 400, "E_EVENT_SOURCE");
+                return;
+            }
+        }
+        try {
+            events.append(new SessionEvent(0, eventId, who.tenant().tenantId(),
+                    who.principal().principalId(), taskId,
+                    sessionId, eventType,
+                    jsonText(payload), at, assignmentId, source, messageId));
+        } catch (IllegalArgumentException invalid) {
+            error(exchange, 400, "E_EVENT_INVALID");
+            return;
+        }
         deriveWorkerOutcome(eventType, sessionId, payload);
+        notifyTurnCompletion(who, sessionId, eventId, eventType, payload);
         ObjectNode response = JsonNodeFactory.instance.objectNode();
         response.put("accepted", true);
         json(exchange, 200, response);
+    }
+
+    /**
+     * 正常完成的 TURN_ENDED 生成手机通知；任何失败只记日志，不影响事件已接受。
+     * 被 deliverTurnReport 唤醒的主会话轮次（trigger=CHILD_REPORT）不重复通知。
+     */
+    private void notifyTurnCompletion(PrincipalContext who, String sessionId,
+                                      String eventId, SessionEventType eventType,
+                                      JsonNode payload) {
+        if (notifications == null || eventType != SessionEventType.TURN_ENDED
+                || payload == null || !payload.isObject()) {
+            return;
+        }
+        try {
+            Boolean submittedWaitingInput = turnWaitingInput.remove(sessionId);
+            if ("CHILD_REPORT".equals(payload.path("trigger").asText(""))) {
+                return;
+            }
+            JsonNode reasonNode = payload.path("reason");
+            String reason = reasonNode.path("kind").asText("completed").trim();
+            if (!reason.isEmpty() && !"completed".equals(reason)) {
+                return;
+            }
+            Session session = sessions.find(sessionId).orElse(null);
+            if (session == null) {
+                return;
+            }
+            Task task = null;
+            if (session.role() != SessionRole.MAIN) {
+                if (session.taskId() == null) {
+                    return;
+                }
+                task = tasks.find(session.taskId()).orElse(null);
+                if (task == null || task.archived()) {
+                    return;
+                }
+            }
+            // 等待输入（ResultPack 待决问题）或等待处理（未关闭 Attention）不算完成。
+            if (attention != null && !attention.list(who.principal(),
+                    new AttentionQuery(AttentionState.OPEN, null, null, null,
+                            sessionId, 1)).isEmpty()) {
+                return;
+            }
+            boolean waitingInput = session.role() == SessionRole.WORKER
+                    ? Boolean.TRUE.equals(submittedWaitingInput)
+                    : results.findBySession(sessionId)
+                            .map(pack -> hasItems(pack.openQuestions()))
+                            .orElse(false);
+            if (waitingInput) {
+                return;
+            }
+            String summary = optionalText(payload, "lastAssistantMessage");
+            notifications.recordCompletion(who.principal(), session, task,
+                    summary, eventId);
+        } catch (RuntimeException failure) {
+            log.warn("moss web notify turn completion failed: session={}", sessionId, failure);
+        }
     }
 
     private static SessionEventType sessionEventType(String type) {
@@ -1375,7 +2152,8 @@ public final class MossWebControl implements AutoCloseable {
                 recordEvent(sessionId, task.taskId(), SessionEventType.RESULT_READY,
                         JsonNodeFactory.instance.objectNode()
                                 .put("resultId", pack.resultId())
-                                .put("taskId", task.taskId()));
+                                .put("taskId", task.taskId())
+                                .put("turn", turn));
             }
             if (!completed) {
                 emitTurnAttention(task, session, summary, reason, errorCode, errorMessage, turn);
@@ -1502,13 +2280,39 @@ public final class MossWebControl implements AutoCloseable {
                 who.workspace().workspaceId(), who.agent().agentId());
     }
 
+    /**
+     * 列表只带摘要字段；项目提示词可能很长，详情与 prompt-context 再给。
+     * 主要收益在 task_list 等直接读列表的模型工具；工作台详情仍按需拉完整详情。
+     */
+    private ObjectNode taskListView(Task task) {
+        ObjectNode node = taskView(task);
+        node.remove("instructions");
+        String description = task.description();
+        node.remove("description");
+        node.put("descriptionPreview", preview(description, 200));
+        return node;
+    }
+
+    private static String preview(String value, int limit) {
+        if (value == null) {
+            return null;
+        }
+        // 按 code point 截断，避免把代理对切成半个字符。
+        if (value.codePointCount(0, value.length()) <= limit) {
+            return value;
+        }
+        int end = value.offsetByCodePoints(0, limit - 1);
+        return value.substring(0, end) + "…";
+    }
+
     private ObjectNode taskView(Task task) {
         ObjectNode node = JsonNodeFactory.instance.objectNode();
         node.put("taskId", task.taskId());
         node.put("title", task.title());
-        node.put("goal", task.goal());
-        node.put("acceptance", task.acceptance());
+        node.put("description", task.description());
+        node.put("instructions", task.instructions());
         node.put("archived", task.archived());
+        node.put("nodeId", task.nodeId());
         node.put("relativePath", task.relativePath());
         Path root = workspaceRoot.get();
         node.put("cwd", root == null ? null
@@ -1527,7 +2331,85 @@ public final class MossWebControl implements AutoCloseable {
         node.put("parentSessionId", session.parentSessionId());
         node.put("subagentLabel", session.subagentLabel());
         node.put("status", session.status().name());
+        node.put("nodeId", session.nodeId());
+        node.put("resumable", session.resumable());
+        node.put("dormant", session.status() == SessionStatus.DORMANT);
         node.put("lastActiveAt", session.lastActiveAt().toString());
+        ObjectNode lastTurn = lastTurnView(session.sessionId());
+        if (lastTurn == null) {
+            node.set("lastTurn", JsonNodeFactory.instance.nullNode());
+        } else {
+            node.set("lastTurn", lastTurn);
+        }
+        node.set("latestAssignment", latestAssignmentView(session.sessionId()));
+        return node;
+    }
+
+    /** 由最近一次 TURN_ENDED 派生最近一轮终态；没有事件时返回 null。 */
+    private ObjectNode lastTurnView(String sessionId) {
+        if (events == null) {
+            return null;
+        }
+        return lastTurnView(events.latestOfType(sessionId, SessionEventType.TURN_ENDED)
+                .orElse(null));
+    }
+
+    private ObjectNode lastTurnView(SessionEvent event) {
+        if (event == null) {
+            return null;
+        }
+        JsonNode payload = jsonValue(event.payload());
+        if (payload == null || !payload.isObject()) {
+            return null;
+        }
+        JsonNode reasonNode = payload.path("reason");
+        String kind = reasonNode.path("kind").asText("").trim();
+        boolean completed = kind.isEmpty() || "completed".equals(kind);
+        String status;
+        String reason;
+        if (completed) {
+            status = "COMPLETED";
+            reason = "completed";
+        } else if ("aborted".equals(kind)) {
+            String cause = reasonNode.path("reason").path("kind").asText("").trim();
+            if ("user".equals(cause)) {
+                status = "STOPPED";
+                reason = "aborted/user";
+            } else {
+                status = "CANCELLED";
+                reason = cause.isEmpty() ? "aborted" : "aborted/" + cause;
+            }
+        } else if ("forked".equals(kind)) {
+            status = "CANCELLED";
+            reason = "forked";
+        } else {
+            status = "FAILED";
+            reason = kind;
+        }
+        String errorCode = trimToNull(reasonNode.path("error").path("code").asText(""));
+        String errorMessage = trimToNull(reasonNode.path("error").path("message").asText(""));
+        if (errorMessage == null) {
+            errorMessage = trimToNull(reasonNode.path("message").asText(""));
+        }
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("status", status);
+        node.put("reason", reason);
+        if (errorCode == null) {
+            node.putNull("errorCode");
+        } else {
+            node.put("errorCode", errorCode);
+        }
+        if (errorMessage == null) {
+            node.putNull("errorMessage");
+        } else {
+            node.put("errorMessage", errorMessage);
+        }
+        JsonNode turnNode = payload.path("turn");
+        if (turnNode.isNumber()) {
+            node.put("turn", turnNode.asInt());
+        } else {
+            node.putNull("turn");
+        }
         return node;
     }
 
@@ -1553,6 +2435,381 @@ public final class MossWebControl implements AutoCloseable {
         }
     }
 
+    private void requireAssignments() {
+        if (assignments == null) {
+            throw new IllegalStateException("assignment service is not configured");
+        }
+    }
+
+    private static int assignmentStatus(String code) {
+        return switch (code) {
+            case AssignmentException.NOT_FOUND, AssignmentException.SESSION_NOT_FOUND,
+                    AssignmentException.DELIVERY_NOT_FOUND -> 404;
+            case AssignmentException.ACCESS_DENIED -> 403;
+            case AssignmentException.CONFLICT, AssignmentException.REPORT_SESSION_MISMATCH -> 409;
+            default -> 400;
+        };
+    }
+
+    private void assignmentCollection(HttpExchange exchange) throws IOException {
+        requireAssignments();
+        PrincipalContext who = identity();
+        String tenantId = who.tenant().tenantId();
+        String principalId = who.principal().principalId();
+        if ("GET".equals(exchange.getRequestMethod())) {
+            String requestId = queryParam(exchange, "requestId");
+            String dispatcher = queryParam(exchange, "dispatcherSessionId");
+            String target = queryParam(exchange, "targetSessionId");
+            String taskId = queryParam(exchange, "taskId");
+            int limit = parseLimit(queryParam(exchange, "limit"));
+            List<Assignment> list;
+            if (requestId != null && !requestId.isBlank()) {
+                list = assignments.findByRequestId(tenantId, principalId, requestId)
+                        .map(List::of).orElse(List.of());
+            } else if (dispatcher != null && !dispatcher.isBlank()) {
+                list = assignments.listByDispatcher(tenantId, principalId, dispatcher, limit);
+            } else if (target != null && !target.isBlank()) {
+                list = assignments.listByTarget(tenantId, principalId, target, limit);
+            } else if (taskId != null && !taskId.isBlank()) {
+                list = assignments.listByTask(tenantId, principalId, taskId, limit);
+            } else {
+                error(exchange, 400, "E_ASSIGNMENT_FILTER_REQUIRED");
+                return;
+            }
+            ObjectNode response = JsonNodeFactory.instance.objectNode();
+            ArrayNode nodes = response.putArray("assignments");
+            Instant now = Instant.now();
+            for (Assignment assignment : list) {
+                nodes.add(assignmentView(assignment, now));
+            }
+            json(exchange, 200, response);
+            return;
+        }
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String actor = optionalText(request, "dispatcherSessionId");
+        if (actor == null) {
+            actor = optionalText(request, "actorSessionId");
+        }
+        String target = text(request, "targetSessionId");
+        String requestId = text(request, "requestId");
+        String modeText = text(request, "mode");
+        if (actor == null || target == null || target.isBlank()
+                || requestId == null || requestId.isBlank()
+                || modeText == null || modeText.isBlank()) {
+            error(exchange, 400, "E_ASSIGNMENT_INCOMPLETE");
+            return;
+        }
+        AssignmentMode mode;
+        try {
+            mode = AssignmentMode.fromDb(modeText.toLowerCase(Locale.ROOT));
+        } catch (IllegalArgumentException invalid) {
+            error(exchange, 400, "E_ASSIGNMENT_MODE");
+            return;
+        }
+        AssignmentService.CreateResult result = assignments.create(
+                tenantId, principalId, who.workspace().workspaceId(), actor, target,
+                requestId, mode, optionalText(request, "title"),
+                optionalText(request, "briefMessageId"), optionalText(request, "nodeId"));
+        log.info("moss assignment create id={} dispatcher={} target={} created={}",
+                result.assignment().assignmentId(), actor, target, result.created());
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.set("assignment", assignmentView(result.assignment(), Instant.now()));
+        response.put("created", result.created());
+        json(exchange, 200, response);
+    }
+
+    private void assignmentReconcile(HttpExchange exchange) throws IOException {
+        requireAssignments();
+        requireMethod(exchange, "POST");
+        int count = assignments.reconcile();
+        log.info("moss assignment reconcile reconciled={}", count);
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("reconciled", count);
+        json(exchange, 200, response);
+    }
+
+    private void assignmentPath(HttpExchange exchange, String rest) throws IOException {
+        requireAssignments();
+        if (rest == null || rest.isBlank()) {
+            error(exchange, 404, "E_ASSIGNMENT_NOT_FOUND");
+            return;
+        }
+        String[] parts = rest.split("/");
+        if (parts.length == 1) {
+            if (!"GET".equals(exchange.getRequestMethod())) {
+                error(exchange, 405, "E_METHOD");
+                return;
+            }
+            assignmentItem(exchange, parts[0]);
+            return;
+        }
+        if (parts.length != 2 || parts[0].isBlank()) {
+            error(exchange, 404, "E_ASSIGNMENT_NOT_FOUND");
+            return;
+        }
+        requireMethod(exchange, "POST");
+        String assignmentId = parts[0];
+        switch (parts[1]) {
+            case "delivery" -> assignmentDelivery(exchange, assignmentId);
+            case "reports" -> assignmentReport(exchange, assignmentId);
+            case "cancel" -> assignmentCancel(exchange, assignmentId);
+            default -> error(exchange, 404, "E_NOT_FOUND");
+        }
+    }
+
+    private void assignmentItem(HttpExchange exchange, String assignmentId) throws IOException {
+        PrincipalContext who = identity();
+        Assignment assignment = assignments.find(who.tenant().tenantId(),
+                who.principal().principalId(), assignmentId)
+                .orElse(null);
+        if (assignment == null) {
+            error(exchange, 404, "E_ASSIGNMENT_NOT_FOUND");
+            return;
+        }
+        Instant now = Instant.now();
+        ObjectNode response = assignmentView(assignment, now);
+        ArrayNode deliveryNodes = JsonNodeFactory.instance.arrayNode();
+        for (AssignmentDelivery delivery : assignments.deliveries(assignmentId)) {
+            deliveryNodes.add(deliveryView(delivery));
+        }
+        response.set("deliveries", deliveryNodes);
+        ArrayNode reportNodes = JsonNodeFactory.instance.arrayNode();
+        for (AssignmentReport report : assignments.reports(assignmentId)) {
+            reportNodes.add(reportView(report));
+        }
+        response.set("reports", reportNodes);
+        AssignmentReport latest = assignments.latestReport(assignmentId).orElse(null);
+        if (latest == null) {
+            response.putNull("latestReport");
+        } else {
+            response.set("latestReport", reportView(latest));
+        }
+        json(exchange, 200, response);
+    }
+
+    private void assignmentDelivery(HttpExchange exchange, String assignmentId)
+            throws IOException {
+        JsonNode request = body(exchange);
+        String action = text(request, "action");
+        if (action == null || action.isBlank()) {
+            error(exchange, 400, "E_DELIVERY_ACTION_REQUIRED");
+            return;
+        }
+        PrincipalContext who = identity();
+        String tenantId = who.tenant().tenantId();
+        String principalId = who.principal().principalId();
+        AssignmentDelivery delivery = switch (action) {
+            case "dispatched" -> assignments.markDispatched(tenantId, principalId,
+                    assignmentId, optionalText(request, "nodeId"),
+                    instantField(request, "leaseExpiresAt"));
+            case "acked" -> assignments.markAcked(tenantId, principalId, assignmentId);
+            case "failed" -> {
+                String failureCode = optionalText(request, "failureCode") == null
+                        ? "delivery-failed" : optionalText(request, "failureCode");
+                if (failureCode.codePointCount(0, failureCode.length()) > 100) {
+                    throw new AssignmentException(AssignmentException.INVALID,
+                            "failureCode 超过 100 字符");
+                }
+                // markFailed 同时写 cancel reason=failureCode；客户端后续 /cancel 幂等。
+                yield assignments.markFailed(tenantId, principalId, assignmentId, failureCode);
+            }
+            default -> throw new AssignmentException(AssignmentException.INVALID,
+                    "未知 delivery action: " + action);
+        };
+        json(exchange, 200, deliveryView(delivery));
+    }
+
+    private void assignmentReport(HttpExchange exchange, String assignmentId)
+            throws IOException {
+        JsonNode request = body(exchange);
+        String messageId = text(request, "messageId");
+        String kindText = text(request, "kind");
+        String summary = text(request, "summary");
+        String sourceSessionId = text(request, "sourceSessionId");
+        if (messageId == null || messageId.isBlank()
+                || kindText == null || kindText.isBlank()
+                || summary == null || summary.isBlank()
+                || sourceSessionId == null || sourceSessionId.isBlank()) {
+            error(exchange, 400, "E_REPORT_INCOMPLETE");
+            return;
+        }
+        AssignmentReportKind kind;
+        try {
+            kind = AssignmentReportKind.fromDb(kindText.toLowerCase(Locale.ROOT));
+        } catch (IllegalArgumentException invalid) {
+            error(exchange, 400, "E_REPORT_KIND");
+            return;
+        }
+        String artifacts = null;
+        JsonNode artifactNode = request.get("artifactRefs");
+        if (artifactNode == null || artifactNode.isNull()) {
+            artifactNode = request.get("artifacts");
+        }
+        if (artifactNode != null && !artifactNode.isNull()) {
+            if (artifactNode.isArray()) {
+                artifacts = artifactNode.toString();
+            } else if (artifactNode.isTextual()) {
+                artifacts = artifactNode.asText();
+            } else {
+                error(exchange, 400, "E_REPORT_ARTIFACTS");
+                return;
+            }
+        }
+        if (artifacts != null) {
+            try {
+                JsonNode parsed = mapper.readTree(artifacts);
+                if (parsed == null || !parsed.isArray()) {
+                    error(exchange, 400, "E_REPORT_ARTIFACTS");
+                    return;
+                }
+                artifacts = parsed.toString();
+            } catch (java.io.IOException | RuntimeException invalid) {
+                error(exchange, 400, "E_REPORT_ARTIFACTS");
+                return;
+            }
+        }
+        PrincipalContext who = identity();
+        AssignmentReport report = assignments.appendReport(
+                who.tenant().tenantId(), who.principal().principalId(), assignmentId,
+                messageId, kind, summary, artifacts, sourceSessionId,
+                optionalText(request, "sourceTurnId"));
+        log.info("moss assignment report id={} kind={} source={} turn={}",
+                report.reportId(), report.kind().dbValue(), sourceSessionId,
+                report.sourceTurnId());
+        json(exchange, 200, reportView(report));
+    }
+
+    private void assignmentCancel(HttpExchange exchange, String assignmentId) throws IOException {
+        JsonNode request = body(exchange);
+        String reason = text(request, "reason");
+        if (reason == null || reason.isBlank()) {
+            error(exchange, 400, "E_CANCEL_REASON_REQUIRED");
+            return;
+        }
+        PrincipalContext who = identity();
+        Assignment assignment = assignments.cancel(who.tenant().tenantId(),
+                who.principal().principalId(), assignmentId, reason);
+        log.info("moss assignment cancel id={} reason={} cancelled={}",
+                assignment.assignmentId(), reason, assignment.cancelled());
+        json(exchange, 200, assignmentView(assignment, Instant.now()));
+    }
+
+    private JsonNode latestAssignmentView(String sessionId) {
+        if (assignments == null || sessionId == null || sessionId.isBlank()) {
+            return JsonNodeFactory.instance.nullNode();
+        }
+        PrincipalContext who = identity();
+        List<Assignment> list = assignments.listByTarget(who.tenant().tenantId(),
+                who.principal().principalId(), sessionId, 1);
+        if (list.isEmpty()) {
+            return JsonNodeFactory.instance.nullNode();
+        }
+        Assignment latest = list.get(0);
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("assignmentId", latest.assignmentId());
+        node.put("title", latest.title());
+        node.put("nodeId", latest.nodeId());
+        node.put("stage", assignments.stage(latest, Instant.now()).name());
+        AssignmentReport report = assignments.latestReport(latest.assignmentId()).orElse(null);
+        if (report == null) {
+            node.putNull("latestReport");
+        } else {
+            ObjectNode summary = JsonNodeFactory.instance.objectNode();
+            summary.put("reportId", report.reportId());
+            summary.put("kind", report.kind().dbValue());
+            summary.put("summary", report.summary());
+            summary.put("reportedAt", report.reportedAt().toString());
+            node.set("latestReport", summary);
+        }
+        return node;
+    }
+
+    private ObjectNode assignmentView(Assignment assignment, Instant now) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("assignmentId", assignment.assignmentId());
+        node.put("requestId", assignment.requestId());
+        node.put("dispatcherSessionId", assignment.dispatcherSessionId());
+        node.put("targetSessionId", assignment.targetSessionId());
+        node.put("workspaceId", assignment.workspaceId());
+        node.put("nodeId", assignment.nodeId());
+        node.put("mode", assignment.mode().dbValue());
+        node.put("title", assignment.title());
+        node.put("briefMessageId", assignment.briefMessageId());
+        node.put("createdAt", assignment.createdAt().toString());
+        node.put("cancelRequestedAt", assignment.cancelRequestedAt() == null
+                ? null : assignment.cancelRequestedAt().toString());
+        node.put("cancelledAt", assignment.cancelledAt() == null
+                ? null : assignment.cancelledAt().toString());
+        node.put("cancelReason", assignment.cancelReason());
+        node.put("stage", assignments.stage(assignment, now).name());
+        AssignmentReport latest = assignments.latestReport(assignment.assignmentId()).orElse(null);
+        if (latest == null) {
+            node.putNull("latestReport");
+        } else {
+            node.set("latestReport", reportView(latest));
+        }
+        return node;
+    }
+
+    private static ObjectNode deliveryView(AssignmentDelivery delivery) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("deliveryId", delivery.deliveryId());
+        node.put("assignmentId", delivery.assignmentId());
+        node.put("nodeId", delivery.nodeId());
+        node.put("attemptNo", delivery.attemptNo());
+        node.put("leaseId", delivery.leaseId());
+        node.put("dispatchedAt", delivery.dispatchedAt() == null
+                ? null : delivery.dispatchedAt().toString());
+        node.put("ackedAt", delivery.ackedAt() == null
+                ? null : delivery.ackedAt().toString());
+        node.put("leaseExpiresAt", delivery.leaseExpiresAt() == null
+                ? null : delivery.leaseExpiresAt().toString());
+        node.put("failedAt", delivery.failedAt() == null
+                ? null : delivery.failedAt().toString());
+        node.put("failureCode", delivery.failureCode());
+        node.put("reconciledAt", delivery.reconciledAt() == null
+                ? null : delivery.reconciledAt().toString());
+        return node;
+    }
+
+    private ObjectNode reportView(AssignmentReport report) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("reportId", report.reportId());
+        node.put("assignmentId", report.assignmentId());
+        node.put("kind", report.kind().dbValue());
+        node.put("summary", report.summary());
+        node.set("artifactRefs", jsonValue(report.artifactRefs()));
+        node.put("reportedAt", report.reportedAt().toString());
+        node.put("sourceSessionId", report.sourceSessionId());
+        node.put("sourceTurnId", report.sourceTurnId());
+        node.put("messageId", report.messageId());
+        return node;
+    }
+
+    private static int parseLimit(String value) {
+        if (value == null || value.isBlank()) {
+            return 50;
+        }
+        try {
+            return Math.max(1, Math.min(200, Integer.parseInt(value)));
+        } catch (NumberFormatException invalid) {
+            throw new IllegalArgumentException("limit");
+        }
+    }
+
+    private static Instant instantField(JsonNode request, String field) {
+        String value = optionalText(request, field);
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Instant.parse(value);
+        } catch (java.time.DateTimeException invalid) {
+            throw new IllegalArgumentException(field);
+        }
+    }
+
     private ObjectNode attentionView(AttentionItem item) {
         ObjectNode node = JsonNodeFactory.instance.objectNode();
         node.put("schemaVersion", 1);
@@ -1560,6 +2817,7 @@ public final class MossWebControl implements AutoCloseable {
         node.put("producer", item.producer());
         node.put("kind", item.kind());
         node.put("state", item.state().name());
+        node.put("assignmentId", item.assignmentId());
         node.put("title", item.title());
         node.put("body", item.body());
         ObjectNode refs = JsonNodeFactory.instance.objectNode();
@@ -1649,7 +2907,7 @@ public final class MossWebControl implements AutoCloseable {
                 server.adoptSession(identity(), sessionId);
         log.info("moss web session adopted id={} principal={} workspace={}",
                 adopted.sessionId(), adopted.scope().principalId(), adopted.scope().workspaceId());
-        // 只有主会话由 session/created 采纳。项目会话先经项目行 `+` / task_spawn / 分支
+        // 只有主会话由 session/created 采纳。项目会话先经项目行 `+` / session_spawn / 分支
         // 显式 link 落库，各自已有 WORKER_CREATED / SESSION_ADOPTED(BRANCH)；插件迟到补报
         // 不能把它再记成 ROOT。
         if (adopted.taskId() == null) {
@@ -1787,6 +3045,238 @@ public final class MossWebControl implements AutoCloseable {
         json(exchange, 200, response);
     }
 
+    private void dispatchContext(HttpExchange exchange, String sessionId) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "GET");
+        String actorSessionId = queryParam(exchange, "actorSessionId");
+        if (!requireMainSession(actorSessionId, exchange)) {
+            return;
+        }
+        Session target = requireDispatchTarget(exchange, sessionId,
+                queryParam(exchange, "taskId"), actorSessionId);
+        if (target == null) {
+            return;
+        }
+        Task task = tasks.find(target.taskId()).orElse(null);
+        if (task == null) {
+            error(exchange, 404, "E_TASK_NOT_FOUND");
+            return;
+        }
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("taskId", task.taskId());
+        response.put("taskTitle", task.title());
+        response.put("sessionId", target.sessionId());
+        response.put("label", target.subagentLabel() == null
+                ? target.sessionId() : target.subagentLabel());
+        response.put("status", target.status().name());
+        response.put("lifecycle", target.status().name());
+        response.put("resumable", target.resumable());
+        response.put("dormant", target.status() == SessionStatus.DORMANT);
+        response.put("running", sessionRunning(sessionId));
+        response.put("archived", task.archived());
+        json(exchange, 200, response);
+    }
+
+    private void reportContext(HttpExchange exchange, String sessionId) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "GET");
+        String actorSessionId = queryParam(exchange, "actorSessionId");
+        if (!requireMainSession(actorSessionId, exchange)) {
+            return;
+        }
+        Session target = requireDispatchTarget(exchange, sessionId, null, actorSessionId);
+        if (target == null) {
+            return;
+        }
+        Task task = tasks.find(target.taskId()).orElse(null);
+        if (task == null) {
+            error(exchange, 404, "E_TASK_NOT_FOUND");
+            return;
+        }
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("taskId", task.taskId());
+        response.put("taskTitle", task.title());
+        response.put("sessionId", target.sessionId());
+        response.put("label", target.subagentLabel() == null
+                ? target.sessionId() : target.subagentLabel());
+        response.put("status", target.status().name());
+        response.put("resumable", target.resumable());
+        response.put("dormant", target.status() == SessionStatus.DORMANT);
+        response.put("running", sessionRunning(sessionId));
+        response.put("archived", task.archived());
+        SessionEvent endEvent = events == null ? null
+                : events.latestOfType(sessionId, SessionEventType.TURN_ENDED).orElse(null);
+        ObjectNode lastTurn = lastTurnView(endEvent);
+        if (lastTurn == null) {
+            response.set("lastTurn", JsonNodeFactory.instance.nullNode());
+        } else {
+            response.set("lastTurn", lastTurn);
+        }
+        String assistant = endEvent == null ? null
+                : payloadText(endEvent.payload(), "lastAssistantMessage");
+        if (assistant == null) {
+            response.putNull("lastAssistantMessage");
+        } else {
+            response.put("lastAssistantMessage",
+                    truncate(assistant, RESULT_SUMMARY_MAX_CHARS));
+        }
+        ResultPack pack = results.findBySession(sessionId).orElse(null);
+        boolean currentResult = false;
+        if (pack != null && endEvent != null && events != null) {
+            SessionEvent readyEvent = events.latestOfType(
+                    sessionId, SessionEventType.RESULT_READY).orElse(null);
+            if (readyEvent != null) {
+                JsonNode readyPayload = jsonValue(readyEvent.payload());
+                String readyResultId = readyPayload == null ? ""
+                        : readyPayload.path("resultId").asText("");
+                String readyTurn = readyPayload == null ? ""
+                        : readyPayload.path("turn").asText("");
+                JsonNode endPayload = jsonValue(endEvent.payload());
+                String currentTurn = endPayload == null ? ""
+                        : endPayload.path("turn").asText("");
+                currentResult = !currentTurn.isEmpty()
+                        && currentTurn.equals(readyTurn)
+                        && pack.resultId().equals(readyResultId);
+            }
+        }
+        if (!currentResult) {
+            response.set("latestResult", JsonNodeFactory.instance.nullNode());
+        } else {
+            response.set("latestResult", resultView(pack));
+        }
+        json(exchange, 200, response);
+    }
+
+    private void stopSession(HttpExchange exchange, String sessionId) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String actorSessionId = optionalText(request, "actorSessionId");
+        if (!requireMainSession(actorSessionId, exchange)) {
+            return;
+        }
+        Session target = requireDispatchTarget(exchange, sessionId,
+                optionalText(request, "taskId"), actorSessionId);
+        if (target == null) {
+            return;
+        }
+        Task task = tasks.find(target.taskId()).orElse(null);
+        if (task != null && task.archived()) {
+            error(exchange, 409, "E_TASK_ARCHIVED");
+            return;
+        }
+        // Host 拓扑里真正的取消发生在 DSH 进程内，插件把结果带回；CLI/测试没有
+        // 这个字段时才回退到 Moss 自己的 Runtime 台账。
+        JsonNode reported = request.get("stopped");
+        boolean stopped = reported != null && reported.isBoolean()
+                ? reported.asBoolean()
+                : server.stopSession(sessionId);
+        JsonNode clearNode = request.get("clearQueue");
+        boolean clearQueue = clearNode != null && clearNode.asBoolean(false);
+        int clearedQueue = request.path("clearedQueue").isIntegralNumber()
+                ? Math.max(0, request.path("clearedQueue").asInt()) : 0;
+        // 停止成功即不再有在途轮次；即使 DSH 的 turn/ended 丢失，也不让会话
+        // 永久停在 RUNNING 并卡住归档。
+        if (stopped && turnLedger != null) {
+            turnLedger.current(sessionId)
+                    .ifPresent(active -> turnLedger.end(sessionId, active.turnId()));
+        }
+        if (assignments != null
+                && (stopped || (clearQueue && clearedQueue > 0))) {
+            PrincipalContext stopWho = identity();
+            String tenantId = stopWho.tenant().tenantId();
+            String principalId = stopWho.principal().principalId();
+            try {
+                String activeAssignmentId = currentTurnAssignmentId(sessionId);
+                if (stopped && activeAssignmentId == null && !hasTurnStartEvent(sessionId)) {
+                    // 旧路径/测试没有 TURN_STARTED 归因：只取最新一笔未终态 Assignment。
+                    activeAssignmentId = newestActiveAssignmentId(
+                            tenantId, principalId, sessionId);
+                }
+                if (stopped && activeAssignmentId != null) {
+                    assignments.cancel(tenantId, principalId, activeAssignmentId, "stopped");
+                }
+                java.util.List<String> clearedRequestIds = clearedRequestIds(request);
+                if (clearQueue && !clearedRequestIds.isEmpty()) {
+                    for (String clearedRequestId : clearedRequestIds) {
+                        Assignment queued = assignments.findByRequestId(
+                                tenantId, principalId, clearedRequestId).orElse(null);
+                        if (queued == null || !queued.targetSessionId().equals(sessionId)
+                                || queued.assignmentId().equals(activeAssignmentId)) {
+                            continue;
+                        }
+                        assignments.cancel(tenantId, principalId,
+                                queued.assignmentId(), "queue-cleared");
+                    }
+                } else if (clearQueue && clearedQueue > 0 && activeAssignmentId == null) {
+                    // 兼容未传 clearedRequestIds 的旧客户端：有当前轮归因时不扩散兜底。
+                    for (Assignment active : assignments.listByTarget(
+                            tenantId, principalId, sessionId, 200)) {
+                        if (active.cancelled()) {
+                            continue;
+                        }
+                        assignments.cancel(tenantId, principalId,
+                                active.assignmentId(), "queue-cleared");
+                    }
+                }
+            } catch (RuntimeException failure) {
+                log.warn("moss web cancel assignments for stop {} failed: {}", sessionId,
+                        failure.getMessage());
+            }
+        }
+        ObjectNode payload = JsonNodeFactory.instance.objectNode();
+        payload.put("source", "MAIN");
+        payload.put("actorSessionId", actorSessionId);
+        payload.put("targetTaskId", target.taskId());
+        payload.put("targetSessionId", sessionId);
+        payload.put("reason", "user-correction");
+        payload.put("stopped", stopped);
+        payload.put("clearQueue", clearQueue);
+        payload.put("clearedQueue", clearedQueue);
+        recordEvent(sessionId, target.taskId(),
+                SessionEventType.SESSION_CONTINUE_REJECTED, payload);
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("stopped", stopped);
+        if (clearQueue) {
+            response.put("clearedQueue", clearedQueue);
+        }
+        json(exchange, 200, response);
+    }
+
+    private Session requireDispatchTarget(HttpExchange exchange, String sessionId,
+                                          String taskId, String actorSessionId)
+            throws IOException {
+        if (sessionId == null || sessionId.isBlank() || sessionId.contains("/")) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return null;
+        }
+        Session target = sessions.find(sessionId).orElse(null);
+        if (target == null || !target.scope().equals(currentScope())) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return null;
+        }
+        if (target.taskId() == null) {
+            error(exchange, 409, "E_SESSION_UNASSIGNED");
+            return null;
+        }
+        if (taskId != null && !taskId.isBlank() && !taskId.equals(target.taskId())) {
+            error(exchange, 409, "E_TASK_SESSION_MISMATCH");
+            return null;
+        }
+        PrincipalContext who = identity();
+        Task task = tasks.find(target.taskId()).orElse(null);
+        if (task == null || !task.tenantId().equals(who.tenant().tenantId())
+                || !task.principalId().equals(who.principal().principalId())) {
+            error(exchange, 404, "E_TASK_NOT_FOUND");
+            return null;
+        }
+        if (actorSessionId == null || !actorSessionId.equals(target.parentSessionId())) {
+            error(exchange, 403, "E_ACCESS_DENIED");
+            return null;
+        }
+        return target;
+    }
+
     /** 分支创建后把 child 挂回源会话的项目；权限与归属全部在服务端复核。 */
     private void sessionBranch(HttpExchange exchange) throws IOException {
         requireWorkbench();
@@ -1822,19 +3312,170 @@ public final class MossWebControl implements AutoCloseable {
             error(exchange, 400, "E_SESSION_ID_REQUIRED");
             return;
         }
-        server.endAdoptedSession(identity(), sessionId);
+        java.util.Optional<Session> dormant = server.disposeAdoptedSession(identity(), sessionId);
         turnIds.forEach((key, turnId) -> {
             if (key.startsWith(sessionId + ":") && turnIds.remove(key, turnId)) {
-                endTurn(sessionId, turnId, "ENDED");
+                endTurn(sessionId, turnId, "DISPOSED");
             }
         });
-        log.info("moss web session disposed id={}", sessionId);
-        ObjectNode disposedPayload = JsonNodeFactory.instance.objectNode();
-        disposedPayload.put("sessionId", sessionId);
-        recordEvent(sessionId, null, SessionEventType.SESSION_ENDED, disposedPayload);
+        log.info("moss web session disposed id={} dormant={}", sessionId,
+                dormant.map(session -> session.status().name()).orElse("absent"));
+        if (dormant.isPresent() && dormant.get().status() == SessionStatus.DORMANT) {
+            ObjectNode disposedPayload = JsonNodeFactory.instance.objectNode();
+            disposedPayload.put("sessionId", sessionId);
+            disposedPayload.put("reason", "host-disposed");
+            recordEvent(sessionId, dormant.get().taskId(),
+                    SessionEventType.SESSION_DISPOSED, disposedPayload);
+        }
         ObjectNode response = JsonNodeFactory.instance.objectNode();
         response.put("accepted", true);
         json(exchange, 200, response);
+    }
+
+    /** 主会话读取单个会话完整详情；只读，不返回 transcript。 */
+    private void sessionDetail(HttpExchange exchange, String sessionId) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "GET");
+        String actorSessionId = queryParam(exchange, "actorSessionId");
+        if (actorSessionId == null || actorSessionId.isBlank()) {
+            error(exchange, 400, "E_ACTOR_REQUIRED");
+            return;
+        }
+        if (!requireMainSession(actorSessionId, exchange)) {
+            return;
+        }
+        if (sessionId.isBlank() || sessionId.contains("/")) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return;
+        }
+        Session target = sessions.find(sessionId).orElse(null);
+        if (target == null || !target.scope().equals(currentScope())) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return;
+        }
+        Task task = null;
+        if (target.role() != SessionRole.MAIN) {
+            if (target.taskId() == null) {
+                error(exchange, 409, "E_SESSION_UNASSIGNED");
+                return;
+            }
+            if (!actorSessionId.equals(target.parentSessionId())) {
+                error(exchange, 403, "E_ACCESS_DENIED");
+                return;
+            }
+            task = tasks.find(target.taskId()).orElse(null);
+            PrincipalContext who = identity();
+            if (task == null || !task.tenantId().equals(who.tenant().tenantId())
+                    || !task.principalId().equals(who.principal().principalId())) {
+                error(exchange, 404, "E_TASK_NOT_FOUND");
+                return;
+            }
+        } else if (!actorSessionId.equals(target.sessionId())) {
+            error(exchange, 403, "E_ACCESS_DENIED");
+            return;
+        }
+        PrincipalContext who = identity();
+        boolean running = sessionRunning(sessionId);
+        ResultPack pack = results.findBySession(sessionId).orElse(null);
+        SessionState state = sessionState(target, openAttentionSessionIds(who));
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        if (task == null) {
+            response.putNull("taskId");
+            response.putNull("taskTitle");
+            response.put("archived", false);
+        } else {
+            response.put("taskId", task.taskId());
+            response.put("taskTitle", task.title());
+            response.put("archived", task.archived());
+        }
+        response.put("sessionId", target.sessionId());
+        response.put("label", target.subagentLabel() == null
+                ? target.sessionId() : target.subagentLabel());
+        response.put("role", target.role().name());
+        response.put("status", target.status().name());
+        response.put("nodeId", target.nodeId());
+        response.put("state", state.name());
+        response.put("resumable", target.resumable());
+        response.put("dormant", target.status() == SessionStatus.DORMANT);
+        response.put("running", running);
+        response.put("lastActiveAt", target.lastActiveAt().toString());
+        ObjectNode lastTurn = lastTurnView(sessionId);
+        if (lastTurn == null) {
+            response.set("lastTurn", JsonNodeFactory.instance.nullNode());
+        } else {
+            response.set("lastTurn", lastTurn);
+        }
+        if (pack == null) {
+            response.set("latestResult", JsonNodeFactory.instance.nullNode());
+        } else {
+            response.set("latestResult", resultView(pack));
+        }
+        String assistant = events == null ? null
+                : events.latestOfType(sessionId, SessionEventType.TURN_ENDED)
+                        .map(event -> payloadText(event.payload(), "lastAssistantMessage"))
+                        .orElse(null);
+        if (assistant == null) {
+            response.putNull("lastAssistantMessage");
+        } else {
+            response.put("lastAssistantMessage", truncate(assistant, RESULT_SUMMARY_MAX_CHARS));
+        }
+        ArrayNode attentionNodes = mapper.createArrayNode();
+        if (attention != null) {
+            attention.list(who.principal(),
+                            new AttentionQuery(AttentionState.OPEN, null, null, null, sessionId, 50))
+                    .forEach(item -> attentionNodes.add(attentionView(item)));
+        }
+        response.set("attention", attentionNodes);
+        response.set("latestAssignment", latestAssignmentView(sessionId));
+        json(exchange, 200, response);
+    }
+
+    /** 目标会话历史不可恢复时，由主会话接续路径确认不可续并落 ENDED；MAIN 只能自结束。 */
+    private void sessionUnresumable(HttpExchange exchange, String sessionId) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "POST");
+        JsonNode request = body(exchange);
+        String actorSessionId = optionalText(request, "actorSessionId");
+        if (!requireMainSession(actorSessionId, exchange)) {
+            return;
+        }
+        Session existing = sessionId == null || sessionId.isBlank() || sessionId.contains("/")
+                ? null : sessions.find(sessionId).orElse(null);
+        Session target;
+        if (existing != null && existing.role() == SessionRole.MAIN) {
+            if (!existing.scope().equals(currentScope())) {
+                error(exchange, 404, "E_SESSION_NOT_FOUND");
+                return;
+            }
+            if (!sessionId.equals(actorSessionId)) {
+                error(exchange, 403, "E_ACCESS_DENIED");
+                return;
+            }
+            String targetTask = optionalText(request, "taskId");
+            if (targetTask != null && !targetTask.isBlank()) {
+                error(exchange, 409, "E_TASK_SESSION_MISMATCH");
+                return;
+            }
+            target = existing;
+        } else {
+            target = requireDispatchTarget(exchange, sessionId,
+                    optionalText(request, "taskId"), actorSessionId);
+            if (target == null) {
+                return;
+            }
+        }
+        if (target.status() != SessionStatus.ENDED) {
+            sessions.end(sessionId);
+            ObjectNode payload = JsonNodeFactory.instance.objectNode();
+            payload.put("source", "MAIN");
+            payload.put("actorSessionId", actorSessionId);
+            String reason = optionalText(request, "reason");
+            payload.put("reason", reason == null || reason.isBlank()
+                    ? "history-unavailable" : reason);
+            recordEvent(sessionId, target.taskId(), SessionEventType.SESSION_ENDED, payload);
+        }
+        Session latest = sessions.find(sessionId).orElse(target);
+        json(exchange, 200, sessionView(latest));
     }
 
     /**

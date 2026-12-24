@@ -1,0 +1,366 @@
+native/system/packages/darwin-x64        | [WARN] Unsupported platform: wanted: {"cpu":["x64"],"os":["darwin"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+native/system/packages/linux-arm64       | [WARN] Unsupported platform: wanted: {"cpu":["arm64"],"os":["linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+native/system/packages/linux-x64         | [WARN] Unsupported platform: wanted: {"cpu":["x64"],"os":["linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+packages/experimental/cua-windows        | [WARN] Unsupported platform: wanted: {"cpu":["any"],"os":["win32","linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+Scope: all 452 workspace projects
+[WARN] There are cyclic workspace dependencies: /Users/lijinzhao/Developer/dsh-desktop-upstream/apps/cli, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/sdk/client; /Users/lijinzhao/Developer/dsh-desktop-upstream/apps/web, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/test-support/client-runtime, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/bundle/web-app; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/api/gateway, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/api/remote-access; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/api/remotes, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/client/ui-trajectory, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/client/ui-chat, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/client/ui-sidebar-documentpreview, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/client/ui-sidebar-files; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/boot/app-boot, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/core/system-prompt, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/session/session-projection, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/test-support/loader-smoke, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/core/tools, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/test-support/agent-loop-testkit, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/core/agent-loop, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/llm/llm-deepseek-api-key, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/llm/llm-deepseek, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/llm/plugin-package-inventory-deepseek, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/preset/agent-preset-registry; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/client/connection, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/host/authentication-token, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/host/frontend-static; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/client/ui-conversation, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/client/ui-workspace; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/client/ui-creation-recommendations, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/extensions/creation-recommendations; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/client/ui-plugin-recommendations, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/extensions/plugin-recommendations; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/compaction/compaction-basic, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/compaction/compaction-image-offload; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/core/agent-default-model, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/settings/settings; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/experimental/forge-github, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/experimental/forge-session; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/sandbox/sandbox-local, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/sandbox/sandbox-windows-acl; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/ssh/fs-ssh, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/ssh/ssh; /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/subagent/subagent-spawn-in-process, /Users/lijinzhao/Developer/dsh-desktop-upstream/packages/subagent/tool-subagent; /Users/lijinzhao/Developer/dsh-desktop-upstream/vendor/cordis, /Users/lijinzhao/Developer/dsh-desktop-upstream/vendor/include
+? Verifying lockfile against supply-chain policies (1793 entries)...
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +1468
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 1468, reused 0, downloaded 6, added 0
+Update available! 11.28.5 → 12.25.1.
+Changelog: https://pnpm.io/v/12.25.1
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+Packages are cloned from the content-addressable store to the virtual store.
+  Content-addressable store is at: /Users/lijinzhao/Library/pnpm/store/v11
+  Virtual store is at:             node_modules/.pnpm
+Progress: resolved 1468, reused 0, downloaded 93, added 91
+Progress: resolved 1468, reused 0, downloaded 168, added 168
+Progress: resolved 1468, reused 0, downloaded 232, added 211
+Progress: resolved 1468, reused 0, downloaded 324, added 324
+Progress: resolved 1468, reused 0, downloaded 438, added 439
+Progress: resolved 1468, reused 0, downloaded 546, added 527
+Progress: resolved 1468, reused 0, downloaded 608, added 569
+Progress: resolved 1468, reused 0, downloaded 671, added 645
+Progress: resolved 1468, reused 0, downloaded 750, added 755
+[WARN] Tarball download average speed 42 KiB/s (size 73 KiB) is below 50 KiB/s: https://registry.npmjs.org/@eslint/config-array/-/config-array-0.23.5.tgz (GET)
+Progress: resolved 1468, reused 0, downloaded 847, added 853
+Progress: resolved 1468, reused 0, downloaded 954, added 960
+Progress: resolved 1468, reused 0, downloaded 1062, added 1067
+Progress: resolved 1468, reused 0, downloaded 1163, added 1170
+Progress: resolved 1468, reused 0, downloaded 1278, added 1285
+Progress: resolved 1468, reused 0, downloaded 1393, added 1399
+Progress: resolved 1468, reused 0, downloaded 1457, added 1464
+Progress: resolved 1468, reused 0, downloaded 1460, added 1467
+✓ Lockfile passes supply-chain policies (1793 entries in 23s)
+Progress: resolved 1468, reused 0, downloaded 1461, added 1467
+Progress: resolved 1468, reused 0, downloaded 1461, added 1468, done
+.../esbuild@0.28.2/node_modules/esbuild postinstall$ node install.js
+.../esbuild@0.28.1/node_modules/esbuild postinstall$ node install.js
+.../node_modules/lefthook postinstall$ node postinstall.js
+.../.pnpm/koffi@3.1.1/node_modules/koffi install$ node ./cnoke.cjs -P . -D src/koffi --prebuild --release
+.../esbuild@0.25.12/node_modules/esbuild postinstall$ node install.js
+.../node_modules/lefthook postinstall: sync hooks: ✔️(pre-push, pre-merge-commit, pre-commit)
+.../node_modules/lefthook postinstall: Done
+.../node_modules/node-pty install$ node scripts/prebuild.js || node-gyp rebuild
+.../node_modules/node-pty install: > Checking prebuilds...
+.../node_modules/node-pty install: Done
+.../node_modules/node-pty postinstall$ node scripts/post-install.js
+.../node_modules/node-pty postinstall: > Cleaning release folder...
+.../node_modules/node-pty postinstall: > Moving conpty.dll...
+.../node_modules/node-pty postinstall:   SKIPPED (not Windows)
+.../node_modules/node-pty postinstall: Done
+.../esbuild@0.21.5/node_modules/esbuild postinstall$ node install.js
+.../esbuild@0.28.1/node_modules/esbuild postinstall: Done
+.../esbuild@0.28.2/node_modules/esbuild postinstall: Done
+.../.pnpm/koffi@3.1.1/node_modules/koffi install: Done
+.../esbuild@0.25.12/node_modules/esbuild postinstall: Done
+.../esbuild@0.21.5/node_modules/esbuild postinstall: Done
+
+devDependencies:
++ @deepseek-ai/dsh-action-cards 0.2.3-alpha.3 <- packages/interaction/action-cards
++ @deepseek-ai/dsh-agent 0.2.3-alpha.3 <- packages/core/agent
++ @deepseek-ai/dsh-browser-use 0.2.3-alpha.3 <- packages/browser-use/browser-use
++ @deepseek-ai/dsh-computer-use 0.2.3-alpha.3 <- packages/computer-use/computer-use
++ @deepseek-ai/dsh-cua 0.2.3-alpha.3 <- packages/experimental/cua
++ @deepseek-ai/dsh-cua-bundle 0.2.3-alpha.3 <- packages/experimental/cua-bundle
++ @deepseek-ai/dsh-cua-macos 0.2.3-alpha.3 <- packages/experimental/cua-macos
++ @deepseek-ai/dsh-cua-windows 0.2.3-alpha.3 <- packages/experimental/cua-windows
++ @deepseek-ai/dsh-dingtalk 0.2.3-alpha.3 <- packages/connector/dingtalk
++ @deepseek-ai/dsh-environment 0.2.3-alpha.3 <- packages/experimental/environment
++ @deepseek-ai/dsh-environment-local 0.2.3-alpha.3 <- packages/experimental/environment-local
++ @deepseek-ai/dsh-environment-ssh 0.2.3-alpha.3 <- packages/experimental/environment-ssh
++ @deepseek-ai/dsh-environment-ssh-config 0.2.3-alpha.3 <- packages/experimental/environment-ssh-config
++ @deepseek-ai/dsh-experimental-browser-use-chrome-devtools-mcp 0.2.3-alpha.3 <- packages/experimental/browser-use-chrome-devtools-mcp
++ @deepseek-ai/dsh-experimental-browser-use-playwright-mcp 0.2.3-alpha.3 <- packages/experimental/browser-use-playwright-mcp
++ @deepseek-ai/dsh-experimental-browser-use-runtime 0.2.3-alpha.3 <- packages/experimental/browser-use-runtime
++ @deepseek-ai/dsh-experimental-browser-use-stagehand-native 0.2.3-alpha.3 <- packages/experimental/browser-use-stagehand-native
++ @deepseek-ai/dsh-experimental-claude-code-mods 0.2.3-alpha.3 <- packages/experimental/claude-code-mods
++ @deepseek-ai/dsh-experimental-computer-use-cua-driver-mcp 0.2.3-alpha.3 <- packages/experimental/computer-use-cua-driver-mcp
++ @deepseek-ai/dsh-experimental-computer-use-cua-driver-native 0.2.3-alpha.3 <- packages/experimental/computer-use-cua-driver-native
++ @deepseek-ai/dsh-experimental-forge 0.2.3-alpha.3 <- packages/experimental/forge
++ @deepseek-ai/dsh-experimental-forge-github 0.2.3-alpha.3 <- packages/experimental/forge-github
++ @deepseek-ai/dsh-experimental-forge-session 0.2.3-alpha.3 <- packages/experimental/forge-session
++ @deepseek-ai/dsh-experimental-subagent-oar 0.2.3-alpha.3 <- packages/experimental/subagent-oar
++ @deepseek-ai/dsh-experimental-tool-subagent-oar 0.2.3-alpha.3 <- packages/experimental/tool-subagent-oar
++ @deepseek-ai/dsh-experimental-tool-worktree 0.2.3-alpha.3 <- packages/experimental/tool-worktree
++ @deepseek-ai/dsh-experimental-worktree 0.2.3-alpha.3 <- packages/experimental/worktree
++ @deepseek-ai/dsh-feishu 0.2.3-alpha.3 <- packages/connector/feishu
++ @deepseek-ai/dsh-forge-gitlab 0.2.3-alpha.3 <- packages/experimental/forge-gitlab
++ @deepseek-ai/dsh-hooks-claude-code 0.2.3-alpha.3 <- packages/experimental/hooks-claude-code
++ @deepseek-ai/dsh-hooks-codex 0.2.3-alpha.3 <- packages/experimental/hooks-codex
++ @deepseek-ai/dsh-linear 0.2.3-alpha.3 <- packages/connector/linear
++ @deepseek-ai/dsh-llm 0.2.3-alpha.3 <- packages/llm/llm
++ @deepseek-ai/dsh-llm-replay 0.2.3-alpha.3 <- packages/test-support/llm-replay
++ @deepseek-ai/dsh-mcp-client 0.2.3-alpha.3 <- packages/mcp/mcp-client
++ @deepseek-ai/dsh-mcp-manager 0.2.3-alpha.3 <- packages/mcp/mcp-manager
++ @deepseek-ai/dsh-notion 0.2.3-alpha.3 <- packages/connector/notion
++ @deepseek-ai/dsh-schedule 0.2.3-alpha.3 <- packages/schedule/schedule
++ @deepseek-ai/dsh-skill-office 0.2.3-alpha.3 <- packages/skill/skill-office
++ @deepseek-ai/dsh-subagent-dsh-sdk 0.2.3-alpha.3 <- packages/subagent/subagent-dsh-sdk
++ @deepseek-ai/dsh-tencent-docs 0.2.3-alpha.3 <- packages/connector/tencent-docs
++ @deepseek-ai/dsh-tencent-meeting 0.2.3-alpha.3 <- packages/connector/tencent-meeting
++ @deepseek-ai/dsh-terminal-panel 0.2.3-alpha.3 <- packages/experimental/terminal-panel
++ @deepseek-ai/dsh-timeline 0.2.3-alpha.3 <- packages/experimental/timeline
++ @deepseek-ai/dsh-tool-ralph 0.2.3-alpha.3 <- packages/experimental/tool-ralph
++ @deepseek-ai/dsh-tool-registry-native 0.2.3-alpha.3 <- packages/core/tool-registry-native
++ @deepseek-ai/dsh-tool-registry-ptc 0.2.3-alpha.3 <- packages/core/tool-registry-ptc
++ @deepseek-ai/dsh-tool-session-list 0.2.3-alpha.3 <- packages/session-query/tool-session-list
++ @deepseek-ai/dsh-tool-session-query 0.2.3-alpha.3 <- packages/experimental/tool-session-query
++ @deepseek-ai/dsh-tool-terminal 0.2.3-alpha.3 <- packages/experimental/tool-terminal
++ @deepseek-ai/dsh-tool-workspace-dependencies 0.2.3-alpha.3 <- packages/skill/tool-workspace-dependencies
++ @deepseek-ai/dsh-web-fetch-http 0.2.3-alpha.3 <- packages/web/web-fetch-http
++ @deepseek-ai/dsh-wecom 0.2.3-alpha.3 <- packages/connector/wecom
++ @deepseek-ai/dsh-working-directory 0.2.3-alpha.3 <- packages/session/working-directory
++ @stylistic/eslint-plugin 5.10.0
++ @testing-library/dom 10.4.2
++ @testing-library/react 16.3.3
++ @types/js-yaml 4.0.9
++ @types/jsdom 28.0.3
++ @types/mdast 4.0.4
++ @types/node 22.20.1
++ @types/papaparse 5.5.2
++ @types/react 19.3.2
++ @types/react-dom 19.3.0
++ @types/semver 7.8.0
++ @types/spdx-expression-parse 4.0.0
++ @types/ws 8.18.1
++ @vitest/coverage-v8 4.1.11
++ @yao-pkg/pkg 6.21.0
++ @yarnpkg/cli-dist 4.18.0
++ diff 9.0.0
++ eslint-plugin-sonarjs 4.2.0
++ execa 10.0.1
++ extract-zip 2.0.1
++ fast-check 4.9.0
++ fflate 0.8.3
++ istanbul-lib-report 3.0.1
++ js-yaml 4.3.2
++ jscpd 5.1.2
++ jsdom 29.1.1
++ lefthook 2.1.12
++ lightningcss 1.33.0
++ mdast-util-from-markdown 2.1.0
++ mdast-util-gfm 3.1.0
++ mermaid 11.17.2
++ micromark-extension-gfm 3.0.0
++ oxlint 1.81.0
++ oxlint-tsgolint 7.0.2001
++ papaparse 5.5.3
++ pnpm 11.28.5
++ protobufjs 8.8.1
++ publint 0.3.24
++ semver 7.8.5
++ smol-toml 1.9.0
++ spdx-expression-parse 5.0.0
++ tar 7.5.22
++ tsdown 0.22.2
++ tsx 4.23.13
++ typescript 6.0.3
++ vite 8.2.2
++ vite-tsconfig-paths 6.1.1
++ vitest 4.1.11
++ ws 8.21.3
++ zod 4.6.6
+
+packages/subprocess/subprocess-local postinstall$ node scripts/ensure-spawn-helper.mjs
+packages/subprocess/subprocess-local postinstall: Done
+. postinstall$ node scripts/install-lefthook.mjs
+. postinstall: sync hooks: ✔️(pre-push, pre-commit, pre-merge-commit)
+. postinstall: Done
+Done in 28.5s using pnpm v11.28.5
+EXIT=0
+=== build:desktop ===
+2026-12-02T02:37:58+08:00
+$ pnpm --filter @deepseek-ai/dsh-desktop run build
+native/system/packages/darwin-x64        | [WARN] Unsupported platform: wanted: {"cpu":["x64"],"os":["darwin"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+native/system/packages/linux-arm64       | [WARN] Unsupported platform: wanted: {"cpu":["arm64"],"os":["linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+native/system/packages/linux-x64         | [WARN] Unsupported platform: wanted: {"cpu":["x64"],"os":["linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+packages/experimental/cua-windows        | [WARN] Unsupported platform: wanted: {"cpu":["any"],"os":["win32","linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+$ tsc -b && pnpm run bundle
+../../packages/api/session-controller/src/client/sessions/manager.ts(364,29): error TS2345: Argument of type 'any' is not assignable to parameter of type 'never'.
+../../packages/api/session-controller/src/client/transport.ts(3,21): error TS2307: Cannot find module '@deepseek-ai/dsh-api-session-controller/remote' or its corresponding type declarations.
+../../packages/api/session-controller/src/client/transport.ts(44,42): error TS2339: Property 'session' does not exist on type 'ClientRemote'.
+../../packages/client/product-analytics/src/client/index.ts(25,30): error TS2339: Property 'productAnalytics' does not exist on type 'ClientRemote'.
+../../packages/client/product-analytics/src/client/index.ts(31,68): error TS2339: Property 'productAnalytics' does not exist on type 'ClientRemote'.
+../../packages/api/job-controller/src/client/index.ts(11,21): error TS2307: Cannot find module '@deepseek-ai/dsh-api-job-controller/remote' or its corresponding type declarations.
+../../packages/api/job-controller/src/client/index.ts(34,11): error TS2339: Property 'job' does not exist on type 'ClientRemote'.
+../../packages/api/workspace-files/src/client/index.ts(24,34): error TS2345: Argument of type 'ClientRemote' is not assignable to parameter of type 'WorkspaceFilesRemote'.
+  Property 'workspaceFiles' is missing in type 'ClientRemote' but required in type 'WorkspaceFilesRemote'.
+../../packages/api/workspace-files/src/client/index.ts(25,47): error TS2345: Argument of type 'ClientRemote' is not assignable to parameter of type 'WorkspaceFilesRemote'.
+  Property 'workspaceFiles' is missing in type 'ClientRemote' but required in type 'WorkspaceFilesRemote'.
+../../packages/api/workspace-files/src/client/remote.ts(8,21): error TS2307: Cannot find module '@deepseek-ai/dsh-api-workspace-files/remote' or its corresponding type declarations.
+../../packages/api/workspace-files/src/client/remote.ts(38,57): error TS2339: Property 'workspaceFiles' does not exist on type 'ClientRemote'.
+../../packages/api/workspace-controller/src/client/index.ts(49,53): error TS2339: Property 'workspace' does not exist on type 'ClientRemote'.
+../../packages/api/workspace-controller/src/client/index.ts(85,28): error TS2339: Property 'workspace' does not exist on type 'ClientRemote'.
+../../packages/api/workspace-controller/src/client/model.ts(4,21): error TS2307: Cannot find module '@deepseek-ai/dsh-api-workspace-controller/remote' or its corresponding type declarations.
+../../packages/api/workspace-controller/src/client/model.ts(26,50): error TS2339: Property 'workspace' does not exist on type 'TypertClientRemote'.
+../../packages/api/terminal-controller/src/client/index.ts(184,69): error TS7006: Parameter 'shell' implicitly has an 'any' type.
+../../packages/api/terminal-controller/src/client/index.ts(322,39): error TS2339: Property 'terminal' does not exist on type 'ClientRemote'.
+../../packages/api/terminal-controller/src/client/model.ts(8,21): error TS2307: Cannot find module '@deepseek-ai/dsh-api-terminal-controller/remote' or its corresponding type declarations.
+../../packages/api/terminal-controller/src/client/model.ts(16,43): error TS2339: Property 'terminal' does not exist on type 'ClientRemote'.
+../../packages/api/terminal-controller/src/client/model.ts(144,18): error TS18046: 'shells' is of type 'unknown'.
+../../packages/api/terminal-controller/src/client/model.ts(144,30): error TS7006: Parameter 'shell' implicitly has an 'any' type.
+../../packages/api/terminal-controller/src/client/model.ts(144,73): error TS18046: 'shells' is of type 'unknown'.
+../../packages/api/terminal-controller/src/client/model.ts(165,31): error TS2345: Argument of type 'unknown' is not assignable to parameter of type 'WebTerminalInfo'.
+../../packages/api/terminal-controller/src/client/model.ts(166,20): error TS2345: Argument of type 'unknown' is not assignable to parameter of type 'WebTerminalInfo'.
+../../packages/api/remotes/src/client/index.ts(4,36): error TS2307: Cannot find module '@deepseek-ai/dsh-client-product-analytics/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(6,32): error TS2307: Cannot find module '@deepseek-ai/dsh-agent-preset-registry/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(7,33): error TS2307: Cannot find module '@deepseek-ai/dsh-user-questions/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(8,28): error TS2307: Cannot find module '@deepseek-ai/dsh-commands/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(9,30): error TS2307: Cannot find module '@deepseek-ai/dsh-agent-team/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(11,27): error TS2307: Cannot find module '@deepseek-ai/dsh-deepseek-account/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(12,38): error TS2307: Cannot find module '@deepseek-ai/dsh-api-settings-controller/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(13,29): error TS2307: Cannot find module '@deepseek-ai/dsh-office-kit/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(14,25): error TS2307: Cannot find module '@deepseek-ai/dsh-goal/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(15,28): error TS2307: Cannot find module '@deepseek-ai/dsh-schedule/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(16,23): error TS2307: Cannot find module '@deepseek-ai/dsh-llm/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(17,27): error TS2307: Cannot find module '@deepseek-ai/dsh-cordis-host-runner/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(18,33): error TS2307: Cannot find module '@deepseek-ai/dsh-plugin-manager/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(19,30): error TS2307: Cannot find module '@deepseek-ai/dsh-mcp-manager/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(20,31): error TS2307: Cannot find module '@deepseek-ai/dsh-client-ui-trajectory/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(21,39): error TS2307: Cannot find module '@deepseek-ai/dsh-client-ui-plugin-manager/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(22,37): error TS2307: Cannot find module '@deepseek-ai/dsh-client-ui-connector-account/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(23,32): error TS2307: Cannot find module '@deepseek-ai/dsh-plugin-market/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(24,31): error TS2307: Cannot find module '@deepseek-ai/dsh-action-cards/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(25,41): error TS2307: Cannot find module '@deepseek-ai/dsh-plugin-recommendations/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(26,35): error TS2307: Cannot find module '@deepseek-ai/dsh-host-plugin-inventory/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(27,35): error TS2307: Cannot find module '@deepseek-ai/dsh-message-feedback/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(28,37): error TS2307: Cannot find module '@deepseek-ai/dsh-permission-presets/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(29,35): error TS2307: Cannot find module '@deepseek-ai/dsh-command-feedback/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(30,31): error TS2307: Cannot find module '@deepseek-ai/dsh-client-file-upload/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(31,37): error TS2307: Cannot find module '@deepseek-ai/dsh-session-reference/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(32,29): error TS2307: Cannot find module '@deepseek-ai/dsh-subagent/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(33,33): error TS2307: Cannot find module '@deepseek-ai/dsh-client-ui-session-status/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(35,27): error TS2307: Cannot find module '@deepseek-ai/dsh-api-session-controller/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(36,23): error TS2307: Cannot find module '@deepseek-ai/dsh-api-job-controller/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(37,29): error TS2307: Cannot find module '@deepseek-ai/dsh-api-workspace-controller/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(38,28): error TS2307: Cannot find module '@deepseek-ai/dsh-api-terminal-controller/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(39,34): error TS2307: Cannot find module '@deepseek-ai/dsh-api-workspace-files/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/client/index.ts(40,23): error TS2307: Cannot find module '@deepseek-ai/dsh-web/remote' or its corresponding type declarations.
+../../packages/api/remotes/src/remote-events.ts(40,5): error TS2322: Type '"goal/activation-changed"' is not assignable to type 'symbol | "internal/plugin" | "internal/status" | "internal/commit" | "internal/config" | "internal/get" | "internal/dispatch" | "llm/adapters-updated" | "llm/models-updated" | ... 28 more ... | "user-questions/request"'.
+../../packages/client/ui-settings/src/client/config-form.ts(134,46): error TS2339: Property 'settings' does not exist on type 'ClientRemote'.
+../../packages/client/ui-settings/src/client/settings-mirror.ts(175,50): error TS2339: Property 'settings' does not exist on type 'ClientRemote'.
+../../packages/api/remote-access/src/client/index.ts(16,32): error TS2307: Cannot find module '@deepseek-ai/dsh-api-remote-access/remote' or its corresponding type declarations.
+../../packages/api/remote-access/src/client/mount.ts(15,21): error TS2307: Cannot find module '@deepseek-ai/dsh-api-remote-access/remote' or its corresponding type declarations.
+../../packages/api/remote-access/src/client/mount.ts(154,28): error TS2339: Property 'remoteAccess' does not exist on type 'ClientRemote'.
+../../packages/client/ui-file-actions/src/client/context-menus.tsx(4,21): error TS2307: Cannot find module '@deepseek-ai/dsh-api-workspace-files/remote' or its corresponding type declarations.
+../../packages/client/ui-file-actions/src/client/context-menus.tsx(5,21): error TS2307: Cannot find module '@deepseek-ai/dsh-api-session-controller/remote' or its corresponding type declarations.
+../../packages/client/ui-file-actions/src/client/context-menus.tsx(22,37): error TS2339: Property 'workspaceFiles' does not exist on type 'ClientRemote'.
+../../packages/client/ui-file-actions/src/client/context-menus.tsx(38,43): error TS2339: Property 'session' does not exist on type 'ClientRemote'.
+../../packages/client/ui-file-actions/src/client/context-menus.tsx(53,41): error TS2339: Property 'workspaceFiles' does not exist on type 'ClientRemote'.
+/Users/lijinzhao/Developer/dsh-desktop-upstream/apps/desktop:
+[ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL] @deepseek-ai/dsh-desktop@0.2.3-alpha.3 build: `tsc -b && pnpm run bundle`
+Exit status 2
+[ELIFECYCLE] Command failed with exit code 2.
+EXIT=2
+=== build:artifacts ===
+2026-12-02T02:38:17+08:00
+$ tsx scripts/build.ts --scope artifacts
+run-gates: build:artifacts running 8 gate(s) with 8 worker(s) from 12 local default worker(s) of 18 CPU(s).
+run-gates: start native addon
+run-gates: start Host Typert
+run-gates: PASS native addon (1.55s)
+run-gates: PASS Host Typert (4.06s)
+run-gates: start host compiler
+run-gates: PASS host compiler (18.01s)
+run-gates: start Host bundle
+run-gates: PASS Host bundle (5.60s)
+run-gates: start Desktop bundle
+run-gates: PASS Desktop bundle (1.35s)
+run-gates: start client compiler
+run-gates: PASS client compiler (27.73s)
+run-gates: start Client bundle
+run-gates: PASS Client bundle (3.92s)
+run-gates: start Web build
+run-gates: PASS Web build (1.94s)
+
+run-gates: 8 passed, 0 failed, 0 skipped in 62.60s.
+build: recorded 408 client artifact(s) with 2 public value(s)
+EXIT=0
+=== build:desktop (retry after artifacts) ===
+2026-12-02T02:39:50+08:00
+$ pnpm --filter @deepseek-ai/dsh-desktop run build
+native/system/packages/darwin-x64        | [WARN] Unsupported platform: wanted: {"cpu":["x64"],"os":["darwin"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+native/system/packages/linux-arm64       | [WARN] Unsupported platform: wanted: {"cpu":["arm64"],"os":["linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+native/system/packages/linux-x64         | [WARN] Unsupported platform: wanted: {"cpu":["x64"],"os":["linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+packages/experimental/cua-windows        | [WARN] Unsupported platform: wanted: {"cpu":["any"],"os":["win32","linux"],"libc":["any"]} (current: {"os":"darwin","cpu":"arm64","libc":"unknown"})
+$ tsc -b && pnpm run bundle
+$ tsdown --config-loader native
+ℹ tsdown v0.22.2 powered by rolldown v1.1.1
+ℹ config file: /Users/lijinzhao/Developer/dsh-desktop-upstream/apps/desktop/tsdown.config.ts
+ℹ entry: lib/types/operation-report-worker.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/command-manager-entry.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/preload-app.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/main.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/preload-welcome.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/preload-platform-account.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/preload-update-dialog.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ entry: lib/types/preload-mandatory.js
+ℹ target: es2024
+ℹ tsconfig: tsconfig.json
+ℹ Build start
+ℹ [CJS] lib/preload-platform-account.cjs  2.10 kB │ gzip: 0.91 kB
+ℹ [CJS] 1 files, total: 2.10 kB
+ℹ [CJS] lib/preload-update-dialog.cjs  1.11 kB │ gzip: 0.52 kB
+ℹ [CJS] 1 files, total: 1.11 kB
+ℹ [CJS] lib/preload-mandatory.cjs  1.03 kB │ gzip: 0.47 kB
+ℹ [CJS] 1 files, total: 1.03 kB
+✔ Build complete in 22ms
+✔ Build complete in 22ms
+✔ Build complete in 23ms
+ℹ [CJS] lib/preload-welcome.cjs  119.86 kB │ gzip: 30.16 kB
+ℹ [CJS] 1 files, total: 119.86 kB
+✔ Build complete in 25ms
+ℹ [CJS] lib/preload-app.cjs  145.65 kB │ gzip: 37.91 kB
+ℹ [CJS] 1 files, total: 145.65 kB
+✔ Build complete in 27ms
+ℹ [ESM] lib/command-manager-entry.js  24.41 kB │ gzip: 7.36 kB
+ℹ [ESM] 1 files, total: 24.41 kB
+✔ Build complete in 28ms
+ℹ Hint: consider adding deps.onlyBundle option to avoid unintended bundling of dependencies, or set deps.onlyBundle: false to disable this hint.
+See more at https://tsdown.dev/options/dependencies#deps-onlybundle
+Detected dependencies in bundle:
+- zod
+ℹ [ESM] lib/operation-report-worker.js  187.68 kB │ gzip: 42.83 kB
+ℹ [ESM] 1 files, total: 187.68 kB
+✔ Build complete in 40ms
+ℹ Hint: consider adding deps.onlyBundle option to avoid unintended bundling of dependencies, or set deps.onlyBundle: false to disable this hint.
+See more at https://tsdown.dev/options/dependencies#deps-onlybundle
+Detected dependencies in bundle:
+- mime
+- zod
+ℹ [ESM] lib/main.js  1.04 MB
+ℹ [ESM] 1 files, total: 1.04 MB
+✔ Build complete in 69ms
+vite v6.4.3 building for production...
+transforming...
+✓ 36 modules transformed.
+rendering chunks...
+computing gzip size...
+lib/welcome/Montserrat-OFL.txt          4.40 kB │ gzip:  1.98 kB
+lib/welcome/montserrat-light.woff2     61.55 kB
+lib/welcome/montserrat-regular.woff2   62.01 kB
+lib/welcome/montserrat-medium.woff2    62.15 kB
+lib/welcome/brand-font.css              0.55 kB │ gzip:  0.20 kB
+lib/welcome/design-platform.css        30.33 kB │ gzip:  4.14 kB
+lib/welcome/welcome.css                43.57 kB │ gzip:  6.00 kB
+lib/welcome/welcome.js                323.15 kB │ gzip: 94.16 kB
+✓ built in 365ms
+EXIT=0

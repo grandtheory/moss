@@ -1,0 +1,5 @@
+=== external dsh web ===
+2026-12-02T02:43:10+08:00
+$ node --heapsnapshot-near-heap-limit=1 --report-on-fatalerror --import tsx/esm apps/cli/src/bin.ts --profile web --patch /tmp/dsh-web-xiaomi.patch.yml --no-open --host 127.0.0.1 --port 0
+dsh web: http://127.0.0.1:51876/?token=<redacted>
+[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)

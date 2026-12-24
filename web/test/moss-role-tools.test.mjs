@@ -5,10 +5,12 @@ import { createServer } from 'node:http'
 import { apply, inject, name } from '../src/moss-role-tools.mjs'
 
 const MAIN_ONLY = [
-  'task_create', 'task_update', 'task_spawn', 'task_list', 'task_get',
-  'attention_list', 'create_goal', 'get_goal', 'update_goal', 'present',
+  'task_create', 'task_update', 'session_spawn', 'task_list', 'task_get',
+  'session_overview', 'session_detail', 'session_dispatch', 'session_continue', 'session_stop',
+  'attention_list', 'attention_answer', 'attention_decide',
+  'create_goal', 'get_goal', 'update_goal', 'present',
 ]
-const MOSS_AGENT = ['agent_spawn', 'list_my_agents', 'message_agent']
+const MOSS_AGENT = ['subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop']
 const REMOVED = [
   'team_task_create', 'team_task_get', 'team_task_update', 'team_task_list',
   'workflow', 'plugin_manager', 'subagent', 'subagent_fork', 'result_get',
@@ -19,7 +21,7 @@ const COMMON = [
   'todo_write', 'job_list', 'skill', 'web_fetch', 'wait_agent',
   ...MOSS_AGENT,
 ]
-const ALL = [...MAIN_ONLY, 'result_submit', ...REMOVED, ...COMMON].filter(
+const ALL = [...MAIN_ONLY, 'result_submit', ...REMOVED, ...COMMON, 'visualize'].filter(
   (tool, index, list) => list.indexOf(tool) === index)
 
 const servers = []
@@ -132,6 +134,10 @@ function fakeContext({ names = ALL, schemasThrow = false } = {}) {
       },
     },
     agents: { list: () => [] },
+    provide(name, service) {
+      state.provided ??= {}
+      state.provided[name] = service
+    },
     on(event, handler) { handlers.set(event, handler) },
     effect(factory) {
       disposer = factory()
@@ -204,10 +210,11 @@ test('subagent classification is unchanged at depth 2', async () => {
   fake.handlers.get('agent/created')({ agent })
   assert.equal(state.restrictCalls.length, 1)
   const deny = state.restrictCalls[0].deny
-  assert.equal(deny.length, 26)
+  assert.equal(deny.length, 35)
   assert.equal(deny.includes('result_submit'), true)
   assert.equal(deny.includes('wait_agent'), true)
-  assert.equal(deny.includes('task_spawn'), true)
+  assert.equal(deny.includes('session_spawn'), true)
+  assert.equal(deny.includes('visualize'), true)
   assert.equal(deny.includes('bash'), false)
   assert.equal(state.contextCalls.length, 0)
   assert.equal(control.requests.length, 0)
@@ -225,7 +232,7 @@ test('a DSH subagent session is a subagent without asking Control', async () => 
   fake.handlers.get('agent/created')({ agent })
   const deny = state.restrictCalls.at(-1).deny
   assert.equal(state.restrictCalls.length, 1) // origin 直接分类，不经过 PENDING
-  assert.equal(deny.length, 26)
+  assert.equal(deny.length, 35)
   for (const tool of MAIN_ONLY) assert.equal(deny.includes(tool), true)
   for (const tool of REMOVED) assert.equal(deny.includes(tool), true)
   // preset 会重新挂载原始委派工具，profile 顶层的 disabled 管不到它们。
@@ -254,7 +261,7 @@ test('root worker under tasks/ is a worker without asking Control', async () => 
 
   fake.handlers.get('agent/created')({ agent })
   const workerDeny = state.restrictCalls.at(-1).deny
-  assert.equal(workerDeny.length, 21)
+  assert.equal(workerDeny.length, 28)
   for (const tool of MAIN_ONLY) assert.equal(workerDeny.includes(tool), true)
   assert.equal(workerDeny.includes('result_submit'), false)
   assert.equal(workerDeny.includes('wait_agent'), false)
@@ -276,9 +283,9 @@ test('alpha.3 getAll restores the role face when schemas and view are gone', asy
   fake.handlers.get('agent/created')({ agent })
   assert.equal(state.restrictCalls.length, 1)
   const deny = state.restrictCalls[0].deny
-  assert.equal(deny.length, 21)
+  assert.equal(deny.length, 28)
   assert.equal(deny.includes('subagent'), true)
-  assert.equal(deny.includes('task_spawn'), true)
+  assert.equal(deny.includes('session_spawn'), true)
   assert.equal(deny.includes('result_submit'), false)
   assert.equal(control.requests.length, 0)
 })
@@ -295,9 +302,9 @@ test('subagent sessions get only the working tool face', async () => {
 
   fake.handlers.get('agent/created')({ agent })
   const deny = state.restrictCalls.at(-1).deny
-  assert.equal(deny.length, 26)
+  assert.equal(deny.length, 35)
   for (const tool of [...MAIN_ONLY, ...REMOVED, ...MOSS_AGENT,
-    'result_submit', 'wait_agent']) {
+    'result_submit', 'wait_agent', 'visualize']) {
     assert.equal(deny.includes(tool), true, `${tool} should be denied for a subagent`)
   }
   for (const tool of ['bash', 'read', 'read_image', 'write', 'edit', 'glob',
@@ -320,15 +327,20 @@ test('unclassified root session waits for Control then replaces the pending rest
   const { agent, state } = fakeAgent({ sessionId: 's_root_worker' })
 
   fake.handlers.get('agent/created')({ agent })
-  assert.equal(state.restrictCalls.at(-1).deny.length, 26)
+  const pendingDeny = state.restrictCalls.at(-1).deny
+  assert.equal(pendingDeny.length, 34)
+  for (const toolName of ['subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop', 'wait_agent']) {
+    assert.equal(pendingDeny.includes(toolName), true,
+      `${toolName} should be denied for a pending session`)
+  }
 
   await preStep(fake.handlers, agent)
-  assert.equal(state.restrictCalls.at(-1).deny.length, 26) // 404 → PENDING
+  assert.equal(state.restrictCalls.at(-1).deny.length, 34) // 404 → PENDING
   assert.equal(control.requests.length, 1)
 
   roles.s_root_worker = 'WORKER'
   await preStep(fake.handlers, agent)
-  assert.equal(state.restrictCalls.at(-1).deny.length, 21)
+  assert.equal(state.restrictCalls.at(-1).deny.length, 28)
   assert.equal(state.restrictDisposals, 1) // 先 lift PENDING 再应用 WORKER
   assert.equal(state.contextCalls.length, 0)
 
@@ -339,7 +351,7 @@ test('unclassified root session waits for Control then replaces the pending rest
 test('filters names that are not registered yet and retries next step', async () => {
   process.env.MOSS_WORKSPACE_PATH = '/ws'
   await roleControl({ s_root_worker: 'WORKER' })
-  const missing = ['task_spawn', 'plugin_manager']
+  const missing = ['session_spawn', 'plugin_manager']
   const fake = fakeContext({ names: ALL.filter(name => !missing.includes(name)) })
   apply(fake.ctx)
   const { agent, state } = fakeAgent({
@@ -349,7 +361,7 @@ test('filters names that are not registered yet and retries next step', async ()
   })
 
   fake.handlers.get('agent/created')({ agent })
-  assert.equal(state.restrictCalls.at(-1).deny.includes('task_spawn'), false)
+  assert.equal(state.restrictCalls.at(-1).deny.includes('session_spawn'), false)
 
   await preStep(fake.handlers, agent)
   assert.equal(state.restrictCalls.at(-1).deny.includes('plugin_manager'), false)
@@ -358,7 +370,7 @@ test('filters names that are not registered yet and retries next step', async ()
   state.names = [...ALL]
   await preStep(fake.handlers, agent)
   const deny = state.restrictCalls.at(-1).deny
-  assert.equal(deny.includes('task_spawn'), true)
+  assert.equal(deny.includes('session_spawn'), true)
   assert.equal(deny.includes('plugin_manager'), true)
   assert.equal(deny.includes('result_submit'), false) // worker 保留 result_submit
 })
@@ -391,7 +403,7 @@ test('uses the agent/preset restrictable set, not the global view', async () => 
 
   fake.handlers.get('agent/created')({ agent })
   const deny = state.restrictCalls.at(-1).deny
-  assert.equal(deny.length, 21)
+  assert.equal(deny.length, 28)
   // 这些是 preset-scoped 工具；只看全局 schemas 会漏掉它们。
   for (const tool of ['create_goal', 'present', 'list_agents', 'workflow',
     'plugin_manager', 'result_get']) {
@@ -421,12 +433,12 @@ test('presets without the subagent tools still apply the full deny once', async 
   assert.equal(state.restrictDisposals, 0)
 })
 
-test('a seeded branch of a task_spawn worker is a worker even with parent cwd', async () => {
+test('a seeded branch of a session_spawn worker is a worker even with parent cwd', async () => {
   process.env.MOSS_WORKSPACE_PATH = '/ws'
   const control = await roleControl({})
   const fake = fakeContext()
   apply(fake.ctx)
-  // task_spawn 子会话 header.cwd 是父会话 cwd；分支继承它且没有 origin。
+  // session_spawn 子会话 header.cwd 是父会话 cwd；分支继承它且没有 origin。
   const { agent, state } = fakeAgent({
     sessionId: 's_worker_branch', cwd: '/ws', seeded: true,
   })
@@ -485,4 +497,59 @@ test('plugin unload releases every agent restriction', async () => {
 
   assert.equal(state.restrictDisposals, 1)
   assert.equal(state.contextDisposals, 1)
+})
+
+test('provides mossRole and classifies sessions without network', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/ws'
+  const fake = fakeContext()
+  apply(fake.ctx)
+  const service = fake.state.provided?.mossRole
+  assert.ok(service, 'mossRole provided')
+
+  assert.equal(service.roleOfSession({ id: 's_main', header: { cwd: '/ws' } }), 'MAIN')
+  assert.equal(service.roleOfSession({
+    id: 's_worker', header: { cwd: '/ws/tasks/t_1' },
+  }), 'WORKER')
+  assert.equal(service.roleOfSession({
+    id: 's_seeded', header: { isSeeded: true },
+  }), 'WORKER')
+  assert.equal(service.roleOfSession({
+    id: 's_sub', header: { origin: 'subagent' },
+  }), 'SUBAGENT')
+  assert.equal(service.roleOfSession({
+    id: 's_preset', header: { agentPreset: 'moss-subagent' },
+  }), 'SUBAGENT')
+  assert.equal(service.roleOfSession({ id: 's_pending', header: {} }), undefined)
+})
+
+test('mossRole caches the adopted role and clears it on disposal', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/ws'
+  const fake = fakeContext()
+  apply(fake.ctx)
+  const { agent } = fakeAgent({ sessionId: 's_cached', cwd: '/ws' })
+
+  fake.handlers.get('agent/created')({ agent })
+  const service = fake.state.provided.mossRole
+  assert.equal(service.roleOfSession({ id: 's_cached', header: {} }), 'MAIN')
+
+  fake.handlers.get('agent/disposed')({ agent })
+  assert.equal(service.roleOfSession({ id: 's_cached', header: {} }), undefined)
+})
+
+test('a disposed old agent does not delete a newer agent role cache', async () => {
+  process.env.MOSS_WORKSPACE_PATH = '/ws'
+  const fake = fakeContext()
+  apply(fake.ctx)
+  const { agent: oldAgent } = fakeAgent({ sessionId: 's_same', cwd: '/ws' })
+  const { agent: newAgent } = fakeAgent({
+    sessionId: 's_same', cwd: '/ws/tasks/t_1',
+  })
+
+  fake.handlers.get('agent/created')({ agent: oldAgent })
+  fake.handlers.get('agent/created')({ agent: newAgent })
+  const service = fake.state.provided.mossRole
+  assert.equal(service.roleOfSession({ id: 's_same', header: {} }), 'WORKER')
+
+  fake.handlers.get('agent/disposed')({ agent: oldAgent })
+  assert.equal(service.roleOfSession({ id: 's_same', header: {} }), 'WORKER')
 })

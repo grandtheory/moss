@@ -16,7 +16,8 @@ public record AttentionEnvelope(
         boolean dismissible,
         String dedupeKey,
         Instant expiresAt,
-        String payload) {
+        String payload,
+        String assignmentId) {
 
     private static final Pattern PRODUCER = Pattern.compile("^[a-z0-9][a-z0-9._-]{0,63}$");
     private static final Pattern KIND = Pattern.compile("^[A-Z][A-Z0-9_]{1,63}$");
@@ -51,5 +52,17 @@ public record AttentionEnvelope(
         if (dedupeKey != null && dedupeKey.length() > 200) {
             throw new IllegalArgumentException("dedupeKey 超过 200 字符");
         }
+        if (assignmentId != null && assignmentId.isBlank()) {
+            throw new IllegalArgumentException("assignmentId 不能为空白");
+        }
+    }
+
+    /** 兼容 v37 之前的 12 参调用：无 Assignment 关联。 */
+    public AttentionEnvelope(int schemaVersion, String producer, String kind, String title,
+                             String body, String taskId, String sessionId, String actions,
+                             boolean dismissible, String dedupeKey, Instant expiresAt,
+                             String payload) {
+        this(schemaVersion, producer, kind, title, body, taskId, sessionId, actions,
+                dismissible, dedupeKey, expiresAt, payload, null);
     }
 }

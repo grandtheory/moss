@@ -28,7 +28,8 @@ public record AttentionItem(
         Instant createdAt,
         Instant updatedAt,
         Instant resolvedAt,
-        String resolvedBy) {
+        String resolvedBy,
+        String assignmentId) {
 
     private static final Pattern PRODUCER = Pattern.compile("^[a-z0-9][a-z0-9._-]{0,63}$");
     private static final Pattern KIND = Pattern.compile("^[A-Z][A-Z0-9_]{1,63}$");
@@ -44,6 +45,9 @@ public record AttentionItem(
         }
         if (sessionId != null) {
             DomainChecks.requireId(sessionId, "sessionId");
+        }
+        if (assignmentId != null) {
+            DomainChecks.requireId(assignmentId, "assignmentId");
         }
         DomainChecks.requireText(producer, "producer");
         if (!PRODUCER.matcher(producer).matches()) {
@@ -82,6 +86,18 @@ public record AttentionItem(
         }
         return new AttentionItem(attentionId, tenantId, principalId, taskId, sessionId,
                 producer, kind, next, title, body, payload, actions, dismissible, dedupeKey,
-                expiresAt, createdAt, at, at, by);
+                expiresAt, createdAt, at, at, by, assignmentId);
+    }
+
+    /** 兼容 v37 之前的 18 参调用：无 Assignment 关联。 */
+    public AttentionItem(String attentionId, String tenantId, String principalId,
+                         String taskId, String sessionId, String producer, String kind,
+                         AttentionState state, String title, String body, String payload,
+                         String actions, boolean dismissible, String dedupeKey,
+                         Instant expiresAt, Instant createdAt, Instant updatedAt,
+                         Instant resolvedAt, String resolvedBy) {
+        this(attentionId, tenantId, principalId, taskId, sessionId, producer, kind, state,
+                title, body, payload, actions, dismissible, dedupeKey, expiresAt, createdAt,
+                updatedAt, resolvedAt, resolvedBy, null);
     }
 }

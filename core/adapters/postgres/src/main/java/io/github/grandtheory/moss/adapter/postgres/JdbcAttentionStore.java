@@ -19,7 +19,7 @@ public final class JdbcAttentionStore implements AttentionStore {
     private static final String COLUMNS = """
             attention_id, tenant_id, principal_id, task_id, session_id, producer, kind,
             state, title, body, payload, actions, dismissible, dedupe_key, expires_at,
-            created_at, updated_at, resolved_at, resolved_by
+            created_at, updated_at, resolved_at, resolved_by, assignment_id
             """;
 
     private final JdbcConnections connections;
@@ -60,9 +60,9 @@ public final class JdbcAttentionStore implements AttentionStore {
                         attention_id, tenant_id, principal_id, task_id, session_id,
                         producer, kind, state, title, body, payload, actions,
                         dismissible, dedupe_key, expires_at,
-                        created_at, updated_at, resolved_at, resolved_by)
+                        created_at, updated_at, resolved_at, resolved_by, assignment_id)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb,
-                            ?, ?, ?, ?, ?, ?, ?)
+                            ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT DO NOTHING
                     """)) {
                 statement.setString(1, item.attentionId());
@@ -85,6 +85,7 @@ public final class JdbcAttentionStore implements AttentionStore {
                 statement.setTimestamp(17, Timestamp.from(item.updatedAt()));
                 statement.setTimestamp(18, null);
                 statement.setString(19, null);
+                statement.setString(20, item.assignmentId());
                 return statement.executeUpdate();
             }
         });
@@ -174,6 +175,22 @@ public final class JdbcAttentionStore implements AttentionStore {
         });
     }
 
+    @Override
+    public boolean hasOpenAssignment(String assignmentId) {
+        return connections.with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    SELECT 1 FROM attention_items
+                    WHERE assignment_id = ? AND state = 'OPEN'
+                    LIMIT 1
+                    """)) {
+                statement.setString(1, assignmentId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    return rows.next();
+                }
+            }
+        });
+    }
+
     private static Optional<AttentionItem> findByDedupe(
             java.sql.Connection connection, String tenantId, String principalId,
             String producer, String kind, String dedupeKey) throws SQLException {
@@ -217,6 +234,7 @@ public final class JdbcAttentionStore implements AttentionStore {
                 rows.getTimestamp("created_at").toInstant(),
                 rows.getTimestamp("updated_at").toInstant(),
                 resolved == null ? null : resolved.toInstant(),
-                rows.getString("resolved_by"));
+                rows.getString("resolved_by"),
+                rows.getString("assignment_id"));
     }
 }

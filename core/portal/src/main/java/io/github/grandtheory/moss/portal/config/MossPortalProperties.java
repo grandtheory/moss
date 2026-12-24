@@ -77,7 +77,7 @@ public record MossPortalProperties(
                 tenantId, tenantName, "grandtheory", null, null,
                 storage.root(), enforceIsolation, dshSettings, database,
                 host.idle(), host.reapInterval(), Duration.ofSeconds(10),
-                Duration.ofSeconds(30), guard);
+                Duration.ofSeconds(30), guard, MossConfig.skillmasterKeys(System.getenv()));
     }
 
     private PostgresSettings database() {

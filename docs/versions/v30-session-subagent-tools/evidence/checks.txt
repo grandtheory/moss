@@ -1,0 +1,26 @@
+== T9: old tool tokens (word-boundary) in source/config ==
+grep exit=1 (1 = 0 hits)
+
+== T7: new names present in allowlists ==
+-- core/portal/src/main/resources/application.yml --
+session_spawn
+subagent_list
+subagent_message
+subagent_spawn
+-- .github/workflows/online-deploy.yml --
+session_spawn
+subagent_list
+subagent_message
+subagent_spawn
+-- .github/workflows/staging-deploy.yml --
+session_spawn
+subagent_list
+subagent_message
+subagent_spawn
+
+== T7: old names in allowlists (expect 0) ==
+grep exit=1 (1 = 0 hits)
+
+== check_docs ==
+文档链接检查通过
+exit=0

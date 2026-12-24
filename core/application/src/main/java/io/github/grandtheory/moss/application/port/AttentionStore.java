@@ -17,4 +17,9 @@ public interface AttentionStore {
     List<AttentionItem> list(String tenantId, String principalId, AttentionQuery query);
 
     void transition(String attentionId, AttentionState to, String by, Instant at);
+
+    /** 是否有关联该 Assignment 的 OPEN 待处理项；v37 用于派生 WAITING_INPUT。 */
+    default boolean hasOpenAssignment(String assignmentId) {
+        return false;
+    }
 }

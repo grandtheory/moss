@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import io.github.grandtheory.moss.application.port.ModelProviderCatalog;
 import io.github.grandtheory.moss.domain.ModelProvider;
+import io.github.grandtheory.moss.domain.ProviderCompatibility;
 import io.github.grandtheory.moss.domain.ProviderModel;
 
 /** 构建期内置的只读 Provider 目录；K1 只有 Xiaomi 一条路由。 */
@@ -36,9 +37,12 @@ public final class StaticModelProviderCatalog implements ModelProviderCatalog {
         return new ModelProvider(
                 providerId,
                 "Xiaomi MiMo",
-                "anthropic-messages",
+                ModelProvider.ANTHROPIC_MESSAGES,
                 "https://api.xiaomimimo.com/anthropic",
                 apiKeyEnv,
-                List.of(new ProviderModel(modelId, modelId, 1_048_576, List.of())));
+                List.of(new ProviderModel(modelId, modelId, 1_048_576, List.of())),
+                // MiMo 的 Anthropic 端点允许无签名 thinking；声明后历史 thinking
+                // 按 thinking 块原样回传，不会被 pi-ai 降级成正文。
+                ProviderCompatibility.UNSIGNED_THINKING);
     }
 }

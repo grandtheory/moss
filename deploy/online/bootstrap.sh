@@ -131,7 +131,17 @@ install -d -o root -g root -m 755 "$ROOT" "$ROOT/releases" "$ROOT/incoming"
 # storage.root: Principal 目录由 Workspace.relativePathFor 展开为
 # tenants/<tenant>/principals/<principal>，所以这里叫 storage，避免和布局里的
 # principals 叠成两层。
-install -d -o moss -g moss -m 711 "$ROOT/storage"
+install -d -o moss -g moss -m 755 "$ROOT/storage"
+chmod 0755 "$ROOT/storage"
+# Migrate the old 0711 intermediate directories: DSH's attachment store fsyncs
+# every ancestor and needs read permission. Principal roots stay 0700.
+if [ -d "$ROOT/storage/tenants" ]; then
+  chmod 0755 "$ROOT/storage/tenants"
+  find "$ROOT/storage/tenants" -mindepth 1 -maxdepth 1 -type d \
+    -exec chmod 0755 {} + 2>/dev/null || true
+  find "$ROOT/storage/tenants" -mindepth 2 -maxdepth 2 -type d -name principals \
+    -exec chmod 0755 {} + 2>/dev/null || true
+fi
 install -d -o moss -g moss -m 750 /var/lib/moss/prod /var/log/moss
 install -d -o root -g root -m 755 "$OPT" "$DSH_ROOT"
 install -d -o root -g root -m 700 "$ENV_DIR"
@@ -163,6 +173,15 @@ install -m 755 "$HERE/bootstrap.sh" /usr/local/sbin/moss-online-bootstrap.sh
 install -m 644 "$HERE/README.md" "$ROOT/README.md"
 ok "host scripts installed"
 
+# SkillMaster CLI：按 deploy/skmr.env 钉住版本下载并校验，装到
+# /usr/local/bin/skmr。Host 子进程强制 SKILLMASTER_AUTO_UPDATE=0；升级走
+# 发布，不靠它自更新。
+[ -x "$REPO/deploy/skmr-install.sh" ] \
+  || die "no deploy/skmr-install.sh under $REPO; run bootstrap from a checkout"
+"$REPO/deploy/skmr-install.sh" bootstrap \
+  || die "SkillMaster CLI install failed (see deploy/skmr.env)"
+ok "SkillMaster CLI $("$REPO/deploy/skmr-install.sh" version)"
+
 # Shared DSH profile. install-profile.mjs is cheap and always safe to rerun; a
 # dsh start (which installs node_modules) only runs when the dependency set is
 # new or missing. Dependency changes must go through bootstrap, not a deploy.
@@ -171,8 +190,9 @@ src="$REPO/web/src"
 [ -f "$src/install-profile.mjs" ] \
   || die "no web/src/install-profile.mjs under $REPO; run from a checkout"
 install -d -o root -g root -m 755 "$DSH_HOME" "$DSH_HOME/profiles"
-node "$src/install-profile.mjs" \
-  --home "$DSH_HOME" --profile "$PROFILE" --source "$src"
+PATH="$SERVICE_PATH" node "$src/install-profile.mjs" \
+  --home "$DSH_HOME" --profile "$PROFILE" --source "$src" \
+  --dsh-command-json '["dsh"]'
 # Bootstrap owns the pnpm build policy. Rolling back to an older SHA checks out
 # that SHA's web/src, whose install-profile predates `strictDepBuilds: false`;
 # merge it here so the dependency install still works on pnpm 11+.

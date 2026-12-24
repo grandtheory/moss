@@ -1,9 +1,9 @@
-// Moss 工作台的工具面：task_create / task_update / task_spawn / task_list /
+// Moss 工作台的工具面：task_create / task_update / session_spawn / task_list /
 // task_get / attention_list / result_submit。
 //
-// task_create / task_update / task_spawn 是工作台写入口：
+// task_create / task_update / session_spawn 是工作台写入口：
 // - 任务归类只通过 task_create / task_update；
-// - 创建项目会话只通过 task_spawn（原始 subagent / subagent_fork 由
+// - 创建项目会话只通过 session_spawn（原始 subagent / subagent_fork 由
 //   moss-role-tools 在模型工具面隐藏；profile 顶层 disabled 管不到 preset 副本）。
 // 角色可见性由 moss-role-tools 控制；本文件只负责工具契约与 Control 调用。
 //
@@ -13,6 +13,17 @@
 
 import { randomUUID } from 'node:crypto'
 import { resolve, sep } from 'node:path'
+import {
+  ackAssignment,
+  beginAssignment,
+  failAssignment,
+} from './moss-assignment-client.mjs'
+import {
+  assignmentEnvelope,
+  legacyAssignmentText,
+  messageIdFor,
+  promptContent,
+} from './moss-envelope.mjs'
 
 export const name = 'moss-task-tools'
 export const inject = [
@@ -175,22 +186,32 @@ function actorParams(exec, params = new URLSearchParams()) {
   return params
 }
 
+function mainDispatchRegistry(ctx) {
+  return typeof ctx.get === 'function' ? ctx.get('mossMainDispatch') : undefined
+}
+
 function withQuery(path, params) {
   const query = params.toString()
   return query === '' ? path : `${path}?${query}`
 }
 
-function taskCreateTool(_ctx) {
+function taskCreateTool(ctx) {
   return {
   name: 'task_create',
-  description: '创建一个项目（工作项的归类文件夹）。仅主会话可用。项目是项目会话的归属，不是执行单元；创建后可用 task_spawn 在其中启动项目会话。',
+  description: '创建一个项目（工作项的归类文件夹）。仅主会话可用。项目是项目会话的归属，不是执行单元；创建后可用 session_spawn 在其中启动项目会话。',
   parameters: {
     type: 'object',
     additionalProperties: false,
     properties: {
-      title: { type: 'string', description: '项目标题，用户一眼能看懂要做什么' },
-      goal: { type: 'string', description: '项目目标，可选' },
-      acceptance: { type: 'string', description: '验收标准，可选' },
+      title: { type: 'string', description: '项目名称，用户一眼能看懂要做什么' },
+      description: {
+        type: 'string',
+        description: '项目描述：要解决什么、做到什么算完成；最多 8000 字符，可选',
+      },
+      instructions: {
+        type: 'string',
+        description: '项目提示词：在这个项目里怎么干活；只对项目会话生效，最多 8000 字符，可选',
+      },
     },
     required: ['title'],
   },
@@ -200,28 +221,29 @@ function taskCreateTool(_ctx) {
     const actorSessionId = exec.agent?.session?.id
     const task = await request('POST', '/moss/web/tasks', {
       title,
-      goal: optionalText(args?.goal, 'goal'),
-      acceptance: optionalText(args?.acceptance, 'acceptance'),
+      description: optionalText(args?.description, 'description'),
+      instructions: optionalText(args?.instructions, 'instructions'),
       ...actorSessionId === undefined ? {} : { actorSessionId },
     }, exec.signal)
+    ctx.get?.('mossPromptData')?.setTask?.(task)
     return taskSummary(task)
   },
   }
 }
 
-function taskUpdateTool(_ctx) {
+function taskUpdateTool(ctx) {
   return {
   name: 'task_update',
-  description: '更新项目的标题、目标或验收标准；archived 用来归档或取消归档。仅主会话可用，项目没有工作流状态。',
+  description: '更新项目的名称、描述或项目提示词；archived 用来归档或恢复。仅主会话可用，项目没有工作流状态。',
   parameters: {
     type: 'object',
     additionalProperties: false,
     properties: {
       taskId: { type: 'string', description: '要更新的项目 id' },
       title: { type: 'string' },
-      goal: { type: 'string' },
-      acceptance: { type: 'string' },
-      archived: { type: 'boolean', description: 'true 归档，false 取消归档' },
+      description: { type: 'string', description: '项目描述；传空串清空' },
+      instructions: { type: 'string', description: '项目提示词；传空串清空' },
+      archived: { type: 'boolean', description: 'true 归档，false 恢复' },
     },
     required: ['taskId'],
   },
@@ -230,7 +252,7 @@ function taskUpdateTool(_ctx) {
     const taskId = requireText(args?.taskId, 'taskId')
     const body = {}
     // 显式传空串表示清空；未传字段保持不动，与 Control PATCH 语义一致。
-    for (const field of ['title', 'goal', 'acceptance']) {
+    for (const field of ['title', 'description', 'instructions']) {
       if (args?.[field] === undefined) continue
       if (typeof args[field] !== 'string') {
         fail('E_BAD_ARGS', `${field} 必须是字符串`)
@@ -252,6 +274,7 @@ function taskUpdateTool(_ctx) {
     if (actorSessionId !== undefined) body.actorSessionId = actorSessionId
     const task = await request(
       'PATCH', `/moss/web/tasks/${encodeURIComponent(taskId)}`, body, exec.signal)
+    ctx.get?.('mossPromptData')?.setTask?.(task)
     return taskSummary(task)
   },
   }
@@ -333,9 +356,9 @@ async function resolveAttentionQuietly(ctx, attentionId, state, reason, signal) 
     () => attention.transition(attentionId, state, reason, signal))
 }
 
-function taskSpawnTool(ctx) {
+function sessionSpawnTool(ctx) {
   return {
-  name: 'task_spawn',
+  name: 'session_spawn',
   description: '在一个项目里启动新的项目会话（Worker）。仅主会话可用。先弹出 DSH 原生审批，用户批准后才创建；拒绝则什么也不创建。项目会话与从项目行新建的会话是同一种根会话，完成后通过结果包回到主会话。',
   parameters: {
     type: 'object',
@@ -353,7 +376,7 @@ function taskSpawnTool(ctx) {
     const label = requireText(args?.label, 'label')
     const brief = requireText(args?.brief, 'brief')
     if (exec.agent?.session === undefined) {
-      fail('E_NO_SESSION', 'task_spawn 必须由 Agent 会话调用')
+      fail('E_NO_SESSION', 'session_spawn 必须由 Agent 会话调用')
     }
 
     const task = await request('GET', `/moss/web/tasks/${encodeURIComponent(taskId)}`,
@@ -378,7 +401,7 @@ function taskSpawnTool(ctx) {
     try {
       outcome = await ctx.approval.request({
         agent: exec.agent,
-        toolName: 'task_spawn',
+        toolName: 'session_spawn',
         ...exec.callId === undefined ? {} : { callId: exec.callId },
         reason: `创建会话：${label}\n\n${brief}`,
         signal: exec.signal,
@@ -475,22 +498,95 @@ function taskSpawnTool(ctx) {
         `项目会话 id 与预留不一致: 预留 ${childId}，实际 ${rootId}`)
     }
 
+    const requestId = randomUUID()
+    const messageId = messageIdFor('msg')
+    const registry = mainDispatchRegistry(ctx)
+    let assignmentId
     try {
+      const begun = await beginAssignment({
+        request: (method, path, body, signal) => request(method, path, body, signal),
+        actorSessionId: parent.id,
+        targetSessionId: childId,
+        requestId,
+        mode: 'spawn',
+        title: Array.from(label).slice(0, 200).join(''),
+        messageId,
+        signal: exec.signal,
+      })
+      assignmentId = begun.assignmentId
+      if (!begun.created) {
+        // 同 requestId 已建账：不重复投递首条说明。
+        await request('POST', '/moss/web/task/spawned', {
+          taskId, sessionId: childId,
+        }, undefined).catch(() => {})
+        return {
+          kind: 'activation',
+          sessionId: childId,
+          taskId,
+          label,
+        }
+      }
+      const envelope = assignmentEnvelope({
+        assignmentId,
+        requestId,
+        messageId,
+        brief,
+        fromSessionId: parent.id,
+        toSessionId: childId,
+      })
+      if (registry === undefined || typeof registry.register !== 'function') {
+        ctx.logger?.warn?.(
+          'moss-task-tools: mossMainDispatch missing; spawned session will not report back')
+      } else {
+        registry.register({
+          sessionId: childId,
+          requestId,
+          assignmentId,
+          messageId,
+          mainSessionId: parent.id,
+          tool: 'session_spawn',
+          taskId,
+          taskTitle: task.title,
+          label,
+        })
+      }
       // prompt 的第二个参数是 AbortSignal：stock Remote 包装会直接 throwIfAborted。
       await controller.prompt({
         sessionId: childId,
-        requestId: randomUUID(),
+        requestId,
         mode: 'queue',
-        content: [{ type: 'text', text: brief }],
+        content: promptContent(legacyAssignmentText(`新建项目会话 ${label}`, brief), envelope),
       }, exec.signal)
     } catch (error) {
+      if (assignmentId !== undefined) {
+        await failAssignment({
+          request: (method, path, body, signal) => request(method, path, body, signal),
+          assignmentId,
+          failureCode: 'delivery-failed',
+        })
+      }
+      registry?.cancel?.(childId, requestId)
       await request('POST', '/moss/web/task/spawn-failed', { sessionId: childId }, undefined)
         .catch(() => {})
+      const outcome = assignmentId === undefined ? 'assignment-failed' : 'prompt-failed'
       await spawnEvent(ctx, parent.id, taskId, 'SPAWN_REJECTED',
-        { label, outcome: 'prompt-failed' }, undefined)
+        { label, outcome }, undefined)
+      if (error instanceof MossTaskToolError) throw error
+      if (assignmentId === undefined) {
+        fail('E_SPAWN_ASSIGNMENT_FAILED',
+          `项目会话 Assignment 建账失败: ${error instanceof Error ? error.message : String(error)}`)
+      }
       fail('E_SPAWN_PROMPT_FAILED',
         `项目会话已创建但首条说明投递失败: ${error instanceof Error ? error.message : String(error)}`)
     }
+    await ackAssignment({
+      request: (method, path, body, signal) => request(method, path, body, signal),
+      assignmentId,
+      signal: exec.signal,
+    }).catch(error => {
+      ctx.logger?.warn?.(
+        `moss-task-tools: ack assignment ${assignmentId} failed: ${error?.message ?? error}`)
+    })
 
     // 预留已成功；确认只是补齐审计。确认失败不影响已经运行的 child。
     await request('POST', '/moss/web/task/spawned', {
@@ -546,7 +642,7 @@ function taskListTool(_ctx) {
 function taskGetTool(_ctx) {
   return {
     name: 'task_get',
-    description: '读取一个项目的详情：目标、验收、项目会话和结果包摘要。仅主会话可用；工具自动带上发起会话。结果是读取 ResultPack 的入口。',
+    description: '读取一个项目的详情：项目描述、项目提示词、项目会话和结果包摘要。仅主会话可用；工具自动带上发起会话。结果是读取 ResultPack 的入口。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -648,7 +744,7 @@ export function apply(ctx) {
     })
   }
   for (const build of [
-    taskCreateTool, taskUpdateTool, taskSpawnTool,
+    taskCreateTool, taskUpdateTool, sessionSpawnTool,
     taskListTool, taskGetTool, attentionListTool,
     resultSubmitTool,
   ]) {

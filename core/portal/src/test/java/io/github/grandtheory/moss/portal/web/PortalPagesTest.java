@@ -36,8 +36,11 @@ import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.oauth2.core.oidc.user.OidcUserAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import io.github.grandtheory.moss.application.PrincipalContext;
 import io.github.grandtheory.moss.harness.MossAssembly;
@@ -45,6 +48,7 @@ import io.github.grandtheory.moss.portal.host.HostManager;
 import io.github.grandtheory.moss.portal.host.HostState;
 import io.github.grandtheory.moss.portal.host.HostStatus;
 import io.github.grandtheory.moss.portal.security.MossOidcUser;
+import io.github.grandtheory.moss.portal.security.MossSessionAttributes;
 
 @SpringBootTest(properties = {
         "moss.portal.allowed-sub=prn_test",
@@ -74,10 +78,19 @@ class PortalPagesTest {
     }
 
     @Test
-    void rootRedirectsToGrandTheory() throws Exception {
-        mockMvc.perform(get("/"))
+    void rootRedirectsToGrandTheoryWithASilentWorkbenchTarget() throws Exception {
+        MvcResult result = mockMvc.perform(get("/"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/oauth2/authorization/grandtheory"));
+                .andExpect(redirectedUrl("/oauth2/authorization/grandtheory"))
+                .andReturn();
+        MockHttpSession session =
+                (MockHttpSession) result.getRequest().getSession(false);
+        org.assertj.core.api.Assertions.assertThat(
+                        session.getAttribute(MossSessionAttributes.LOGIN_TARGET))
+                .isEqualTo("/");
+        org.assertj.core.api.Assertions.assertThat(
+                        session.getAttribute(MossSessionAttributes.SILENT_LOGIN))
+                .isEqualTo(Boolean.TRUE);
     }
 
     @Test
@@ -88,6 +101,47 @@ class PortalPagesTest {
         mockMvc.perform(get("/logged-out"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("已退出 Moss")));
+    }
+
+    @Test
+    void startingPageDeclaresEachScriptConstantOnce() throws Exception {
+        String html = mockMvc.perform(get("/portal/starting")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        List<String> constants = declaredConstants(html);
+        org.assertj.core.api.Assertions.assertThat(constants)
+                .doesNotHaveDuplicates()
+                .contains("statusUrl", "workbenchUrl", "entryUrl", "errorUrl",
+                        "hostErrorUrl", "slow", "timer");
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("location.replace(workbenchUrl + location.search)")
+                .contains("const workbenchUrl = \"\\/\";")
+                .contains("const entryUrl = \"\\/portal\";");
+    }
+
+    private static List<String> declaredConstants(String html) {
+        List<String> names = new java.util.ArrayList<>();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("\\bconst\\s+([A-Za-z_$][A-Za-z0-9_$]*)")
+                .matcher(html);
+        while (matcher.find()) {
+            names.add(matcher.group(1));
+        }
+        return names;
+    }
+
+    @Test
+    void reloginLinksGoThroughTheProtectedPortalEntry() throws Exception {
+        for (String path : List.of("/403", "/logged-out", "/error?code=server_error")) {
+            String html = mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            org.assertj.core.api.Assertions.assertThat(html)
+                    .contains("href=\"/portal\"")
+                    .doesNotContain("href=\"/oauth2/authorization/grandtheory\"");
+        }
     }
 
     @Test
@@ -131,6 +185,18 @@ class PortalPagesTest {
         org.assertj.core.api.Assertions.assertThat(html)
                 .contains("工作台暂时不可用")
                 .contains("返回工作台");
+    }
+
+    @Test
+    void proxyErrorPagePreservesOpenSessionTarget() throws Exception {
+        String html = mockMvc.perform(get("/error?from=proxy")
+                        .param("moss_open_session", "s_project_42")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("返回工作台")
+                .contains("/?moss_open_session=s_project_42");
     }
 
     @Test
@@ -208,6 +274,39 @@ class PortalPagesTest {
         mockMvc.perform(get("/").with(authentication(auth(user()))))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/portal/starting"));
+    }
+
+    @Test
+    void rootAndEnterPreserveOpenSessionQuery() throws Exception {
+        when(hosts.ensureStarted(any(), any()))
+                .thenReturn(HostStatus.of(HostState.STARTING));
+
+        mockMvc.perform(get("/")
+                        .param("moss_open_session", "s_project_42")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(
+                        "/portal/starting?moss_open_session=s_project_42"));
+
+        mockMvc.perform(post("/portal/enter")
+                        .param("moss_open_session", "s_project_42")
+                        .with(authentication(auth(user())))
+                        .with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(
+                        "/portal/starting?moss_open_session=s_project_42"));
+    }
+
+    @Test
+    void portalEntryCarriesOpenSessionInHiddenInputAndLink() throws Exception {
+        String html = mockMvc.perform(get("/portal")
+                        .param("moss_open_session", "s_project_42")
+                        .with(authentication(auth(user()))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("name=\"moss_open_session\"")
+                .contains("value=\"s_project_42\"");
     }
 
     @Test
@@ -301,6 +400,9 @@ class PortalPagesTest {
         mockMvc.perform(get("/icons/icon-512.png"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("image/png"));
+        mockMvc.perform(get("/icons/icon-512-staging.png"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("image/png"));
         mockMvc.perform(get("/icons/apple-touch-icon.png"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("image/png"));
@@ -345,7 +447,50 @@ class PortalPagesTest {
                         Matchers.containsString("response_type=code"),
                         Matchers.containsString("code_challenge="),
                         Matchers.containsString("code_challenge_method=S256"),
-                        Matchers.containsString("redirect_uri="))));
+                        Matchers.containsString("redirect_uri="))))
+                .andExpect(header().string("Location",
+                        Matchers.not(Matchers.containsString("prompt=none"))));
+    }
+
+    @Test
+    void silentLoginAddsPromptNoneToTheAuthorizationRequest() throws Exception {
+        mockMvc.perform(get("/oauth2/authorization/grandtheory")
+                        .sessionAttr(MossSessionAttributes.SILENT_LOGIN, true))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", Matchers.allOf(
+                        Matchers.containsString("prompt=none"),
+                        Matchers.containsString("code_challenge="),
+                        Matchers.containsString("code_challenge_method=S256"))));
+    }
+
+    @Test
+    void loginRequiredFromTheRealCallbackFallsBackOnce() throws Exception {
+        MvcResult authorization = mockMvc.perform(
+                        get("/oauth2/authorization/grandtheory")
+                                .sessionAttr(MossSessionAttributes.SILENT_LOGIN, true))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        String location = authorization.getResponse().getRedirectedUrl();
+        String state = java.net.URLDecoder.decode(
+                UriComponentsBuilder.fromUriString(location)
+                        .build().getQueryParams().getFirst("state"),
+                java.nio.charset.StandardCharsets.UTF_8);
+        MockHttpSession session =
+                (MockHttpSession) authorization.getRequest().getSession(false);
+
+        mockMvc.perform(get("/login/oauth2/code/grandtheory")
+                        .param("error", "login_required")
+                        .param("state", state)
+                        .session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/oauth2/authorization/grandtheory"));
+
+        org.assertj.core.api.Assertions.assertThat(
+                        session.getAttribute(MossSessionAttributes.SILENT_LOGIN))
+                .isNull();
+        org.assertj.core.api.Assertions.assertThat(
+                        session.getAttribute(MossSessionAttributes.SILENT_ATTEMPTED))
+                .isEqualTo(Boolean.TRUE);
     }
 
     @Test

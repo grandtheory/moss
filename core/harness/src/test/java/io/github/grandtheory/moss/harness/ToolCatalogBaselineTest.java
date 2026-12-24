@@ -22,29 +22,34 @@ class ToolCatalogBaselineTest {
             "schedule_edit", "schedule_list", "schedule_view", "send_message", "skill",
             "subagent", "subagent_fork", "team_task_create", "team_task_get",
             "team_task_list", "team_task_update", "todo_write", "update_goal",
-            "wait_agent", "web_fetch", "web_search", "workflow", "write");
+            "visualize", "wait_agent", "web_fetch", "web_search", "workflow", "write");
 
     /** 真实模型请求 `request/header` 中出现过的工具（web_search 随 provider 变化）。 */
     /** v14 的 Moss 工作台工具；不属于 DSH 工具面，但必须出现在目录里。 */
     private static final List<String> MOSS_TOOLS = List.of(
-            "task_create", "task_update", "task_spawn", "task_list", "task_get",
-            "result_submit", "attention_list",
-            "agent_spawn", "list_my_agents", "message_agent");
+            "task_create", "task_update", "session_spawn", "task_list", "task_get",
+            "session_overview", "session_detail", "session_dispatch",
+            "session_continue", "session_stop",
+            "result_submit", "attention_list", "attention_answer", "attention_decide",
+            "subagent_spawn", "subagent_list", "subagent_message", "subagent_stop");
 
     private static final List<String> MODEL_VISIBLE = List.of(
             "ask_user_question", "bash", "create_goal", "edit", "get_goal", "glob",
             "grep", "job_kill", "job_list", "job_output", "list_agents",
             "plugin_manager", "present", "read", "read_image", "schedule_create",
             "schedule_edit", "schedule_list", "schedule_view", "send_message", "skill",
-            "subagent", "subagent_fork", "todo_write", "update_goal", "wait_agent",
+            "subagent", "subagent_fork", "todo_write", "update_goal", "visualize", "wait_agent",
             "web_fetch", "web_search", "workflow", "write",
-            "agent_spawn", "list_my_agents", "message_agent");
+            "session_overview", "session_detail", "session_dispatch",
+            "session_continue", "session_stop",
+            "attention_answer", "attention_decide",
+            "subagent_spawn", "subagent_list", "subagent_message", "subagent_stop");
 
     @Test
     void baselineCoversRegisteredAndModelVisibleTools() {
         StaticToolCatalog catalog = StaticToolCatalog.baseline();
 
-        assertThat(catalog.definitions()).hasSize(51);
+        assertThat(catalog.definitions()).hasSize(60);
         assertThat(catalog.definitions())
                 .extracting(ToolDefinition::tool)
                 .containsExactlyInAnyOrderElementsOf(
@@ -61,7 +66,7 @@ class ToolCatalogBaselineTest {
         });
     }
 
-    /** v14 禁用原始委派：Worker 只能由 task_spawn 创建。 */
+    /** v14 禁用原始委派：Worker 只能由 session_spawn 创建。 */
     @Test
     void disablesRawDelegationAndKeepsTaskToolsEnabled() {
         StaticToolCatalog catalog = StaticToolCatalog.baseline();

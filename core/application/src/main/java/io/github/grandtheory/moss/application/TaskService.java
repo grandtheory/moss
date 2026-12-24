@@ -29,7 +29,7 @@ public final class TaskService {
     }
 
     public Task create(Principal principal, Workspace workspace, String title,
-                       String goal, String acceptance) {
+                       String description, String instructions) {
         if (!principal.tenantId().equals(workspace.tenantId())
                 || !principal.principalId().equals(workspace.principalId())) {
             throw new IllegalArgumentException("Workspace 不属于该 Principal");
@@ -42,7 +42,7 @@ public final class TaskService {
         Instant now = clock.now();
         return tasks.create(new Task(
                 taskId, principal.tenantId(), principal.principalId(),
-                workspace.workspaceId(), title, goal, acceptance,
+                workspace.workspaceId(), title, description, instructions,
                 relativePath, now, now, null));
     }
 
@@ -54,14 +54,16 @@ public final class TaskService {
         return tasks.list(tenantId, principalId, archived);
     }
 
-    public Task update(String taskId, String title, String goal, String acceptance) {
+    public Task update(String taskId, String title, String description,
+                       String instructions) {
         Task task = require(taskId);
         if (task.archived()) {
             throw new IllegalStateException("已归档 Task 不能修改");
         }
         Task updated = new Task(task.taskId(), task.tenantId(), task.principalId(),
-                task.workspaceId(), title, goal, acceptance, task.relativePath(),
-                task.createdAt(), clock.now(), task.archivedAt());
+                task.workspaceId(), title, description, instructions,
+                task.relativePath(), task.createdAt(), clock.now(), task.archivedAt(),
+                task.nodeId());
         tasks.update(updated);
         return updated;
     }
@@ -73,8 +75,9 @@ public final class TaskService {
         }
         Instant now = clock.now();
         Task updated = new Task(task.taskId(), task.tenantId(), task.principalId(),
-                task.workspaceId(), task.title(), task.goal(), task.acceptance(),
-                task.relativePath(), task.createdAt(), now, archived ? now : null);
+                task.workspaceId(), task.title(), task.description(),
+                task.instructions(), task.relativePath(), task.createdAt(), now,
+                archived ? now : null, task.nodeId());
         tasks.update(updated);
         return updated;
     }

@@ -21,12 +21,12 @@ public final class MossAuthenticationEntryPoint implements AuthenticationEntryPo
             response.getWriter().write("{\"error\":\"unauthorized\"}");
             return;
         }
-        response.sendRedirect(request.getContextPath() + "/oauth2/authorization/grandtheory");
+        MossLoginRedirects.beginLogin(request, response);
     }
 
     static boolean wantsJson(HttpServletRequest request) {
         String uri = request.getRequestURI();
-        if (uri != null && (uri.startsWith("/api/") || uri.contains("/workbench/api/")
+        if (uri != null && (uri.startsWith("/api/") || uri.startsWith("/portal/notifications/api/") || uri.contains("/workbench/api/")
                 // The browser fetches the web app manifest without credentials, so
                 // a redirect would send every workbench load through the login flow.
                 || uri.equals("/manifest.webmanifest"))) {

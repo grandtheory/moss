@@ -1,0 +1,30 @@
+v33 验证记录（2026-12-16）
+工作区：/Users/lijinzhao/Developer/moss-v33-session-report
+分支：feat/v33-session-report（基于 origin/main 5be7151）
+环境：Node v24.22.3、JDK 25.0.4.1、Maven 3.9.16、Docker 29.5.2（colima，docker info 退出 0）
+
+1) node --test web/test/*.test.mjs
+   tests 260
+   pass 260
+   fail 0
+   cancelled 0
+   skipped 0
+
+2) DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock mvn -B -f core/pom.xml verify
+   Moss Harness SUCCESS
+     tests 309, failures 0, errors 0, skipped 0
+   Moss Portal SUCCESS
+     tests 118, failures 0, errors 0, skipped 0
+   BUILD SUCCESS
+   Finished at: 2026-12-16T00:34:26+08:00
+   （说明：不设 DOCKER_HOST/TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE 时 Testcontainers 检测不到 colima socket，32 个 PG 用例会被 skipped；本次已带环境变量实际执行并通过。）
+
+3) python3 scripts/check_docs.py
+   退出 0（无断链）
+
+4) git diff --check
+   退出 0（无空白错误）
+
+未执行项：
+- 真实 Host 走查：当前 shell 未设置 XIAOMI_API_KEY，未打印任何密钥。
+- DSH 0.2.3-alpha.3 agent-loop 真实夹具：本仓不依赖 DSH 包；相关行为以本地 upstream 源码核实与插件单测覆盖。

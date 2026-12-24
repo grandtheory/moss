@@ -8,8 +8,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentDefinitionCatalog;
+import io.github.grandtheory.moss.adapter.postgres.JdbcAssignmentStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAttentionStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcNotificationStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcPromptPreferencesStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcResultPackStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionEventStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionModelSelectionStore;
@@ -22,8 +25,11 @@ import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
 import io.github.grandtheory.moss.adapter.postgres.PostgresSettings;
 import io.github.grandtheory.moss.application.port.AgentCatalog;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
+import io.github.grandtheory.moss.application.port.AssignmentStore;
 import io.github.grandtheory.moss.application.port.AttentionStore;
+import io.github.grandtheory.moss.application.port.NotificationStore;
 import io.github.grandtheory.moss.application.port.PrincipalStore;
+import io.github.grandtheory.moss.application.port.PromptPreferencesStore;
 import io.github.grandtheory.moss.application.port.ResultPackStore;
 import io.github.grandtheory.moss.application.port.SessionEventStore;
 import io.github.grandtheory.moss.application.port.SessionModelSelectionStore;
@@ -59,8 +65,11 @@ class PostgresStoreContractTest extends StoreContractTest {
         SessionModelSelectionStore modelSelections =
                 new JdbcSessionModelSelectionStore(connections);
         TaskStore tasks = new JdbcTaskStore(connections);
+        PromptPreferencesStore promptPreferences = new JdbcPromptPreferencesStore(connections);
+        AssignmentStore assignments = new JdbcAssignmentStore(connections);
         AttentionStore attention = new JdbcAttentionStore(connections);
         ResultPackStore results = new JdbcResultPackStore(connections);
+        NotificationStore notifications = new JdbcNotificationStore(connections);
         SessionEventStore events = new JdbcSessionEventStore(connections);
         UidAllocator uids = new JdbcUidAllocator(connections);
         return new StoreFixture() {
@@ -110,6 +119,16 @@ class PostgresStoreContractTest extends StoreContractTest {
             }
 
             @Override
+            public PromptPreferencesStore promptPreferences() {
+                return promptPreferences;
+            }
+
+            @Override
+            public AssignmentStore assignments() {
+                return assignments;
+            }
+
+            @Override
             public AttentionStore attention() {
                 return attention;
             }
@@ -117,6 +136,11 @@ class PostgresStoreContractTest extends StoreContractTest {
             @Override
             public ResultPackStore results() {
                 return results;
+            }
+
+            @Override
+            public NotificationStore notifications() {
+                return notifications;
             }
 
             @Override

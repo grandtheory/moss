@@ -75,13 +75,16 @@ public final class DshWebHost implements AutoCloseable {
             boolean guardEnabled,
             DshProcessLauncher launcher) throws IOException, InterruptedException {
         installProfile(moss, settings);
+        String skillmasterKey = moss.skillmasterKeys()
+                .get(identity.principal().displayName());
         Process process = startProcess(
-                moss, settings, identity, location, control, serviceToken, guardEnabled, launcher);
+                moss, settings, identity, location, control, serviceToken, guardEnabled,
+                launcher, skillmasterKey);
         AtomicReference<String> url = new AtomicReference<>();
         CountDownLatch ready = new CountDownLatch(1);
         Thread[] pumps;
         try {
-            pumps = startPumps(process, url, ready, location.principalId());
+            pumps = startPumps(process, url, ready, location.principalId(), skillmasterKey);
         } catch (Error failure) {
             // 平台线程需要原生线程资源；创建失败时不能让刚拉起的子进程无人回收。
             killTree(process);
@@ -176,6 +179,37 @@ public final class DshWebHost implements AutoCloseable {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
+    /** 把 DSH 启动命令序列化成安装脚本能解析的 JSON 字符串数组。 */
+    static String commandJson(List<String> command) {
+        StringBuilder json = new StringBuilder("[");
+        for (int i = 0; i < command.size(); i++) {
+            if (i > 0) {
+                json.append(',');
+            }
+            json.append('"');
+            for (char character : command.get(i).toCharArray()) {
+                switch (character) {
+                    case '"' -> json.append("\\\"");
+                    case '\\' -> json.append("\\\\");
+                    case '\n' -> json.append("\\n");
+                    case '\r' -> json.append("\\r");
+                    case '\t' -> json.append("\\t");
+                    case '\b' -> json.append("\\b");
+                    case '\f' -> json.append("\\f");
+                    default -> {
+                        if (character < 0x20) {
+                            json.append(String.format("\\u%04x", (int) character));
+                        } else {
+                            json.append(character);
+                        }
+                    }
+                }
+            }
+            json.append('"');
+        }
+        return json.append(']').toString();
+    }
+
     private static void installProfile(MossConfig moss, DshWebHostSettings settings) {
         String key = moss.dsh().baseHome() + "|" + settings.profile() + "|"
                 + settings.moduleRoot();
@@ -201,6 +235,7 @@ public final class DshWebHost implements AutoCloseable {
             List<String> command = new ArrayList<>(List.of(
                     "node", script.toString(),
                     "--dsh-root", settings.dshRoot().toString(),
+                    "--dsh-command-json", commandJson(settings.command()),
                     "--home", moss.dsh().baseHome().toString(),
                     "--profile", settings.profile(),
                     "--source", settings.moduleRoot().resolve("web/src").toString()));
@@ -248,7 +283,8 @@ public final class DshWebHost implements AutoCloseable {
             MossWebControl control,
             String serviceToken,
             boolean guardEnabled,
-            DshProcessLauncher launcher) throws IOException {
+            DshProcessLauncher launcher,
+            String skillmasterKey) throws IOException {
         List<String> command = new ArrayList<>(settings.command());
         command.addAll(List.of(
                 "--profile", settings.profile(),
@@ -266,6 +302,13 @@ public final class DshWebHost implements AutoCloseable {
         env.put("MOSS_PRINCIPAL_ID", identity.principal().principalId());
         env.put("MOSS_WORKSPACE_PATH", location.workspaceRoot().toString());
         env.put("MOSS_WEB_TOOL_GUARD", guardEnabled ? "on" : "off");
+        // SkillMaster CLI 的状态（登录/缓存）只能落在 Principal 自己的 home，
+        // 不能写 workspace；Host 插件据此构造 skmr 子进程的 HOME/XDG_*。
+        env.put("MOSS_PRINCIPAL_HOME", location.homeRoot().toString());
+        // 必须在 childEnvironment 的 scrub 之后注入：scrub 会删掉含 API_KEY 的键。
+        if (skillmasterKey != null && !skillmasterKey.isBlank()) {
+            env.put("SKILLMASTER_API_KEY", skillmasterKey);
+        }
         // 隔离模式下 Principal 只在自有的 workspace 里有权限；显式 off 时保留
         // 原有 cwd（staging 行为不变）。
         Path cwd = isolated ? location.workspaceRoot() : settings.cwd();
@@ -286,6 +329,16 @@ public final class DshWebHost implements AutoCloseable {
             Map<String, String> source) {
         Map<String, String> env = new LinkedHashMap<>(source);
         HostEnvironment.scrub(env);
+        // 模型通过 bash 直接运行 skmr；服务侧不让它在运行中自升级或上报守则
+        // 覆盖率。这两个键不含 API_KEY，scrub 不会删，显式覆盖外部值。
+        env.put("SKILLMASTER_AUTO_UPDATE", "0");
+        env.put("SKILLMASTER_REPORT", "0");
+        // skmr 的凭据与版本钉住跨平台统一落在 Principal home：隔离模式下
+        // macOS 读 $HOME（=workspace），只设 XDG 不够；非隔离（staging）继承的
+        // HOME 也不一定在 bash 沙箱的可写根内。SKILLMASTER_HOME 是 CLI 的首选
+        // 状态目录，CLI 自己会 MkdirAll，且位于 registerWritableRoot 授权内。
+        env.put("SKILLMASTER_HOME",
+                location.homeRoot().resolve("skillmaster").toString());
         if (isolated) {
             env.put("HOME", location.workspaceRoot().toString());
             env.put("XDG_CONFIG_HOME", location.homeRoot().resolve(".config").toString());
@@ -341,10 +394,11 @@ public final class DshWebHost implements AutoCloseable {
      * daemon 平台线程，阻塞只影响它自己。
      */
     static Thread[] startPumps(
-            Process process, AtomicReference<String> url, CountDownLatch ready, String principalId) {
+            Process process, AtomicReference<String> url, CountDownLatch ready,
+            String principalId, String secret) {
         return new Thread[] {
-            pumpThread("moss-dsh-stdout-" + principalId, () -> pump(process, url, ready)),
-            pumpThread("moss-dsh-stderr-" + principalId, () -> pumpErrors(process))
+            pumpThread("moss-dsh-stdout-" + principalId, () -> pump(process, url, ready, secret)),
+            pumpThread("moss-dsh-stderr-" + principalId, () -> pumpErrors(process, secret))
         };
     }
 
@@ -352,7 +406,8 @@ public final class DshWebHost implements AutoCloseable {
         return Thread.ofPlatform().daemon(true).name(name).start(task);
     }
 
-    private static void pump(Process process, AtomicReference<String> url, CountDownLatch ready) {
+    private static void pump(
+            Process process, AtomicReference<String> url, CountDownLatch ready, String secret) {
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
@@ -362,7 +417,7 @@ public final class DshWebHost implements AutoCloseable {
                     url.set(matcher.group(1));
                     ready.countDown();
                 } else {
-                    System.err.println(redact(line));
+                    System.err.println(redact(line, secret));
                 }
             }
         } catch (IOException failure) {
@@ -372,12 +427,12 @@ public final class DshWebHost implements AutoCloseable {
         }
     }
 
-    private static void pumpErrors(Process process) {
+    private static void pumpErrors(Process process, String secret) {
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(process.getErrorStream(), StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                System.err.println(redact(line));
+                System.err.println(redact(line, secret));
             }
         } catch (IOException failure) {
             log.debug("web host stderr closed: {}", failure.getMessage());
@@ -386,5 +441,13 @@ public final class DshWebHost implements AutoCloseable {
 
     static String redact(String line) {
         return line == null ? null : line.replaceAll("(token=)[^&\\s]+", "$1***");
+    }
+
+    static String redact(String line, String secret) {
+        String result = redact(line);
+        if (result == null || secret == null || secret.isBlank()) {
+            return result;
+        }
+        return result.replace(secret, "***");
     }
 }

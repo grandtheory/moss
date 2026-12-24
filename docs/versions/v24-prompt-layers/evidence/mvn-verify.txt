@@ -1,0 +1,13 @@
+$ mvn -B -f core/pom.xml verify
+[INFO] BUILD SUCCESS
+
+Surefire 汇总（core/**/target/surefire-reports）：
+415 tests / 0 failures / 0 errors / 32 skipped
+
+按模块：
+  core/domain          14 tests / 0 skipped
+  core/adapters/dsh    14 tests / 1 skipped
+  core/harness        293 tests / 31 skipped（Postgres/Testcontainers，Docker 不可用）
+  core/portal          94 tests / 0 skipped
+
+说明：portal 的 94 只是单模块汇总，不是全仓总数。

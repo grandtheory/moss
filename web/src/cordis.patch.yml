@@ -13,6 +13,10 @@
         apiKeyEnv: XIAOMI_API_KEY
         api: anthropic-messages
         baseURL: https://api.xiaomimimo.com/anthropic
+        # MiMo 的 Anthropic 端点允许无签名 thinking。打开后历史 thinking 按
+        # thinking 块原样回传，不会被 pi-ai 降级成正文；真 Claude 不能开。
+        compat:
+          allowEmptySignature: true
         models:
           - id: mimo-v2.6-flash
             name: MiMo V2.6 Flash
@@ -29,6 +33,14 @@
   config:
     provider: xiaomi
     model: mimo-v2.6-flash
+
+# v24.1：Moss 的默认工作细节显示用 compact。
+# DSH 默认是 detailed，会把 reasoning（思考）的首行预览显示在回答上方；
+# compact 隐藏思考预览，只保留结论和可展开的过程。已保存过 detailed 的用户
+# 需要在「设置 → 通用 → Work details」里手动切一次。
+- id: ui-chat
+  config:
+    transcriptView: compact
 
 # dsh-base 已经挂了 session-query-sqlite，但默认 openAt: never（只做标题匹配）。
 # 左栏要搜索会话内容，这里把同一个插件改成首次搜索时打开内存 FTS 索引。
@@ -50,12 +62,10 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
+              # 职责说明统一由 moss-session-prompt 的 SUBAGENT 层提供；
+              # 这里只保留身份，避免两份措辞漂移。
               prefix: >-
-                You are a delegated subagent. Finish one brief and return the
-                result to the session that created you; you cannot create
-                further subagents, manage other sessions, submit results, or ask
-                the user questions. If the task needs a human decision, stop and
-                state the question in your final answer.
+                You are a delegated subagent.
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
           # Moss 的 Host 只跑 Linux/macOS；不挂 pwsh，避免 !!js 表达式
@@ -78,8 +88,17 @@
               sampleOverCapGlobResults: false
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              # v29：Moss 侧技能由 SkillMaster 承接；个人/项目目录不再作为来源。
+              # 子代理只保留 provider 技能与 SkillMaster；dsh-doc 目录技能只给主 agent。
+              includeDefaultRoots: false
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
+          # 子代理同样从 SkillMaster 取技能，并共享公共层守则。
+          - id: moss-skillmaster
+            name: ./plugins/moss-skillmaster/index.mjs
+          - id: moss-web-search
+            name: ./plugins/moss-web-search/index.mjs
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:
@@ -89,6 +108,7 @@
             name: '@deepseek-ai/dsh-tool-web'
             config:
               fetch: true
+              search: true
     # 服务插件排在消费者之前；消费者用 inject: ['mossAttention'] 拿到 client。
     - id: moss-attention
       name: ./plugins/moss-attention/index.mjs
@@ -100,21 +120,63 @@
       name: ./plugins/moss-task-tools/index.mjs
     - id: moss-agent-tools
       name: ./plugins/moss-agent-tools/index.mjs
+    - id: moss-session-tools
+      name: ./plugins/moss-session-tools/index.mjs
+    # v34：方案级派发独立模块（不修改 DSH 核心）。
+    - id: moss-main-dispatch
+      name: ./plugins/moss-main-dispatch/index.mjs
     - id: moss-role-tools
       name: ./plugins/moss-role-tools/index.mjs
+    # v29：SkillMaster 承接技能生命周期。stock skill 工具与插件自带技能保留；
+    # 这里只挂固定事实层守则、catalog 边界改写与 Principal home 写权限。
+    - id: moss-skillmaster
+      name: ./plugins/moss-skillmaster/index.mjs
+    # v31：web_search 的 search provider（火山引擎），模型工具名不变。
+    - id: moss-web-search
+      name: ./plugins/moss-web-search/index.mjs
+    # v29：纯 CLI 形态下，按命令文本把 skmr 的 search / invoke 渲染成卡片。
+    # 卡片与 bash 行并存；不解析 CLI 输出，CLI 升级不需要改这里。
+    - id: moss-skillmaster-cards
+      name: ./plugins/moss-skillmaster-cards/index.mjs
+    # v24：默认提示词分层。只消费 moss-role-tools 的 mossRole 服务，
+    # 不复制角色分类，也不覆盖 DSH stock 提示词。
+    - id: moss-session-prompt
+      name: ./plugins/moss-session-prompt/index.mjs
+    # v28：对话面内联可视化的“什么时候值得出图、怎么摆”。角色提示词负责
+    # 角色能不能用卡片；fragment 契约由下面的 moss-visualize-skill 负责。
+    - id: moss-visualize-guidance
+      name: ./plugins/moss-visualize-guidance/index.mjs
+    # v28：Moss 版 visualize skill，rank 250 覆盖插件自带的 bundled skill
+    # （rank 600）：静态优先、去掉 Mermaid 回退、不强制读设计文档。
+    - id: moss-visualize-skill
+      name: ./plugins/moss-visualize-skill/index.mjs
+    # v28：对话面内联可视化。`visualize` 工具把 HTML fragment 渲染成对话卡片；
+    # DSH 折叠工具过程时，卡片会再显示在最终回答下方。
+    - id: dsh-visualize
+      name: '@nagi-ovo/dsh-visualize'
+    # v34：待处理转达桥独立模块；hooks / approvals 依赖它，必须排在前。
+    - id: moss-pending-interactions
+      name: ./plugins/moss-pending-interactions/index.mjs
     - id: moss-attention-hooks
       name: ./plugins/moss-attention-hooks/index.mjs
     - id: moss-attention-approvals
       name: ./plugins/moss-attention-approvals/index.mjs
     - id: moss-workbench-client
       name: ./plugins/moss-workbench-client/index.mjs
+    # v35：设置「通知」分区与 standalone presence 上报（独立客户端模块）。
+    - id: moss-notifications-client
+      name: ./plugins/moss-notifications-client/index.mjs
+    # v29：侧栏内嵌 SkillMaster 控制台；会话登录在 SkillMaster 自己的页面里完成。
+    # consoleUrl 在安装时写进插件副本的 client.js（不走 Host config sync）。
+    - id: moss-skillmaster-panel
+      name: ./plugins/moss-skillmaster-panel/index.mjs
     # v22：vendored dsh-web-mobile 3.3.6。客户端半部由 package.json 的
     # `dsh.client` 发现；Moss 自己的移动适配在 moss-workbench-client。
     - id: dsh-web-mobile
       name: ./plugins/moss-mobile-ui/index.mjs
 
-# v14：Worker 只能由 task_spawn 创建。禁用原始委派工具，避免模型绕过
-# task_id / 私有 cwd / 用户审批；subagents 服务本身仍然保留给 task_spawn。
+# v14：Worker 只能由 session_spawn 创建。禁用原始委派工具，避免模型绕过
+# task_id / 私有 cwd / 用户审批；subagents 服务本身仍然保留给 session_spawn。
 #
 # 注意：这里的顶层 disabled 只关掉 Host 组合里的那份；dsh-web-app 的
 # per-session preset 会重新挂一份同名工具（2026-12-12 本地真实 Host 走查

@@ -12,6 +12,7 @@ import org.springframework.security.oauth2.client.web.DefaultOAuth2Authorization
 import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
@@ -92,11 +93,13 @@ public class MossSecurityConfig {
             OAuth2AuthorizedClientManager authorizedClientManager,
             MossPortalProperties properties,
             MossAssembly assembly) throws Exception {
-        DefaultOAuth2AuthorizationRequestResolver resolver =
+        DefaultOAuth2AuthorizationRequestResolver delegate =
                 new DefaultOAuth2AuthorizationRequestResolver(
                         registrations, "/oauth2/authorization");
-        resolver.setAuthorizationRequestCustomizer(
+        delegate.setAuthorizationRequestCustomizer(
                 OAuth2AuthorizationRequestCustomizers.withPkce());
+        OAuth2AuthorizationRequestResolver resolver =
+                new SilentAwareAuthorizationRequestResolver(delegate);
 
         PortalAuditService audit = assembly.portalAudit();
         MossAuthenticationSuccessHandler success =
@@ -104,7 +107,7 @@ public class MossSecurityConfig {
         MossAuthenticationFailureHandler failure =
                 new MossAuthenticationFailureHandler(properties, audit);
         MossLogoutSuccessHandler logoutSuccess =
-                new MossLogoutSuccessHandler(properties, audit);
+                new MossLogoutSuccessHandler(properties, audit, assembly.notificationService());
 
         http
                 .authorizeHttpRequests(requests -> requests
@@ -113,7 +116,8 @@ public class MossSecurityConfig {
                                 "/manifest.webmanifest", "/icons/**",
                                 "/.well-known/assetlinks.json",
                                 "/oauth2/**", "/login/**",
-                                "/403", "/error", "/logged-out", "/app", "/app/**")
+                                "/403", "/error", "/logged-out", "/app", "/app/**",
+                                "/portal/notifications/device/**", "/portal/open")
                         .permitAll()
                         .requestMatchers("/", "/portal", "/portal/**", "/logout")
                         .authenticated()
@@ -133,7 +137,9 @@ public class MossSecurityConfig {
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(new MossAuthenticationEntryPoint())
                         .accessDeniedHandler(new MossAccessDeniedHandler()))
-                .csrf(csrf -> csrf.ignoringRequestMatchers(MossSecurityConfig::isDshRequest))
+                .csrf(csrf -> csrf
+                        .ignoringRequestMatchers(MossSecurityConfig::isDshRequest)
+                        .ignoringRequestMatchers("/portal/notifications/**"))
                 .sessionManagement(session -> session
                         .sessionFixation(fixation -> fixation.changeSessionId()))
                 .headers(headers -> headers

@@ -3,13 +3,14 @@ import { test } from 'node:test'
 
 import { apply, inject, name } from '../src/moss-attention-approvals.mjs'
 
-function fakeContext({ emitFails = false } = {}) {
+function fakeContext({ emitFails = false, bridge } = {}) {
   const handlers = new Map()
   const options = new Map()
   const registered = []
   const emitted = []
   const transitions = []
   const services = new Map()
+  if (bridge !== undefined) services.set('mossPendingInteractions', bridge)
   services.set('mossAttention', {
     async register(request) { registered.push(request) },
     forProducer(producer) {
@@ -70,7 +71,9 @@ test('registers TOOL_APPROVAL and mirrors a native approval', async () => {
   const outcome = await handler(request(), async () => 'allowed-once')
   await flush()
   assert.equal(outcome, 'allowed-once')
-  assert.deepEqual(emitted[0], {
+  const envelope = emitted[0]
+  assert.match(envelope.payload.interactionId, /^int_a_[0-9a-f-]+$/)
+  assert.deepEqual({ ...envelope, payload: undefined }, {
     kind: 'TOOL_APPROVAL',
     title: '审批：bash',
     body: '需要写入工作区外的文件',
@@ -78,6 +81,14 @@ test('registers TOOL_APPROVAL and mirrors a native approval', async () => {
     actions: [{ id: 'open', label: '去审批', target: 'session' }],
     dismissible: false,
     dedupeKey: 'approval:s_1:call-1',
+    payload: undefined,
+  })
+  assert.deepEqual(envelope.payload, {
+    interactionId: envelope.payload.interactionId,
+    tool: 'approval',
+    toolName: 'bash',
+    callId: 'call-1',
+    reason: '需要写入工作区外的文件',
   })
   assert.deepEqual(transitions[0], {
     attentionId: 'att_1', state: 'RESOLVED', reason: 'allowed-once',
@@ -97,12 +108,23 @@ for (const outcomeName of ['rejected', 'cancelled', 'unavailable']) {
   })
 }
 
-test('does not mirror task_spawn; moss-task-tools owns that approval', async () => {
+test('does not mirror session_spawn; moss-task-tools owns that approval', async () => {
   const { ctx, handlers, emitted } = fakeContext()
   apply(ctx)
   let called = 0
   const outcome = await handlers.get('approval/request')(
-    request({ toolName: 'task_spawn' }), async () => { called++; return 'allowed-once' })
+    request({ toolName: 'session_spawn' }), async () => { called++; return 'allowed-once' })
+  assert.equal(outcome, 'allowed-once')
+  assert.equal(called, 1)
+  assert.equal(emitted.length, 0)
+})
+
+test('does not mirror attention_decide; the decision itself carries a native confirm', async () => {
+  const { ctx, handlers, emitted } = fakeContext()
+  apply(ctx)
+  let called = 0
+  const outcome = await handlers.get('approval/request')(
+    request({ toolName: 'attention_decide' }), async () => { called++; return 'allowed-once' })
   assert.equal(outcome, 'allowed-once')
   assert.equal(called, 1)
   assert.equal(emitted.length, 0)
@@ -167,4 +189,83 @@ test('includes the session in the dedupe key when callId repeats', async () => {
   await flush()
   assert.equal(emitted[0].dedupeKey, 'approval:s_1:call-1')
   assert.equal(emitted[1].dedupeKey, 'approval:s_2:call-1')
+})
+
+
+test('registers pending approvals and forwards approval decisions', async () => {
+  const opened = []
+  const completions = []
+  const decide = Promise.withResolvers()
+  const bridge = {
+    openApproval(spec) {
+      opened.push(spec)
+      return {
+        interactionId: spec.interactionId,
+        decide: decide.promise,
+        complete(result) { completions.push(result) },
+      }
+    },
+  }
+  const { ctx, handlers, emitted, transitions } = fakeContext({ bridge })
+  apply(ctx)
+  const pending = handlers.get('approval/request')(
+    request(), () => new Promise(() => {}))
+  await flush()
+  assert.equal(opened.length, 1)
+  assert.equal(opened[0].sessionId, 's_1')
+  assert.equal(opened[0].toolName, 'bash')
+  assert.equal(opened[0].callId, 'call-1')
+  assert.match(opened[0].interactionId, /^int_a_/)
+  assert.equal(emitted[0].payload.interactionId, opened[0].interactionId)
+  assert.equal(emitted[0].payload.tool, 'approval')
+  assert.equal(emitted[0].payload.toolName, 'bash')
+
+  decide.resolve({ kind: 'decision', outcome: 'allowed-once' })
+  assert.equal(await pending, 'allowed-once')
+  assert.deepEqual(transitions[0], {
+    attentionId: 'att_1', state: 'RESOLVED', reason: 'allowed-once',
+  })
+  assert.deepEqual(completions, [{ completed: true, outcome: 'external' }])
+})
+
+test('native approval wins the race and closes the pending approval handle', async () => {
+  const opened = []
+  const completions = []
+  const bridge = {
+    openApproval(spec) {
+      opened.push(spec)
+      return {
+        interactionId: spec.interactionId,
+        decide: new Promise(() => {}),
+        complete(result) { completions.push(result) },
+      }
+    },
+  }
+  const { ctx, handlers, transitions } = fakeContext({ bridge })
+  apply(ctx)
+  const outcome = await handlers.get('approval/request')(
+    request({ toolName: 'write' }), async () => 'rejected')
+  assert.equal(outcome, 'rejected')
+  assert.deepEqual(completions, [{ completed: true, outcome: 'native' }])
+  assert.deepEqual(transitions[0], {
+    attentionId: 'att_1', state: 'CANCELLED', reason: 'rejected',
+  })
+})
+
+test('skipped approvals never register with the pending bridge', async () => {
+  const opened = []
+  const bridge = {
+    openApproval(spec) {
+      opened.push(spec)
+      return { decide: new Promise(() => {}), complete() {} }
+    },
+  }
+  for (const toolName of ['session_spawn', 'attention_decide']) {
+    const { ctx, handlers } = fakeContext({ bridge })
+    apply(ctx)
+    const outcome = await handlers.get('approval/request')(
+      request({ toolName }), async () => 'allowed-once')
+    assert.equal(outcome, 'allowed-once')
+  }
+  assert.equal(opened.length, 0)
 })

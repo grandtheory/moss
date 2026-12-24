@@ -1,0 +1,20 @@
+[Unit]
+Description=Moss egress proxy (mihomo)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/moss/prod/egress/mihomo -d /opt/moss/prod/egress
+Restart=always
+RestartSec=5
+User=root
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/moss/prod/egress
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

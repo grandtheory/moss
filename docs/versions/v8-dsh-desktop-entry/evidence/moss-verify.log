@@ -1,0 +1,344 @@
+[INFO] Scanning for projects...
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Build Order:
+[INFO]
+[INFO] Moss                                                               [pom]
+[INFO] Moss Domain                                                        [jar]
+[INFO] Moss Application                                                   [jar]
+[INFO] Moss Adapters                                                      [pom]
+[INFO] Moss DSH Adapter                                                   [jar]
+[INFO] Moss Filesystem Adapter                                            [jar]
+[INFO] Moss PostgreSQL Adapter                                            [jar]
+[INFO] Moss Harness                                                       [jar]
+[INFO]
+[INFO] -----------------< io.github.grandtheory:moss-parent >------------------
+[INFO] Building Moss 0.1.0-SNAPSHOT                                       [1/8]
+[INFO]   from pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO]
+[INFO] -----------------< io.github.grandtheory:moss-domain >------------------
+[INFO] Building Moss Domain 0.1.0-SNAPSHOT                                [2/8]
+[INFO]   from domain/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-domain ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/domain/src/main/resources
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/domain/src/main/resources
+[INFO]
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-domain ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 22 source files with javac [debug parameters release 25] to target/classes
+[INFO]
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-domain ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/domain/src/test/resources
+[INFO]
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-domain ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 1 source file with javac [debug parameters release 25] to target/test-classes
+[INFO]
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-domain ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO]
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.github.grandtheory.moss.domain.TenancyRulesTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.045 s -- in io.github.grandtheory.moss.domain.TenancyRulesTest
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO]
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-domain ---
+[INFO] Building jar: /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/domain/target/moss-domain-0.1.0-SNAPSHOT.jar
+[INFO]
+[INFO] ---------------< io.github.grandtheory:moss-application >---------------
+[INFO] Building Moss Application 0.1.0-SNAPSHOT                           [3/8]
+[INFO]   from application/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-application ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/application/src/main/resources
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/application/src/main/resources
+[INFO]
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-application ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 70 source files with javac [debug parameters release 25] to target/classes
+[INFO]
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-application ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/application/src/test/resources
+[INFO]
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-application ---
+[INFO] No sources to compile
+[INFO]
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-application ---
+[INFO] No tests to run.
+[INFO]
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-application ---
+[INFO] Building jar: /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/application/target/moss-application-0.1.0-SNAPSHOT.jar
+[INFO]
+[INFO] ----------------< io.github.grandtheory:moss-adapters >-----------------
+[INFO] Building Moss Adapters 0.1.0-SNAPSHOT                              [4/8]
+[INFO]   from adapters/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO]
+[INFO] ---------------< io.github.grandtheory:moss-adapter-dsh >---------------
+[INFO] Building Moss DSH Adapter 0.1.0-SNAPSHOT                           [5/8]
+[INFO]   from adapters/dsh/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-adapter-dsh ---
+[INFO] Copying 0 resource from src/main/resources to target/classes
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO]
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-adapter-dsh ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 15 source files with javac [debug parameters release 25] to target/classes
+[INFO] /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/adapters/dsh/src/main/java/io/github/grandtheory/moss/adapter/dsh/DshRuntime.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/adapters/dsh/src/main/java/io/github/grandtheory/moss/adapter/dsh/DshRuntime.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO]
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-adapter-dsh ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/adapters/dsh/src/test/resources
+[INFO]
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-adapter-dsh ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 4 source files with javac [debug parameters release 25] to target/test-classes
+[INFO]
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-adapter-dsh ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO]
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.github.grandtheory.moss.adapter.dsh.DshSessionPatchTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.055 s -- in io.github.grandtheory.moss.adapter.dsh.DshSessionPatchTest
+[INFO] Running io.github.grandtheory.moss.adapter.dsh.DshToolGuardContractTest
+[WARNING] Tests run: 1, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 0.016 s -- in io.github.grandtheory.moss.adapter.dsh.DshToolGuardContractTest
+[INFO] Running io.github.grandtheory.moss.adapter.dsh.DshToolGuardPluginTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.007 s -- in io.github.grandtheory.moss.adapter.dsh.DshToolGuardPluginTest
+[INFO] Running io.github.grandtheory.moss.adapter.dsh.ToolGuardPluginNodeTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.324 s -- in io.github.grandtheory.moss.adapter.dsh.ToolGuardPluginNodeTest
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 1
+[INFO]
+[WARNING] Corrupted channel by directly writing to native stream in forked JVM 1. See FAQ web page and the dump file /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/adapters/dsh/target/surefire-reports/2026-12-02T03-24-25_811-jvmRun1.dumpstream
+[INFO]
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-adapter-dsh ---
+[INFO] Building jar: /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/adapters/dsh/target/moss-adapter-dsh-0.1.0-SNAPSHOT.jar
+[INFO]
+[INFO] -----------< io.github.grandtheory:moss-adapter-filesystem >------------
+[INFO] Building Moss Filesystem Adapter 0.1.0-SNAPSHOT                    [6/8]
+[INFO]   from adapters/filesystem/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-adapter-filesystem ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/adapters/filesystem/src/main/resources
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/adapters/filesystem/src/main/resources
+[INFO]
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-adapter-filesystem ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 1 source file with javac [debug parameters release 25] to target/classes
+[INFO]
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-adapter-filesystem ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/adapters/filesystem/src/test/resources
+[INFO]
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-adapter-filesystem ---
+[INFO] No sources to compile
+[INFO]
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-adapter-filesystem ---
+[INFO] No tests to run.
+[INFO]
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-adapter-filesystem ---
+[INFO] Building jar: /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/adapters/filesystem/target/moss-adapter-filesystem-0.1.0-SNAPSHOT.jar
+[INFO]
+[INFO] ------------< io.github.grandtheory:moss-adapter-postgres >-------------
+[INFO] Building Moss PostgreSQL Adapter 0.1.0-SNAPSHOT                    [7/8]
+[INFO]   from adapters/postgres/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-adapter-postgres ---
+[INFO] Copying 0 resource from src/main/resources to target/classes
+[INFO] Copying 3 resources from src/main/resources to target/classes
+[INFO]
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-adapter-postgres ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 16 source files with javac [debug parameters release 25] to target/classes
+[INFO]
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-adapter-postgres ---
+[INFO] skip non existing resourceDirectory /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/adapters/postgres/src/test/resources
+[INFO]
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-adapter-postgres ---
+[INFO] No sources to compile
+[INFO]
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-adapter-postgres ---
+[INFO] No tests to run.
+[INFO]
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-adapter-postgres ---
+[INFO] Building jar: /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/adapters/postgres/target/moss-adapter-postgres-0.1.0-SNAPSHOT.jar
+[INFO]
+[INFO] -----------------< io.github.grandtheory:moss-harness >-----------------
+[INFO] Building Moss Harness 0.1.0-SNAPSHOT                               [8/8]
+[INFO]   from harness/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.5.0:resources (default-resources) @ moss-harness ---
+[INFO] Copying 0 resource from src/main/resources to target/classes
+[INFO] Copying 2 resources from src/main/resources to target/classes
+[INFO]
+[INFO] --- compiler:3.15.0:compile (default-compile) @ moss-harness ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 25 source files with javac [debug parameters release 25] to target/classes
+[INFO] /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/harness/src/main/java/io/github/grandtheory/moss/harness/ToolGuardHttpServer.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/harness/src/main/java/io/github/grandtheory/moss/harness/ToolGuardHttpServer.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO]
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ moss-harness ---
+[INFO] Copying 1 resource from src/test/resources to target/test-classes
+[INFO]
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ moss-harness ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 44 source files with javac [debug parameters release 25] to target/test-classes
+[INFO] /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/harness/src/test/java/io/github/grandtheory/moss/harness/ToolGuardHttpServerTest.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/harness/src/test/java/io/github/grandtheory/moss/harness/ToolGuardHttpServerTest.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO]
+[INFO] --- surefire:3.5.6:test (default-test) @ moss-harness ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO]
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.github.grandtheory.moss.harness.ToolGuardHttpServerTest
+03:24:28.694 ERROR i.g.g.m.a.toolguard.ToolGuardService - tool guard audit failed: audit down
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.279 s -- in io.github.grandtheory.moss.harness.ToolGuardHttpServerTest
+[INFO] Running io.github.grandtheory.moss.harness.ToolGuardServiceTest
+03:24:28.751 ERROR i.g.g.m.a.toolguard.ToolGuardService - tool guard audit failed: db down
+03:24:28.755 WARN  i.g.g.m.a.toolguard.ToolGuardService - approval notification failed: notifier down
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.039 s -- in io.github.grandtheory.moss.harness.ToolGuardServiceTest
+[INFO] Running io.github.grandtheory.moss.harness.IdleRuntimeReaperTest
+03:24:28.763 INFO  i.g.g.m.a.SessionKernelRegistry - turn submitted session=s_log run=t_1
+03:24:28.763 INFO  i.g.g.m.a.SessionKernelRegistry - turn finished session=s_log run=t_1 status=FINISHED
+03:24:28.763 INFO  i.g.g.m.a.SessionKernelRegistry - runtime reaped session=s_log
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.008 s -- in io.github.grandtheory.moss.harness.IdleRuntimeReaperTest
+[INFO] Running io.github.grandtheory.moss.harness.ToolGuardTokenRegistryTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in io.github.grandtheory.moss.harness.ToolGuardTokenRegistryTest
+[INFO] Running io.github.grandtheory.moss.harness.PosixWorkspaceFilesTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.026 s -- in io.github.grandtheory.moss.harness.PosixWorkspaceFilesTest
+[INFO] Running io.github.grandtheory.moss.harness.ToolCatalogBaselineTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in io.github.grandtheory.moss.harness.ToolCatalogBaselineTest
+03:24:28.879 ERROR o.t.d.DockerClientProviderStrategy - Could not find a valid Docker environment. Please check configuration. Attempted configurations were:
+	UnixSocketClientProviderStrategy: failed with exception InvalidConfigurationException (Could not find unix domain socket). Root cause NoSuchFileException (/var/run/docker.sock)
+	DockerDesktopClientProviderStrategy: failed with exception NullPointerException (Cannot invoke "java.nio.file.Path.toString()" because the return value of "org.testcontainers.dockerclient.DockerDesktopClientProviderStrategy.getSocketPath()" is null)As no valid configuration was found, execution cannot continue.
+See https://java.testcontainers.org/on_failure.html for more details.
+[INFO] Running io.github.grandtheory.moss.harness.PostgresRestartRecoveryTest
+[WARNING] Tests run: 1, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresRestartRecoveryTest
+[INFO] Running io.github.grandtheory.moss.harness.WorkspacePathPolicyTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.007 s -- in io.github.grandtheory.moss.harness.WorkspacePathPolicyTest
+[INFO] Running io.github.grandtheory.moss.harness.AgentConfigurationTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.648 s -- in io.github.grandtheory.moss.harness.AgentConfigurationTest
+[INFO] Running io.github.grandtheory.moss.harness.HeadlessWalkingSkeletonTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.008 s -- in io.github.grandtheory.moss.harness.HeadlessWalkingSkeletonTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresSettingsTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.001 s -- in io.github.grandtheory.moss.harness.PostgresSettingsTest
+[INFO] Running io.github.grandtheory.moss.harness.MossServerTest
+03:24:31.819 INFO  i.g.g.m.a.SessionKernelRegistry - turn submitted session=s_7e8707f92ee8 run=t_8974c4867a8e
+03:24:31.824 INFO  i.g.g.m.a.SessionKernelRegistry - runtime stopped session=s_7e8707f92ee8
+03:24:31.824 INFO  i.g.g.m.a.SessionKernelRegistry - turn finished session=s_7e8707f92ee8 run=t_8974c4867a8e status=STOPPED
+03:24:31.831 WARN  i.g.g.moss.harness.MossAssembly - Tool Guard 使用内存 store：审计/审批重启即丢；生产请配置 --db-*
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.501 s -- in io.github.grandtheory.moss.harness.MossServerTest
+[INFO] Running io.github.grandtheory.moss.harness.TurnServiceFailureTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.103 s -- in io.github.grandtheory.moss.harness.TurnServiceFailureTest
+[INFO] Running io.github.grandtheory.moss.harness.DshEnvironmentTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in io.github.grandtheory.moss.harness.DshEnvironmentTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresStoreContractTest
+[WARNING] Tests run: 7, Failures: 0, Errors: 0, Skipped: 7, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresStoreContractTest
+[INFO] Running io.github.grandtheory.moss.harness.MossConfigTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in io.github.grandtheory.moss.harness.MossConfigTest
+[INFO] Running io.github.grandtheory.moss.harness.MossHarnessTest
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+hello
+12月 02, 2026 3:24:33 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-8724119088833544182/tenants/t_default/principals/p_17676c30c2db/.dsh-home/profiles) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles) but not the target file/directory
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+12月 02, 2026 3:24:33 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-17839626758116018467/tenants/t_default/principals/p_e89a05fef4bf/.dsh-home/profiles) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles) but not the target file/directory
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+hello
+12月 02, 2026 3:24:34 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-5506477063482035327/tenants/t_default/principals/p_663ab17e67f0/.dsh-home/profiles) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles) but not the target file/directory
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+
+status=FAILED error=fake failure
+12月 02, 2026 3:24:34 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-10477277912116876555/tenants/t_default/principals/p_75b5d3fc9153/.dsh-home/profiles) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles) but not the target file/directory
+WARN 文件隔离已关闭：Runtime 与网关同 UID，不能宣称隔离
+hello
+12月 02, 2026 3:24:35 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-15968859673125374215/tenants/t_default/principals/p_eba9b4f713bd/.dsh-home/profiles) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles) but not the target file/directory
+hello
+12月 02, 2026 3:24:35 上午 org.junit.jupiter.engine.extension.TempDirectory$CloseablePath$1 warnAboutLinkWithTargetOutsideTempDir
+警告: Deleting symbolic link from location inside of temp dir (/var/folders/cz/t6vtwdxx3nv79x9_v0p0fppm0000gn/T/junit-14209973289745839314/tenants/t_default/principals/p_28df837edc5b/.dsh-home/profiles) to location outside of temp dir (/Users/lijinzhao/.config/moss/dsh-poc/profiles) but not the target file/directory
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.278 s -- in io.github.grandtheory.moss.harness.MossHarnessTest
+[INFO] Running io.github.grandtheory.moss.harness.SessionKernelRegistryTest
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.175 s -- in io.github.grandtheory.moss.harness.SessionKernelRegistryTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresMigrationTest
+[WARNING] Tests run: 6, Failures: 0, Errors: 0, Skipped: 6, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresMigrationTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresConcurrencyTest
+[WARNING] Tests run: 3, Failures: 0, Errors: 0, Skipped: 3, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresConcurrencyTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresToolGuardStoreTest
+[WARNING] Tests run: 5, Failures: 0, Errors: 0, Skipped: 5, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresToolGuardStoreTest
+[INFO] Running io.github.grandtheory.moss.harness.PostgresUidTest
+[WARNING] Tests run: 2, Failures: 0, Errors: 0, Skipped: 2, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.PostgresUidTest
+[INFO] Running io.github.grandtheory.moss.harness.MemoryStoreContractTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in io.github.grandtheory.moss.harness.MemoryStoreContractTest
+[INFO] Running io.github.grandtheory.moss.harness.SetprivLauncherTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in io.github.grandtheory.moss.harness.SetprivLauncherTest
+[INFO] Running io.github.grandtheory.moss.harness.MossServeProcessTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.203 s -- in io.github.grandtheory.moss.harness.MossServeProcessTest
+[INFO] Running io.github.grandtheory.moss.harness.JsonRpcConnectionTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.108 s -- in io.github.grandtheory.moss.harness.JsonRpcConnectionTest
+[INFO] Running io.github.grandtheory.moss.harness.DshRuntimeFactoryTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.014 s -- in io.github.grandtheory.moss.harness.DshRuntimeFactoryTest
+[INFO] Running io.github.grandtheory.moss.harness.MossServeTest
+03:24:37.965 INFO  i.g.g.moss.harness.MossServe - health stores=ok runtimes=0 turns=0 closing=false
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0 s -- in io.github.grandtheory.moss.harness.MossServeTest
+[INFO] Running io.github.grandtheory.moss.harness.TurnBridgeTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in io.github.grandtheory.moss.harness.TurnBridgeTest
+[INFO] Running io.github.grandtheory.moss.harness.DshTurnContractTest
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.189 s -- in io.github.grandtheory.moss.harness.DshTurnContractTest
+[INFO] Running io.github.grandtheory.moss.harness.InMemoryPrincipalStoreTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in io.github.grandtheory.moss.harness.InMemoryPrincipalStoreTest
+[INFO] Running io.github.grandtheory.moss.harness.SessionRuntimeLocatorTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in io.github.grandtheory.moss.harness.SessionRuntimeLocatorTest
+[INFO] Running io.github.grandtheory.moss.harness.TurnLedgerTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.001 s -- in io.github.grandtheory.moss.harness.TurnLedgerTest
+[INFO] Running io.github.grandtheory.moss.arch.ArchitectureTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.807 s -- in io.github.grandtheory.moss.arch.ArchitectureTest
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 223, Failures: 0, Errors: 0, Skipped: 24
+[INFO]
+[INFO]
+[INFO] --- jar:3.5.1:jar (default-jar) @ moss-harness ---
+[INFO] Building jar: /Users/lijinzhao/Developer/moss-dsh-desktop-spike/core/harness/target/moss-harness-0.1.0-SNAPSHOT.jar
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Summary for Moss 0.1.0-SNAPSHOT:
+[INFO]
+[INFO] Moss ............................................... SUCCESS [  0.000 s]
+[INFO] Moss Domain ........................................ SUCCESS [  1.036 s]
+[INFO] Moss Application ................................... SUCCESS [  0.196 s]
+[INFO] Moss Adapters ...................................... SUCCESS [  0.000 s]
+[INFO] Moss DSH Adapter ................................... SUCCESS [  0.883 s]
+[INFO] Moss Filesystem Adapter ............................ SUCCESS [  0.036 s]
+[INFO] Moss PostgreSQL Adapter ............................ SUCCESS [  0.122 s]
+[INFO] Moss Harness ....................................... SUCCESS [ 16.500 s]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  18.919 s
+[INFO] Finished at: 2026-12-02T03:24:43+08:00
+[INFO] ------------------------------------------------------------------------
+EXIT=0

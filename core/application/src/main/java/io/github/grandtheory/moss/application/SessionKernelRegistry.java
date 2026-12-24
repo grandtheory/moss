@@ -245,9 +245,9 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
      * <p>不结束 Session；下一轮仍用同一 sessionId 启动新 Runtime 并 resume。
      */
     @Override
-    public void stop(String sessionId) {
+    public boolean stop(String sessionId) {
         if (closed.get()) {
-            return;
+            return false;
         }
         KernelRuntime runtime;
         synchronized (lockFor(sessionId)) {
@@ -256,10 +256,12 @@ public final class SessionKernelRegistry implements KernelPort, KernelInvalidati
             desiredGenerations.remove(sessionId);
             lastUsed.remove(sessionId);
         }
-        if (runtime != null) {
-            log.info("runtime stopped session={}", sessionId);
-            stopRuntime(sessionId, runtime);
+        if (runtime == null) {
+            return false;
         }
+        log.info("runtime stopped session={}", sessionId);
+        stopRuntime(sessionId, runtime);
+        return true;
     }
 
     /**

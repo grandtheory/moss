@@ -73,9 +73,10 @@ public final class DshKernelRuntime implements KernelRuntime {
     }
 
     @Override
-    public void stop(String sessionId) {
+    public boolean stop(String sessionId) {
         try {
             runtime.stop();
+            return true;
         } finally {
             revokeOnce();
         }

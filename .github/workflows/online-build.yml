@@ -101,6 +101,52 @@ jobs:
       - name: Pack the web runtime assets
         run: tar -czf web-src.tar.gz -C web src
 
+      # SkillMaster CLI 是外部钉住的二进制：构建时按 deploy/skmr.env 下载并
+      # 校验 SHA-256，让上游产物变化在构建就失败；二进制随发布产物走，
+      # 不进仓库。Host 子进程强制 SKILLMASTER_AUTO_UPDATE=0。
+      - name: Fetch and verify the SkillMaster CLI
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/skmr"
+          deploy/skmr-install.sh fetch "$RUNNER_TEMP/skmr"
+          version="$(deploy/skmr-install.sh version)"
+          out="$("$RUNNER_TEMP/skmr/skmr" --version)"
+          case "$out" in
+            "skmr $version"*) echo "verified $out" ;;
+            *) echo "::error::unexpected skmr version: $out" >&2; exit 1 ;;
+          esac
+          (cd "$RUNNER_TEMP/skmr" && sha256sum skmr > skmr.sha256)
+
+      - name: Upload the SkillMaster CLI
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-online-skmr
+          path: ${{ runner.temp }}/skmr/
+          if-no-files-found: error
+          overwrite: true
+
+      # 生产出口的二进制与 geosite 数据同样钉版本、构建时校验；主机不在
+      # 运行期从 GitHub 下载。渲染一份假凭据的配置，用刚下载的二进制和
+      # geosite 解析一遍，坏配置在构建就失败。
+      - name: Fetch and verify the egress assets
+        run: |
+          set -euo pipefail
+          deploy/egress/fetch.sh "$RUNNER_TEMP/egress"
+          ls -lh "$RUNNER_TEMP/egress"
+          check="$RUNNER_TEMP/egress-check"
+          EGRESS_PROXIES_JSON='[{"name":"test-hk","type":"trojan","server":"127.0.0.1","port":443,"password":"test","udp":true,"sni":"example.com"}]' \
+            deploy/egress/render.sh "$check"
+          cp "$RUNNER_TEMP/egress/geosite.dat" "$check/geosite.dat"
+          "$RUNNER_TEMP/egress/mihomo" -t -d "$check" -f "$check/mihomo-config.yaml"
+
+      - name: Upload the egress assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-online-egress
+          path: ${{ runner.temp }}/egress/
+          if-no-files-found: error
+          overwrite: true
+
       - name: Upload the portal jar
         uses: actions/upload-artifact@v4
         with:

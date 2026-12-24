@@ -1,0 +1,138 @@
+# v35 预发真机验证：后台/锁屏通知与前台抑制（2026-12-23）
+
+设备：vivo V2337A（X Fold3 Pro），Android 17 / API 37；TWA host 为 Microsoft Edge
+（`com.microsoft.emmx`）。安装包：预发 `cn.grandtheory.moss.staging` 0.2.0（versionCode 2），
+SHA-256 `7ce91c86c9fa44dfb004360c5c6453cd3bbabbfc5dab19abb890cfe7429f09e9`
+（真机走查包；与 `staging-apk-2026-12-16.txt` 一致；2026-12-23 增量审计修复
+`NotificationRelayService.requestReconnect` 竞态与重连等待时钟后重建为 `c27da008…4d4e`，未重复完整真机走查）。
+预发地址：
+`https://moss-preview.staging.skillmasterai.com/`（Staging Deploy run `49815930133`，
+提交 `ed52097`；APK 后台保活加固提交 `da7a53e`）。
+
+## 配对、权限、常驻通知与测试通知（16:44–16:49）
+
+- 配对完成：设备 `dev_d5aa5dfa4bdf`（vivo V2337A）于 16:46:07 绑定（服务端设备记录
+  `last_seen_at=2026-12-23 16:46:07.939121+08`），`notifications_enabled=true`。
+- 权限：`POST_NOTIFICATIONS: granted=true`；系统通知「允许通知」开启。
+- 常驻通知：`dumpsys notification --noredact` 可见 `pkg=cn.grandtheory.moss.staging id=9301`，
+  channel=`moss_background`，flags=`ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE`（标题
+  `Moss 后台通知运行中`，正文 `主会话或项目会话完成后会提醒你。`）。
+- 测试通知：16:49:45 服务端发送 `ntf_3ce14432ef82`（`TEST`，标题 `测试通知`）：
+
+```text
+Dec 23 16:49:45.195 ... PortalNotificationDelivery - moss notifications sse delivered
+  device=dev_d5aa5dfa4bdf event=ntf_3ce14432ef82
+Dec 23 16:49:45.196 ... NotificationService - moss notifications test sent
+  event=ntf_3ce14432ef82 device=dev_d5aa5dfa4bdf
+Dec 23 16:49:45.196 ... NotificationApiController - moss notifications test requested
+  device=dev_d5aa5dfa4bdf
+```
+
+  随后 `dumpsys notification` 出现 `id=9302 tag=ntf_3ce14432ef82`；staging 数据库投递记录为
+  `ACKED`（`ntf_3ce14432ef82 | dev_d5aa5dfa4bdf | ACKED`）。
+
+## 后台断连根因与设备配置
+
+真机日志与 `adb` 状态确认：App 进入后台数秒后，vivo 系统将其进程冻结
+（`cgroup.freeze=1`、`isFrozen=true`、`freezeFlags=4`），已持有的
+`PARTIAL_WAKE_LOCK 'moss:notifications-sse'` 被系统禁能，SSE 随之断开，服务端日志出现
+`device disconnected`，期间完成事件按 `OFFLINE` 排队到重连后才补发。
+
+检查 vivo 系统设置发现：
+
+- 设置 → 电池 → 后台耗电管理 → `Moss 预发` 原为「智能控制」，不是「允许后台耗电」。
+- 设置 → 通知 → `Moss 预发`：`允许通知` 开，但「熄屏通知 / 锁屏通知 / 悬浮通知」均未勾选，
+  「声音 / 振动」关闭，`isShowHeadsUp=false`、`isShowKeyguard=false`、`isRingtoneEnable=false`、
+  `isVibrationEnable=false`。
+
+在真机上完成配置：
+
+1. 后台耗电管理 → `Moss 预发` → 「允许后台耗电」（「限制后台耗电」说明明确提示通知可能延迟、
+   熄屏一段时间后应用停止运行）。
+2. 通知设置 → `Moss 预发`：开启「熄屏通知」「锁屏通知」「悬浮通知」「声音」「振动」，
+   「静默通知」「智能静默」保持关闭；「显示锁屏通知详情」为「跟随系统（始终）」。
+
+配置后立即验证（桌面切回、锁屏前后）：
+
+```text
+$ adb shell cat /sys/fs/cgroup/apps/uid_10027/pid_25659/cgroup.freeze
+0
+$ adb shell dumpsys power | grep moss:notifications-sse
+  PARTIAL_WAKE_LOCK 'moss:notifications-sse' ACQ=-35s198ms (uid=10027 isFrozen=false ...)
+```
+
+服务端日志：切到桌面后 SSE 保持连接（`sse connected replay=0`），35 秒后仍无
+`device disconnected`。对比配置前：切后台数秒即冻结、唤醒锁被系统释放、随后断连。
+
+## 前台不弹通知（真实主会话完成）
+
+17:01:57 在 Moss 前台主会话发送 `ping`；17:02:09 正常完成并入队（约 12 秒）：
+
+```text
+Dec 23 17:02:09 staging ... NotificationService - moss notifications event enqueued
+  event=ntf_ae5343bce26b kind=MAIN_COMPLETED devices=2 pending=1 skipped=1 skippedReason=FOREGROUND
+```
+
+- 当前设备 `dev_d5aa5dfa4bdf` 的投递为 `SKIPPED` / `FOREGROUND`，未进入补发队列。
+- `dumpsys notification` 中无新完成通知记录；仅保留此前的测试/后台测试通知。
+
+## 后台正常完成：到达、顶部弹出与点击
+
+17:03:39 在前台主会话发送 `ping`，约 0.8 秒后按 HOME 切到后台：
+
+```text
+Dec 23 17:03:44 ... NotificationService - event enqueued event=ntf_d540da71f81e kind=MAIN_COMPLETED
+  devices=2 pending=2 skipped=0 skippedReason=NONE
+Dec 23 17:03:44 ... PortalNotificationDelivery - sse delivered device=dev_d5aa5dfa4bdf
+  event=ntf_d540da71f81e
+Dec 23 17:03:45 ... NotificationService - ack device=dev_d5aa5dfa4bdf count=1
+```
+
+投递记录：`ACKED`，`sent_at` 17:03:44.842，`acked_at` 17:03:45.049；另外旧设备
+`dev_6d77cce3f736`（同一 Principal 的离线重复设备记录）仍为 `PENDING`/`OFFLINE`。
+
+17:04:19 重复一次真实主会话完成并切后台，17:04:24.082 入队（`ntf_37c166e4e9f3`）、
+17:04:24.083 投递、17:04:24.152 ACK；抓到的屏幕帧显示桌面顶部横幅：
+标题 `主会话已完成`，正文 `pong — 在。`，红色 Moss 预发图标，状态栏同时出现 Moss 图标。
+（截图保存在本机调试目录；仓库只记录文本证据。）
+
+17:07 在通知中心点击 `Moss 预发` 分组中的 `主会话已完成`：
+`topResumedActivity=com.microsoft.emmx/...TranslucentCustomTabActivity`，页面直接显示
+主会话「搭建营销投流工作流」及最新 `ping/pong` 消息，确认深链打开主会话。
+
+## 后台补发（SSE 重连）
+
+17:00 通过 staging 数据库插入测试事件 `ntf_bgtest_20261223a`（`MAIN_COMPLETED`，
+`主会话已完成` / `后台通知测试：任务已经完成。`，仅用于验证 SSE 补发），设备在后台时
+切换 Wi-Fi 触发重连：
+
+```text
+Dec 23 17:00:45 ... sse connected device=dev_d5aa5dfa4bdf replay=1
+Dec 23 17:00:46 ... ack device=dev_d5aa5dfa4bdf count=1
+```
+
+设备在后台时收到并 ACK（17:00:46，0.3 秒），桌面顶部弹出该通知；投递记录最终 `ACKED`。
+
+## 锁屏送达（真实主会话完成）
+
+17:06:05 前台发送 `ping`，按 HOME 后立即按电源键熄屏；17:06:11 主会话完成：
+
+```text
+Dec 23 17:06:11.005 ... event enqueued event=ntf_34fa4ab96dbe kind=MAIN_COMPLETED
+  devices=2 pending=2 skipped=0 skippedReason=NONE
+Dec 23 17:06:11.006 ... sse delivered device=dev_d5aa5dfa4bdf event=ntf_34fa4ab96dbe
+Dec 23 17:06:11.231 ... ack device=dev_d5aa5dfa4bdf count=1
+```
+
+亮屏后锁屏界面显示通知卡片：标题 `主会话已完成`，正文 `pong — 在线。`，带红色 Moss 预发图标。
+锁屏状态直接点击该通知时，vivo 先进入解锁/加载流程，未直接进入主会话；解锁后在通知中心点击可进入
+（见上节）。锁屏直接点击行为待人工复测，不在此记为通过。
+
+## 未执行 / 待复测
+
+- 项目会话（`PROJECT_COMPLETED`）真机完成通知与详情跳转：本次仅用主会话真实完成验证。
+- 锁屏界面直接点击通知进入会话（vivo 解锁流程）。
+- 主会话/项目会话各重复 3 次；关闭本机通知/解绑/撤销权限；旧版 APK 覆盖安装；生产 APK 重建；
+  小米/OPPO/华为真机走查；设备重启恢复。
+- 同一 Principal 下存在旧的离线设备记录 `dev_6d77cce3f736`（vivo V2337A），会持续排队
+  `OFFLINE` 事件；可在设置页解绑或后续清理。

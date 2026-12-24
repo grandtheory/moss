@@ -121,15 +121,19 @@ class MossTokenRefreshFilterTest {
         MossOidcUser user = user(Instant.now().plusSeconds(10));
         login(user);
         when(manager.authorize(any())).thenReturn(null);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/workbench");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        filter.doFilter(new MockHttpServletRequest("GET", "/workbench"),
-                response, (request, result) -> {
-                });
+        filter.doFilter(request, response, (req, result) -> {
+        });
 
         assertThat(response.getStatus()).isEqualTo(302);
         assertThat(response.getRedirectedUrl())
                 .isEqualTo("/oauth2/authorization/grandtheory");
+        assertThat(request.getSession(false).getAttribute(MossSessionAttributes.LOGIN_TARGET))
+                .isEqualTo("/");
+        assertThat(request.getSession(false).getAttribute(MossSessionAttributes.SILENT_LOGIN))
+                .isEqualTo(Boolean.TRUE);
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
 

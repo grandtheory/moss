@@ -1,0 +1,38 @@
+# v8 外部 Host 原型命令（敏感值已省略）
+
+# 1. 上游依赖与构建
+cd /Users/lijinzhao/Developer/dsh-desktop-upstream
+git rev-parse HEAD
+pnpm install --frozen-lockfile
+pnpm run build:artifacts
+pnpm run build:desktop
+
+# 2. 启动外部 DSH Web Host（Xiaomi 配置来自 /tmp/dsh-web-xiaomi.patch.yml）
+set -a; source ~/Developer/moss-backup/config/hermes/.env; set +a
+pnpm dsh --profile web --patch /tmp/dsh-web-xiaomi.patch.yml --no-open --host 127.0.0.1 --port 0
+# 输出：dsh web: http://127.0.0.1:<port>/?token=<redacted>
+
+# 3. 用 token 换 cookie（只保留 cookie 名，值写入临时文件）
+curl -si 'http://127.0.0.1:<port>/?token=<redacted>' | sed -n 's/^set-cookie: \(dsh-auth-[^;]*\).*/\1/p'
+# 结果写入 /tmp/moss-external-host.env（mode 600），不进入仓库
+
+# 4. 从外部 Host 的 index HTML 重建注入表
+curl -s -H "Cookie: $HOST_COOKIE" "$HOST_URL" -o /tmp/external-index.html
+# 提取 <head> 到基础 index 的 <meta charset>、<body> 到 <div id="root"> 之间的行
+# 结果 /tmp/moss-external-injections.json（10 行）
+
+# 5. 直接启动桌面（绕过 dev.ts 的重复 runtime smoke）
+DSH_HOME=/Users/lijinzhao/.dsh \
+DSH_DESKTOP_PRIMARY_RUNTIME_DIR=.../primary-runtime \
+DSH_DESKTOP_OPEN_DEVTOOLS=0 \
+MOSS_DESKTOP_EXTERNAL_HOST_URL="$HOST_URL" \
+MOSS_DESKTOP_EXTERNAL_HOST_COOKIE="$HOST_COOKIE" \
+MOSS_DESKTOP_EXTERNAL_INJECTIONS="$(cat /tmp/moss-external-injections.json)" \
+".../Harness Dev.app/Contents/MacOS/Electron" \
+  --inspect=127.0.0.1:9229 --remote-debugging-port=9222 \
+  --user-data-dir=.../electron-user-data /Users/lijinzhao/Developer/dsh-desktop-upstream/apps/desktop
+
+# 6. 通过 CDP 输入并发送消息
+node cdp.mjs 'document.querySelector("[role=textbox]").focus(); document.execCommand("insertText", false, "外部 Host 往返测试：请只回复 EXTERNAL-HOST-OK。")'
+node cdp.mjs 'document.querySelector("button[aria-label=\"发送消息\"]").click()'
+node screenshot.mjs external-host-roundtrip.png

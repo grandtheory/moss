@@ -10,6 +10,9 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
 import io.github.grandtheory.moss.adapter.dsh.DshSettings;
 import io.github.grandtheory.moss.adapter.postgres.PostgresSettings;
 
@@ -33,7 +36,8 @@ public record MossConfig(
         Duration reapInterval,
         Duration shutdownGrace,
         Duration healthInterval,
-        ToolGuardSettings toolGuard) {
+        ToolGuardSettings toolGuard,
+        Map<String, String> skillmasterKeys) {
 
     private static final Pattern DURATION = Pattern.compile("^(\\d+)([smh])$");
     private static final Set<String> KNOWN_OPTIONS = Set.of(
@@ -64,6 +68,7 @@ public record MossConfig(
         if (toolGuard == null) {
             throw new IllegalArgumentException("toolGuard 不能为空");
         }
+        skillmasterKeys = skillmasterKeys == null ? Map.of() : Map.copyOf(skillmasterKeys);
     }
 
     public static MossConfig parse(String[] args, Map<String, String> environment) {
@@ -179,7 +184,39 @@ public record MossConfig(
                 duration(options, "--reap-interval", "1m", false),
                 duration(options, "--shutdown-grace", "10s", true),
                 duration(options, "--health-interval", "30s", false),
-                toolGuard);
+                toolGuard,
+                skillmasterKeys(environment));
+    }
+
+    /**
+     * 私有部署的 Principal displayName → SkillMaster API key。空值表示未配置：
+     * 搜索/加载 SkillMaster 技能会报错，插件自带技能不受影响。
+     */
+    public static Map<String, String> skillmasterKeys(Map<String, String> environment) {
+        String raw = environment.get("MOSS_SKILLMASTER_KEYS");
+        if (raw == null || raw.isBlank()) {
+            return Map.of();
+        }
+        JsonNode parsed;
+        try {
+            parsed = JsonMapper.builder().build().readTree(raw);
+        } catch (RuntimeException failure) {
+            throw new IllegalArgumentException("MOSS_SKILLMASTER_KEYS 不是合法 JSON", failure);
+        }
+        if (parsed == null || !parsed.isObject()) {
+            throw new IllegalArgumentException("MOSS_SKILLMASTER_KEYS 必须是 JSON 对象");
+        }
+        Map<String, String> keys = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonNode> entry : parsed.properties()) {
+            String name = entry.getKey();
+            JsonNode value = entry.getValue();
+            if (name.isBlank() || !value.isString() || value.asText().isBlank()) {
+                throw new IllegalArgumentException(
+                        "MOSS_SKILLMASTER_KEYS 的每一项都必须是非空字符串: " + name);
+            }
+            keys.put(name, value.asText());
+        }
+        return Map.copyOf(keys);
     }
 
     private static List<String> commandOverride(Map<String, String> options) {

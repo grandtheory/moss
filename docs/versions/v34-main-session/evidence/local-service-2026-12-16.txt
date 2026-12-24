@@ -1,0 +1,30 @@
+v34 本地真实服务走查（2026-12-16）
+环境：本地 MossWeb（本工作区 v34 代码，file-isolation off，内存存储）+ DSH 0.2.3-alpha.3 + MiMo（XIAOMI_API_KEY 来自本地私有 env，未记录/打印任何密钥）
+服务数据：/tmp/v34-local-service（独立 storage/dsh-home；测试后服务与 Chrome 已停止）
+截图：[local-service-plan.png](local-service-plan.png)、[local-service-active-view.png](local-service-active-view.png)、[local-service-detail.png](local-service-detail.png)
+
+场景 1：方案级一次确认派发（A7/A8）
+1. 主会话要求 session_dispatch(action=plan)：目标 1 新建项目 ref=p1「v34方案验证」；目标 2 taskRef=p1 新建项目会话「方案会话」。主会话调用 plan 后按提示词输出“调度方案”并问“确认按这个方案执行吗？回复“确认”执行，或告诉我哪一项要改/不执行。”，planId dp_6813b20b-3517-4eea-98d2-176238210372；此轮未创建任何内容。
+2. 用户回复「确认」后主会话调用 execute：目标 1 成功创建项目 t_c13bc5ebfb08；目标 2 失败 E_WORKSPACE_UNAVAILABLE（本地无 PG 走 InMemoryTaskFiles，不创建 tasks/<taskId> 目录；为本地环境限制，与 v33 走查记录一致，PG 路径 PosixTaskFiles 创建目录）。主会话如实逐项汇报成功/失败原因。
+3. 本地创建目录后要求重新 plan（单目标 new_session taskId=t_c13bc5ebfb08，label「方案会话」）；主会话再次给出方案（planId dp_81372c71-824b-439e-9be3-7c1a39d2ecf2）等确认；回复「确认」后 execute 成功创建会话 9babc96b-be44-43e4-ac8c-f588d76aecb0（1 成功、0 失败、0 跳过）。
+4. 项目会话完成并自动回传：主会话收到【来自子会话｜项目：v34方案验证｜会话：方案会话｜状态：已完成】结论 V34_PLAN_OK 并唤醒回复；证明 session_dispatch.execute → mossMainDispatch.register(planId) → 回传主会话链路正常。
+5. 观察：从 plan 到用户确认前没有创建项目/会话；拒绝/取消场景由单测（只 plan 不 execute 无副作用）覆盖。
+
+场景 2：侧栏「全部 / 活跃 N」视图（A4）
+1. 项目会话完成后侧栏出现切换条「全部 / 活跃 1」（计数 class=mw-count，无 needs 时非 has-warn）。
+2. 点击「活跃」：项目树隐藏（mw-task-row 0），出现跨项目平铺行「方案会话 / v34方案验证」，状态灯 class=mw-status-dot is-done，title/aria-label「本轮完成」。
+3. 点击该活跃行打开会话：本轮完成未读清除；切换条消失（活跃归零），仍回到项目树（mw-task-row 2）。截图 evidence/local-service-active-view.png。
+
+场景 3：主会话会话详情（A5/A6）
+1. 主会话调用 session_detail 查看会话 9babc96b-be44-43e4-ac8c-f588d76aecb0，返回：state=COMPLETED_UNREAD、status=ACTIVE、resumable=true、latestResult.summary=V34_ANSWER_OK、subagents=[]（空）。
+2. 主会话按返回如实汇报（截图 evidence/local-service-detail.png）。
+
+场景 4：待处理回答转达（A11）
+1. 主会话 session_continue 派发：让项目会话调用 ask_user_question 向用户提问「请选择 A 还是 B？」。
+2. 项目会话挂起提问后，主会话按用户回答调用 attention_list 找到该 OPEN 提问，再调用 attention_answer（answers 的 id 取自 payload.questions，selected=["A"]），返回「已转达」。
+3. 项目会话收到回答继续执行并回复 V34_ANSWER_OK；主会话收到【来自子会话】完成回传并回复验证通过。证明 ask_user_question → ASK_QUESTION → mossPendingInteractions 桥 → attention_answer 转达链路正常。
+
+未在本次真实服务覆盖（由单测/Java 测试覆盖）：
+- 审批类 attention_decide 的 DSH 原生确认与拒绝/取消分支（moss-pending-interactions 单测 + moss-attention-approvals 测试；真实界面需触发工具审批）
+- Host dispose → DORMANT → session_continue 恢复（MossWebControlTest / SessionServiceWorkbenchTest / moss-runtime-plugin 单测；本地服务为内存 ledger，重启即失）
+- session_stop clearQueue 队列清理与 subagent_stop（moss-session-tools / moss-agent-tools 单测 + Control 测试）

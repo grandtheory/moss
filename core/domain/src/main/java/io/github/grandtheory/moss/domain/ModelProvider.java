@@ -18,10 +18,26 @@ public record ModelProvider(
         String api,
         String baseUrl,
         String apiKeyEnv,
-        List<ProviderModel> models) {
+        List<ProviderModel> models,
+        ProviderCompatibility compatibility) {
+
+    /** Anthropic Messages 协议标识；无签名 thinking 开关只对这一协议投影。 */
+    public static final String ANTHROPIC_MESSAGES = "anthropic-messages";
 
     private static final Pattern PROVIDER_ID = Pattern.compile("[a-z][a-z0-9_-]*");
     private static final Pattern ENV_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+
+    /** 未声明兼容开关的 provider 按严格协议处理。 */
+    public ModelProvider(
+            String providerId,
+            String displayName,
+            String api,
+            String baseUrl,
+            String apiKeyEnv,
+            List<ProviderModel> models) {
+        this(providerId, displayName, api, baseUrl, apiKeyEnv, models,
+                ProviderCompatibility.STRICT);
+    }
 
     public ModelProvider {
         DomainChecks.requireText(providerId, "providerId");
@@ -43,6 +59,7 @@ public record ModelProvider(
         if (ids.size() != models.size()) {
             throw new IllegalArgumentException("models 的 modelId 不能重复: " + providerId);
         }
+        compatibility = compatibility == null ? ProviderCompatibility.STRICT : compatibility;
     }
 
     /** 返回该 provider 中的模型；不存在时为空。 */

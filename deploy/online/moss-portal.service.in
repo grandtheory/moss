@@ -12,6 +12,39 @@ WorkingDirectory=/srv/moss/prod
 EnvironmentFile=/etc/moss/prod/portal.env
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
+# Per-Principal memory limits (ADR 0037). The portal creates host-<uid> cgroups
+# directly under the unit cgroup root for each Principal UID (Host, session
+# runtimes and all tool children share one budget); see HostCgroup.java. Values
+# are sized for the 2C8G production host: ~1.5G left for the OS and support
+# services, the rest shared by the portal subtree. Empty MOSS_HOST_CGROUP_ROOT
+# disables the limits (local dev/staging); when it is set, all three memory
+# limits are required.
+Environment=MOSS_HOST_CGROUP_ROOT=/sys/fs/cgroup/system.slice/moss-portal.service
+Environment=MOSS_HOST_MEMORY_HIGH=3G
+Environment=MOSS_HOST_MEMORY_MAX=4G
+Environment=MOSS_HOST_MEMORY_SWAP_MAX=256M
+
+# Delegate the unit's cgroup subtree to moss so HostCgroup can create and
+# configure per-Principal child cgroups. DelegateSubgroup keeps the portal's
+# own process out of the delegation root, which is required before the memory
+# controller can be enabled in cgroup.subtree_control (no-internal-process
+# constraint). With normal moss DAC only the delegated subtree is writable;
+# the portal itself keeps CAP_DAC_OVERRIDE (ADR 0011), so this is not a
+# boundary against a compromised portal. Principal children drop all caps and
+# cannot write cgroupfs.
+Delegate=yes
+DelegateSubgroup=init.scope
+ProtectControlGroups=false
+
+# OOMPolicy=continue: an OOM-killed child (e.g. a runaway agent tool) must not
+# stop the whole portal; HostManager relaunches the Host on the next visit to
+# / or /portal/enter. The whole-unit limits are the backstop shared by the
+# portal, all Hosts and their children.
+OOMPolicy=continue
+MemoryHigh=5.5G
+MemoryMax=6.5G
+MemorySwapMax=512M
+
 # The portal switches to each Principal's numeric UID before starting a DSH
 # host. These capabilities are the minimum for setpriv, chown -R and stopping
 # children that no longer share its UID; children drop every capability when
@@ -26,7 +59,6 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
-ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
 # Only the Principal storage is writable: a compromised portal must not be able

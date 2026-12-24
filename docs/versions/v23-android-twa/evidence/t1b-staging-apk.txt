@@ -1,0 +1,63 @@
+# T1b · 预发 APK 构建、签名与 assetlinks 一致性（2026-12-12）
+
+环境：macOS（arm64），JDK 17.0.15（Homebrew openjdk@17），Android SDK build-tools 36.1.0，
+Bubblewrap CLI 1.28.1，Python 3。
+
+工程：deploy/android-twa/build/staging（按 deploy/android-twa/twa-manifest.template.json 生成，
+不入库）；host = moss-preview.staging.skillmasterai.com；keystore 在仓库外。
+
+## 构建
+
+$ env MOSS_TWA_TARGET=staging \
+    MOSS_TWA_START_URL=https://moss-preview.staging.skillmasterai.com/ \
+    MOSS_TWA_KEYSTORE=~/.moss/secrets/moss-twa.keystore \
+    MOSS_TWA_KEY_ALIAS=moss \
+    ./build.sh
+
+Using passwords set in the BUBBLEWRAP_KEYSTORE_PASSWORD and BUBBLEWRAP_KEY_PASSWORD environmental variables.
+Building the Android App...
+	- Generated Android APK at ./app-release-signed.apk
+	- Generated Android App Bundle at ./app-release-bundle.aab
+
+产物：deploy/android-twa/build/staging/app-release-signed.apk
+登记到 assetlinks 的指纹：71:EE:DC:A2:A4:8E:EA:2E:77:7A:D1:A7:CD:E6:4F:DA:F5:59:C1:87:90:88:3A:06:37:25:DD:CA:26:57:0D:0C
+
+## 签名与包信息
+
+$ apksigner verify --print-certs app-release-signed.apk
+Signer #1 certificate DN: CN=Moss, O=Grand Theory
+Signer #1 certificate SHA-256 digest: 71eedca2a48eea2e777ad1a7cde64fdaf559c18790883a063725ddca26570d0c
+Signer #1 certificate SHA-1 digest: b93140b4a5d3fd8ed031538d14a5910d8c4db2b2
+
+$ aapt dump badging app-release-signed.apk
+package: name='cn.grandtheory.moss.staging' versionCode='1' versionName='0.1.0' compileSdkVersion='36'
+sdkVersion:'24'
+targetSdkVersion:'36'
+application-label:'Moss 预发'
+
+$ shasum -a 256 app-release-signed.apk
+f4e7d7ee9df40ae59187aabd87bbe9dfeb717278519c1bdebf4b41b7bba0c4d7
+
+## assetlinks 与指纹一致
+
+$ curl -s https://moss-preview.staging.skillmasterai.com/.well-known/assetlinks.json
+[{"relation":["delegate_permission/common.handle_all_urls"],
+  "target":{"namespace":"android_app",
+            "package_name":"cn.grandtheory.moss.staging",
+            "sha256_cert_fingerprints":["71:EE:DC:A2:A4:8E:EA:2E:77:7A:D1:A7:CD:E6:4F:DA:F5:59:C1:87:90:88:3A:06:37:25:DD:CA:26:57:0D:0C"]}}]
+
+## 真机
+
+所有者确认该预发包无问题。T3–T10 的系统走查（登录持久化、主工作流、返回键/安全区、
+网页更新免重装、双包共存、错误指纹回退）未在本记录内执行。
+
+## 构建链路发现（已修）
+
+- 首次构建失败：模板缺 `splashScreenFadeOutDuration`，生成的 `app/build.gradle` 写出
+  `splashScreenFadeOutDuration: ,`，Gradle 报 “Unexpected input: ','”。已在模板补
+  `"splashScreenFadeOutDuration": 300`。
+- 构建机注意：Bubblewrap 的 `jdkPath` 要指向 macOS JDK bundle 根（`.../openjdk.jdk`，
+  内部再拼 `Contents/Home`）；Android SDK 需要顶层 `tools/` 或 `bin/` 目录才能通过
+  `validatePath`，cmdline-tools 布局可软链 `bin -> cmdline-tools/latest/bin`。
+- Gradle 发行包与 Maven 依赖使用镜像（腾讯 Gradle、阿里云 Maven）以避开直连 GitHub 的慢链路；
+  镜像返回的 bot 校验页会导致 “zip END header not found”，需要预先用 curl 落盘合法的发行包。
