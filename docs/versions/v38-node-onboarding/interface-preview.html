@@ -693,11 +693,11 @@ function nodeStatusIcon(st, size = 16) {
 }
 
 const NODES = {
-  server: { id: 'server', name: '服务器（内置）', builtin: true, version: 'Moss 托管', roots: [] },
-  myMac: { id: 'myMac', name: '我的 Mac', version: '0.1.0', roots: ['/Users/me/work'] },
-  oldMac: { id: 'oldMac', name: '旧 Mac', version: '0.1.0', roots: ['/Users/me/old'], fixedStatus: 'offline', lastSeen: '2 小时前' },
-  upgradeMac: { id: 'upgradeMac', name: '版本待升级的 Mac', version: '0.0.9', roots: ['/Users/me/work'], fixedStatus: 'incompat' },
-  revokedMac: { id: 'revokedMac', name: '公司的 MacBook Pro（设计部）', version: '0.1.0', roots: ['/Users/me/work'], fixedStatus: 'revoked' }
+  server: { id: 'server', name: '服务器（内置）', builtin: true, version: 'Moss 托管' },
+  myMac: { id: 'myMac', name: '我的 Mac', version: '0.1.0', mossHome: '/Users/me/Moss' },
+  oldMac: { id: 'oldMac', name: '旧 Mac', version: '0.1.0', mossHome: '/Users/me/OldMoss', fixedStatus: 'offline', lastSeen: '2 小时前' },
+  upgradeMac: { id: 'upgradeMac', name: '版本待升级的 Mac', version: '0.0.9', mossHome: '/Users/me/Moss', fixedStatus: 'incompat' },
+  revokedMac: { id: 'revokedMac', name: '公司的 MacBook Pro（设计部）', version: '0.1.0', mossHome: '/Users/me/Moss', fixedStatus: 'revoked' }
 };
 const STATUS_TEXT = {
   online: '在线', offline: '离线', incompat: '版本不兼容', revoked: '已撤销', unknown: '状态未知'
@@ -705,9 +705,9 @@ const STATUS_TEXT = {
 
 const BASE_PROJECTS = [
   { id: 'site', name: '官网改版调研', nodeId: 'server', description: '收集竞品与现有官网问题，产出改版方向。', prompt: '先列来源，再给结论；不要改项目目录外的文件。', sessions: [{ id: 'site-1', title: '竞品资料汇总' }] },
-  { id: 'notes', name: '个人笔记', nodeId: 'myMac', dir: '/Users/me/work/notes', description: '个人笔记与资料整理。', prompt: '回答简洁，引用本地文件时给出相对路径。', sessions: [{ id: 'notes-1', title: '整理本周笔记' }] },
-  { id: 'data', name: '季度数据整理', nodeId: 'oldMac', dir: '/Users/me/old/data', description: '整理季度数据并输出汇总。', prompt: '保留原始数据，不修改源文件。', sessions: [{ id: 'data-1', title: '生成季度汇总' }] },
-  { id: 'archive', name: '旧项目归档', nodeId: 'revokedMac', dir: '/Users/me/work/archive', description: '已归档的历史项目。', prompt: '', sessions: [{ id: 'archive-1', title: '历史资料整理' }] }
+  { id: 'notes', name: '个人笔记', nodeId: 'myMac', dir: 'projects/notes', description: '个人笔记与资料整理。', prompt: '回答简洁，引用本地文件时给出相对路径。', sessions: [{ id: 'notes-1', title: '整理本周笔记' }] },
+  { id: 'data', name: '季度数据整理', nodeId: 'oldMac', dir: 'projects/quarterly', description: '整理季度数据并输出汇总。', prompt: '保留原始数据，不修改源文件。', sessions: [{ id: 'data-1', title: '生成季度汇总' }] },
+  { id: 'archive', name: '旧项目归档', nodeId: 'revokedMac', dir: 'projects/archive', description: '已归档的历史项目。', prompt: '', sessions: [{ id: 'archive-1', title: '历史资料整理' }] }
 ];
 
 const state = {
@@ -733,7 +733,7 @@ const state = {
   filePanelOpen: true,
   defaultNodePref: 'myMac',
   mainFlow: 'default',
-  confirm: { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: 'myMac', dir: '/Users/me/work/weekly', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false },
+  confirm: { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: 'myMac', dir: 'projects/周报整理', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false },
   toast: null,
   toastTimer: null,
   pairTimer: null,
@@ -776,7 +776,32 @@ function nodeBadgeClass(st) {
   return '';
 }
 function nodeVersion(id) { return NODES[id]?.version || ''; }
-function nodeRoots(id) { return NODES[id]?.roots || []; }
+function nodeMossHome(id) { return NODES[id]?.mossHome || ''; }
+function slugProject(name) {
+  const s = String(name || '').trim().replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '');
+  return (s || 'project').slice(0, 40);
+}
+function autoProjectDir(name) { return `projects/${slugProject(name)}`; }
+function validateRelativeDir(dir) {
+  if (!dir) return '';
+  if (/^(?:[A-Za-z]:[\\/]|[\\/])/.test(dir)) return '请填写相对 Moss 主目录的路径，不能使用绝对路径';
+  const parts = dir.split(/[\\/]+/).filter(Boolean);
+  if (!parts.length) return '请填写有效的相对目录';
+  if (parts.some(p => p === '.' || p === '..')) return '目录不能包含 . 或 ..，不能离开 Moss 主目录';
+  return '';
+}
+function resolveProjectDir(nodeId, dir) {
+  const home = nodeMossHome(nodeId).replace(/\/$/, '');
+  const rel = String(dir || '').replace(/^\/+/, '');
+  return rel ? `${home}/${rel}` : home;
+}
+function uniqueAutoProjectDir(name, nodeId, excludeId) {
+  const base = autoProjectDir(name);
+  let dir = base, i = 2;
+  const existing = new Set(state.projects.filter(p => p.id !== excludeId && p.nodeId === nodeId && p.dir).map(p => p.dir));
+  while (existing.has(dir)) dir = `${base}-${i++}`;
+  return dir;
+}
 
 /* ---------------- toast / timers ---------------- */
 function showToast(msg) {
@@ -820,7 +845,7 @@ function goScene(scene) {
 }
 function openSettings() { state.scene = 'settings'; state.mobileSidebar = false; render(); ensurePairTimer(); }
 function closeSettings() { state.scene = 'workbench'; state.revokeConfirm = null; state.pairing.copied = false; render(); }
-function openCreate() { state.scene = 'create'; state.mobileSidebar = false; state.create.selectOpen = false; state.create.error = ''; state.create.fieldError = ''; state.create.nodeId = state.defaultNodePref || 'server'; render(); }
+function openCreate() { state.scene = 'create'; state.mobileSidebar = false; state.create.selectOpen = false; state.create.error = ''; state.create.fieldError = ''; state.create.nodeId = state.defaultNodePref || 'server'; state.create.dir = ''; render(); }
 function closeCreate() { state.scene = 'workbench'; state.create.selectOpen = false; render(); }
 function openDetail(projectId) {
   state.detailProject = projectId;
@@ -925,12 +950,24 @@ function openMainConfirm(kind) {
   const projectNode = state.projects.find(p => p.id === 'notes')?.nodeId || 'myMac';
   state.confirm = kind === 'session'
     ? { kind: 'session', status: 'pending', projectName: '个人笔记', nodeId: projectNode, dir: '', brief: '继续整理本周笔记，并补充周报提纲。', error: '', fieldError: '', selectOpen: false }
-    : { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: state.defaultNodePref || 'server', dir: '/Users/me/work/weekly', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false };
+    : { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: state.defaultNodePref || 'server', dir: 'projects/周报整理', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false };
   render();
 }
 function toggleConfirmNodeSelect() { state.confirm.selectOpen = !state.confirm.selectOpen; render(); }
 function chooseConfirmNode(id) { state.confirm.nodeId = id; state.confirm.selectOpen = false; state.confirm.error = ''; state.confirm.fieldError = ''; render(); }
-function onConfirmDirInput(value) { state.confirm.dir = value; state.confirm.error = ''; state.confirm.fieldError = ''; }
+function confirmDirHintText(c) {
+  const home = nodeMossHome(c.nodeId);
+  const dir = (c.dir || '').trim();
+  if (dir) return `相对 Moss 主目录：${home} · 实际路径：${resolveProjectDir(c.nodeId, dir)}；不存在时自动创建。`;
+  return `相对 Moss 主目录：${home} · 留空将按项目名称自动创建（例如 ${autoProjectDir(c.projectName)}）。`;
+}
+function onConfirmDirInput(value) {
+  state.confirm.dir = value;
+  state.confirm.error = '';
+  state.confirm.fieldError = '';
+  const el = document.getElementById('confirmDirHint');
+  if (el) el.textContent = confirmDirHintText(state.confirm);
+}
 function cancelConfirm() { state.confirm.status = 'cancelled'; state.confirm.error = ''; state.confirm.fieldError = ''; state.confirm.selectOpen = false; render(); }
 function confirmNodeOptions() {
   return ['server', 'myMac', 'oldMac', 'upgradeMac', 'revokedMac'].map(id => createNodeRowOption(id));
@@ -951,12 +988,13 @@ function submitConfirm() {
     c.selectOpen = false;
     render(); return;
   }
+  let projectDir = '';
   if (c.kind === 'project' && c.nodeId !== 'server') {
-    const dir = (c.dir || '').trim();
-    if (!dir) { c.fieldError = '请选择项目目录'; c.error = ''; render(); return; }
-    const roots = nodeRoots(c.nodeId);
-    const ok = roots.some(r => dir === r || dir.startsWith(r.replace(/\/$/, '') + '/'));
-    if (!ok) { c.fieldError = '目录不在该节点的允许范围内'; c.error = ''; render(); return; }
+    const rawDir = (c.dir || '').trim();
+    const dirErr = validateRelativeDir(rawDir);
+    if (dirErr) { c.fieldError = dirErr; c.error = ''; render(); return; }
+    projectDir = rawDir || uniqueAutoProjectDir(c.projectName, c.nodeId, 'confirm-proj');
+    c.dir = projectDir;
   }
   c.error = ''; c.fieldError = ''; c.selectOpen = false;
   if (c.kind === 'project') {
@@ -964,7 +1002,7 @@ function submitConfirm() {
     if (!state.projects.some(p => p.id === id)) {
       state.projects = [...state.projects, {
         id, name: c.projectName, nodeId: c.nodeId,
-        dir: c.nodeId === 'server' ? undefined : (c.dir || '').trim(),
+        dir: c.nodeId === 'server' ? undefined : projectDir,
         description: c.brief, prompt: '', sessions: [{ id: 'confirm-proj-s', title: '本周笔记周报' }]
       }];
     }
@@ -1010,7 +1048,7 @@ function resetDemo() {
   state.filePanelOpen = true;
   state.defaultNodePref = 'myMac';
   state.mainFlow = 'default';
-  state.confirm = { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: 'myMac', dir: '/Users/me/work/weekly', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false };
+  state.confirm = { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: 'myMac', dir: 'projects/周报整理', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false };
   state.narrow = false;
   render();
 }
@@ -1110,6 +1148,7 @@ function submitCreate() {
   const c = state.create;
   const name = (c.name || '').trim();
   if (!name) { c.fieldError = '项目名称不能为空'; render(); return; }
+  let projectDir = '';
   if (c.nodeId !== 'server') {
     const st = nodeStatus(c.nodeId);
     if (st !== 'online') {
@@ -1122,18 +1161,17 @@ function submitCreate() {
       c.error = errs[st] || '节点不可用，无法创建本地项目。';
       render(); return;
     }
-    const dir = (c.dir || '').trim();
-    if (!dir) { c.fieldError = '请选择项目目录'; render(); return; }
-    const roots = nodeRoots(c.nodeId);
-    const allowed = roots.some(r => dir === r || dir.startsWith(r.replace(/\/$/, '') + '/'));
-    if (!allowed) { c.fieldError = '目录不在该节点的允许范围内'; render(); return; }
+    const rawDir = (c.dir || '').trim();
+    const dirErr = validateRelativeDir(rawDir);
+    if (dirErr) { c.fieldError = dirErr; render(); return; }
+    projectDir = rawDir || uniqueAutoProjectDir(name, c.nodeId, null);
   }
   // success
   const p = {
     id: 'created-' + Date.now(),
     name,
     nodeId: c.nodeId,
-    dir: c.nodeId === 'server' ? undefined : (c.dir || '').trim(),
+    dir: c.nodeId === 'server' ? undefined : projectDir,
     description: '',
     prompt: '',
     sessions: [{ id: 'created-s-' + Date.now(), title: '新会话' }]
@@ -1284,8 +1322,8 @@ function confirmCardHtml() {
       <div class="confirm-row">
         <div class="confirm-label">项目目录</div>
         <div>
-          <input class="confirm-input${c.fieldError ? ' invalid' : ''}" value="${esc(c.dir)}" placeholder="/Users/me/work/notes" aria-label="项目目录" oninput="onConfirmDirInput(this.value)">
-          <div class="field-hint" style="margin-top:4px">只能使用该节点允许的目录（${esc(nodeRoots(c.nodeId).join('、'))}）。</div>
+          <input class="confirm-input${c.fieldError ? ' invalid' : ''}" value="${esc(c.dir)}" placeholder="projects/weekly（留空自动创建）" aria-label="项目目录（相对 Moss 主目录）" oninput="onConfirmDirInput(this.value)">
+          <div class="field-hint" id="confirmDirHint" style="margin-top:4px">${esc(confirmDirHintText(c))}</div>
           ${c.fieldError ? `<div class="confirm-error" style="margin-top:4px">${icon('warning', 13)}<span>${esc(c.fieldError)}</span></div>` : ''}
         </div>
       </div>` : '';
@@ -1409,7 +1447,8 @@ function detailNodeInfo(p) {
   else if (st === 'revoked') meta.push('已撤销');
   else meta.push('暂时无法确认节点状态');
   meta.push('版本 ' + n.version);
-  if (st === 'online') meta.push('允许目录：' + n.roots.join('、'));
+  if (n.mossHome) meta.push('Moss 主目录：' + n.mossHome);
+  if (p.dir) meta.push('项目目录：' + p.dir);
   let warn = '';
   if (st === 'offline') warn = `<div class="node-info-warn">节点离线，暂时无法打开会话或读取文件。</div>`;
   if (st === 'incompat') warn = `<div class="node-info-warn">节点版本不兼容，暂时无法打开会话或读取文件。</div>`;
@@ -1471,7 +1510,7 @@ function filePanelHtml(p) {
   const head = showPath ? `
     <div class="files-head">
       ${state.filesDir !== 'root' && st === 'online' && state.filesMode === 'normal' ? `<button type="button" class="btn sm ghost" style="height:20px;padding:0 3px" onclick="openFileDir('root')">${icon('arrowLeft', 11)} 返回上一级</button>` : ''}
-      <span>路径：</span><span class="crumb" title="${esc(p.dir || '')}">${state.filesDir === 'root' ? '/' : '/reports'}</span>
+      <span>路径：</span><span class="crumb" title="${esc(p.nodeId !== 'server' ? resolveProjectDir(p.nodeId, p.dir || '') : '')}">${state.filesDir === 'root' ? '/' : '/reports'}</span>
     </div>` : '';
   return `
     <aside class="file-side${state.filePanelOpen ? ' open' : ''}" aria-label="本地文件（只读）">
@@ -1484,7 +1523,7 @@ function filePanelHtml(p) {
       <div class="file-side-body">
         ${head}
         ${content}
-        <div class="files-note">只能查看和下载本地节点允许目录内的文件；不会同步到 Moss。</div>
+        <div class="files-note">只能查看和下载项目目录内的文件；不会同步到 Moss。</div>
       </div>
     </aside>`;
 }
@@ -1540,7 +1579,7 @@ function settingsNodeRow(id) {
   const detail = nodeStatusDetail(id);
   const meta = [detail];
   if (!builtin) meta.push('版本 ' + n.version);
-  if (st === 'online' && !builtin) meta.push('允许目录：' + n.roots.join('、'));
+  if (n.mossHome) meta.push('Moss 主目录：' + n.mossHome);
   const canRevoke = !builtin && st !== 'revoked';
   const confirming = state.revokeConfirm === id;
   return `
@@ -1552,7 +1591,7 @@ function settingsNodeRow(id) {
             <span class="node-title" title="${esc(n.name)}">${esc(n.name)}</span>
             ${nodeStatusPill(st)}
           </div>
-          <div class="node-meta">${meta.map((m, i) => `${i ? '<span class="sep">·</span>' : ''}<span class="${m.startsWith('允许目录') ? 'path' : ''}">${esc(m)}</span>`).join('')}</div>
+          <div class="node-meta">${meta.map((m, i) => `${i ? '<span class="sep">·</span>' : ''}<span class="${m.startsWith('Moss 主目录') ? 'path' : ''}">${esc(m)}</span>`).join('')}</div>
         </div>
         <div class="node-actions">
           ${canRevoke ? `<button type="button" class="btn sm danger" onclick="askRevoke('${id}')">撤销</button>` : (builtin ? '' : `<span class="status-pill revoked">已撤销</span>`)}
@@ -1750,9 +1789,9 @@ function createModalHtml() {
           </div>
           ${isLocal ? `
           <div class="field">
-            <label class="field-label" for="create-dir">项目目录<span class="req">*</span></label>
-            <input class="field-input${c.fieldError && c.fieldError !== '项目名称不能为空' ? ' invalid' : ''}" id="create-dir" value="${esc(c.dir)}" placeholder="/Users/me/work/notes" oninput="onCreateInput('dir', this.value)">
-            <div class="field-hint">只能使用节点允许的目录；创建后不能更换节点。</div>
+            <label class="field-label" for="create-dir">项目目录（相对 Moss 主目录）</label>
+            <input class="field-input${c.fieldError && c.fieldError !== '项目名称不能为空' ? ' invalid' : ''}" id="create-dir" value="${esc(c.dir)}" placeholder="projects/weekly（留空自动创建）" oninput="onCreateInput('dir', this.value)">
+            <div class="field-hint">相对 Moss 主目录：${esc(nodeMossHome(c.nodeId))} · 留空会按项目名称自动创建（例如 ${esc(autoProjectDir(c.name || '项目名'))}）；不能使用绝对路径或 ..；创建后不能更换节点。</div>
             ${c.fieldError && c.fieldError !== '项目名称不能为空' ? `<div class="field-error">${icon('warning', 13)}<span>${esc(c.fieldError)}</span></div>` : ''}
           </div>` : ''}
           <div class="field">
@@ -1974,7 +2013,7 @@ function hydratePanelIcons() {
     state.mainFlow = mm === 'session' ? 'session-confirm' : 'project-confirm';
     state.confirm = mm === 'session'
       ? { kind: 'session', status: 'pending', projectName: '个人笔记', nodeId: 'myMac', dir: '', brief: '继续整理本周笔记，并补充周报提纲。', error: '', fieldError: '', selectOpen: false }
-      : { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: state.defaultNodePref || 'server', dir: '/Users/me/work/weekly', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false };
+      : { kind: 'project', status: 'pending', projectName: '周报整理', nodeId: state.defaultNodePref || 'server', dir: 'projects/周报整理', brief: '把本周笔记整理成周报。', error: '', fieldError: '', selectOpen: false };
   }
 })();
 window.addEventListener('keydown', (e) => {
