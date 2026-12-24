@@ -48,6 +48,8 @@ Environment `staging` 的变量/密钥见技术设计 §3.3。用 `gh variable s
 
 TWA（v23）另需可选的 `STAGING_ANDROID_PACKAGE_NAME`、`STAGING_ANDROID_SHA256_FINGERPRINTS`；配置后 `/.well-known/assetlinks.json` 才返回 200。TWA 的 host 不能带端口，只能用于 443 的实例；`:8443` 回退只适合浏览器/curl 验证。
 
+v40 起部署渲染要求同时提供 `STAGING_MODEL_API_KEY`（Xiaomi MiMo，渲染为 `XIAOMI_API_KEY`）与 `STAGING_DEEPSEEK_API_KEY`（DeepSeek，渲染为 `DEEPSEEK_API_KEY`）；`STAGING_PROVIDER`/`STAGING_MODEL` 可选，留空默认 `moss`/`auto`（推荐显式设置或留空；设 `deepseek` 时 model 可留空推导 `deepseek-flash`）；`MOSS_API_KEY_ENV` 不再写死，由 portal 按 provider 推导。默认 `moss/auto` 在非高峰使用 DeepSeek。
+
 v29 另需可选的 secret `STAGING_SKILLMASTER_KEYS`（Principal displayName → `skm_…` 的 JSON 对象）与 variable `STAGING_SKILLMASTER_CONSOLE_URL`（不设置时用生产控制台）。它们会渲染进实例的 `instance.env`；实例首次启动时 portal 会跑 `install-profile`（继承该环境），把 key 注入 Host、把 console URL 写进面板副本。**模板 `dsh-home` 不要放 `.moss-prewarmed` 标记**，否则启动时会跳过 `install-profile`，`STAGING_SKILLMASTER_CONSOLE_URL` 会静默失效。
 
 分支：
