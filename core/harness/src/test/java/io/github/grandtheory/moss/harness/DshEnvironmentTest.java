@@ -69,6 +69,58 @@ class DshEnvironmentTest {
     }
 
     @Test
+    void autoProviderInjectsBothModelKeysAndNothingElse() {
+        Map<String, String> source = Map.of(
+                "PATH", "/usr/bin",
+                "XIAOMI_API_KEY", "xiaomi-key",
+                "DEEPSEEK_API_KEY", "deepseek-key",
+                "OTHER_API_KEY", "must-not-leak",
+                "SECRET_OTHER", "must-not-leak");
+
+        Map<String, String> environment = DshRuntime.environment(
+                location(), StaticModelProviderCatalog.mossAuto("moss", "auto"), source);
+
+        assertThat(environment)
+                .containsEntry("XIAOMI_API_KEY", "xiaomi-key")
+                .containsEntry("DEEPSEEK_API_KEY", "deepseek-key")
+                .doesNotContainKeys("OTHER_API_KEY", "SECRET_OTHER");
+    }
+
+    @Test
+    void autoProviderInjectsOnlyPresentKeysAndDoesNotRequireBoth() {
+        Map<String, String> source = Map.of(
+                "PATH", "/usr/bin",
+                "XIAOMI_API_KEY", "xiaomi-key");
+
+        Map<String, String> environment = DshRuntime.environment(
+                location(), StaticModelProviderCatalog.mossAuto("moss", "auto"), source);
+
+        assertThat(environment).containsEntry("XIAOMI_API_KEY", "xiaomi-key");
+        assertThat(environment).doesNotContainKey("DEEPSEEK_API_KEY");
+    }
+
+    @Test
+    void singleProviderInjectsOnlyItsOwnKey() {
+        Map<String, String> source = Map.of(
+                "PATH", "/usr/bin",
+                "XIAOMI_API_KEY", "xiaomi-key",
+                "DEEPSEEK_API_KEY", "deepseek-key");
+
+        Map<String, String> xiaomiEnv = DshRuntime.environment(
+                location(), TestAgentRuntimes.provider("XIAOMI_API_KEY"), source);
+        Map<String, String> deepseekEnv = DshRuntime.environment(
+                location(), StaticModelProviderCatalog.deepseek(
+                        "deepseek", "deepseek-flash", "DEEPSEEK_API_KEY"), source);
+
+        assertThat(xiaomiEnv)
+                .containsEntry("XIAOMI_API_KEY", "xiaomi-key")
+                .doesNotContainKey("DEEPSEEK_API_KEY");
+        assertThat(deepseekEnv)
+                .containsEntry("DEEPSEEK_API_KEY", "deepseek-key")
+                .doesNotContainKey("XIAOMI_API_KEY");
+    }
+
+    @Test
     void userEnvOverridesKeysButNotRuntimeBoundaries() throws Exception {
         Path workspace = location().workspaceRoot();
         Files.createDirectories(workspace);

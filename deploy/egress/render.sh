@@ -157,6 +157,7 @@ rules:
   - GEOSITE,cn,DIRECT
   - DOMAIN-SUFFIX,cn,DIRECT
   - DOMAIN-SUFFIX,xiaomimimo.com,DIRECT
+  - DOMAIN-SUFFIX,deepseek.com,DIRECT
   - DOMAIN-SUFFIX,skillmasterai.com,DIRECT
   - DOMAIN-SUFFIX,aliyuncs.com,DIRECT
   - DOMAIN-SUFFIX,feedcoopapi.com,DIRECT
@@ -170,7 +171,7 @@ os.chmod(os.path.join(out, 'mihomo-config.yaml'), 0o600)
 
 egress = """HTTP_PROXY=http://127.0.0.1:7890
 HTTPS_PROXY=http://127.0.0.1:7890
-NO_PROXY=localhost,127.0.0.1,::1,api.xiaomimimo.com,skillmasterai.com,aliyuncs.com,grandtheory.cn,open.feedcoopapi.com
+NO_PROXY=localhost,127.0.0.1,::1,api.xiaomimimo.com,api.deepseek.com,skillmasterai.com,aliyuncs.com,grandtheory.cn,open.feedcoopapi.com
 """
 with open(os.path.join(out, 'egress.conf'), 'w') as fh:
     fh.write(egress)

@@ -223,6 +223,7 @@ jobs:
           MODEL: ${{ vars.STAGING_MODEL }}
           PROVIDER: ${{ vars.STAGING_PROVIDER }}
           MODEL_API_KEY: ${{ secrets.STAGING_MODEL_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.STAGING_DEEPSEEK_API_KEY }}
           SKILLMASTER_KEYS: ${{ secrets.STAGING_SKILLMASTER_KEYS }}
           SKILLMASTER_CONSOLE_URL: ${{ vars.STAGING_SKILLMASTER_CONSOLE_URL }}
           TOOL_GUARD_ALLOW: ${{ vars.STAGING_TOOL_GUARD_ALLOW }}
@@ -240,8 +241,8 @@ jobs:
           HTTPS_PORT="${HTTPS_PORT:-443}"
           missing=""
           for name in BASE_DOMAIN OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
-                      DB_URL DB_USER DB_PASSWORD DSH_PROFILE MODEL PROVIDER \
-                      MODEL_API_KEY TOOL_GUARD_ALLOW; do
+                      DB_URL DB_USER DB_PASSWORD DSH_PROFILE \
+                      MODEL_API_KEY DEEPSEEK_API_KEY TOOL_GUARD_ALLOW; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ "$OPEN_ADMISSION" != "true" ] && [ -z "$ALLOWED_SUB" ]; then
@@ -332,10 +333,10 @@ jobs:
              line MOSS_PORTAL_HOST_ROOT "$dir/work"
              line MOSS_PORTAL_STORAGE_ROOT "$dir/storage"
              line MOSS_DSH_HOME "$dir/dsh-home"
-             line MOSS_PROVIDER "$PROVIDER"
-             line MOSS_MODEL "$MODEL"
-             line MOSS_API_KEY_ENV "XIAOMI_API_KEY"
+             [ -z "${PROVIDER:-}" ] || line MOSS_PROVIDER "$PROVIDER"
+             [ -z "${MODEL:-}" ] || line MOSS_MODEL "$MODEL"
              line XIAOMI_API_KEY "$MODEL_API_KEY"
+             line DEEPSEEK_API_KEY "$DEEPSEEK_API_KEY"
              [ -z "${SKILLMASTER_KEYS:-}" ] || line MOSS_SKILLMASTER_KEYS "$SKILLMASTER_KEYS"
              [ -z "${SKILLMASTER_CONSOLE_URL:-}" ] || line MOSS_SKILLMASTER_CONSOLE_URL "$SKILLMASTER_CONSOLE_URL"
              line MOSS_DB_URL "$DB_URL"
