@@ -1,0 +1,317 @@
+{
+  "runId": "20261224085723",
+  "platform": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v24.22.3",
+    "dsh": "0.2.3-alpha.2"
+  },
+  "portalUrl": "https://127.0.0.1:49319",
+  "nodeAId": "node_0243d201530be40053",
+  "nodeBId": "node_139a8afe20da96c327",
+  "sessionAId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+  "sessionBId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+  "checks": [
+    {
+      "name": "portal.wss.gateway_ready",
+      "ok": true,
+      "portalUrl": "https://127.0.0.1:49319",
+      "portalGatewayUrl": "wss://127.0.0.1:49319/node-gateway",
+      "tls": "self-signed-ca"
+    },
+    {
+      "name": "node.pair_and_hello",
+      "ok": true,
+      "nodeId": "node_0243d201530be40053",
+      "allowedRoots": [
+        "/Users/lijinzhao/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/e2e-20261224085723/project-a"
+      ],
+      "heartbeatCount": 1
+    },
+    {
+      "name": "node.stock_dsh_loopback",
+      "ok": true,
+      "hostReady": true,
+      "bridge": "http://127.0.0.1:49326",
+      "fixture": "http://127.0.0.1:49325",
+      "dshCommand": "/Users/lijinzhao/.npm/_npx/02df0ac723a71fb9/node_modules/.bin/dsh"
+    },
+    {
+      "name": "prompt.tunnel_to_dsh_turn_events",
+      "ok": true,
+      "assignmentId": "asg_1d91698a27aa024244",
+      "commandId": "cmd_892904de34c19242b6",
+      "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+      "report": {
+        "kind": "ready",
+        "summary": "S1_TURN_OK",
+        "reasonKind": "completed",
+        "turn": 1,
+        "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+        "eventId": "evt_report_session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366_21",
+        "receivedAt": "2026-12-24T08:57:26.389Z"
+      },
+      "turns": [
+        {
+          "type": "turn/start",
+          "turn": 1,
+          "seq": 4,
+          "time": 1798102645674
+        },
+        {
+          "type": "turn/end",
+          "turn": 1,
+          "seq": 21,
+          "time": 1798102646381,
+          "reasonKind": "completed"
+        }
+      ]
+    },
+    {
+      "name": "duplicate.command_idempotent",
+      "ok": true,
+      "commandsBefore": 1,
+      "commandsAfter": 1,
+      "eventsBefore": 4,
+      "eventsAfter": 4,
+      "turnsBefore": 2,
+      "turnsAfter": 2,
+      "duplicateAccepted": true
+    },
+    {
+      "name": "reconnect.probe",
+      "ok": true,
+      "probeId": "probe_5acf333f59e6fcdcca",
+      "entries": [
+        {
+          "assignmentId": "asg_1d91698a27aa024244",
+          "known": true,
+          "commandId": "cmd_892904de34c19242b6",
+          "requestId": "req_d777befa16cd1a297d",
+          "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "state": "reported",
+          "executed": true,
+          "deliveredAt": "2026-12-24T08:57:25.658Z",
+          "startedAt": "2026-12-24T08:57:25.681Z",
+          "finishedAt": "2026-12-24T08:57:26.384Z",
+          "eventCount": 4,
+          "reportKind": "ready"
+        }
+      ],
+      "nodeOnlineAfterReconnect": true,
+      "reconnected": true
+    },
+    {
+      "name": "tunnel.http.sse_streaming",
+      "ok": true,
+      "status": 200,
+      "events": 3,
+      "chunkCount": 4,
+      "firstChunkMs": 3,
+      "lastChunkMs": 455,
+      "totalMs": 455
+    },
+    {
+      "name": "tunnel.http.large_response",
+      "ok": true,
+      "status": 200,
+      "bytes": 2097152,
+      "chunks": 146,
+      "sha256": "08b608555270a9adc13850d0260e952e0756ef6da586bc1408071305e6ce4252",
+      "directSha256": "08b608555270a9adc13850d0260e952e0756ef6da586bc1408071305e6ce4252",
+      "totalMs": 18
+    },
+    {
+      "name": "tunnel.ws.text_and_large_binary",
+      "ok": true,
+      "frames": [
+        {
+          "bytes": 20,
+          "isBinary": false
+        },
+        {
+          "bytes": 300000,
+          "isBinary": true
+        }
+      ]
+    },
+    {
+      "name": "tunnel.ws.large_binary",
+      "ok": true,
+      "frames": [
+        {
+          "bytes": 1048576,
+          "isBinary": true
+        }
+      ]
+    },
+    {
+      "name": "tunnel.stats_recorded",
+      "ok": true,
+      "portalTunnelStats": {
+        "httpRequests": 2,
+        "httpChunks": 37,
+        "httpBytes": 2097303,
+        "wsStreams": 2,
+        "wsFrames": 5,
+        "wsBytes": 1348692,
+        "maxNodeBufferedAmount": 630,
+        "maxBrowserBufferedAmount": 0,
+        "cancelled": 0
+      },
+      "nodeTunnelStats": {
+        "maxBufferedAmount": 175014,
+        "httpRequests": 2,
+        "wsStreams": 2,
+        "sseChunks": 4,
+        "chunksSent": 37,
+        "bytesSent": 2097303
+      },
+      "backpressureObserved": true
+    },
+    {
+      "name": "node_b.paired_and_reported",
+      "ok": true,
+      "nodeBId": "node_139a8afe20da96c327",
+      "assignmentId": "asg_1f5cdd7656f99da9cc",
+      "sessionBId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+      "report": {
+        "kind": "ready",
+        "summary": "S1_NODE_B_OK",
+        "reasonKind": "completed",
+        "turn": 1,
+        "sessionId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+        "eventId": "evt_report_session-432cc67a-5143-4365-8957-c335c4ea348c_22",
+        "receivedAt": "2026-12-24T08:57:30.782Z"
+      }
+    },
+    {
+      "name": "browser.open_local_session_via_portal",
+      "ok": true,
+      "screenshot": "evidence/browser-session-a.png",
+      "textSnippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n更多\n工作区\n未分组\nTest protocol acknowledgement reply\n更多\nTest protocol acknowledgement reply\n标准模式\n会话面板\n对话\n轨迹\n环境\nproject-a\n~/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/e2e-20261224085723\nReply with exactly: S1_TURN_OK\n16:57\n已完成\n已完成，用时 1秒\n\nS1_TURN_OK\n\n用量 10.7K tok\n16:57\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n1214\nDeepSeek-V4.1-Flash\nHigh\n1 轮 1 步·708 tok/s\n10.7K tok·缓存命中 90%\n1%"
+    },
+    {
+      "name": "browser.ui_interaction",
+      "ok": true,
+      "screenshot": "evidence/browser-ui-interaction.png",
+      "textSnippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n更多\n工作区\n未分组\nTest protocol acknowledgement reply\n更多\nTest protocol acknowledgement reply\n标准模式\n会话面板\n对话\n轨迹\n环境\nproject-a\n~/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/e2e-20261224085723\nReply with exactly: S1_TURN_OK\n16:57\n已完成\n已完成，用时 1秒\n\nS1_TURN_OK\n\n用量 10.7K tok\n16:57\nReply with exactly: S1_UI_OK\n16:57\n已完成\n已完成，用时 1秒\n\nS1_UI_OK\n\n用量 10.7K tok\n16:57\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n1214\nDeepSeek-V4.1-Flash\nHigh\n2 轮 2 步·359 tok/s\n21.4K tok·缓存命中 94%\n1%"
+    },
+    {
+      "name": "browser.multi_host_switch_behavior",
+      "ok": true,
+      "sameOrigin": "https://127.0.0.1:49319",
+      "sessionStateLeakedAcrossHosts": true,
+      "localStorageCurrentBefore": "{\"sessionId\":\"session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366\"}",
+      "localStorageCurrentAfterSwitch": "{\"sessionId\":\"session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366\"}",
+      "localStorageCurrentAfterOpenB": "{\"sessionId\":\"session-432cc67a-5143-4365-8957-c335c4ea348c\"}",
+      "note": "same-origin localStorage is shared; Host B does not auto-open; manual click opens Host B session"
+    },
+    {
+      "name": "security.allowed_root_reject",
+      "ok": true,
+      "assignmentId": "asg_8eeac75567d508f4ec",
+      "rejected": {
+        "code": "E_OUTSIDE_ALLOWED_ROOT",
+        "message": "projectRoot outside allowed roots"
+      }
+    },
+    {
+      "name": "security.loopback_only_listeners",
+      "ok": true,
+      "pids": [
+        65602,
+        65633,
+        65634,
+        65668,
+        65669
+      ],
+      "listeningLines": 7,
+      "nonLoopbackLines": []
+    }
+  ],
+  "notes": {
+    "multiHost": {
+      "observation": "Host B loads under the same Portal origin; after the onboarding overlay is dismissed, the stock DSH shell still holds origin-scoped localStorage state from Host A (dsh.sessions.current), so it does not auto-open a Host B session; the session list renders and manually selecting Host B's session works and updates localStorage. No console errors.",
+      "sessionAId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+      "sessionBId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+      "localStorageBefore": {
+        "current": "{\"sessionId\":\"session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366\"}",
+        "keys": [
+          "dsh.sidebar-right.v1.session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "dsh.conversation.session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "dsh.sessions.current",
+          "dsh.workspace.view.v5"
+        ]
+      },
+      "localStorageAfterInitialSwitch": {
+        "current": "{\"sessionId\":\"session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366\"}",
+        "keys": [
+          "dsh.sidebar-right.v1.session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "dsh.conversation.session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "dsh.sessions.current",
+          "dsh.workspace.view.v5"
+        ]
+      },
+      "localStorageAfterOpenB": {
+        "current": "{\"sessionId\":\"session-432cc67a-5143-4365-8957-c335c4ea348c\"}",
+        "keys": [
+          "dsh.sidebar-right.v1.session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "dsh.conversation.session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "dsh.sessions.current",
+          "dsh.sidebar-right.v1.session-432cc67a-5143-4365-8957-c335c4ea348c",
+          "dsh.workspace.view.v5",
+          "dsh.conversation.session-432cc67a-5143-4365-8957-c335c4ea348c"
+        ]
+      },
+      "initialTextSnippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n更多\n工作区\n未分组\n未读\nS1_NODE_B_OK\n刚刚\n更多\n探索未至之境\n预览版\n选择工作区\n标准模式\n选择一个工作区开始",
+      "afterOpenBSnippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n更多\n工作区\n未分组\nS1_NODE_B_OK\n更多\nS1_NODE_B_OK\n标准模式\n会话面板\n对话\n轨迹\n环境\nproject-b\n~/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/e2e-20261224085723\nReply with exactly: S1_NODE_B_OK\n16:57\n已完成\n已完成，用时 1秒\n\nS1_NODE_B_OK\n\n用量 10.7K tok\n16:57\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n1214\nDeepSeek-V4.1-Flash\nHigh\n1 轮 1 步·128 tok/s\n10.7K tok·缓存命中 90%\n1%",
+      "consoleErrors": [],
+      "logErrors": []
+    },
+    "bridgeStatus": {
+      "nodeA": {
+        "ok": true,
+        "nodeId": "node_0243d201530be40053",
+        "hostReady": true,
+        "stats": {
+          "commands": 2,
+          "events": 4,
+          "pendingEvents": 0,
+          "probes": 1
+        },
+        "tunnelStats": {
+          "maxBufferedAmount": 612547,
+          "httpRequests": 55,
+          "wsStreams": 3,
+          "sseChunks": 4,
+          "chunksSent": 245,
+          "bytesSent": 12691037
+        },
+        "connectionId": 2
+      },
+      "nodeB": {
+        "ok": true,
+        "nodeId": "node_139a8afe20da96c327",
+        "hostReady": true,
+        "stats": {
+          "commands": 1,
+          "events": 4,
+          "pendingEvents": 0,
+          "probes": 0
+        },
+        "tunnelStats": {
+          "maxBufferedAmount": 269024,
+          "httpRequests": 45,
+          "wsStreams": 1,
+          "sseChunks": 0,
+          "chunksSent": 74,
+          "bytesSent": 2284971
+        },
+        "connectionId": 1
+      }
+    }
+  },
+  "passed": true,
+  "failures": []
+}

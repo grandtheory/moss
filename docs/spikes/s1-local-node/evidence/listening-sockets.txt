@@ -1,0 +1,8 @@
+COMMAND   PID      USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+node    65602 lijinzhao   14u  IPv4 0xf5a584d75f09f3ed      0t0  TCP 127.0.0.1:49319 (LISTEN)
+node    65633 lijinzhao   17u  IPv4 0xb0e660e64a819757      0t0  TCP 127.0.0.1:49325 (LISTEN)
+node    65633 lijinzhao   18u  IPv4 0x4727740cea896f4c      0t0  TCP 127.0.0.1:49326 (LISTEN)
+node    65634 lijinzhao   14u  IPv4 0x721109ee542ac614      0t0  TCP 127.0.0.1:49336 (LISTEN)
+node    65668 lijinzhao   17u  IPv4 0x35ae98f79db428b4      0t0  TCP 127.0.0.1:49362 (LISTEN)
+node    65668 lijinzhao   18u  IPv4 0xdc9ca8bf168ab141      0t0  TCP 127.0.0.1:49363 (LISTEN)
+node    65669 lijinzhao   14u  IPv4 0xca7d9a35685e49c9      0t0  TCP 127.0.0.1:49370 (LISTEN)

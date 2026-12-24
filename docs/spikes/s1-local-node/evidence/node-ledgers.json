@@ -1,0 +1,379 @@
+{
+  "nodeA": {
+    "stats": {
+      "commands": 2,
+      "events": 4,
+      "pendingEvents": 0,
+      "probes": 1
+    },
+    "commands": [
+      {
+        "commandId": "cmd_892904de34c19242b6",
+        "assignmentId": "asg_1d91698a27aa024244",
+        "requestId": "req_d777befa16cd1a297d",
+        "messageId": "msg_7cc754ac8fac07471a",
+        "leaseId": "lease_f9f9de4da5e6f89e38",
+        "nodeId": "node_0243d201530be40053",
+        "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+        "projectRoot": "/Users/lijinzhao/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/e2e-20261224085723/project-a",
+        "state": "reported",
+        "receivedAt": "2026-12-24T08:57:25.657Z",
+        "deliveredAt": "2026-12-24T08:57:25.658Z",
+        "executedAt": "2026-12-24T08:57:25.682Z",
+        "startedAt": "2026-12-24T08:57:25.681Z",
+        "finishedAt": "2026-12-24T08:57:26.384Z",
+        "envelopeSchema": "moss.agent.v1",
+        "envelopeKind": "ASSIGNMENT",
+        "envelopeMetadata": {
+          "assignmentId": "asg_1d91698a27aa024244",
+          "requestId": "req_d777befa16cd1a297d",
+          "fromSessionId": "main",
+          "toSessionId": "local-worker",
+          "nodeId": "node_0243d201530be40053",
+          "source": "MAIN_ASSIGNMENT"
+        },
+        "result": {
+          "type": "assignment.report",
+          "commandId": "cmd_892904de34c19242b6",
+          "assignmentId": "asg_1d91698a27aa024244",
+          "requestId": "req_d777befa16cd1a297d",
+          "messageId": "msg_7cc754ac8fac07471a",
+          "nodeId": "node_0243d201530be40053",
+          "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "turn": 1,
+          "kind": "ready",
+          "summary": "S1_TURN_OK",
+          "reasonKind": "completed",
+          "eventId": "evt_report_session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366_21"
+        }
+      },
+      {
+        "commandId": "cmd_a1752b14d972348eaf",
+        "assignmentId": "asg_8eeac75567d508f4ec",
+        "requestId": "req_49f3584dbae81a6017",
+        "messageId": "msg_014e9f1167817f591c",
+        "leaseId": "lease_61110421a9b519c56b",
+        "nodeId": "node_0243d201530be40053",
+        "sessionId": null,
+        "projectRoot": "/etc",
+        "state": "rejected",
+        "receivedAt": "2026-12-24T08:57:45.805Z",
+        "deliveredAt": null,
+        "executedAt": null,
+        "startedAt": null,
+        "finishedAt": "2026-12-24T08:57:45.805Z",
+        "envelopeSchema": "moss.agent.v1",
+        "envelopeKind": "ASSIGNMENT",
+        "envelopeMetadata": {
+          "assignmentId": "asg_8eeac75567d508f4ec",
+          "requestId": "req_49f3584dbae81a6017",
+          "fromSessionId": "main",
+          "toSessionId": "local-worker",
+          "nodeId": "node_0243d201530be40053",
+          "source": "MAIN_ASSIGNMENT"
+        },
+        "result": {
+          "code": "E_OUTSIDE_ALLOWED_ROOT",
+          "message": "projectRoot outside allowed roots: /etc"
+        }
+      }
+    ],
+    "events": [
+      {
+        "eventId": "evt_started_session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366_4",
+        "commandId": "cmd_892904de34c19242b6",
+        "assignmentId": "asg_1d91698a27aa024244",
+        "requestId": "req_d777befa16cd1a297d",
+        "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+        "nodeId": "node_0243d201530be40053",
+        "wireType": "assignment.started",
+        "createdAt": "2026-12-24T08:57:25.681Z",
+        "sentAt": "2026-12-24T08:57:25.681Z",
+        "ackedAt": "2026-12-24T08:57:25.682Z",
+        "frame": {
+          "type": "assignment.started",
+          "commandId": "cmd_892904de34c19242b6",
+          "assignmentId": "asg_1d91698a27aa024244",
+          "requestId": "req_d777befa16cd1a297d",
+          "messageId": "msg_7cc754ac8fac07471a",
+          "nodeId": "node_0243d201530be40053",
+          "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "turn": 1,
+          "eventId": "evt_started_session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366_4"
+        }
+      },
+      {
+        "eventId": "evt_turn_session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366_4",
+        "commandId": "cmd_892904de34c19242b6",
+        "assignmentId": "asg_1d91698a27aa024244",
+        "requestId": "req_d777befa16cd1a297d",
+        "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+        "nodeId": "node_0243d201530be40053",
+        "wireType": "turn.event",
+        "createdAt": "2026-12-24T08:57:25.681Z",
+        "sentAt": "2026-12-24T08:57:25.682Z",
+        "ackedAt": "2026-12-24T08:57:25.682Z",
+        "frame": {
+          "type": "turn.event",
+          "eventId": "evt_turn_session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366_4",
+          "commandId": "cmd_892904de34c19242b6",
+          "assignmentId": "asg_1d91698a27aa024244",
+          "requestId": "req_d777befa16cd1a297d",
+          "messageId": "msg_7cc754ac8fac07471a",
+          "nodeId": "node_0243d201530be40053",
+          "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "event": {
+            "type": "turn/start",
+            "turn": 1,
+            "seq": 4,
+            "time": 1798102645674
+          }
+        }
+      },
+      {
+        "eventId": "evt_report_session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366_21",
+        "commandId": "cmd_892904de34c19242b6",
+        "assignmentId": "asg_1d91698a27aa024244",
+        "requestId": "req_d777befa16cd1a297d",
+        "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+        "nodeId": "node_0243d201530be40053",
+        "wireType": "assignment.report",
+        "createdAt": "2026-12-24T08:57:26.385Z",
+        "sentAt": "2026-12-24T08:57:26.389Z",
+        "ackedAt": "2026-12-24T08:57:26.390Z",
+        "frame": {
+          "type": "assignment.report",
+          "commandId": "cmd_892904de34c19242b6",
+          "assignmentId": "asg_1d91698a27aa024244",
+          "requestId": "req_d777befa16cd1a297d",
+          "messageId": "msg_7cc754ac8fac07471a",
+          "nodeId": "node_0243d201530be40053",
+          "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "turn": 1,
+          "kind": "ready",
+          "summary": "S1_TURN_OK",
+          "reasonKind": "completed",
+          "eventId": "evt_report_session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366_21"
+        }
+      },
+      {
+        "eventId": "evt_turn_session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366_21",
+        "commandId": "cmd_892904de34c19242b6",
+        "assignmentId": "asg_1d91698a27aa024244",
+        "requestId": "req_d777befa16cd1a297d",
+        "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+        "nodeId": "node_0243d201530be40053",
+        "wireType": "turn.event",
+        "createdAt": "2026-12-24T08:57:26.385Z",
+        "sentAt": "2026-12-24T08:57:26.389Z",
+        "ackedAt": "2026-12-24T08:57:26.390Z",
+        "frame": {
+          "type": "turn.event",
+          "eventId": "evt_turn_session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366_21",
+          "commandId": "cmd_892904de34c19242b6",
+          "assignmentId": "asg_1d91698a27aa024244",
+          "requestId": "req_d777befa16cd1a297d",
+          "messageId": "msg_7cc754ac8fac07471a",
+          "nodeId": "node_0243d201530be40053",
+          "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+          "event": {
+            "type": "turn/end",
+            "turn": 1,
+            "seq": 21,
+            "time": 1798102646381,
+            "reasonKind": "completed",
+            "summary": "S1_TURN_OK"
+          }
+        }
+      }
+    ],
+    "probes": [
+      {
+        "probeId": "probe_5acf333f59e6fcdcca",
+        "createdAt": "2026-12-24T08:57:27.479Z",
+        "answeredAt": "2026-12-24T08:57:27.479Z",
+        "result": {
+          "type": "probe.result",
+          "probeId": "probe_5acf333f59e6fcdcca",
+          "nodeId": "node_0243d201530be40053",
+          "entries": [
+            {
+              "assignmentId": "asg_1d91698a27aa024244",
+              "known": true,
+              "commandId": "cmd_892904de34c19242b6",
+              "requestId": "req_d777befa16cd1a297d",
+              "sessionId": "session-05f50cd7-5b52-49ee-aeaf-f3ac1b72a366",
+              "state": "reported",
+              "executed": true,
+              "deliveredAt": "2026-12-24T08:57:25.658Z",
+              "startedAt": "2026-12-24T08:57:25.681Z",
+              "finishedAt": "2026-12-24T08:57:26.384Z",
+              "eventCount": 4,
+              "reportKind": "ready"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "nodeB": {
+    "stats": {
+      "commands": 1,
+      "events": 4,
+      "pendingEvents": 0,
+      "probes": 0
+    },
+    "commands": [
+      {
+        "commandId": "cmd_e7fe9228f4251bb495",
+        "assignmentId": "asg_1f5cdd7656f99da9cc",
+        "requestId": "req_06ce4c7276784a0a0b",
+        "messageId": "msg_f0dea39a50dc3503ab",
+        "leaseId": "lease_189c094647643b8c6d",
+        "nodeId": "node_139a8afe20da96c327",
+        "sessionId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+        "projectRoot": "/Users/lijinzhao/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/e2e-20261224085723/project-b",
+        "state": "reported",
+        "receivedAt": "2026-12-24T08:57:29.797Z",
+        "deliveredAt": "2026-12-24T08:57:29.798Z",
+        "executedAt": "2026-12-24T08:57:29.822Z",
+        "startedAt": "2026-12-24T08:57:29.821Z",
+        "finishedAt": "2026-12-24T08:57:30.776Z",
+        "envelopeSchema": "moss.agent.v1",
+        "envelopeKind": "ASSIGNMENT",
+        "envelopeMetadata": {
+          "assignmentId": "asg_1f5cdd7656f99da9cc",
+          "requestId": "req_06ce4c7276784a0a0b",
+          "fromSessionId": "main",
+          "toSessionId": "local-worker",
+          "nodeId": "node_139a8afe20da96c327",
+          "source": "MAIN_ASSIGNMENT"
+        },
+        "result": {
+          "type": "assignment.report",
+          "commandId": "cmd_e7fe9228f4251bb495",
+          "assignmentId": "asg_1f5cdd7656f99da9cc",
+          "requestId": "req_06ce4c7276784a0a0b",
+          "messageId": "msg_f0dea39a50dc3503ab",
+          "nodeId": "node_139a8afe20da96c327",
+          "sessionId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+          "turn": 1,
+          "kind": "ready",
+          "summary": "S1_NODE_B_OK",
+          "reasonKind": "completed",
+          "eventId": "evt_report_session-432cc67a-5143-4365-8957-c335c4ea348c_22"
+        }
+      }
+    ],
+    "events": [
+      {
+        "eventId": "evt_started_session-432cc67a-5143-4365-8957-c335c4ea348c_4",
+        "commandId": "cmd_e7fe9228f4251bb495",
+        "assignmentId": "asg_1f5cdd7656f99da9cc",
+        "requestId": "req_06ce4c7276784a0a0b",
+        "sessionId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+        "nodeId": "node_139a8afe20da96c327",
+        "wireType": "assignment.started",
+        "createdAt": "2026-12-24T08:57:29.821Z",
+        "sentAt": "2026-12-24T08:57:29.821Z",
+        "ackedAt": "2026-12-24T08:57:29.822Z",
+        "frame": {
+          "type": "assignment.started",
+          "commandId": "cmd_e7fe9228f4251bb495",
+          "assignmentId": "asg_1f5cdd7656f99da9cc",
+          "requestId": "req_06ce4c7276784a0a0b",
+          "messageId": "msg_f0dea39a50dc3503ab",
+          "nodeId": "node_139a8afe20da96c327",
+          "sessionId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+          "turn": 1,
+          "eventId": "evt_started_session-432cc67a-5143-4365-8957-c335c4ea348c_4"
+        }
+      },
+      {
+        "eventId": "evt_turn_session-432cc67a-5143-4365-8957-c335c4ea348c_4",
+        "commandId": "cmd_e7fe9228f4251bb495",
+        "assignmentId": "asg_1f5cdd7656f99da9cc",
+        "requestId": "req_06ce4c7276784a0a0b",
+        "sessionId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+        "nodeId": "node_139a8afe20da96c327",
+        "wireType": "turn.event",
+        "createdAt": "2026-12-24T08:57:29.821Z",
+        "sentAt": "2026-12-24T08:57:29.822Z",
+        "ackedAt": "2026-12-24T08:57:29.822Z",
+        "frame": {
+          "type": "turn.event",
+          "eventId": "evt_turn_session-432cc67a-5143-4365-8957-c335c4ea348c_4",
+          "commandId": "cmd_e7fe9228f4251bb495",
+          "assignmentId": "asg_1f5cdd7656f99da9cc",
+          "requestId": "req_06ce4c7276784a0a0b",
+          "messageId": "msg_f0dea39a50dc3503ab",
+          "nodeId": "node_139a8afe20da96c327",
+          "sessionId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+          "event": {
+            "type": "turn/start",
+            "turn": 1,
+            "seq": 4,
+            "time": 1798102649814
+          }
+        }
+      },
+      {
+        "eventId": "evt_report_session-432cc67a-5143-4365-8957-c335c4ea348c_22",
+        "commandId": "cmd_e7fe9228f4251bb495",
+        "assignmentId": "asg_1f5cdd7656f99da9cc",
+        "requestId": "req_06ce4c7276784a0a0b",
+        "sessionId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+        "nodeId": "node_139a8afe20da96c327",
+        "wireType": "assignment.report",
+        "createdAt": "2026-12-24T08:57:30.776Z",
+        "sentAt": "2026-12-24T08:57:30.781Z",
+        "ackedAt": "2026-12-24T08:57:30.782Z",
+        "frame": {
+          "type": "assignment.report",
+          "commandId": "cmd_e7fe9228f4251bb495",
+          "assignmentId": "asg_1f5cdd7656f99da9cc",
+          "requestId": "req_06ce4c7276784a0a0b",
+          "messageId": "msg_f0dea39a50dc3503ab",
+          "nodeId": "node_139a8afe20da96c327",
+          "sessionId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+          "turn": 1,
+          "kind": "ready",
+          "summary": "S1_NODE_B_OK",
+          "reasonKind": "completed",
+          "eventId": "evt_report_session-432cc67a-5143-4365-8957-c335c4ea348c_22"
+        }
+      },
+      {
+        "eventId": "evt_turn_session-432cc67a-5143-4365-8957-c335c4ea348c_22",
+        "commandId": "cmd_e7fe9228f4251bb495",
+        "assignmentId": "asg_1f5cdd7656f99da9cc",
+        "requestId": "req_06ce4c7276784a0a0b",
+        "sessionId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+        "nodeId": "node_139a8afe20da96c327",
+        "wireType": "turn.event",
+        "createdAt": "2026-12-24T08:57:30.777Z",
+        "sentAt": "2026-12-24T08:57:30.782Z",
+        "ackedAt": "2026-12-24T08:57:30.783Z",
+        "frame": {
+          "type": "turn.event",
+          "eventId": "evt_turn_session-432cc67a-5143-4365-8957-c335c4ea348c_22",
+          "commandId": "cmd_e7fe9228f4251bb495",
+          "assignmentId": "asg_1f5cdd7656f99da9cc",
+          "requestId": "req_06ce4c7276784a0a0b",
+          "messageId": "msg_f0dea39a50dc3503ab",
+          "nodeId": "node_139a8afe20da96c327",
+          "sessionId": "session-432cc67a-5143-4365-8957-c335c4ea348c",
+          "event": {
+            "type": "turn/end",
+            "turn": 1,
+            "seq": 22,
+            "time": 1798102650769,
+            "reasonKind": "completed",
+            "summary": "S1_NODE_B_OK"
+          }
+        }
+      }
+    ],
+    "probes": []
+  }
+}

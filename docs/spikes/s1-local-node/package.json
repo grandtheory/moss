@@ -1,0 +1,14 @@
+{
+  "name": "moss-s1-local-node-spike",
+  "private": true,
+  "version": "0.1.0",
+  "description": "S1 spike: local Node Agent, Portal Node Gateway, stock DSH Host and loopback Node Bridge",
+  "type": "module",
+  "dependencies": {
+    "ws": "8.23.0"
+  },
+  "scripts": {
+    "test:unit": "node --test test/*.test.mjs",
+    "e2e": "node e2e.mjs"
+  }
+}
