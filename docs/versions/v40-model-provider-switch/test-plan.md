@@ -191,4 +191,4 @@
 - **插件就绪标记（低风险，接受）**：未新增 ready 文件握手；插件由 Host/安装脚本保证安装，加载失败会在运行时暴露；见技术设计 §6。
 - **内层 waterfall 观察（低风险，接受）**：`prepared.stream` 会再次经过 `llm/stream`，其他插件可能观察到外层+内层两次调用；当前无已知消费者依赖单次假设。
 - **`.dev-sop/profile.md`（仅提议，未改）**：环境检查目前只验 `XIAOMI_API_KEY`，建议所有者补 `DEEPSEEK_API_KEY`；`.dev-sop/` 只有所有者能改。
-- **部署 secret**：预发 `staging` Environment 已配置 `STAGING_DEEPSEEK_API_KEY` 与 `STAGING_PROVIDER=moss` / `STAGING_MODEL=auto`（2026-12-25）；生产 `production` Environment 仍需配置 `PROD_DEEPSEEK_API_KEY`（当前仍为 `PROD_PROVIDER=xiaomi` / `PROD_MODEL=mimo-v2.6-flash`，要启用默认自动需同步改为 `moss` / `auto`），否则生产部署 workflow 会在渲染阶段失败退出（本仓不含密钥）。
+- **部署 secret**：预发 `staging` Environment 已配置 `STAGING_DEEPSEEK_API_KEY` 与 `STAGING_PROVIDER=moss` / `STAGING_MODEL=auto`（2026-12-25）；生产 `production` Environment 已于 2026-12-25 配置 `PROD_DEEPSEEK_API_KEY`，并将 `PROD_PROVIDER`/`PROD_MODEL` 设为 `moss`/`auto`（尚未重新部署生产，部署后仍需补一次生产真实走查）。本仓不含密钥。
