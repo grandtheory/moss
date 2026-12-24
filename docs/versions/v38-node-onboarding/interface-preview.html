@@ -1280,7 +1280,10 @@ function retryFiles() {
 /* ---------------- render: sidebar ---------------- */
 function projectIconHtml(p, selected) {
   const base = `proj-icon${selected ? ' active' : ''}`;
-  if (p.nodeId === 'server') return `<span class="${base}">${icon('folder', 15)}</span>`;
+  if (p.nodeId === 'server') {
+    const title = '运行节点：服务器（内置） · 在线';
+    return `<span class="${base} online" title="${esc(title)}" aria-label="${esc(title)}" role="img">${icon('folder', 15)}</span>`;
+  }
   const st = nodeStatus(p.nodeId);
   const n = NODES[p.nodeId];
   let title = `运行节点：${n.name} · ${STATUS_TEXT[st]}`;

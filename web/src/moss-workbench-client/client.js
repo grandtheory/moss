@@ -5966,7 +5966,7 @@ button[aria-label="选择工作区"]>svg:last-child{display:none}
 }
 
 /* v38 审计修订：状态点、节点设置、本地会话与确认卡片暖色样式 */
-.mw-node-folder.is-server{color:var(--dsw-alias-label-tertiary)}
+.mw-node-folder.is-server{color:var(--dsw-alias-state-success-primary)}
 .mw-node-folder.is-active{filter:drop-shadow(0 0 2px color-mix(in srgb,currentColor 35%,transparent))}
 .mw-node-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary);flex:none}
 .mw-node-dot.is-online{background:var(--dsw-alias-state-success-primary)}

@@ -2935,3 +2935,19 @@ test('confirmation cards accept lowercase statuses and anchor to the latest turn
   })
   assert.equal(otherTurn, null)
 })
+
+test('server projects share the online folder color without a local status mark', async t => {
+  assert.match(source, /\.mw-node-folder\.is-server\{color:var\(--dsw-alias-state-success-primary\)\}/)
+  const fixed = await activeSidebarFixture()
+  t.after(() => disposeEffects(fixed.fake))
+  const tree = fixed.render()
+  const element = collectElements(tree).find(node =>
+    typeof node.type === 'function' && node.type.name === 'ProjectFolderIcon')
+  assert.ok(element, 'project folder icon element was not rendered')
+  const folder = element.type(element.props)
+  assert.equal(classHas(folder, 'is-server'), true)
+  assert.equal(folder.props['data-node-status'], 'server')
+  assert.equal(folder.props['aria-label'], '运行节点：服务器（内置） · 在线')
+  const paths = collectElements(folder).filter(node => node.type === 'path')
+  assert.equal(paths.length, 1)
+})
