@@ -2975,17 +2975,26 @@ test('local projects use laptop icons with per-status marks', async t => {
         },
         {
           taskId: 't_local_inc', title: '不兼容本地', nodeId: 'nd-inc',
-          node: { nodeId: 'nd-inc', name: '待升级 Mac', status: 'incompatible' },
+          node: {
+            nodeId: 'nd-inc', name: '待升级 Mac', status: 'incompatible',
+            reason: '需要升级 moss node 到 0.2.0。',
+          },
           sessions: [], results: [],
         },
         {
           taskId: 't_local_rev', title: '撤销本地', nodeId: 'nd-rev',
-          node: { nodeId: 'nd-rev', name: '旧项目 Mac', status: 'revoked' },
+          node: {
+            nodeId: 'nd-rev', name: '旧项目 Mac', status: 'revoked',
+            reason: '管理员已撤销该设备。',
+          },
           sessions: [], results: [],
         },
         {
           taskId: 't_local_unk', title: '未知本地', nodeId: 'nd-unk',
-          node: { nodeId: 'nd-unk', name: '未知 Mac', status: 'unknown' },
+          node: {
+            nodeId: 'nd-unk', name: '未知 Mac', status: 'unknown',
+            reason: '节点注册表暂不可用。',
+          },
           sessions: [], results: [],
         },
       ],
@@ -3013,12 +3022,19 @@ test('local projects use laptop icons with per-status marks', async t => {
   assert.ok(byTask.t_local_off.props['aria-label'].startsWith('运行节点：旧 Mac · 离线'))
   assert.equal(markOf(byTask.t_local_off), 'M4 4l16 16')
   assert.equal(classHas(byTask.t_local_inc, 'is-incompatible'), true)
-  assert.ok(byTask.t_local_inc.props['aria-label'].includes('版本不兼容'))
+  assert.equal(byTask.t_local_inc.props['aria-label'],
+    '运行节点：待升级 Mac · 需要升级 moss node 到 0.2.0。')
   assert.equal(markOf(byTask.t_local_inc), 'M12 9v4m0 2.5v.5')
   assert.equal(classHas(byTask.t_local_rev, 'is-revoked'), true)
-  assert.equal(byTask.t_local_rev.props['aria-label'], '运行节点：旧项目 Mac · 已撤销')
+  assert.equal(byTask.t_local_rev.props['aria-label'], '运行节点：旧项目 Mac · 管理员已撤销该设备。')
   assert.equal(markOf(byTask.t_local_rev), 'M9.5 10l5 5m0-5l-5 5')
   assert.equal(classHas(byTask.t_local_unk, 'is-unknown'), true)
-  assert.ok(byTask.t_local_unk.props['aria-label'].startsWith('运行节点：未知 Mac · 状态未知'))
+  assert.equal(byTask.t_local_unk.props['aria-label'],
+    '运行节点：未知 Mac · 状态未知：节点注册表暂不可用。')
   assert.equal(markOf(byTask.t_local_unk), 'M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3')
+  assert.match(source, /\.mw-node-info-warn\{margin-top:2px;font-size:12px;line-height:18px;color:var\(--moss-node-muted\)\}/)
+  assert.match(source, /\.mw-node-info-warn\.is-incompatible\{color:var\(--moss-node-incompatible\)\}/)
+  assert.match(source, /key: 'bound-node', className: 'mw-confirm-bound-node',[\s\S]*?h\(ProjectFolderIcon/)
+  assert.match(source, /detail: '如需继续本地工作，请重新配对节点。'/)
+  assert.match(source, /detail: '节点状态刷新后会自动更新。'/)
 })

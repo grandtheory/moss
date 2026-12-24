@@ -693,16 +693,19 @@ const DEVICE_BASE = '<path d="M5 7a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 
 const NODE_ICON = {
   // 本地项目：设备图标 + 状态角标；在线无角标，离线斜杠，角标与配色共同表达状态
   online: DEVICE_BASE,
-  offline: DEVICE_BASE + '<path d="M4 4l16 16"/>',
-  incompat: DEVICE_BASE + '<path d="M12 9v4m0 2.5v.5"/>',
-  revoked: DEVICE_BASE + '<path d="M9.5 10l5 5m0-5l-5 5"/>',
-  unknown: DEVICE_BASE + '<path d="M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3"/>'
+  offline: DEVICE_BASE + '<path d="M4 4l16 16" stroke-width="1.8"/>',
+  incompat: DEVICE_BASE + '<path d="M12 9v4m0 2.5v.5" stroke-width="2"/>',
+  revoked: DEVICE_BASE + '<path d="M9.5 10l5 5m0-5l-5 5" stroke-width="2"/>',
+  unknown: DEVICE_BASE + '<path d="M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3" stroke-width="1.8"/>'
 };
 function nodeStatusIcon(st, size = 16) {
-  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NODE_ICON[st] || NODE_ICON.unknown}</svg>`;
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NODE_ICON[st] || NODE_ICON.unknown}</svg>`;
 }
 function nodeIconFor(nodeId, st, size = 14) {
-  return nodeId === 'server' ? icon('folder', size) : nodeStatusIcon(st, size);
+  if (nodeId === 'server') {
+    return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${ICON.folder}</svg>`;
+  }
+  return nodeStatusIcon(st, size);
 }
 
 const NODES = {

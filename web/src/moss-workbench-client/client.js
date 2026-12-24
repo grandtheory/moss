@@ -98,6 +98,16 @@ window.__ModuleLoader__.load({
         default: return info.reason ?? '暂时无法确认节点状态，请稍后重试。'
       }
     }
+    function nodeStatusWarning(info) {
+      if (info.builtin) return null
+      switch (info.status) {
+        case 'offline': return '节点离线，暂时无法打开会话或读取文件。'
+        case 'incompatible': return '节点版本不兼容，暂时无法打开会话或读取文件。'
+        case 'revoked': return '节点已撤销，无法访问项目会话和文件。'
+        case 'unknown': return '暂时无法确认节点状态，请稍后重试。'
+        default: return null
+      }
+    }
     function nodeFolderTitle(task) {
       const info = nodeInfoOf(task)
       if (info.builtin) return '运行节点：服务器（内置） · 在线'
@@ -3099,6 +3109,12 @@ window.__ModuleLoader__.load({
                     taskNode.reason),
                 ])
                 : null,
+              nodeStatusWarning(taskNode)
+                ? h('div', {
+                  key: 'warn',
+                  className: `mw-node-info-warn is-${taskNode.status}`,
+                }, nodeStatusWarning(taskNode))
+                : null,
             ]),
         ]),
         h('section', { key: 'description', className: 'mw-section' }, [
@@ -3850,7 +3866,7 @@ window.__ModuleLoader__.load({
         case 'E_NODE_INCOMPATIBLE':
           return { code, title: '节点版本不兼容，暂时无法打开这个会话。', detail: '请升级 moss node 后重试。', retry: true }
         case 'E_NODE_REVOKED':
-          return { code, title: '节点已撤销，无法访问这个本地会话。', detail: '', retry: false }
+          return { code, title: '节点已撤销，无法访问这个本地会话。', detail: '如需继续本地工作，请重新配对节点。', retry: false }
         case 'E_SESSION_NOT_FOUND':
         case 'E_NOT_FOUND':
           return { code, title: '这个会话不可用，可能已被归档或无权访问。', detail: '', retry: false }
@@ -3858,7 +3874,7 @@ window.__ModuleLoader__.load({
           return { code, title: '没有权限打开这个会话。', detail: '', retry: false }
         case 'E_NODE_UNKNOWN_STATUS':
         case 'E_NODE_UNKNOWN':
-          return { code, title: '暂时无法确认节点状态，请稍后重试。', detail: '', retry: true }
+          return { code, title: '暂时无法确认节点状态，请稍后重试。', detail: '节点状态刷新后会自动更新。', retry: true }
         case 'E_NODE_CONNECTION':
           return { code, title: '与本地节点的连接中断。', detail: '', retry: true }
         default:
@@ -5878,6 +5894,8 @@ body[data-ds-dark-theme]{--moss-node-online:#79ad91;--moss-node-muted:#7c8580;--
 .mw-node-info-row{display:flex;gap:12px;font-size:13px;line-height:20px;min-width:0}
 .mw-node-info-label{flex:none;width:96px;color:var(--dsw-alias-label-tertiary)}
 .mw-node-info-value{min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}
+.mw-node-info-warn{margin-top:2px;font-size:12px;line-height:18px;color:var(--moss-node-muted)}
+.mw-node-info-warn.is-incompatible{color:var(--moss-node-incompatible)}
 .mw-local-session{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--dsw-alias-bg-base)}
 .mw-local-session-bar{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 12px;border-bottom:1px solid var(--dsw-alias-border-l2);box-sizing:border-box;flex-wrap:wrap}
 .mw-local-session-title{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
