@@ -50,11 +50,11 @@ public class AgentDirectoryController {
             @RequestParam(required = false) String capability,
             @RequestParam(required = false) String health,
             @RequestParam(required = false) String cursor,
-            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Long limit,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestHeader(value = "X-Source-Ref", required = false) String explicitSourceRef) {
         callers.authenticate(authorization, explicitSourceRef);
-        int pageSize = limit == null ? 50 : Math.max(1, Math.min(limit, 200));
+        int pageSize = limit == null ? 50 : (int) Math.max(1L, Math.min(limit, 200L));
         List<AgentInstance> instances = directory.listListed(agentType, capability).stream()
                 .filter(instance -> health == null || health.isBlank()
                         || connections.health(instance.agentId()).name().equalsIgnoreCase(health))
@@ -65,7 +65,7 @@ public class AgentDirectoryController {
         List<AgentInstance> page = afterCursor.size() > pageSize ? afterCursor.subList(0, pageSize) : afterCursor;
         String nextCursor = afterCursor.size() > pageSize ? page.get(page.size() - 1).agentId() : null;
         List<ApiModels.AgentDescriptor> items = page.stream()
-                .map(instance -> ApiMapper.descriptor(instance, connections))
+                .map(instance -> ApiMapper.descriptor(instance, connections, false))
                 .toList();
         return new ApiModels.AgentPage(items, nextCursor);
     }
@@ -85,14 +85,14 @@ public class AgentDirectoryController {
             @RequestParam(required = false) String operation,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestHeader(value = "X-Source-Ref", required = false) String explicitSourceRef) {
-        callers.authenticate(authorization, explicitSourceRef);
+        String sourceRef = callers.authenticate(authorization, explicitSourceRef);
         directory.getActive(agentId);
-        List<OperationDescriptor> catalog = operationCatalog.fetch(agentId, Duration.ofSeconds(5));
+        List<OperationDescriptor> catalog = operationCatalog.fetch(agentId, Duration.ofSeconds(5), sourceRef);
         if (operation != null && !operation.isBlank()) {
             return catalog.stream().filter(item -> item.name().equals(operation)).findFirst()
                     .orElseThrow(() -> new NetworkException(NetworkErrorCode.NOT_FOUND, "operation not found"));
         }
-        return catalog;
+        return catalog.stream().map(ApiMapper::operationSummary).toList();
     }
 
     @GetMapping("/agents/{agentId}/relations")

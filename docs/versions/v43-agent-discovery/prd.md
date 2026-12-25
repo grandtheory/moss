@@ -1,6 +1,6 @@
 # v43 · L0–L2 Agent 发现协议 · 需求
 
-> 状态：设计已定稿（2026-12-25，所有者确认）。本单元**只交付协议设计文档**，不实现代码；实现另开工作区。
+> 状态：设计已定稿（2026-12-25，所有者确认）。实现单元已完成 `services/agent-network` 增量；T1–T6、T8 通过，T7 网络侧通过（实例侧待 T9），T9 参考/真实 Adapter 验收待后续。下方“不做/拥有面”保留设计阶段范围记录。
 >
 > 技术设计：[technical-design.md](technical-design.md) · 测试方案：[test-plan.md](test-plan.md) · 协议边界决议：[ADR 0046](../../decisions/0046-agent-discovery-protocol.md)
 
@@ -76,7 +76,7 @@
 | A3 | L1 描述契约完备：`AgentDescriptor` 字段/类型/来源/更新时机明确（含详细 `instructions`）；`listed` 与已撤销实例的直接查询行为明确；不新增业务字段 | 技术设计字段表可直接映射到 T3；实现后测试通过 |
 | A4 | L2 调用方上下文可验证：HTTP 调用方认证后通过 `sourceRef` 注入 `catalog.request`；目标 Agent 可按 `sourceRef` 过滤；网络层不做 per-subject 过滤、不转发原始 token/header；未实现过滤的实例行为有兼容约定 | 技术设计 §3.4 与测试方案 T4；实现后测试通过 |
 | A5 | L2 operation 渐进暴露与校验可判定：`help` 列表返回紧凑 `OperationSummary`，`?operation=` 返回完整 `OperationDescriptor`；字段、默认值、类型校验、重复名/缺失名/非法字段错误、未知 operation 返回 404、网络不解释 `requiredActions` 等业务语义 | 技术设计 §3.4–3.5 与测试方案 T5；实现后测试通过 |
-| A6 | 失败与兼容语义完整：离线 503、超时 504、catalog error 422、非法响应 400、旧 v42 实例/网络与新 v43 实例/网络可互操作、`description`/`instructions` 为可空列的加法迁移（V2）且无新表 | 技术设计 §3.6 与测试方案 T6、T7；实现后测试通过 |
+| A6 | 失败与兼容语义完整：离线 503、超时 504、catalog error 422、非法响应 400、旧 v42 实例/网络与新 v43 实例/网络可互操作、`description`/`instructions` 为可空列的加法迁移（V2）且无新表 | 技术设计 §3.6 与测试方案 T6、T7（网络侧）；实例侧互操作由 T9 验收 |
 | A7 | 文档交付完整、自洽：四份新增文档链接检查通过；ADR 编号 0046 已确认未被占用并落文件（下一个编号为 0047）；设计问题均有明确结论 | 运行 `python3 scripts/check_docs.py`、`python3 scripts/next_number.py`；对照技术设计 §5 审查 |
 | A8 | 入网与 L0–L2 合规可判定：连接入网与发现准入分开；listed Agent 的非空 `description`、`instructions`、L2 `catalog.response` 与 `sourceRef` 过滤均有清单和验收用例；v42 未适配实例仅兼容、不算完整合规 | 技术设计 §1.6 与测试方案 T9；实现后对参考/真实 Adapter 验收 |
 
@@ -84,6 +84,6 @@
 
 - v42 已合并并上线生产（PR #81 / `c8b0dca`）：`services/agent-network` 已有 HTTP 发现端点 `GET /api/v1/agents`、`GET /api/v1/agents/{agentId}`、`GET /api/v1/agents/{agentId}/help`、`GET /api/v1/topology`，以及 WSS `catalog.request/catalog.response` 基础链路；
 - [ADR 0042](../../decisions/0042-agent-network-topology-model.md)（AgentInstance 是唯一网络节点）、[ADR 0043](../../decisions/0043-registration-vs-online-lifecycle.md)（注册与在线分离）、[ADR 0044](../../decisions/0044-network-routing-vs-endpoint-authorization.md)（薄网络边界、业务授权归目标 Agent）、[ADR 0045](../../decisions/0045-gateway-contract-and-async-command-semantics.md)（Gateway 契约与命令语义）；
-- v41 的 `OperationDescriptor` 字段命名仅作参考（`name/version/description/inputSchema/outputSchema/sideEffect/requiredActions/idempotent/timeoutMs/errors/examples`）；v41 的 Grant/visibility/effectiveActions 不重新引入网络层；
+- v41 的 `OperationDescriptor` 参考字段（`name/version/description/inputSchema/outputSchema/sideEffect/requiredActions/idempotent/timeoutMs/errors/examples`；v42/v43 增加 `metadata`）；v41 的 Grant/visibility/effectiveActions 不重新引入网络层；
 - 后续实现需要 JDK 25、Maven 3.9+ 与 PostgreSQL 16（Testcontainers/本地），以及参考实例 Adapter 或脚本化 WSS 客户端；
 - 本单元不依赖实现工作区，可在评审通过后另开实现分支。

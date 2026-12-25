@@ -5,5 +5,5 @@ import java.time.Duration;
 import java.util.List;
 
 public interface OperationCatalogGateway {
-    List<OperationDescriptor> fetch(String agentId, Duration timeout);
+    List<OperationDescriptor> fetch(String agentId, Duration timeout, String sourceRef);
 }

@@ -17,6 +17,7 @@ public interface AgentDirectory {
 
     /** Updates profile/metadata columns provided (null preserves current) for an active instance. */
     void updateHello(String agentId, String agentType, String runtimeRef, String displayName,
+                     String description, String instructions,
                      String protocolVersion, String catalogVersion, Map<String, Object> capabilitySummary,
                      Map<String, Object> metadata, Instant updatedAt);
 

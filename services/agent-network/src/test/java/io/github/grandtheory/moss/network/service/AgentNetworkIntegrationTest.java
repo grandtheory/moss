@@ -39,7 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AgentNetworkIntegrationTest {
-    private static final PostgreSQLContainer<?> POSTGRES =
+    static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>(DockerImageName.parse("postgres:16"));
     private static final String ADMIN_TOKEN = "test-admin";
     private static final String GATEWAY_ID = "it-gateway";
@@ -55,6 +55,8 @@ class AgentNetworkIntegrationTest {
         registry.add("moss.agent-network.db.username", POSTGRES::getUsername);
         registry.add("moss.agent-network.db.password", POSTGRES::getPassword);
         registry.add("moss.agent-network.admin-token", () -> ADMIN_TOKEN);
+        registry.add("moss.agent-network.caller-tokens[token-a]", () -> "caller-a");
+        registry.add("moss.agent-network.caller-tokens[token-b]", () -> "caller-b");
         registry.add("moss.agent-network.allow-anonymous-callers", () -> "true");
         registry.add("moss.agent-network.gateway-id", () -> GATEWAY_ID);
         registry.add("moss.agent-network.heartbeat-interval-ms", () -> "500");
@@ -443,8 +445,8 @@ class AgentNetworkIntegrationTest {
                 "relationType", "PEER", "fromAgentId", a.id(), "toAgentId", unlisted.id())), adminHeaders());
         assertThat(unlistedRelation.statusCode()).isEqualTo(200);
 
-        List<Map<String, Object>> listed = listOfMaps(jsonMap(send("GET", "/api/v1/agents", null, Map.of()))
-                .get("items"));
+        List<Map<String, Object>> listed = listOfMaps(jsonMap(send("GET", "/api/v1/agents?limit=200", null,
+                Map.of())).get("items"));
         assertThat(listed).extracting(item -> item.get("agentId")).contains(a.id(), b.id())
                 .doesNotContain(unlisted.id());
         Map<String, Object> direct = jsonMap(send("GET", "/api/v1/agents/" + unlisted.id(), null, Map.of()));
@@ -847,16 +849,666 @@ class AgentNetworkIntegrationTest {
                 """, commandId);
     }
 
+    @Test
+    void l0DirectoryFiltersPaginationAndHidesInstructions() throws Exception {
+        String type = "l0-" + UUID.randomUUID();
+        String otherType = type + "-other";
+        Agent alpha = createAgent(true, map("agentType", type, "description", "alpha one-line",
+                "instructions", "alpha detailed instructions",
+                "capabilitySummary", map("session.create", true, "kind", "alpha")));
+        Agent beta = createAgent(true, map("agentType", type, "description", "beta one-line",
+                "capabilitySummary", map("kind", "beta")));
+        Agent gamma = createAgent(false, map("agentType", type, "description", "gamma one-line",
+                "instructions", "gamma detailed instructions"));
+        Agent delta = createAgent(true, map("agentType", type, "description", "delta one-line"));
+        HttpResponse<String> revoked = send("POST", "/api/v1/admin/instances/" + delta.id() + "/revoke",
+                null, adminHeaders());
+        assertThat(revoked.statusCode()).isEqualTo(200);
+        Agent epsilon = createAgent(true, map("agentType", otherType, "description", "epsilon one-line"));
+
+        try (AgentSocket socket = connect(alpha.token())) {
+            socket.hello(alpha.id(), map("agentType", type, "description", "alpha hello one-line",
+                    "instructions", "alpha hello detailed",
+                    "capabilities", map("session.create", true, "kind", "alpha")));
+
+            HttpResponse<String> pageResp = send("GET", "/api/v1/agents?agentType=" + type, null,
+                    callerHeaders("token-a"));
+            assertThat(pageResp.statusCode()).isEqualTo(200);
+            List<Map<String, Object>> items = listOfMaps(jsonMap(pageResp).get("items"));
+            assertThat(items).extracting(item -> item.get("agentId"))
+                    .containsExactlyInAnyOrder(alpha.id(), beta.id());
+            assertThat(items).noneMatch(item -> gamma.id().equals(item.get("agentId"))
+                    || delta.id().equals(item.get("agentId")) || epsilon.id().equals(item.get("agentId")));
+            Map<String, Object> alphaItem = items.stream()
+                    .filter(item -> alpha.id().equals(item.get("agentId"))).findFirst().orElseThrow();
+            assertThat(alphaItem.get("description")).isEqualTo("alpha hello one-line");
+            assertThat(alphaItem.get("instructions")).isNull();
+            Map<String, Object> betaItem = items.stream()
+                    .filter(item -> beta.id().equals(item.get("agentId"))).findFirst().orElseThrow();
+            assertThat(betaItem.get("description")).isEqualTo("beta one-line");
+            assertThat(betaItem.get("instructions")).isNull();
+
+            List<Map<String, Object>> byKey = listOfMaps(jsonMap(send("GET",
+                    "/api/v1/agents?agentType=" + type + "&capability=kind", null, callerHeaders("token-a")))
+                    .get("items"));
+            assertThat(byKey).extracting(item -> item.get("agentId"))
+                    .containsExactlyInAnyOrder(alpha.id(), beta.id());
+            List<Map<String, Object>> byAlphaKey = listOfMaps(jsonMap(send("GET",
+                    "/api/v1/agents?agentType=" + type + "&capability=session.create", null,
+                    callerHeaders("token-a"))).get("items"));
+            assertThat(byAlphaKey).extracting(item -> item.get("agentId")).containsExactly(alpha.id());
+            List<Map<String, Object>> byScalar = listOfMaps(jsonMap(send("GET",
+                    "/api/v1/agents?agentType=" + type + "&capability=beta", null, callerHeaders("token-a")))
+                    .get("items"));
+            assertThat(byScalar).extracting(item -> item.get("agentId")).containsExactly(beta.id());
+
+            for (String health : List.of("ONLINE", "online")) {
+                List<Map<String, Object>> online = listOfMaps(jsonMap(send("GET",
+                        "/api/v1/agents?agentType=" + type + "&health=" + health, null,
+                        callerHeaders("token-a"))).get("items"));
+                assertThat(online).extracting(item -> item.get("agentId")).containsExactly(alpha.id());
+            }
+            HttpResponse<String> unknownHealthResponse = send("GET",
+                    "/api/v1/agents?agentType=" + type + "&health=UNKNOWN", null, callerHeaders("token-a"));
+            assertThat(unknownHealthResponse.statusCode()).isEqualTo(200);
+            assertThat(listOfMaps(jsonMap(unknownHealthResponse).get("items"))).isEmpty();
+
+            String sortedFirst = alpha.id().compareTo(beta.id()) < 0 ? alpha.id() : beta.id();
+            String sortedSecond = sortedFirst.equals(alpha.id()) ? beta.id() : alpha.id();
+            Map<String, Object> firstPage = jsonMap(send("GET",
+                    "/api/v1/agents?agentType=" + type + "&limit=1", null, callerHeaders("token-a")));
+            List<Map<String, Object>> firstItems = listOfMaps(firstPage.get("items"));
+            assertThat(firstItems).hasSize(1);
+            assertThat(firstItems.get(0).get("agentId")).isEqualTo(sortedFirst);
+            assertThat(firstPage.get("nextCursor")).isEqualTo(sortedFirst);
+            Map<String, Object> secondPage = jsonMap(send("GET",
+                    "/api/v1/agents?agentType=" + type + "&limit=1&cursor=" + sortedFirst, null,
+                    callerHeaders("token-a")));
+            assertThat(listOfMaps(secondPage.get("items")))
+                    .extracting(item -> item.get("agentId")).containsExactly(sortedSecond);
+            assertThat(secondPage.get("nextCursor")).isNull();
+
+            assertThat(listOfMaps(jsonMap(send("GET",
+                    "/api/v1/agents?agentType=" + type + "&limit=0", null, callerHeaders("token-a")))
+                    .get("items"))).hasSize(1);
+            assertThat(listOfMaps(jsonMap(send("GET",
+                    "/api/v1/agents?agentType=" + type + "&limit=500", null, callerHeaders("token-a")))
+                    .get("items"))).hasSize(2);
+            HttpResponse<String> badLimit = send("GET",
+                    "/api/v1/agents?agentType=" + type + "&limit=abc", null, callerHeaders("token-a"));
+            assertThat(badLimit.statusCode()).isEqualTo(400);
+            assertThat((String) map(jsonMap(badLimit).get("error")).get("code")).isEqualTo("E_VALIDATION");
+
+            HttpResponse<String> invalidCaller = send("GET", "/api/v1/agents", null,
+                    Map.of("Authorization", "Bearer invalid-token"));
+            assertThat(invalidCaller.statusCode()).isEqualTo(401);
+
+            String bulkType = "bulk-" + UUID.randomUUID();
+            try {
+                List<Object[]> bulkRows = new ArrayList<>();
+                for (int i = 0; i < 201; i++) {
+                    bulkRows.add(new Object[]{"bulk-agent-" + bulkType + "-" + String.format("%03d", i), bulkType,
+                            "Bulk " + i});
+                }
+                database.jdbc().batchUpdate("""
+                        INSERT INTO agent_instances (agent_id, agent_type, display_name, protocol_version,
+                            catalog_version, listed, registered_at, updated_at)
+                        VALUES (?, ?, ?, 'v1', 'v1', true, now(), now())
+                        """, bulkRows);
+                Map<String, Object> clamped = jsonMap(send("GET",
+                        "/api/v1/agents?agentType=" + bulkType + "&limit=500", null, callerHeaders("token-a")));
+                assertThat(listOfMaps(clamped.get("items"))).hasSize(200);
+                assertThat(clamped.get("nextCursor")).isNotNull();
+                HttpResponse<String> hugeLimit = send("GET",
+                        "/api/v1/agents?agentType=" + bulkType + "&limit=9999999999", null,
+                        callerHeaders("token-a"));
+                assertThat(hugeLimit.statusCode()).isEqualTo(200);
+                Map<String, Object> hugeLimitPage = jsonMap(hugeLimit);
+                assertThat(listOfMaps(hugeLimitPage.get("items"))).hasSize(200);
+                assertThat(hugeLimitPage.get("nextCursor")).isNotNull();
+            } finally {
+                database.jdbc().update("DELETE FROM agent_instances WHERE agent_type = ?", bulkType);
+            }
+
+            Map<String, Object> gammaDirect = jsonMap(send("GET", "/api/v1/agents/" + gamma.id(), null,
+                    callerHeaders("token-a")));
+            assertThat(gammaDirect.get("listed")).isEqualTo(false);
+            assertThat(gammaDirect.get("description")).isEqualTo("gamma one-line");
+            assertThat(gammaDirect.get("instructions")).isEqualTo("gamma detailed instructions");
+            Map<String, Object> alphaDirect = jsonMap(send("GET", "/api/v1/agents/" + alpha.id(), null,
+                    callerHeaders("token-a")));
+            assertThat(alphaDirect.get("description")).isEqualTo("alpha hello one-line");
+            assertThat(alphaDirect.get("instructions")).isEqualTo("alpha hello detailed");
+            Map<String, Object> deltaDirect = jsonMap(send("GET", "/api/v1/agents/" + delta.id(), null,
+                    callerHeaders("token-a")));
+            assertThat(deltaDirect.get("revokedAt")).isNotNull();
+            assertThat(deltaDirect.get("health")).isEqualTo("OFFLINE");
+            assertThat(deltaDirect.get("listed")).isEqualTo(true);
+
+            HttpResponse<String> unknown = send("GET", "/api/v1/agents/not-registered-" + UUID.randomUUID(),
+                    null, callerHeaders("token-a"));
+            assertThat(unknown.statusCode()).isEqualTo(404);
+
+            HttpResponse<String> relation = send("POST", "/api/v1/admin/relations", write(map(
+                    "relationType", "PARENT_OF", "fromAgentId", alpha.id(), "toAgentId", beta.id())),
+                    adminHeaders());
+            assertThat(relation.statusCode()).isEqualTo(200);
+            List<String> relationIds = new ArrayList<>();
+            relationIds.add((String) jsonMap(relation).get("relationId"));
+            for (Map<String, Object> extra : List.of(
+                    map("relationType", "PEER", "fromAgentId", alpha.id(), "toAgentId", gamma.id()),
+                    map("relationType", "PEER", "fromAgentId", alpha.id(), "toAgentId", epsilon.id()))) {
+                HttpResponse<String> created = send("POST", "/api/v1/admin/relations", write(extra),
+                        adminHeaders());
+                assertThat(created.statusCode()).isEqualTo(200);
+                relationIds.add((String) jsonMap(created).get("relationId"));
+            }
+            Map<String, Object> topology = jsonMap(send("GET", "/api/v1/topology?agentType=" + type,
+                    null, callerHeaders("token-a")));
+            List<Map<String, Object>> nodes = listOfMaps(topology.get("nodes"));
+            assertThat(nodes).extracting(node -> node.get("agentId"))
+                    .containsExactlyInAnyOrder(alpha.id(), beta.id());
+            List<Map<String, Object>> edges = listOfMaps(topology.get("edges"));
+            assertThat(edges).hasSize(1);
+            assertThat(edges.get(0).get("fromAgentId")).isEqualTo(alpha.id());
+            assertThat(edges.get(0).get("toAgentId")).isEqualTo(beta.id());
+            Map<String, Object> onlineTopology = jsonMap(send("GET",
+                    "/api/v1/topology?agentType=" + type + "&health=ONLINE", null,
+                    callerHeaders("token-a")));
+            assertThat(listOfMaps(onlineTopology.get("nodes")))
+                    .extracting(node -> node.get("agentId")).containsExactly(alpha.id());
+            assertThat(listOfMaps(onlineTopology.get("edges"))).isEmpty();
+            Map<String, Object> filteredTopology = jsonMap(send("GET",
+                    "/api/v1/topology?agentType=" + type + "&agentId=" + beta.id(), null,
+                    callerHeaders("token-a")));
+            assertThat(listOfMaps(filteredTopology.get("nodes")))
+                    .extracting(node -> node.get("agentId")).containsExactly(beta.id());
+            assertThat(listOfMaps(filteredTopology.get("edges"))).isEmpty();
+            for (String relationId : relationIds) {
+                send("DELETE", "/api/v1/admin/relations/" + relationId, null, adminHeaders());
+            }
+        }
+    }
+
+    @Test
+    void agentProfileDescriptionInstructionsAndValidation() throws Exception {
+        String type = "t3-" + UUID.randomUUID();
+        Agent agent = createAgent(false, map("agentType", type, "description", "initial one-line",
+                "instructions", "initial detailed"));
+        Map<String, Object> registered = agentDescriptor(agent.id());
+        assertThat(registered.get("description")).isEqualTo("initial one-line");
+        assertThat(registered.get("instructions")).isEqualTo("initial detailed");
+        assertThat(registered.get("listed")).isEqualTo(false);
+        assertThat(registered.get("health")).isEqualTo("OFFLINE");
+
+        try (AgentSocket socket = connect(agent.token())) {
+            socket.hello(agent.id(), map("agentType", type, "description", "hello one-line",
+                    "instructions", "hello detailed", "listed", true,
+                    "capabilities", map("ops", List.of("op.updated"), "kind", "profile"),
+                    "metadata", map("owner", "updated-value")));
+            Map<String, Object> online = agentDescriptor(agent.id());
+            assertThat(online.get("health")).isEqualTo("ONLINE");
+            assertThat(online.get("description")).isEqualTo("hello one-line");
+            assertThat(online.get("instructions")).isEqualTo("hello detailed");
+            assertThat(online.get("listed")).isEqualTo(false);
+            assertThat(online).doesNotContainKeys("owner", "dataScope", "visibility");
+            assertThat(map(online.get("capabilitySummary"))).containsEntry("kind", "profile")
+                    .containsEntry("ops", List.of("op.updated"));
+            assertThat(map(online.get("metadata"))).containsEntry("owner", "updated-value");
+            assertThat(listOfMaps(jsonMap(send("GET",
+                    "/api/v1/agents?agentType=" + type, null, callerHeaders("token-a"))).get("items")))
+                    .as("hello cannot make an unlisted agent visible").isEmpty();
+        }
+        waitUntil(() -> "OFFLINE".equals(healthOf(agent.id())));
+
+        HttpResponse<String> listed = send("POST", "/api/v1/admin/instances/" + agent.id() + "/listed",
+                write(map("listed", true)), adminHeaders());
+        assertThat(listed.statusCode()).isEqualTo(200);
+        assertThat(jsonMap(listed).get("listed")).isEqualTo(true);
+        Map<String, Object> l0AfterListed = listOfMaps(jsonMap(send("GET",
+                "/api/v1/agents?agentType=" + type, null, callerHeaders("token-a"))).get("items"))
+                .stream().filter(item -> agent.id().equals(item.get("agentId"))).findFirst().orElseThrow();
+        assertThat(l0AfterListed.get("description")).isEqualTo("hello one-line");
+        assertThat(l0AfterListed.get("instructions")).isNull();
+
+        try (AgentSocket socket = connect(agent.token())) {
+            socket.hello(agent.id(), map("agentType", type, "listed", false));
+            Map<String, Object> preserved = agentDescriptor(agent.id());
+            assertThat(preserved.get("description")).isEqualTo("hello one-line");
+            assertThat(preserved.get("instructions")).isEqualTo("hello detailed");
+            assertThat(preserved.get("listed")).isEqualTo(true);
+        }
+
+        try (AgentSocket socket = connect(agent.token())) {
+            socket.hello(agent.id(), map("agentType", type, "description", "   ", "instructions", "\t\n "));
+            Map<String, Object> blankPreserved = agentDescriptor(agent.id());
+            assertThat(blankPreserved.get("description")).isEqualTo("hello one-line");
+            assertThat(blankPreserved.get("instructions")).isEqualTo("hello detailed");
+        }
+
+        String badAgentId = "it-" + UUID.randomUUID();
+        HttpResponse<String> badDescription = send("POST", "/api/v1/admin/instances",
+                write(map("agentId", badAgentId, "listed", false,
+                        "description", "x".repeat(1025))), adminHeaders());
+        assertThat(badDescription.statusCode()).isEqualTo(400);
+        assertThat((String) map(jsonMap(badDescription).get("error")).get("code")).isEqualTo("E_VALIDATION");
+        HttpResponse<String> badInstructions = send("POST", "/api/v1/admin/instances",
+                write(map("agentId", badAgentId, "listed", false,
+                        "instructions", "x".repeat(32 * 1024 + 1))), adminHeaders());
+        assertThat(badInstructions.statusCode()).isEqualTo(400);
+        assertThat((String) map(jsonMap(badInstructions).get("error")).get("code")).isEqualTo("E_VALIDATION");
+        HttpResponse<String> emojiDescription = send("POST", "/api/v1/admin/instances",
+                write(map("agentId", "emoji-" + UUID.randomUUID(), "listed", false,
+                        "description", "😀".repeat(1024))), adminHeaders());
+        assertThat(emojiDescription.statusCode()).isEqualTo(200);
+        assertThat(jsonMap(emojiDescription).get("description")).isEqualTo("😀".repeat(1024));
+        HttpResponse<String> blankDescription = send("POST", "/api/v1/admin/instances",
+                write(map("agentId", "blank-" + UUID.randomUUID(), "listed", false,
+                        "description", " ".repeat(1025), "instructions", " \t ")), adminHeaders());
+        assertThat(blankDescription.statusCode()).isEqualTo(200);
+        assertThat(jsonMap(blankDescription).get("description")).isNull();
+        assertThat(jsonMap(blankDescription).get("instructions")).isNull();
+
+        Agent overlongHello = createAgent(false, map("description", "keep-description"));
+        try (AgentSocket socket = connect(overlongHello.token())) {
+            socket.send(map("v", 1, "type", "hello", "agentId", overlongHello.id(),
+                    "description", "x".repeat(1025)));
+            Map<String, Object> error = socket.nextFrame();
+            assertThat(error.get("type")).isEqualTo("error");
+            assertThat(error.get("code")).isEqualTo("E_VALIDATION");
+            socket.send(map("v", 1, "type", "hello", "agentId", overlongHello.id(),
+                    "instructions", "x".repeat(32 * 1024 + 1)));
+            Map<String, Object> instructionsError = socket.nextFrame();
+            assertThat(instructionsError.get("type")).isEqualTo("error");
+            assertThat(instructionsError.get("code")).isEqualTo("E_VALIDATION");
+        }
+        assertThat(healthOf(overlongHello.id())).isEqualTo("OFFLINE");
+        Map<String, Object> unchanged = agentDescriptor(overlongHello.id());
+        assertThat(unchanged.get("description")).isEqualTo("keep-description");
+        assertThat(unchanged.get("instructions")).isNull();
+    }
+
+    @Test
+    void helpForwardsSourceRefAndRespectsTargetFiltering() throws Exception {
+        Agent agent = createAgent(true);
+        try (AgentSocket socket = connect(agent.token())) {
+            socket.hello(agent.id());
+
+            CompletableFuture<HttpResponse<String>> futureA = helpRequest(agent.id(), null, "token-a");
+            Map<String, Object> requestA = awaitCatalogRequest(socket);
+            assertThat(requestA.get("sourceRef")).isEqualTo("caller-a");
+            assertThat(requestA).doesNotContainKey("headers");
+            assertThat(String.valueOf(requestA)).doesNotContain("token-a");
+            sendCatalogResponse(socket, requestA, map("operations",
+                    List.of(map("name", "op.a"), map("name", "op.common"))));
+            HttpResponse<String> responseA = futureA.get(5, TimeUnit.SECONDS);
+            assertThat(responseA.statusCode()).isEqualTo(200);
+            assertThat(listOfMaps(jsonArray(responseA))).extracting(item -> item.get("name"))
+                    .containsExactly("op.a", "op.common");
+
+            CompletableFuture<HttpResponse<String>> futureB = helpRequest(agent.id(), null, "token-b");
+            Map<String, Object> requestB = awaitCatalogRequest(socket);
+            assertThat(requestB.get("sourceRef")).isEqualTo("caller-b");
+            sendCatalogResponse(socket, requestB, map("operations",
+                    List.of(map("name", "op.b"), map("name", "op.common"))));
+            HttpResponse<String> responseB = futureB.get(5, TimeUnit.SECONDS);
+            assertThat(listOfMaps(jsonArray(responseB))).extracting(item -> item.get("name"))
+                    .containsExactly("op.b", "op.common");
+
+            CompletableFuture<HttpResponse<String>> spoofedFuture = helpRequest(agent.id(), null, "token-a",
+                    Map.of("X-Source-Ref", "caller-b"));
+            Map<String, Object> spoofedRequest = awaitCatalogRequest(socket);
+            assertThat(spoofedRequest.get("sourceRef")).isEqualTo("caller-a");
+            sendCatalogResponse(socket, spoofedRequest, map("operations",
+                    List.of(map("name", "op.a"))));
+            HttpResponse<String> spoofed = spoofedFuture.get(5, TimeUnit.SECONDS);
+            assertThat(spoofed.statusCode()).isEqualTo(200);
+            assertThat(listOfMaps(jsonArray(spoofed))).extracting(item -> item.get("name"))
+                    .containsExactly("op.a");
+
+            CompletableFuture<HttpResponse<String>> hiddenFuture = helpRequest(agent.id(),
+                    "operation=op.b", "token-a");
+            Map<String, Object> hiddenRequest = awaitCatalogRequest(socket);
+            assertThat(hiddenRequest.get("sourceRef")).isEqualTo("caller-a");
+            sendCatalogResponse(socket, hiddenRequest, map("operations",
+                    List.of(map("name", "op.a"), map("name", "op.common"))));
+            HttpResponse<String> hidden = hiddenFuture.get(5, TimeUnit.SECONDS);
+            assertThat(hidden.statusCode()).isEqualTo(404);
+            assertThat((String) map(jsonMap(hidden).get("error")).get("code")).isEqualTo("E_NOT_FOUND");
+
+            CompletableFuture<HttpResponse<String>> anonymousFuture = helpRequest(agent.id(), null, null);
+            Map<String, Object> anonymousRequest = awaitCatalogRequest(socket);
+            assertThat(anonymousRequest.get("sourceRef")).isEqualTo("anonymous");
+            sendCatalogResponse(socket, anonymousRequest, map("operations",
+                    List.of(map("name", "op.anon"))));
+            HttpResponse<String> anonymous = anonymousFuture.get(5, TimeUnit.SECONDS);
+            assertThat(anonymous.statusCode()).isEqualTo(200);
+            assertThat(listOfMaps(jsonArray(anonymous))).extracting(item -> item.get("name"))
+                    .containsExactly("op.anon");
+        }
+    }
+
+    @Test
+    void helpProjectsSummaryAndValidatesOperationDescriptors() throws Exception {
+        Agent agent = createAgent(true);
+        try (AgentSocket socket = connect(agent.token())) {
+            socket.hello(agent.id());
+            Map<String, Object> full = map(
+                    "name", "session.create", "version", "v2", "description", "Create a session",
+                    "inputSchema", map("type", "object", "properties", map("title", map("type", "string"))),
+                    "outputSchema", map("type", "object"), "sideEffect", "WRITE",
+                    "requiredActions", List.of("session.create"), "idempotent", true,
+                    "timeoutMs", 15000, "errors", List.of("E_REJECTED"),
+                    "examples", List.of("{\"title\":\"Demo\"}"), "metadata", map("group", "sessions"));
+            Map<String, Object> minimal = map("name", "ping");
+
+            CompletableFuture<HttpResponse<String>> listFuture = helpRequest(agent.id(), null, "token-a");
+            Map<String, Object> request = awaitCatalogRequest(socket);
+            sendCatalogResponse(socket, request, map("operations", List.of(full, minimal)));
+            HttpResponse<String> listResponse = listFuture.get(5, TimeUnit.SECONDS);
+            assertThat(listResponse.statusCode()).isEqualTo(200);
+            List<Map<String, Object>> summaries = listOfMaps(jsonArray(listResponse));
+            assertThat(summaries).hasSize(2);
+            Map<String, Object> fullSummary = summaries.stream()
+                    .filter(item -> "session.create".equals(item.get("name"))).findFirst().orElseThrow();
+            assertThat(fullSummary).containsKeys("name", "version", "description", "sideEffect",
+                    "requiredActions", "idempotent", "metadata");
+            assertThat(fullSummary).doesNotContainKeys("inputSchema", "outputSchema", "timeoutMs",
+                    "errors", "examples");
+            assertThat(fullSummary.get("version")).isEqualTo("v2");
+            assertThat(fullSummary.get("sideEffect")).isEqualTo("WRITE");
+            assertThat(fullSummary.get("idempotent")).isEqualTo(true);
+            assertThat(listOfStrings(fullSummary.get("requiredActions"))).containsExactly("session.create");
+            Map<String, Object> minimalSummary = summaries.stream()
+                    .filter(item -> "ping".equals(item.get("name"))).findFirst().orElseThrow();
+            assertThat(minimalSummary.get("version")).isEqualTo("v1");
+            assertThat(minimalSummary.get("description")).isEqualTo("");
+            assertThat(minimalSummary.get("sideEffect")).isNull();
+            assertThat(listOfStrings(minimalSummary.get("requiredActions"))).isEmpty();
+            assertThat(minimalSummary.get("idempotent")).isEqualTo(false);
+            assertThat(map(minimalSummary.get("metadata"))).isEmpty();
+
+            CompletableFuture<HttpResponse<String>> detailFuture = helpRequest(agent.id(),
+                    "operation=session.create", "token-a");
+            Map<String, Object> detailRequest = awaitCatalogRequest(socket);
+            sendCatalogResponse(socket, detailRequest, map("operations", List.of(full, minimal)));
+            HttpResponse<String> detailResponse = detailFuture.get(5, TimeUnit.SECONDS);
+            assertThat(detailResponse.statusCode()).isEqualTo(200);
+            Map<String, Object> detail = jsonMap(detailResponse);
+            assertThat(detail).containsKeys("name", "version", "description", "inputSchema", "outputSchema",
+                    "sideEffect", "requiredActions", "idempotent", "timeoutMs", "errors", "examples", "metadata");
+            assertThat(map(detail.get("inputSchema"))).containsEntry("type", "object");
+            assertThat(((Number) detail.get("timeoutMs")).longValue()).isEqualTo(15000L);
+            assertThat(listOfStrings(detail.get("errors"))).containsExactly("E_REJECTED");
+            assertThat(listOfStrings(detail.get("examples"))).containsExactly("{\"title\":\"Demo\"}");
+
+            CompletableFuture<HttpResponse<String>> minimalDetailFuture = helpRequest(agent.id(),
+                    "operation=ping", "token-a");
+            Map<String, Object> minimalDetailRequest = awaitCatalogRequest(socket);
+            sendCatalogResponse(socket, minimalDetailRequest, map("operations", List.of(full, minimal)));
+            HttpResponse<String> minimalDetailResponse = minimalDetailFuture.get(5, TimeUnit.SECONDS);
+            assertThat(minimalDetailResponse.statusCode()).isEqualTo(200);
+            Map<String, Object> minimalDetail = jsonMap(minimalDetailResponse);
+            assertThat(minimalDetail).containsKeys("sideEffect", "timeoutMs");
+            assertThat(minimalDetail.get("sideEffect")).isNull();
+            assertThat(minimalDetail.get("timeoutMs")).isNull();
+            assertThat(minimalDetail.get("version")).isEqualTo("v1");
+            assertThat(minimalDetail.get("description")).isEqualTo("");
+            assertThat(map(minimalDetail.get("inputSchema"))).isEmpty();
+
+            CompletableFuture<HttpResponse<String>> missingFuture = helpRequest(agent.id(),
+                    "operation=missing", "token-a");
+            Map<String, Object> missingRequest = awaitCatalogRequest(socket);
+            sendCatalogResponse(socket, missingRequest, map("operations", List.of(full)));
+            HttpResponse<String> missing = missingFuture.get(5, TimeUnit.SECONDS);
+            assertThat(missing.statusCode()).isEqualTo(404);
+            assertThat((String) map(jsonMap(missing).get("error")).get("code")).isEqualTo("E_NOT_FOUND");
+
+            assertCatalogValidationError(socket, agent.id(), Map.of());
+            assertCatalogValidationError(socket, agent.id(), map("operations", "not-an-array"));
+            assertCatalogValidationError(socket, agent.id(), map("operations", List.of("not-an-object")));
+            assertCatalogValidationError(socket, agent.id(), map("operations", List.of(map("description", "no name"))));
+            assertCatalogValidationError(socket, agent.id(), map("operations", List.of(map("name", " "))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "dup"), map("name", "dup"))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "description", 5))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "inputSchema", List.of()))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "outputSchema", "not-object"))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "requiredActions", "not-array"))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "requiredActions", List.of(" ")))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "requiredActions", List.of(1)))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "idempotent", "true"))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "timeoutMs", 0))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "timeoutMs", -1))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "timeoutMs", 1.5))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "timeoutMs", "100"))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "errors", "not-array"))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "errors", List.of(1)))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "examples", List.of(1)))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "metadata", "not-object"))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "version", ""))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", 123))));
+            assertCatalogValidationError(socket, agent.id(), map("operations",
+                    List.of(map("name", "op", "sideEffect", "OTHER"))));
+            assertCatalogValidationError(socket, agent.id(), map("error", "catalog unavailable"));
+            assertCatalogValidationError(socket, agent.id(), map("error", map("message", 123)));
+            assertCatalogValidationError(socket, agent.id(), map("error", map("code", 5)));
+
+            CompletableFuture<HttpResponse<String>> errorFuture = helpRequest(agent.id(), null, "token-a");
+            Map<String, Object> errorRequest = awaitCatalogRequest(socket);
+            sendCatalogResponse(socket, errorRequest, map("error", map("message", "catalog unavailable")));
+            HttpResponse<String> errorResponse = errorFuture.get(5, TimeUnit.SECONDS);
+            assertThat(errorResponse.statusCode()).isEqualTo(422);
+            Map<String, Object> errorBody = map(jsonMap(errorResponse).get("error"));
+            assertThat(errorBody.get("code")).isEqualTo("E_UNSUPPORTED");
+            assertThat(errorBody.get("message")).isEqualTo("catalog unavailable");
+
+            CompletableFuture<HttpResponse<String>> emptyErrorFuture = helpRequest(agent.id(), null, "token-a");
+            Map<String, Object> emptyErrorRequest = awaitCatalogRequest(socket);
+            sendCatalogResponse(socket, emptyErrorRequest, map("error", map()));
+            HttpResponse<String> emptyErrorResponse = emptyErrorFuture.get(5, TimeUnit.SECONDS);
+            assertThat(emptyErrorResponse.statusCode()).isEqualTo(422);
+            Map<String, Object> emptyErrorBody = map(jsonMap(emptyErrorResponse).get("error"));
+            assertThat(emptyErrorBody.get("code")).isEqualTo("E_UNSUPPORTED");
+            assertThat(emptyErrorBody.get("message")).isEqualTo("operation catalog unavailable");
+        }
+    }
+
+    @Test
+    void helpFailureTimeoutAndStaleBinding() throws Exception {
+        Agent offline = createAgent(true);
+        HttpResponse<String> offlineResponse = helpRequest(offline.id(), null, "token-a").get(5, TimeUnit.SECONDS);
+        assertThat(offlineResponse.statusCode()).isEqualTo(503);
+        Map<String, Object> offlineError = map(jsonMap(offlineResponse).get("error"));
+        assertThat(offlineError.get("code")).isEqualTo("E_UNAVAILABLE");
+        assertThat(offlineError.get("retryable")).isEqualTo(true);
+
+        Agent revoked = createAgent(true);
+        send("POST", "/api/v1/admin/instances/" + revoked.id() + "/revoke", null, adminHeaders());
+        HttpResponse<String> revokedResponse = helpRequest(revoked.id(), null, "token-a").get(5, TimeUnit.SECONDS);
+        assertThat(revokedResponse.statusCode()).isEqualTo(404);
+        assertThat((String) map(jsonMap(revokedResponse).get("error")).get("code")).isEqualTo("E_NOT_FOUND");
+
+        Agent agent = createAgent(true);
+        try (AgentSocket socket = connect(agent.token())) {
+            socket.hello(agent.id());
+            CompletableFuture<HttpResponse<String>> staleFuture = helpRequest(agent.id(), null, "token-a");
+            Map<String, Object> staleRequest = awaitCatalogRequest(socket);
+            socket.send(map("v", 1, "type", "catalog.response", "requestId", "wrong-request-id",
+                    "connectionId", socket.connectionId, "epoch", socket.epoch,
+                    "operations", List.of(map("name", "op.echo"))));
+            Map<String, Object> staleError = socket.nextFrame();
+            assertThat(staleError.get("type")).isEqualTo("error");
+            assertThat(staleError.get("code")).isEqualTo("E_CONFLICT");
+            sendCatalogResponse(socket, staleRequest, map("operations", List.of(map("name", "op.echo"))));
+            HttpResponse<String> staleResponse = staleFuture.get(5, TimeUnit.SECONDS);
+            assertThat(staleResponse.statusCode()).isEqualTo(200);
+
+            CompletableFuture<HttpResponse<String>> timeoutFuture = helpRequest(agent.id(), null, "token-a");
+            awaitCatalogRequest(socket);
+            HttpResponse<String> timeoutResponse = timeoutFuture.get(8, TimeUnit.SECONDS);
+            assertThat(timeoutResponse.statusCode()).isEqualTo(504);
+            Map<String, Object> timeoutError = map(jsonMap(timeoutResponse).get("error"));
+            assertThat(timeoutError.get("code")).isEqualTo("E_UNKNOWN");
+            assertThat(timeoutError.get("retryable")).isEqualTo(true);
+        }
+    }
+
+    @Test
+    void helpReconnectAndEpochFencing() throws Exception {
+        Agent agent = createAgent(true);
+        HttpResponse<String> offline = helpRequest(agent.id(), null, "token-a").get(5, TimeUnit.SECONDS);
+        assertThat(offline.statusCode()).isEqualTo(503);
+        assertThat((String) map(jsonMap(offline).get("error")).get("code")).isEqualTo("E_UNAVAILABLE");
+
+        try (AgentSocket first = connect(agent.token())) {
+            first.hello(agent.id());
+            CompletableFuture<HttpResponse<String>> oldFuture = helpRequest(agent.id(), null, "token-a");
+            Map<String, Object> oldRequest = awaitCatalogRequest(first);
+            try (AgentSocket second = connect(agent.token())) {
+                second.hello(agent.id());
+                assertThat(second.epoch).isGreaterThan(first.epoch);
+                assertThat(first.awaitClose()).isEqualTo(4409);
+
+                second.send(map("v", 1, "type", "catalog.response",
+                        "requestId", oldRequest.get("requestId"),
+                        "connectionId", first.connectionId, "epoch", first.epoch,
+                        "operations", List.of(map("name", "op.stale"))));
+                Map<String, Object> staleError = second.nextFrame();
+                assertThat(staleError.get("type")).isEqualTo("error");
+                assertThat(staleError.get("code")).isEqualTo("E_CONFLICT");
+
+                second.send(map("v", 1, "type", "catalog.response",
+                        "requestId", oldRequest.get("requestId"),
+                        "connectionId", second.connectionId, "epoch", second.epoch,
+                        "operations", List.of(map("name", "op.new"))));
+                Map<String, Object> epochError = second.nextFrame();
+                assertThat(epochError.get("type")).isEqualTo("error");
+                assertThat(epochError.get("code")).isEqualTo("E_CONFLICT");
+
+                CompletableFuture<HttpResponse<String>> newFuture = helpRequest(agent.id(), null, "token-a");
+                Map<String, Object> newRequest = awaitCatalogRequest(second);
+                sendCatalogResponse(second, newRequest,
+                        map("operations", List.of(map("name", "op.new"))));
+                HttpResponse<String> newResponse = newFuture.get(5, TimeUnit.SECONDS);
+                assertThat(newResponse.statusCode()).isEqualTo(200);
+                assertThat(listOfMaps(jsonArray(newResponse))).extracting(item -> item.get("name"))
+                        .containsExactly("op.new");
+
+                HttpResponse<String> oldResponse = oldFuture.get(8, TimeUnit.SECONDS);
+                assertThat(oldResponse.statusCode()).isEqualTo(504);
+                Map<String, Object> oldError = map(jsonMap(oldResponse).get("error"));
+                assertThat(oldError.get("code")).isEqualTo("E_UNKNOWN");
+                assertThat(oldError.get("retryable")).isEqualTo(true);
+            }
+        }
+    }
+
+    @Test
+    void helpDisconnectWhilePendingTimesOut() throws Exception {
+        Agent agent = createAgent(true);
+        try (AgentSocket socket = connect(agent.token())) {
+            socket.hello(agent.id());
+            CompletableFuture<HttpResponse<String>> future = helpRequest(agent.id(), null, "token-a");
+            awaitCatalogRequest(socket);
+            socket.closeQuietly();
+            HttpResponse<String> response = future.get(8, TimeUnit.SECONDS);
+            assertThat(response.statusCode()).isEqualTo(504);
+            Map<String, Object> error = map(jsonMap(response).get("error"));
+            assertThat(error.get("code")).isEqualTo("E_UNKNOWN");
+            assertThat(error.get("retryable")).isEqualTo(true);
+        }
+    }
+
+    @Test
+    void v42MinimalHelloAndCatalogRemainCompatible() throws Exception {
+        String type = "t7-" + UUID.randomUUID();
+        Agent agent = createAgent(true, map("agentType", type));
+        Map<String, Object> before = agentDescriptor(agent.id());
+        assertThat(before.get("description")).isNull();
+        assertThat(before.get("instructions")).isNull();
+        try (AgentSocket socket = connect(agent.token())) {
+            socket.hello(agent.id(), map("agentType", type));
+            Map<String, Object> online = agentDescriptor(agent.id());
+            assertThat(online.get("health")).isEqualTo("ONLINE");
+            assertThat(online.get("description")).isNull();
+            assertThat(online.get("instructions")).isNull();
+            HttpResponse<String> l0Response = send("GET", "/api/v1/agents?agentType=" + type, null,
+                    callerHeaders("token-a"));
+            assertThat(l0Response.statusCode()).isEqualTo(200);
+            Map<String, Object> l0Item = listOfMaps(jsonMap(l0Response).get("items")).get(0);
+            assertThat(l0Item.get("agentId")).isEqualTo(agent.id());
+            assertThat(l0Item.get("description")).isNull();
+            assertThat(l0Item.get("instructions")).isNull();
+
+            CompletableFuture<HttpResponse<String>> listFuture = helpRequest(agent.id(), null, "token-a");
+            Map<String, Object> request = awaitCatalogRequest(socket);
+            assertThat(request.get("sourceRef")).isEqualTo("caller-a");
+            sendCatalogResponse(socket, request, map("operations",
+                    List.of(map("name", "op.echo", "description", "echo operation",
+                            "metadata", map("kind", "legacy")))));
+            HttpResponse<String> listResponse = listFuture.get(5, TimeUnit.SECONDS);
+            assertThat(listResponse.statusCode()).isEqualTo(200);
+            Map<String, Object> summary = listOfMaps(jsonArray(listResponse)).get(0);
+            assertThat(summary.get("name")).isEqualTo("op.echo");
+            assertThat(summary.get("version")).isEqualTo("v1");
+            assertThat(summary.get("description")).isEqualTo("echo operation");
+            assertThat(map(summary.get("metadata"))).containsEntry("kind", "legacy");
+            assertThat(summary).doesNotContainKeys("inputSchema", "outputSchema", "errors", "examples");
+
+            CompletableFuture<HttpResponse<String>> detailFuture = helpRequest(agent.id(),
+                    "operation=op.echo", "token-a");
+            Map<String, Object> detailRequest = awaitCatalogRequest(socket);
+            sendCatalogResponse(socket, detailRequest, map("operations",
+                    List.of(map("name", "op.echo", "description", "echo operation"))));
+            HttpResponse<String> detailResponse = detailFuture.get(5, TimeUnit.SECONDS);
+            assertThat(detailResponse.statusCode()).isEqualTo(200);
+            Map<String, Object> detail = jsonMap(detailResponse);
+            assertThat(detail).containsKeys("name", "version", "description", "inputSchema", "outputSchema",
+                    "sideEffect", "requiredActions", "idempotent", "timeoutMs", "errors", "examples", "metadata");
+            assertThat(detail.get("sideEffect")).isNull();
+            assertThat(detail.get("timeoutMs")).isNull();
+            assertThat(map(detail.get("inputSchema"))).isEmpty();
+            assertThat(map(detail.get("outputSchema"))).isEmpty();
+            assertThat(listOfStrings(detail.get("requiredActions"))).isEmpty();
+            assertThat(listOfStrings(detail.get("errors"))).isEmpty();
+            assertThat(listOfStrings(detail.get("examples"))).isEmpty();
+            assertThat(detail.get("idempotent")).isEqualTo(false);
+        }
+    }
+
     // ---- helpers ----
 
     private record Agent(String id, String token) {
     }
 
     private Agent createAgent(boolean listed) throws Exception {
+        return createAgent(listed, Map.of());
+    }
+
+    private Agent createAgent(boolean listed, Map<String, Object> extra) throws Exception {
         String agentId = "it-" + UUID.randomUUID();
         Map<String, Object> body = map("agentId", agentId, "agentType", "test.type",
                 "runtimeRef", "host-1:runtime-7", "displayName", "Agent " + agentId,
                 "listed", listed, "metadata", map("owner", "opaque-value"));
+        body.putAll(extra);
         HttpResponse<String> created = send("POST", "/api/v1/admin/instances", write(body), adminHeaders());
         assertThat(created.statusCode()).isEqualTo(200);
         HttpResponse<String> credential = send("POST", "/api/v1/admin/instances/" + agentId + "/credentials",
@@ -937,6 +1589,53 @@ class AgentNetworkIntegrationTest {
 
     private static Map<String, String> adminHeaders() {
         return Map.of("X-Admin-Token", ADMIN_TOKEN);
+    }
+
+    private static Map<String, String> callerHeaders(String token) {
+        return Map.of("Authorization", "Bearer " + token);
+    }
+
+    private CompletableFuture<HttpResponse<String>> helpRequest(String agentId, String query, String token) {
+        return helpRequest(agentId, query, token, Map.of());
+    }
+
+    private CompletableFuture<HttpResponse<String>> helpRequest(String agentId, String query, String token,
+                                                                Map<String, String> extraHeaders) {
+        String path = baseUrl() + "/api/v1/agents/" + agentId + "/help" + (query == null ? "" : "?" + query);
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(path)).GET();
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        extraHeaders.forEach(builder::header);
+        return http.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static Map<String, Object> awaitCatalogRequest(AgentSocket socket) throws Exception {
+        Map<String, Object> frame = socket.nextFrame();
+        assertThat(frame.get("type")).isEqualTo("catalog.request");
+        assertThat(frame.get("requestId")).isNotNull();
+        assertThat(frame.get("connectionId")).isEqualTo(socket.connectionId);
+        assertThat(((Number) frame.get("epoch")).longValue()).isEqualTo(socket.epoch);
+        return frame;
+    }
+
+    private static void sendCatalogResponse(AgentSocket socket, Map<String, Object> request,
+                                            Map<String, Object> extra) throws Exception {
+        Map<String, Object> frame = map("v", 1, "type", "catalog.response",
+                "requestId", request.get("requestId"), "connectionId", socket.connectionId,
+                "epoch", socket.epoch);
+        frame.putAll(extra);
+        socket.send(frame);
+    }
+
+    private void assertCatalogValidationError(AgentSocket socket, String agentId,
+                                              Map<String, Object> responseExtra) throws Exception {
+        CompletableFuture<HttpResponse<String>> future = helpRequest(agentId, null, "token-a");
+        Map<String, Object> request = awaitCatalogRequest(socket);
+        sendCatalogResponse(socket, request, responseExtra);
+        HttpResponse<String> response = future.get(5, TimeUnit.SECONDS);
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat((String) map(jsonMap(response).get("error")).get("code")).isEqualTo("E_VALIDATION");
     }
 
     private static void waitUntil(java.util.function.BooleanSupplier condition) throws Exception {
@@ -1059,11 +1758,17 @@ class AgentNetworkIntegrationTest {
         }
 
         Map<String, Object> hello(String agentId) throws Exception {
-            send(map("v", 1, "type", "hello", "agentId", agentId, "agentType", "test.type",
-                    "runtimeRef", "host-1:runtime-7", "displayName", "Agent " + agentId,
-                    "protocolVersion", "v1", "catalogVersion", "v1",
-                    "capabilities", map("ops", List.of("op.create", "op.echo")),
-                    "metadata", map("owner", "opaque-value")));
+            return hello(agentId, Map.of());
+        }
+
+        Map<String, Object> hello(String agentId, Map<String, Object> extra) throws Exception {
+            Map<String, Object> frame = map("v", 1, "type", "hello", "agentId", agentId,
+                    "agentType", "test.type", "runtimeRef", "host-1:runtime-7",
+                    "displayName", "Agent " + agentId, "protocolVersion", "v1",
+                    "catalogVersion", "v1", "capabilities", map("ops", List.of("op.create", "op.echo")),
+                    "metadata", map("owner", "opaque-value"));
+            frame.putAll(extra);
+            send(frame);
             Map<String, Object> ack = nextFrame();
             if (!"hello.ack".equals(ack.get("type"))) {
                 throw new AssertionError("expected hello.ack but got " + ack);

@@ -58,7 +58,7 @@ public class AdminController {
     @PostMapping("/instances")
     public ApiModels.AgentDescriptor register(@RequestBody ApiModels.RegisterInstanceRequest request) {
         AgentInstance instance = directory.register(request.agentId(), request.agentType(),
-                request.runtimeRef(), request.displayName(),
+                request.runtimeRef(), request.displayName(), request.description(), request.instructions(),
                 request.protocolVersion() == null ? "v1" : request.protocolVersion(),
                 request.catalogVersion() == null ? "v1" : request.catalogVersion(),
                 request.capabilitySummary(), Boolean.TRUE.equals(request.listed()), request.metadata());
@@ -99,6 +99,16 @@ public class AdminController {
         AgentInstance revoked = directory.revoke(agentId);
         connections.closeForAgent(agentId, "REVOKED");
         return ApiMapper.descriptor(revoked, connections);
+    }
+
+    @PostMapping("/instances/{agentId}/listed")
+    public ApiModels.AgentDescriptor updateListed(@PathVariable String agentId,
+                                                  @RequestBody Map<String, Object> body) {
+        Object rawListed = body == null ? null : body.get("listed");
+        if (!(rawListed instanceof Boolean listed)) {
+            throw new NetworkException(NetworkErrorCode.VALIDATION, "listed must be a boolean");
+        }
+        return ApiMapper.descriptor(directory.setListed(agentId, listed), connections);
     }
 
     @GetMapping("/gateways")

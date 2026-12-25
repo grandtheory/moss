@@ -117,6 +117,8 @@ Agent 在认证通过后发送首帧：
 | Agent → Gateway | `catalog.response` | requestId / operations[{name, description?, metadata?}]（必填数组） / connectionId / epoch / error? |
 | 双向 | `error` | code / message / retryable / correlationId / commandId? / connectionId? / epoch?（hello 后且连接已建立时携带） |
 
+> **v43 兼容扩展（协议仍为 v1）**：`catalog.request` 增加可选 `sourceRef`；`catalog.response.operations` 扩展为完整 `OperationDescriptor`（`version`/`inputSchema`/`outputSchema`/`sideEffect`/`requiredActions`/`idempotent`/`timeoutMs`/`errors`/`examples`/`metadata` 等可选字段）；HTTP `/help` 无 `operation` 时返回 `OperationSummary[]`，带 `?operation=` 时返回完整 `OperationDescriptor`。当前权威契约见 [v43 技术设计](../v43-agent-discovery/technical-design.md) 与 [ADR 0046](../../decisions/0046-agent-discovery-protocol.md)。旧 v42 实例可忽略新增字段继续工作；需要调用方过滤的部署须按 v43 适配。
+
 规则：
 
 - `operation`、`args`、`headers`、`payload` 对 Gateway 不透明；Gateway 不解析、不持久化、不解释；`headers` 可以承载调用方凭据、上下文、令牌等，但语法和语义由目标 Agent 定义；
@@ -216,7 +218,7 @@ Gateway -> Network Core:
   onProtocolError(...)
 ```
 
-- 操作目录查询：网络核心/HTTP `/help` 通过当前连接向实例发送 `catalog.request`（requestId/connectionId/epoch），实例返回 `catalog.response`（operations/requestId/connectionId/epoch/error?）；离线 `E_UNAVAILABLE`、超时 `E_UNKNOWN`、`catalog.response.error` 映射 `E_UNSUPPORTED`、缺失/非法 `operations` 映射 `E_VALIDATION`；网络层不解析 operation 语义；
+- 操作目录查询：网络核心/HTTP `/help` 通过当前连接向实例发送 `catalog.request`（v42 基线的 requestId/connectionId/epoch；v43 增补 `sourceRef`，见上方说明），实例返回 `catalog.response`（operations/requestId/connectionId/epoch/error?）；离线 `E_UNAVAILABLE`、超时 `E_UNKNOWN`、`catalog.response.error` 映射 `E_UNSUPPORTED`、缺失/非法 `operations` 映射 `E_VALIDATION`；网络层不解析 operation 语义；
 - 网络核心按 `targetAgentId` 查询当前活跃连接，再调用对应 Gateway 的 `deliverCommand`；
 - Gateway 发送 `command` 帧，并把 `ack`/`result`/`event` 回传网络核心；网络核心负责命令状态、幂等元数据、事件转发/SSE 和传输审计；
 - Gateway 不查询目录/拓扑、不判断任何授权或业务是否允许；

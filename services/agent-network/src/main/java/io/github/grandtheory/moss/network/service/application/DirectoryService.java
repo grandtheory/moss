@@ -5,6 +5,7 @@ import io.github.grandtheory.moss.network.service.domain.AgentInstance;
 import io.github.grandtheory.moss.network.service.domain.AuditDecision;
 import io.github.grandtheory.moss.network.service.domain.NetworkErrorCode;
 import io.github.grandtheory.moss.network.service.domain.NetworkException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
@@ -13,6 +14,9 @@ import java.util.Map;
 import java.util.Optional;
 
 public final class DirectoryService {
+    public static final int MAX_DESCRIPTION_CHARS = 1024;
+    public static final int MAX_INSTRUCTIONS_BYTES = 32 * 1024;
+
     private final AgentDirectory directory;
     private final AuditService audit;
     private final Clock clock;
@@ -23,16 +27,46 @@ public final class DirectoryService {
         this.clock = clock;
     }
 
+    public static void validateProfileFields(String description, String instructions) {
+        if (description != null
+                && description.codePointCount(0, description.length()) > MAX_DESCRIPTION_CHARS) {
+            throw new NetworkException(NetworkErrorCode.VALIDATION,
+                    "description must be at most 1024 characters");
+        }
+        if (instructions != null
+                && instructions.getBytes(StandardCharsets.UTF_8).length > MAX_INSTRUCTIONS_BYTES) {
+            throw new NetworkException(NetworkErrorCode.VALIDATION,
+                    "instructions must be at most 32 KiB");
+        }
+    }
+
+    private static String normalizeProfile(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
     public AgentInstance register(String agentId, String agentType, String runtimeRef, String displayName,
                                   String protocolVersion, String catalogVersion,
                                   Map<String, Object> capabilitySummary, boolean listed,
                                   Map<String, Object> metadata) {
+        return register(agentId, agentType, runtimeRef, displayName, null, null,
+                protocolVersion, catalogVersion, capabilitySummary, listed, metadata);
+    }
+
+    public AgentInstance register(String agentId, String agentType, String runtimeRef, String displayName,
+                                  String description, String instructions,
+                                  String protocolVersion, String catalogVersion,
+                                  Map<String, Object> capabilitySummary, boolean listed,
+                                  Map<String, Object> metadata) {
+        description = normalizeProfile(description);
+        instructions = normalizeProfile(instructions);
+        validateProfileFields(description, instructions);
         if (directory.find(agentId).isPresent()) {
             throw new NetworkException(NetworkErrorCode.CONFLICT, "agent already registered");
         }
         Instant now = clock.instant();
         AgentInstance instance = new AgentInstance(agentId, agentType, runtimeRef, displayName,
-                protocolVersion, catalogVersion, capabilitySummary, listed, now, now, null, metadata);
+                description, instructions, protocolVersion, catalogVersion, capabilitySummary,
+                listed, now, now, null, metadata);
         directory.register(instance);
         audit.safeAppend("INSTANCE_REGISTER", AuditDecision.ACCEPTED, null, null, agentId, null,
                 null, null, "ADMIN", null, null, Map.of());
@@ -69,19 +103,41 @@ public final class DirectoryService {
                 .filter(instance -> agentType == null || agentType.isBlank()
                         || agentType.equals(instance.agentType()))
                 .filter(instance -> capability == null || capability.isBlank()
-                        || instance.capabilitySummary().containsKey(capability)
-                        || instance.capabilitySummary().values().stream()
-                        .anyMatch(value -> value != null && String.valueOf(value).equals(capability)))
+                        || capabilityMatches(instance.capabilitySummary(), capability))
                 .toList();
+    }
+
+    private static boolean capabilityMatches(Map<String, Object> capabilitySummary, String capability) {
+        if (capabilitySummary.containsKey(capability)) {
+            return true;
+        }
+        for (Object value : capabilitySummary.values()) {
+            if ((value instanceof String || value instanceof Number || value instanceof Boolean)
+                    && String.valueOf(value).equals(capability)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public AgentInstance updateHello(String agentId, String agentType, String runtimeRef, String displayName,
                                      String protocolVersion, String catalogVersion,
                                      Map<String, Object> capabilities, Map<String, Object> metadata) {
+        return updateHello(agentId, agentType, runtimeRef, displayName, null, null,
+                protocolVersion, catalogVersion, capabilities, metadata);
+    }
+
+    public AgentInstance updateHello(String agentId, String agentType, String runtimeRef, String displayName,
+                                     String description, String instructions,
+                                     String protocolVersion, String catalogVersion,
+                                     Map<String, Object> capabilities, Map<String, Object> metadata) {
+        description = normalizeProfile(description);
+        instructions = normalizeProfile(instructions);
+        validateProfileFields(description, instructions);
         getActive(agentId);
         Instant now = clock.instant();
-        directory.updateHello(agentId, agentType, runtimeRef, displayName, protocolVersion,
-                catalogVersion, capabilities, metadata, now);
+        directory.updateHello(agentId, agentType, runtimeRef, displayName, description, instructions,
+                protocolVersion, catalogVersion, capabilities, metadata, now);
         return getActive(agentId);
     }
 

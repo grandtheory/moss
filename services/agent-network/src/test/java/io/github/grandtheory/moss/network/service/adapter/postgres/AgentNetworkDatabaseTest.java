@@ -16,10 +16,15 @@ import io.github.grandtheory.moss.network.service.domain.ConnectionState;
 import io.github.grandtheory.moss.network.service.domain.GatewayStatus;
 import io.github.grandtheory.moss.network.service.domain.RelationStatus;
 import io.github.grandtheory.moss.network.service.domain.RelationType;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -72,9 +77,9 @@ class AgentNetworkDatabaseTest {
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = 'agent_network' ORDER BY table_name
                 """, String.class);
-        assertThat(tables).contains(
+        assertThat(tables).containsExactlyInAnyOrder(
                 "agent_instances", "agent_relations", "agent_instance_credentials", "agent_gateways",
-                "agent_connections", "agent_commands", "agent_audit");
+                "agent_connections", "agent_commands", "agent_audit", "flyway_schema_history");
         assertThat(tables).doesNotContain(
                 "network_nodes", "network_node_links", "node_connections", "network_node_credentials",
                 "agent_grants", "agent_delegations");
@@ -84,6 +89,78 @@ class AgentNetworkDatabaseTest {
                   AND column_name IN ('owner_subject_id', 'visibility', 'health', 'last_heartbeat_at')
                 """, Integer.class);
         assertThat(columns).isZero();
+        List<Map<String, Object>> profileColumns = database.jdbc().queryForList("""
+                SELECT column_name, data_type, is_nullable FROM information_schema.columns
+                WHERE table_schema = 'agent_network' AND table_name = 'agent_instances'
+                  AND column_name IN ('description', 'instructions')
+                ORDER BY column_name
+                """);
+        assertThat(profileColumns).hasSize(2);
+        assertThat(profileColumns).allSatisfy(column -> {
+            assertThat(column.get("data_type")).isEqualTo("text");
+            assertThat(column.get("is_nullable")).isEqualTo("YES");
+        });
+    }
+
+    @Test
+    void v1DatabaseWithExistingRowsUpgradesAdditivelyToV2() throws Exception {
+        String dbName = "v1_upgrade_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String baseUrl = POSTGRES.getJdbcUrl();
+        String dbUrl = "jdbc:postgresql://" + POSTGRES.getHost() + ":"
+                + POSTGRES.getMappedPort(5432) + "/" + dbName;
+        try (Connection admin = DriverManager.getConnection(baseUrl, POSTGRES.getUsername(),
+                POSTGRES.getPassword()); Statement statement = admin.createStatement()) {
+            statement.execute("CREATE DATABASE " + dbName);
+        }
+        Flyway.configure()
+                .dataSource(dbUrl, POSTGRES.getUsername(), POSTGRES.getPassword())
+                .schemas("agent_network")
+                .defaultSchema("agent_network")
+                .locations("classpath:db/agent-network/migration")
+                .target(MigrationVersion.fromVersion("1"))
+                .load()
+                .migrate();
+        try (Connection connection = DriverManager.getConnection(dbUrl, POSTGRES.getUsername(),
+                POSTGRES.getPassword()); Statement statement = connection.createStatement()) {
+            statement.execute("SET search_path TO agent_network");
+            statement.execute("""
+                    INSERT INTO agent_instances (agent_id, protocol_version, catalog_version, listed,
+                        registered_at, updated_at)
+                    VALUES ('legacy-v1', 'v1', 'v1', true, now(), now())
+                    """);
+        }
+        List<String> tablesBefore;
+        List<String> indexesBefore;
+        try (Connection connection = DriverManager.getConnection(dbUrl, POSTGRES.getUsername(),
+                POSTGRES.getPassword()); Statement statement = connection.createStatement()) {
+            tablesBefore = queryStrings(statement, """
+                    SELECT table_name FROM information_schema.tables
+                    WHERE table_schema = 'agent_network' ORDER BY table_name
+                    """);
+            indexesBefore = queryStrings(statement, """
+                    SELECT indexname FROM pg_indexes
+                    WHERE schemaname = 'agent_network' ORDER BY indexname
+                    """);
+        }
+        try (AgentNetworkDatabase upgraded = AgentNetworkDatabase.open(
+                new AgentNetworkSettings(dbUrl, POSTGRES.getUsername(), POSTGRES.getPassword()))) {
+            Map<String, Object> legacy = upgraded.jdbc().queryForMap(
+                    "SELECT agent_id, description, instructions, listed FROM agent_instances WHERE agent_id = 'legacy-v1'");
+            assertThat(legacy.get("agent_id")).isEqualTo("legacy-v1");
+            assertThat(legacy.get("description")).isNull();
+            assertThat(legacy.get("instructions")).isNull();
+            assertThat(legacy.get("listed")).isEqualTo(true);
+            List<String> tablesAfter = upgraded.jdbc().queryForList("""
+                    SELECT table_name FROM information_schema.tables
+                    WHERE table_schema = 'agent_network' ORDER BY table_name
+                    """, String.class);
+            List<String> indexesAfter = upgraded.jdbc().queryForList("""
+                    SELECT indexname FROM pg_indexes
+                    WHERE schemaname = 'agent_network' ORDER BY indexname
+                    """, String.class);
+            assertThat(tablesAfter).isEqualTo(tablesBefore);
+            assertThat(indexesAfter).isEqualTo(indexesBefore);
+        }
     }
 
     @Test
@@ -93,9 +170,9 @@ class AgentNetworkDatabaseTest {
         }
         Integer applied = database.jdbc().queryForObject("""
                 SELECT COUNT(*) FROM agent_network.flyway_schema_history
-                WHERE version = '1' AND success
+                WHERE version IN ('1', '2') AND success
                 """, Integer.class);
-        assertThat(applied).isEqualTo(1);
+        assertThat(applied).isEqualTo(2);
     }
 
     @Test
@@ -103,14 +180,34 @@ class AgentNetworkDatabaseTest {
         Instant now = Instant.parse("2026-12-25T12:00:00Z");
         String agentId = "agent-" + UUID.randomUUID();
         AgentInstance instance = new AgentInstance(agentId, null, "host-1:runtime-1", "Agent",
-                "v1", "cat-1", Map.of("ops", List.of("op.create")), true, now, now, null,
-                Map.of("owner", "is-opaque"));
+                "一句话描述", "## 详细说明", "v1", "cat-1", Map.of("ops", List.of("op.create")),
+                true, now, now, null, Map.of("owner", "is-opaque"));
         directory.register(instance);
         assertThat(directory.find(agentId)).get().satisfies(found -> {
             assertThat(found.agentType()).isNull();
+            assertThat(found.description()).isEqualTo("一句话描述");
+            assertThat(found.instructions()).isEqualTo("## 详细说明");
             assertThat(found.listed()).isTrue();
             assertThat(found.capabilitySummary()).containsKey("ops");
             assertThat(found.metadata()).containsEntry("owner", "is-opaque");
+        });
+        directory.updateHello(agentId, null, null, null, "更新后的描述", null,
+                null, null, null, null, now.plusSeconds(1));
+        assertThat(directory.find(agentId)).get().satisfies(found -> {
+            assertThat(found.description()).isEqualTo("更新后的描述");
+            assertThat(found.instructions()).isEqualTo("## 详细说明");
+        });
+        directory.updateHello(agentId, null, null, null, "", "", null, null, null, null,
+                now.plusSeconds(2));
+        assertThat(directory.find(agentId)).get().satisfies(found -> {
+            assertThat(found.description()).isEqualTo("更新后的描述");
+            assertThat(found.instructions()).isEqualTo("## 详细说明");
+        });
+        directory.updateHello(agentId, null, null, null, "   ", "\t\n", null, null, null, null,
+                now.plusSeconds(3));
+        assertThat(directory.find(agentId)).get().satisfies(found -> {
+            assertThat(found.description()).isEqualTo("更新后的描述");
+            assertThat(found.instructions()).isEqualTo("## 详细说明");
         });
         AgentInstance listed = instance.withListed(false, now.plusSeconds(1));
         directory.update(listed);
@@ -220,6 +317,16 @@ class AgentNetworkDatabaseTest {
         directory.register(new AgentInstance(agentId, null, null, prefix, "v1", "v1", Map.of(),
                 true, now, now, null, Map.of()));
         return agentId;
+    }
+
+    private static List<String> queryStrings(Statement statement, String sql) throws Exception {
+        List<String> values = new java.util.ArrayList<>();
+        try (var resultSet = statement.executeQuery(sql)) {
+            while (resultSet.next()) {
+                values.add(resultSet.getString(1));
+            }
+        }
+        return values;
     }
 
     private static AgentCommand command(String id, String targetAgentId, String correlationId,

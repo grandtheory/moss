@@ -7,9 +7,11 @@ import io.github.grandtheory.moss.network.service.domain.OperationDescriptor;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -18,6 +20,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 public final class GatewayOperationCatalog implements OperationCatalogGateway {
+    private static final Set<String> SIDE_EFFECTS = Set.of("READ", "WRITE", "EXECUTE");
+
     private final ConnectionHub hub;
     private final Map<String, PendingRequest> pending = new ConcurrentHashMap<>();
 
@@ -26,7 +30,10 @@ public final class GatewayOperationCatalog implements OperationCatalogGateway {
     }
 
     @Override
-    public List<OperationDescriptor> fetch(String agentId, Duration timeout) {
+    public List<OperationDescriptor> fetch(String agentId, Duration timeout, String sourceRef) {
+        if (sourceRef == null || sourceRef.isBlank()) {
+            throw validation("sourceRef is required");
+        }
         GatewaySession session = hub.byAgent(agentId)
                 .orElseThrow(() -> new NetworkException(NetworkErrorCode.UNAVAILABLE, "target agent offline"));
         String requestId = "catalog-" + UUID.randomUUID();
@@ -42,53 +49,26 @@ public final class GatewayOperationCatalog implements OperationCatalogGateway {
             frame.put("requestId", requestId);
             frame.put("connectionId", session.connectionId());
             frame.put("epoch", session.epoch());
+            frame.put("sourceRef", sourceRef);
             try {
                 session.send(frame);
-            } catch (IOException exception) {
-                throw new NetworkException(NetworkErrorCode.UNAVAILABLE, "target connection write failed");
+            } catch (IOException | RuntimeException exception) {
+                throw new NetworkException(NetworkErrorCode.UNAVAILABLE,
+                        "target connection write failed", exception);
             }
             Map<String, Object> response = future.get(Math.max(1, timeout.toMillis()), TimeUnit.MILLISECONDS);
             Object rawError = response.get("error");
             if (rawError != null) {
-                throw new NetworkException(NetworkErrorCode.UNSUPPORTED,
-                        rawError instanceof Map<?, ?> map && map.get("message") != null
-                                ? String.valueOf(map.get("message")) : "operation catalog unavailable");
+                throw catalogError(rawError);
             }
             Object rawOperations = response.get("operations");
             if (rawOperations == null) {
-                throw new NetworkException(NetworkErrorCode.VALIDATION,
-                        "catalog.response operations is required");
+                throw validation("catalog.response operations is required");
             }
-            if (!(rawOperations instanceof List<?>)) {
-                throw new NetworkException(NetworkErrorCode.VALIDATION,
-                        "catalog.response operations must be a JSON array");
+            if (!(rawOperations instanceof List<?> operations)) {
+                throw validation("catalog.response operations must be a JSON array");
             }
-            List<OperationDescriptor> catalog = new ArrayList<>();
-            if (rawOperations instanceof List<?> operations) {
-                for (Object item : operations) {
-                    if (!(item instanceof Map<?, ?> operation)) {
-                        throw new NetworkException(NetworkErrorCode.VALIDATION,
-                                "catalog.response operation entries must be JSON objects");
-                    }
-                    Object name = operation.get("name");
-                    if (name == null || String.valueOf(name).isBlank()) {
-                        throw new NetworkException(NetworkErrorCode.VALIDATION,
-                                "catalog.response operation name is required");
-                    }
-                    Object description = operation.get("description");
-                    Map<String, Object> metadata = new LinkedHashMap<>();
-                    if (operation.get("metadata") instanceof Map<?, ?> rawMetadata) {
-                        for (Map.Entry<?, ?> entry : rawMetadata.entrySet()) {
-                            metadata.put(String.valueOf(entry.getKey()), entry.getValue());
-                        }
-                    } else if (operation.get("metadata") != null) {
-                        throw new NetworkException(NetworkErrorCode.VALIDATION,
-                                "catalog.response operation metadata must be a JSON object");
-                    }
-                    catalog.add(new OperationDescriptor(String.valueOf(name),
-                            description == null ? "" : String.valueOf(description), metadata));
-                }
-            }
+            List<OperationDescriptor> catalog = parseOperations(operations);
             return List.copyOf(catalog);
         } catch (TimeoutException exception) {
             throw new NetworkException(NetworkErrorCode.UNKNOWN, "operation catalog request timed out");
@@ -100,6 +80,143 @@ public final class GatewayOperationCatalog implements OperationCatalogGateway {
         } finally {
             pending.remove(requestId);
         }
+    }
+
+    private static List<OperationDescriptor> parseOperations(List<?> rawOperations) {
+        List<OperationDescriptor> catalog = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        for (Object item : rawOperations) {
+            if (!(item instanceof Map<?, ?> operation)) {
+                throw validation("catalog.response operation entries must be JSON objects");
+            }
+            String name = requiredString(operation, "name");
+            if (!names.add(name)) {
+                throw validation("catalog.response operation names must be unique: " + name);
+            }
+            String version = stringField(operation, "version");
+            if (version != null && version.isBlank()) {
+                throw validation("catalog.response operation version must not be blank");
+            }
+            String description = stringField(operation, "description");
+            String sideEffect = stringField(operation, "sideEffect");
+            if (sideEffect != null && !SIDE_EFFECTS.contains(sideEffect)) {
+                throw validation("catalog.response operation sideEffect must be READ, WRITE, or EXECUTE");
+            }
+            catalog.add(new OperationDescriptor(
+                    name,
+                    version,
+                    description,
+                    mapField(operation, "inputSchema"),
+                    mapField(operation, "outputSchema"),
+                    sideEffect,
+                    stringListField(operation, "requiredActions", true),
+                    booleanField(operation, "idempotent"),
+                    positiveLongField(operation, "timeoutMs"),
+                    stringListField(operation, "errors", false),
+                    stringListField(operation, "examples", false),
+                    mapField(operation, "metadata")));
+        }
+        return catalog;
+    }
+
+    private static String requiredString(Map<?, ?> operation, String field) {
+        Object value = operation.get(field);
+        if (!(value instanceof String string) || string.isBlank()) {
+            throw validation("catalog.response operation " + field + " is required");
+        }
+        return string;
+    }
+
+    private static String stringField(Map<?, ?> operation, String field) {
+        if (!operation.containsKey(field) || operation.get(field) == null) {
+            return null;
+        }
+        Object value = operation.get(field);
+        if (!(value instanceof String string)) {
+            throw validation("catalog.response operation " + field + " must be a string");
+        }
+        return string;
+    }
+
+    private static Map<String, Object> mapField(Map<?, ?> operation, String field) {
+        if (!operation.containsKey(field) || operation.get(field) == null) {
+            return null;
+        }
+        Object value = operation.get(field);
+        if (!(value instanceof Map<?, ?> raw)) {
+            throw validation("catalog.response operation " + field + " must be a JSON object");
+        }
+        Map<String, Object> copy = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : raw.entrySet()) {
+            copy.put(String.valueOf(entry.getKey()), entry.getValue());
+        }
+        return copy;
+    }
+
+    private static List<String> stringListField(Map<?, ?> operation, String field, boolean nonBlank) {
+        if (!operation.containsKey(field) || operation.get(field) == null) {
+            return List.of();
+        }
+        Object value = operation.get(field);
+        if (!(value instanceof List<?> raw)) {
+            throw validation("catalog.response operation " + field + " must be a JSON array");
+        }
+        List<String> result = new ArrayList<>();
+        for (Object item : raw) {
+            if (!(item instanceof String string) || (nonBlank && string.isBlank())) {
+                throw validation("catalog.response operation " + field
+                        + (nonBlank ? " entries must be non-blank strings" : " entries must be strings"));
+            }
+            result.add(string);
+        }
+        return result;
+    }
+
+    private static boolean booleanField(Map<?, ?> operation, String field) {
+        if (!operation.containsKey(field) || operation.get(field) == null) {
+            return false;
+        }
+        Object value = operation.get(field);
+        if (!(value instanceof Boolean bool)) {
+            throw validation("catalog.response operation " + field + " must be a boolean");
+        }
+        return bool;
+    }
+
+    private static Long positiveLongField(Map<?, ?> operation, String field) {
+        if (!operation.containsKey(field) || operation.get(field) == null) {
+            return null;
+        }
+        Object value = operation.get(field);
+        if (!(value instanceof Integer || value instanceof Long)) {
+            throw validation("catalog.response operation " + field + " must be a positive integer");
+        }
+        long number = ((Number) value).longValue();
+        if (number <= 0) {
+            throw validation("catalog.response operation " + field + " must be positive");
+        }
+        return number;
+    }
+
+    private static NetworkException validation(String message) {
+        return new NetworkException(NetworkErrorCode.VALIDATION, message);
+    }
+
+    private static NetworkException catalogError(Object rawError) {
+        if (!(rawError instanceof Map<?, ?> error)) {
+            throw validation("catalog.response error must be a JSON object");
+        }
+        Object rawMessage = error.get("message");
+        if (rawMessage != null && !(rawMessage instanceof String)) {
+            throw validation("catalog.response error.message must be a string");
+        }
+        Object rawCode = error.get("code");
+        if (rawCode != null && !(rawCode instanceof String)) {
+            throw validation("catalog.response error.code must be a string");
+        }
+        String message = rawMessage instanceof String text && !text.isBlank()
+                ? text : "operation catalog unavailable";
+        return new NetworkException(NetworkErrorCode.UNSUPPORTED, message);
     }
 
     public boolean complete(String agentId, String connectionId, long epoch, String requestId,

@@ -408,7 +408,7 @@ Base path `/api/v1`。公开 API 需要调用方入口认证：`Authorization: B
 |---|---|---|---|
 | `GET /api/v1/agents` | `agentType?`、`capability?`、`health?`、`cursor?`、`limit?` | `AgentPage` | 只列 `listed=true` 且未撤销实例；可返回已注册但 OFFLINE 的实例；`health` 由 `ConnectionHub` 内存连接态派生；无 per-subject 过滤 |
 | `GET /api/v1/agents/{agentId}` | path | `AgentDescriptor` | 已知 `agentId` 直接查询（含 `listed=false`）；不存在 `E_NOT_FOUND`；不做授权过滤 |
-| `GET /api/v1/agents/{agentId}/help` | `operation?` | `OperationDescriptor[]` / 单个 | 通过 WSS `catalog.request`/`catalog.response` 向在线实例查询 OperationCatalog；网络层不按权限过滤；离线 `E_UNAVAILABLE`、超时 `E_UNKNOWN`、实例返回 `catalog.response.error` 映射 `E_UNSUPPORTED`、缺失/非法 `operations` 映射 `E_VALIDATION` |
+| `GET /api/v1/agents/{agentId}/help` | `operation?` | `OperationSummary[]`（v42 为 `OperationDescriptor[]`；v43 扩展）/ 单个 `OperationDescriptor` | 通过 WSS `catalog.request`/`catalog.response` 向在线实例查询 OperationCatalog；网络层不按权限过滤；离线 `E_UNAVAILABLE`、超时 `E_UNKNOWN`、实例返回 `catalog.response.error` 映射 `E_UNSUPPORTED`、缺失/非法 `operations` 映射 `E_VALIDATION`；v43 兼容扩展见 [v43 技术设计](../v43-agent-discovery/technical-design.md) 与 [ADR 0046](../../decisions/0046-agent-discovery-protocol.md) |
 | `POST /api/v1/agents/{agentId}/commands` | `{operation,args?,headers?,idempotencyKey?,correlationId?,deadlineAt?}` | `CommandOutcome` / 超时 `E_UNKNOWN` | 网络层只路由；OFFLINE `E_UNAVAILABLE`；不自动唤醒；目标 Agent 自行鉴权并拒绝/接受；`source_ref` 来自入口认证 |
 | `GET /api/v1/agents/{agentId}/commands/{commandId}` | path | `AgentCommand`（路由元数据） | 查询命令状态/关联/路由/时间线；不返回 payload/headers/结果正文 |
 | `GET /api/v1/agents/{agentId}/events` | `streamId`、`sinceSeq?` | `AgentEvent[]` | 从网络进程内存事件回放缓冲读取（不落库）；重启后清空，跨重启恢复由实例 outbox + SSE `subscribe` 负责 |
@@ -446,7 +446,7 @@ Base path `/api/v1`。公开 API 需要调用方入口认证：`Authorization: B
 - 实例 → 网络 `ack`/`result`；结果正文只转发，不落网络表；`ack` 必须显式带 `accepted` 布尔值；
 - 命令超时/清扫：周期清扫把过期命令置 `UNKNOWN`；若源是 Agent 且在线，网络以 `command.result`（`commandId`/`commandIds`、`error:{code:"E_UNKNOWN",message:"deadline exceeded"}`、源当前 `connectionId/epoch`）通知源 Agent；源离线时丢弃通知（命令元数据仍持久化，不自动重试）；
 - 事件：实例 → 网络 `event`（`sequence` 为正整数且同 stream 严格递增；回放窗口内重复 `eventId` 幂等 ack，乱序序列或窗口外旧事件返回 `E_CONFLICT`）；网络 → 实例 `event_ack`；网络 → 实例 `subscribe`/`unsubscribe`（subscriptionId/streamId/sinceSeq；每个 SSE 订阅独立游标，SSE 初始 `subscribe.sinceSeq` 使用已回放最大 sequence，回放与实时事件都会推进游标；游标早于保留窗口时只回放窗口尾部，窗口外缺口不由事件流补齐）；事件正文只存在进程内回放缓冲（每流最多 10,000 条，payload 与 eventId 去重窗口共用该上限），不写网络表、重启丢失；v42 在 stream 锁内同步通知 SSE listener，慢客户端背压属于已记录限制；
-- OperationCatalog：网络 → 实例 `catalog.request`（requestId/connectionId/epoch）；实例 → 网络 `catalog.response`（requestId/operations/connectionId/epoch/error?）；`GET /help` 使用该请求-应答查询在线实例；
+- OperationCatalog：网络 → 实例 `catalog.request`（requestId/connectionId/epoch；v43 增补可选 `sourceRef`）；实例 → 网络 `catalog.response`（requestId/operations/connectionId/epoch/error?；v43 扩展 operation 字段，见 [v43 技术设计](../v43-agent-discovery/technical-design.md)）；`GET /help` 使用该请求-应答查询在线实例；
 - Fencing：帧绑定 `connectionId+epoch`；`ConnectionHub` 只接受当前 `CONNECTED` 连接；旧 epoch 拒绝（`E_CONFLICT`/`E_UNAVAILABLE`）；重连关闭旧连接（4409）；
 - 路由：`GatewayAgentTransport` 实现传输端口；`send(command)` 查 `ConnectionHub` 中目标 Agent 当前连接（含心跳新鲜度窗口，超时后 `byAgent`/`byConnection`/`isCurrent` 立即过滤）；无连接/已超时抛 `E_UNAVAILABLE`（不查持久 health）；命令路由用条件更新（终态不再派发），取得命令锁后再次检查 deadline，过期不发送并置 `UNKNOWN`；超时/结果不明 HTTP 映射 `E_UNKNOWN`；非幂等不自动重试；v42 `GatewaySession.send` 为同步写且无写超时，慢目标背压属于已记录限制；
 - 连接 ≠ 身份：实例凭据绑定 `agentId`；一条连接只代表该实例；同一 JVM 多 Runtime 各自连接、各自 epoch；无共享总进程凭据；

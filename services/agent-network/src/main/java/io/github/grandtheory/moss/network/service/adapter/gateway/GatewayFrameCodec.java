@@ -47,6 +47,18 @@ public final class GatewayFrameCodec {
         return text.isEmpty() ? null : text;
     }
 
+    /** Reads an optional text field without trimming; absent/null stays null, non-string is invalid. */
+    public static String rawText(Map<String, Object> frame, String key) {
+        if (!frame.containsKey(key) || frame.get(key) == null) {
+            return null;
+        }
+        Object value = frame.get(key);
+        if (!(value instanceof String string)) {
+            throw new IllegalArgumentException(key + " must be a string");
+        }
+        return string;
+    }
+
     public static Map<String, Object> map(Map<String, Object> frame, String key) {
         if (!frame.containsKey(key) || frame.get(key) == null) {
             return null;
