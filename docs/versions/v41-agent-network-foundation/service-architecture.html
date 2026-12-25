@@ -284,7 +284,7 @@
           <div class="card pending">
             <span class="idx">BOUNDARY</span>
             <h3>先独立目录，后迁移主目录</h3>
-            <p>现有 <code>core/portal</code>、<code>core/pom.xml</code>、CI/deploy 先不动；v41 只在 <code>core/domain</code> / <code>core/application</code> / <code>core/harness</code> 新增契约与 Fake；v42 在独立目录 <code>services/agent-network</code> 落地真实服务；上线验证后再迁移主目录。</p>
+            <p>现有 <code>core/portal</code>、<code>core/pom.xml</code>、CI/deploy 先不动；v41 在独立目录 <code>services/agent-network</code> 新增契约与 Fake（独立 Maven 工程，不改 core）；v42 在同一目录落地真实服务；上线验证后再迁移主目录。</p>
           </div>
         </div>
 
@@ -697,7 +697,7 @@
 
         <div class="card" style="margin-top:14px">
           <span class="idx">INTERNAL PORTS / v41 契约</span>
-          <h3>服务内部端口（对应 core/application 端口，不暴露为 HTTP）</h3>
+          <h3>服务内部端口（<code>services/agent-network</code> 的 application/port，不暴露为 HTTP）</h3>
           <div class="grid grid-2" style="margin-top:10px">
             <div>
               <ul>
@@ -754,7 +754,7 @@
           <table>
             <thead><tr><th>帧</th><th>方向</th><th>关键字段</th><th>语义</th></tr></thead>
             <tbody>
-              <tr><td><code>register</code> / <code>register_ack</code></td><td>instance → network / network → instance</td><td>agentId, instanceId, protocolVersion, adapterVersion, dshVersion, catalogVersion, capabilities summary, health</td><td>连接建立后注册/更新实例摘要；服务端返回 connectionId、epoch、心跳配置</td></tr>
+              <tr><td><code>register</code> / <code>register_ack</code></td><td>instance → network / network → instance</td><td>agentId, instanceId, protocolVersion, adapterVersion, runtimeVersion, catalogVersion, capabilities summary, health</td><td>连接建立后注册/更新实例摘要；服务端返回 connectionId、epoch、心跳配置</td></tr>
               <tr><td><code>heartbeat</code> / <code>heartbeat_ack</code></td><td>双向</td><td>heartbeatSeq, sentAt, serverTime</td><td>健康与存活；超时进入 DEGRADED/OFFLINE，具体阈值配置化</td></tr>
               <tr><td><code>command</code></td><td>network → instance</td><td>commandId, correlationId, idempotencyKey, operation, args, authContext/delegationToken, resourceScope, deadlineAt</td><td>下发操作；网络已做入口授权，但实例必须再次校验</td></tr>
               <tr><td><code>ack</code></td><td>instance → network</td><td>commandId, accepted, duplicate, inboxSeq, receivedAt</td><td>实例持久化到本地 inbox 后 ack；重复命令不重执行</td></tr>
@@ -1191,10 +1191,10 @@ instance_outbound_events
             <span class="idx">v41 · P1a</span>
             <h3>契约 + Fake（不动旧代码）</h3>
             <ul>
-              <li>在 <code>core/domain</code>、<code>core/application</code> 新增 Agent Network 模型/端口；</li>
-              <li><code>core/harness</code> Fake Adapter / InProcessTransport / 契约测试；</li>
+              <li>在独立目录 <code>services/agent-network</code> 新增 Agent Network 模型/端口（独立 Maven 工程）；</li>
+              <li>同目录 <code>network.harness</code> 测试支持：Fake Adapter / InProcessTransport / 契约测试；</li>
               <li>不建表、不起独立进程、不接 WSS/DSH/UI；</li>
-              <li>旧 <code>core/portal</code>、构建/CI/deploy 保持原样。</li>
+              <li>旧 <code>core/</code>（含 <code>core/portal</code>）、构建/CI/deploy 保持原样。</li>
             </ul>
           </div>
           <div class="card control-card">

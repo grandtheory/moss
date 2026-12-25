@@ -26,7 +26,7 @@ v37 已上线、v38 的本地节点方案作为 Draft 保留；v41 是 Agent 协
 ### 做
 
 - 领域/应用契约：`AgentInstance`、`AgentDescriptor`、`Capability`、`OperationDescriptor`、`AgentGrant`、`DelegationToken` / `AuthContext`、`AgentEvent`、`CommandEnvelope`、`Ack/Result`、`AgentError`。
-- 代码位置：v41 契约与 Fake 在 `core/domain`、`core/application`、`core/harness` 新增；现有 `core/portal`、CI/deploy/构建路径保持原样；`services/agent-network` 为独立新服务目录（v42 服务入口），主目录迁移后置。
+- 代码位置：v41 契约与 Fake 全部在独立目录 `services/agent-network`（独立 Maven 工程：`network.domain` / `network.application` / `network.harness` 测试）；现有 `core/`、`core/portal`、CI/deploy/构建路径保持原样；v42 在同一目录落真实服务进程，主目录迁移后置。
 - `AgentDirectory` 查询模型与可见性过滤（Principal / Main Session 上下文）。
 - 权限动作：`discover / inspect / observe / message / delegate / control`；默认拒绝；deny 优先。
 - 委托令牌签发/校验参考实现：`sub`、`act` 链、`aud`、`scope`、`resourceScope`、`exp`、`depth`、`delegationId`；校验单调衰减、受众、过期、撤销/拒绝语义。
@@ -83,7 +83,7 @@ v37 已上线、v38 的本地节点方案作为 Draft 保留；v41 是 Agent 协
 - **Agent Network 层是通用 Agent 网络协议/拓扑/传输层**：不绑定 Moss 工作台、Main Session/Project/Session/Task 模型、Portal/UI 或 DSH；Moss 与 DSH 通过 Adapter 映射到通用 `subject/contextId`、Operation、Event；通用层不得 import Moss 业务实体或 DSH/Portal；
 - 每 Principal UID + POSIX 隔离、Tool Guard 不被替代；
 - 不 fork/patch DSH；v41 不触碰 DSH；
-- 新实体不重载现有 `Agent`；新端口放在 `core/application` + `core/domain`；
+- 新实体不重载现有 `Agent`；通用网络契约/端口放 `services/agent-network`，不放进 `core/domain` / `core/application`；
 - v38 PR #78 保持 Draft；v39 暂停；原 v41 M4 后移 v46+；
 - 技术设计已锁定；操作确认/审批归业务/实例或 Moss Control，不归网络层；Main Agent 作为普通 AgentInstance 接入；完整锁定决策见技术设计 §13。
 

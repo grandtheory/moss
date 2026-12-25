@@ -18,10 +18,10 @@ v41 只验证网络地基契约与 Fake Adapter，不依赖真实 DSH、不依�
 
 | 层级 | 内容 | 位置 |
 |---|---|---|
-| 单元测试 | 领域校验、grant 匹配、token 衰减/aud/exp、schema、错误映射、幂等 key、事件 sequence | `core/domain` / `core/application` 测试 |
+| 单元测试 | 领域校验、grant 匹配、token 衰减/aud/exp、schema、错误映射、幂等 key、事件 sequence | `services/agent-network` 测试 |
 | 契约测试 | Fake Adapter 与目录/授权/控制端口；operation 返回/错误一致；渐进暴露 L0–L3 | harness/test support |
 | 安全测试 | principal 派生、from 伪造、跨 Principal、私有实例、scope 放大、token 重放/过期/audience、存在性泄漏 | harness/security tests |
-| 架构测试 | domain 不依赖 DSH；application 不依赖 adapter；core 边界；Agent Network 服务边界不依赖 portal/web/DSH | `ArchitectureTest` |
+| 架构测试 | domain 不依赖 DSH；application 不依赖 adapter；Agent Network 服务边界不依赖 Moss 业务域/DSH/Portal/Harness | `services/agent-network` ArchUnit + core `ArchitectureTest` |
 | 回归 | 现有 headless/核心测试；现有 Task/Session/Attention 不受影响 | `mvn -B -f core/pom.xml verify` |
 | 文档 | 相对链接检查 | `python3 scripts/check_docs.py` |
 
@@ -94,6 +94,7 @@ v41 只验证网络地基契约与 Fake Adapter，不依赖真实 DSH、不依�
 
 ```bash
 # 仓库根
+mvn -B -f services/agent-network/pom.xml verify
 mvn -B -f core/pom.xml verify
 python3 scripts/check_docs.py
 ```

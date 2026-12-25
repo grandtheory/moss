@@ -69,7 +69,7 @@
 - [ ] 定义错误码、权限所需动作、幂等与重试策略
 - [ ] 现状兼容映射：现有 Task/项目、Session、SessionEvent、Assignment 如何映射到操作目录
 - [ ] 锁定 Agent Network 独立服务边界/契约（v41 契约与 Fake，v42 独立进程/WSS）
-- [ ] 主目录迁移后置：v41 不改 `core/portal`/现有构建与部署；`services/agent-network` 先独立开发/部署，上线验证后再迁移主目录
+- [ ] 主目录迁移后置：v41 不改 `core/portal`/现有构建与部署；`services/agent-network` 为独立 Maven 工程，v41 契约/Fake/测试全部放该目录（不动 core），上线验证后再迁移主目录
 
 **完成判据**：契约文档与 schema 评审通过；现有功能映射表完整；无外部协议依赖。
 

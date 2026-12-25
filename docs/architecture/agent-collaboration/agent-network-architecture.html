@@ -603,7 +603,7 @@
           </div>
           <div class="diagram-caption">客户端只读控制面聚合的 View/Event；不直连实例、不启动 DSH、不加载 iframe。</div>
         </div>
-        <div class="callout moss" style="margin-top:14px"><span class="dot"></span><p><strong>部署形态（v41 决策）：</strong>Agent Network 按独立可部署服务设计。现有目录与代码先不动（<code>core/portal</code>、现有构建/CI/deploy/SOP 路径保持）；v41 只在 <code>core/domain</code>/<code>core/application</code>/<code>core/harness</code> 新增契约与 Fake；v42 在独立目录 <code>services/agent-network</code> 落地 <code>Agent Network Service</code> 进程与 Agent Gateway WSS。先独立部署、在预发/生产测试通过，再单独迁移主目录（<code>core/portal</code> → <code>services/portal</code>、根聚合构建等）；不拆新 repo、不把服务塞进内核。Agent Network 依赖 <code>core/domain</code>/<code>core/application</code> 与所需 adapters，不依赖 DSH/runtime；Portal/Control 通过契约访问，实例通过 per-instance 出站 WSS 连接；Network 不拥有业务真相、会话内容、DSH、UI 或 Tool Guard。扩展 Agent 类型或外部协议不修改 Portal 与 DSH 内核。</p></div>
+        <div class="callout moss" style="margin-top:14px"><span class="dot"></span><p><strong>部署形态（v41 决策）：</strong>Agent Network 按独立可部署服务设计。现有目录与代码先不动（<code>core/portal</code>、现有构建/CI/deploy/SOP 路径保持）；v41 在独立目录 <code>services/agent-network</code> 新增契约与 Fake（独立 Maven 工程，不改 <code>core</code>）；v42 在同一目录落地 <code>Agent Network Service</code> 进程与 Agent Gateway WSS。先独立部署、在预发/生产测试通过，再单独迁移主目录（<code>core/portal</code> → <code>services/portal</code>、根聚合构建等）；不拆新 repo、不把服务塞进内核。Agent Network 不依赖 Moss core/DSH；Moss Control/Portal 通过 Adapter 映射 Principal/MainSession 为通用 subject/contextId，实例通过 per-instance 出站 WSS 连接；Network 不拥有业务真相、会话内容、DSH、UI 或 Tool Guard。扩展 Agent 类型或外部协议不修改 Portal 与 DSH 内核。</p></div>
       </section>
 
       <section id="isolation">
@@ -638,7 +638,7 @@
             </tbody>
           </table>
         </div>
-        <div class="callout control"><span class="dot"></span><p><strong>升级契约：</strong>Adapter 声明 <code>protocolVersion</code> / <code>adapterVersion</code> / <code>dshVersion</code> / <code>capabilitySet</code>；缺失能力 → <code>E_UNSUPPORTED</code>。DSH 升级只更新 Adapter；Fake + 真实 DSH 契约测试通过后，网络层不动。</p></div>
+        <div class="callout control"><span class="dot"></span><p><strong>升级契约：</strong>Adapter 声明 <code>protocolVersion</code> / <code>adapterVersion</code> / <code>runtimeVersion</code> / <code>capabilitySet</code>；缺失能力 → <code>E_UNSUPPORTED</code>。DSH 升级只更新 Adapter；Fake + 真实 DSH 契约测试通过后，网络层不动。</p></div>
       </section>
 
       <section id="instance">
@@ -671,7 +671,7 @@ nodeId:           mac-alice
 runtimeRef:       dsh-host://mac-alice/project-agent-01
 protocolVersion:  1
 adapterVersion:   0.1.0
-dshVersion:       0.2.3-alpha.3
+runtimeVersion:   0.2.3-alpha.3
 dataScope:        local projects
 visibility:       private
 health:           online</pre>
@@ -956,7 +956,7 @@ health:           online</pre>
           <div class="seq-step"><div class="seq-num">01</div><div><h4>实例注册 <span class="who">Instance → Agent Gateway</span></h4><p>启动 stock DSH + Adapter → 出站 WSS <code>hello</code>（agentId/owner/node/capabilities/versions）→ 控制面校验 token/owner/tenant → <code>hello.ack</code> → Directory ONLINE；本地实例仅 owner 可见。</p></div></div>
           <div class="seq-step"><div class="seq-num">02</div><div><h4>授权调用 <span class="who">Main Agent → Control → Project Agent</span></h4><p>Main Agent 查询 Directory → <code>agent.help</code> 获取 schema → 控制面签发/校验委托令牌（sub/act/aud/scope/exp/depth）→ 发 command → 实例持久化后 ack → 执行 DSH → result/event。</p></div></div>
           <div class="seq-step"><div class="seq-num">03</div><div><h4>UI 聚合 <span class="who">Main Session UI → Control</span></h4><p>UI 读取绑定列表 → <code>GET /moss/view</code> → 权限过滤 + fan-out → 按权限 read-through 实例 → 合并 projects/sessions → 渲染；订阅事件增量更新；不加载 iframe。</p></div></div>
-          <div class="seq-step"><div class="seq-num">04</div><div><h4>DSH 升级 <span class="who">Adapter 变更，网络层不变</span></h4><p>升级 stock DSH → 更新 Adapter/Plugin 映射 → Fake + 真实 DSH 契约测试 → 更新 adapterVersion/dshVersion/capabilitySet → 实例重连注册 → 网络协议不变。</p></div></div>
+          <div class="seq-step"><div class="seq-num">04</div><div><h4>DSH 升级 <span class="who">Adapter 变更，网络层不变</span></h4><p>升级 stock DSH → 更新 Adapter/Plugin 映射 → Fake + 真实 DSH 契约测试 → 更新 adapterVersion/runtimeVersion/capabilitySet → 实例重连注册 → 网络协议不变。</p></div></div>
           <div class="seq-step"><div class="seq-num">05</div><div><h4>断线恢复 <span class="who">Instance ↔ Gateway</span></h4><p>连接断开 → 事件持久化在 outbox → 重连 <code>hello</code> + <code>sinceSeq</code> → 替换连接、递增 epoch、拒绝旧连接 → 补传未 ack 事件 → 幂等入账；命令超时返回 <code>UNKNOWN</code>，不自动重试非幂等操作。</p></div></div>
         </div>
       </section>

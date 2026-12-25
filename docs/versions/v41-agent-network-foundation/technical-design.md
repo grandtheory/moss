@@ -14,7 +14,7 @@ v41 只建立 Agent 网络的可测试契约与参考实现：
 - 进程内 Fake Adapter/Fake Transport 验证语义；
 - **不接真实 DSH、不改现有 UI、不改变现有运行时行为/用户流程**；现有目录/构建/部署路径不动；新服务按 §2.5 放独立 `services/agent-network`，主目录迁移后置；新代码在 feature flag 后或仅测试/内部可调用；
 - **通用层红线**：Agent Network 是通用的 Agent 网络协议、拓扑与传输层，**不绑定 Moss 工作台、Main Session/项目/会话/Task 模型、Portal/UI，也不绑定 DSH 或任何特定 runtime**。通用契约只认 `AgentInstance`、`Capability/Operation`、`Grant/Delegation`、`Command/Ack/Result/Event`、`Connection/Topology`、`Audit`；通用身份用 `subject` / `contextId` / `actor`，Moss 的 Principal/MainSession 与 DSH 的 Operation/Event 由 Adapter 映射。`project.*` / `session.*` / `todo.*` 是 Moss Adapter 的 operations，不是网络核心操作；`projectId` / `sessionId` 只作为 args 或 event 扩展；
-- 网络契约放独立的通用 network 包/模块边界（如 `io.github.grandtheory.moss.network`），`ArchitectureTest` 禁止依赖 `..session..` / `..task..` / `..attention..` / `..assignment..` / `..portal..` / `..adapter.dsh..`；Moss Control/Portal 与 DSH 都作为网络服务的 Adapter/消费者接入；
+- 网络契约与实现全部放独立目录 **`services/agent-network`**（独立 Maven 工程、独立构建/测试），**不改 core 的 domain/application/harness**；服务内按 `network.domain` / `network.application` / `network.harness`(test) 分层，服务自有 ArchUnit 禁止依赖 Moss 业务域、DSH、Portal；Moss Control/Portal 与 DSH 都作为网络服务的 Adapter/消费者接入；
 - v42 在此基础上接真实 WSS、本地/服务器实例和 DSH Adapter。
 
 ## 2. 服务边界与部署形态（v41 决策）
@@ -27,13 +27,13 @@ v41 只建立 Agent 网络的可测试契约与参考实现：
 
 | 阶段 | 形态 | 做什么 | 不做什么 |
 |---|---|---|---|
-| **v41** | 独立服务边界 + 进程内参考实现 | 在 `core/domain` / `core/application` 新增实例、Grant、委托、目录、operation catalog、transport 契约；用 Fake Adapter / InProcessTransport 验证；端口、模块、数据边界按独立服务划分 | 不启动独立生产进程、不接 WSS/DSH/UI、不改变现有运行时行为/用户流程、不迁移旧目录 |
+| **v41** | 独立服务边界 + 进程内参考实现 | 在独立目录 `services/agent-network` 的 `network.domain` / `network.application` 新增实例、Grant、委托、目录、operation catalog、transport 契约；用 Fake Adapter / InProcessTransport 验证；独立 Maven 构建；不触碰 core | 不启动独立生产进程、不接 WSS/DSH/UI、不改变现有运行时行为/用户流程、不迁移旧目录 |
 | **v42** | 独立 `Agent Network Service` 进程 | 独立入口、连接注册、Agent Gateway WSS、目录/Grant/委托/审计持久化、路由/重连；Portal/Control/实例通过契约访问 | 不拥有 Principal/Session/Task 业务真相、不读项目/DSH 内容、不接管 Tool Guard |
 
 说明：
 
 - **v41 决定的是目标形态和服务边界**，不是提前拆进程。v41 仍可在测试/开发进程内运行 `InProcessAgentTransport`；它只是部署适配器，不改变领域模型和端口契约。v42 把同一套契约换成独立进程/WSS 实现即可。
-- 独立服务的外层模块（例如未来的 `agent-network` 服务入口）与 `portal` 同级，依赖 `core` 的 `domain` / `application` 端口及所需 adapters（如 Postgres/WSS）；不依赖 DSH/runtime 组装，拥有自己的 composition root。**`core` 仍是唯一内核**，不 fork、不把网络领域模型复制到服务里。`ArchitectureTest` 继续守卫依赖方向。
+- 独立服务自包含通用网络领域/端口/适配器（`services/agent-network`），**不依赖 Moss core、DSH、portal 或 harness**；Moss 通过 Adapter/客户端把 Principal/MainSession/Project/Session 映射成通用 `subject/contextId` 与 operation/event；DSH 也是实例侧 Adapter。`core` 仍是 Moss 唯一内核，二者是独立 bounded context，不 fork、不复制 Moss 领域模型进网络层。
 - 独立部署的目的不是“拆微服务”，而是让 Agent 接入、Agent 类型扩展、外部协议适配（v45）和多实例连接增长时不修改 Portal 主流程、不修改 DSH 内核；Agent 扩展通过标准协议和 Adapter 接到网络上。
 
 ### 2.2 服务拥有与不拥有
@@ -42,7 +42,7 @@ v41 只建立 Agent 网络的可测试契约与参考实现：
 |---|---|
 | **Agent Network Service 拥有** | AgentInstance Directory（实例摘要、能力标签、`catalogVersion`、health、endpoint 绑定）；Visibility 与 Grant、effectiveActions；委托令牌的签发/校验/衰减/撤销；Agent Gateway 连接注册与路由（v42 WSS）；网络层协议传输（command/ack/result/event）与 connection epoch/fencing；网络操作审计 |
 | **不拥有（留在原主）** | Principal / Workspace / Session / Task / Attention 的业务真相（Control）；项目/会话正文、DSH JSONL、文件与运行环境（Agent 实例）；operation 的详细 schema 与业务执行（Agent 实例的 OperationCatalog）；UI 聚合与渲染（客户端/Control）；工具执行审批与 Tool Guard（Control）；POSIX / UID 隔离 |
-| **只引用不复制** | Network 只引用 `principalId` / `mainSessionId` / `agentId` / `projectId` / `sessionId` 等不透明 ID；认证上下文由 Control/OIDC 认证链路提供，tenant/principal 从认证派生；不维护第二份 Principal 真相，不跨边界 join 业务表 |
+| **只引用不复制** | Network 只引用 `subjectId` / `contextId` / `agentId` / `projectId` / `sessionId` 等不透明 ID；认证上下文由 Control/OIDC 认证链路提供，tenant/principal 从认证派生；不维护第二份 Principal 真相，不跨边界 join 业务表 |
 
 边界原则：
 
@@ -81,14 +81,18 @@ v41 只建立 Agent 网络的可测试契约与参考实现：
 
 ```text
 moss/
-  core/                      # 现有共享内核/适配器/harness，位置不动
-    domain/                  # v41 新增 Agent Network 领域模型
-    application/             # v41 新增端口契约
-    adapters/                # 现有适配器（PostgreSQL、DSH、文件系统）
-    harness/                 # v41 Fake + 契约测试（新增）
+  core/                      # 现有共享内核/适配器/harness，位置不动、不改
+    domain/
+    application/
+    adapters/
+    harness/
     portal/                  # 现有可部署服务保持原位，不动
   services/
-    agent-network/           # 新服务独立目录（v42 真实服务入口、WSS、持久化、DSH Adapter）
+    agent-network/           # 通用网络服务独立目录（v41 契约 + Fake；v42 WSS/持久化/服务进程）
+      pom.xml                # 独立 Maven 工程；不依赖 core/pom
+      src/main/java/io/github/grandtheory/moss/network/domain/
+      src/main/java/io/github/grandtheory/moss/network/application/
+      src/test/java/io/github/grandtheory/moss/network/harness/
   web/
   deploy/
   docs/
@@ -98,35 +102,32 @@ moss/
 说明：
 
 - **旧结构保持可用**：不移动 `core/portal`，不改现有 `core/pom.xml` 构建路径，不改 staging/online 部署路径和 `.dev-sop` 验证命令；现有 `mvn -B -f core/pom.xml verify` 继续可用。历史版本与 ADR 中的路径不追溯改写。
-- **先做新目录、独立验证**：Agent Network 代码放 `services/agent-network`，独立构建/部署（独立入口、jar、端口、配置、health/metrics、部署 unit，v42 起用 `agent_network` schema）；不把 WSS 连接和 Network 目录塞回 Portal 进程。
-- **v41 / v42 分工不变**：v41 在 `core/domain`、`core/application` 新增契约，在 `core/harness` 做 Fake/契约测试，不启动独立生产进程、不接 WSS/DSH/UI；v42 在 `services/agent-network` 落地真实 Agent Network Service 与 Agent Gateway WSS。Agent Network 不依赖 DSH/runtime/harness，拥有自己的 composition root。
-- **共享契约、不 fork core**：`core/domain` / `core/application` 仍是唯一契约；`services/agent-network` 依赖它们和所需 adapters（如 Postgres），不复制领域模型、不跨服务共享内存或业务表；服务间只走 API/WSS/事件。
+- **先做新目录、独立验证**：Agent Network 代码（v41 契约/Fake 与 v42 真实服务）都在 `services/agent-network`，独立 Maven 工程/独立构建/独立部署；v41 验证命令 `mvn -B -f services/agent-network/pom.xml test`，不触碰 core 代码或构建。
+- **v41 / v42 分工不变**：v41 在 `services/agent-network` 内完成 `network.domain` / `network.application` 契约与 `network.harness` Fake/契约测试，不启动独立生产进程、不接 WSS/DSH/UI；v42 在同一目录落真实 Agent Network Service 与 Agent Gateway WSS。Agent Network 不依赖 Moss core、DSH、portal 或 harness。
+- **通用契约、不 fork core**：`services/agent-network` 拥有自己的通用契约；Moss 的 Principal/MainSession/Project/Session 与 DSH 的 Operation/Event 由 Adapter 映射；不复制 Moss 领域模型进网络层，不跨服务共享内存或业务表；服务间只走 API/WSS/事件。
 - **主目录迁移后置**：等 Agent Network 在预发/生产部署、测试通过后，再单独做主目录迁移：`core/portal` → `services/portal`、根 `pom.xml` parent/aggregator、统一 `mvn -B verify`、CI/deploy/现役文档更新。迁移不是当前版本前置条件。
 - **v38 Draft 兼容**：v38 工作区仍在旧路径；后续复用时无需先做目录迁移，直接按 `services/agent-network` 边界适配。
-- **不拆新 repo**：Agent Network 与 Portal/core 契约耦合强，先保持 Moss 单仓库；独立目录 + 独立部署即可，避免跨仓版本对齐和协议测试同步成本。
+- **不拆新 repo**：先保持 Moss 单仓库；独立目录 + 独立部署即可，避免跨仓版本对齐和协议测试同步成本。
 
 ## 3. 组件与端口
 
 ```text
-core/domain
+services/agent-network/src/main/java/io/github/grandtheory/moss/network/domain
   AgentInstance / AgentDescriptor / Capability / OperationDescriptor
-  AgentGrant / DelegationToken / AuthContext / AgentEvent / AgentError
+  AgentGrant / DelegationToken / AuthContext / AgentEvent / AgentEventSnapshot / AgentError
+  CommandEnvelope / Ack / Result / CommandOutcome / AgentMessage
+  AgentQuery / AgentPage / AgentAuditRecord / AuditDecision
 
-core/application/ports
-  AgentDirectory          register / update / get / query visible / list
-  AgentGrantStore         grant / revoke / list
-  DelegationTokenPort     issue / verify / attenuate / revoke
-  CapabilityAuthorizer    canDiscover / canInspect / canInvoke / canObserve / canControl
-  AgentEndpointControl    describe / help / execute / subscribe
-  AgentEventStore         append / read / snapshot + cursor
-  AgentTransport          command / ack / result / event（v41 进程内 Fake）
-  OperationCatalog        operation descriptors + schemas
-  AgentClock / IdGenerator
+services/agent-network/src/main/java/io/github/grandtheory/moss/network/application
+  AgentNetworkService / GrantCapabilityAuthorizer
+  application/port:
+    AgentDirectory / AgentGrantStore / DelegationTokenPort / AgentAuditStore
+    CapabilityAuthorizer / AgentEndpointControl / AgentTransport / OperationCatalog
 
-harness/test support
-  InMemoryAgentDirectory / InMemoryAgentGrantStore / HmacDelegationToken
+services/agent-network/src/test/java/io/github/grandtheory/moss/network/harness
+  InMemoryAgentDirectory / InMemoryAgentGrantStore / InMemoryDelegationTokenPort / InMemoryAgentAuditStore
   FakeProjectAgentAdapter / InProcessAgentTransport
-  FakeAdapterContractTest / VisibilityContractTest / DelegationContractTest
+  AgentNetworkServiceTest / AgentNetworkArchitectureTest
 ```
 
 依赖方向遵守 `ArchitectureTest`；`domain` 不依赖 DSH/Spring/JDBC；`application` 不依赖 adapter 实现；不新增 DSH 依赖。
@@ -150,7 +151,7 @@ AgentInstance
   health             ONLINE | OFFLINE | DEGRADED | UNKNOWN
   protocolVersion
   adapterVersion
-  dshVersion         v41 可为 null
+  runtimeVersion     v41 可为 null
 ```
 
 约束：`agentId` 唯一；`agentType` 不承担权限；`name`/displayName 仅展示，不作为路由键；owner/tenant 不可由帧内字段覆盖。
@@ -201,7 +202,7 @@ AuthContext（委托令牌载荷）
   issuedBy / signature
 ```
 
-v41 参考实现：`HmacDelegationToken`（测试/内部可用）；后续可替换 OAuth Token Exchange / 事务 token。校验必须：
+v41 参考实现：`InMemoryDelegationTokenPort`（测试/内部可用；v42 用 Nimbus JOSE+JWT ES256 实现同一端口）；后续可替换 OAuth Token Exchange / 事务 token。校验必须：
 
 - `aud` 匹配目标；`exp` 未过期；
 - `sub`/`act` 链完整；tenant/principal 从认证上下文派生，不取帧内 `from`；
@@ -210,7 +211,7 @@ v41 参考实现：`HmacDelegationToken`（测试/内部可用）；后续可替
 
 ## 5. Directory 与可见性
 
-查询必须带 `PrincipalContext`（含 tenant、principal、mainSessionId 可选）：
+查询必须带 `SubjectContext`（含 tenantId、subjectId、contextId 可选）：
 
 ```text
 findVisible(principalContext, query { agentType?, capability?, tag?, health? })
@@ -355,10 +356,10 @@ v41 先以内存参考实现验证契约；**PG 持久化随 v42 真实实例接
 
 ## 11. 安全与审计
 
-- tenant/principal 由调用方认证上下文提供（v41 测试用 `PrincipalContext`；v42 从 token 派生）；
+- tenant/principal 由调用方认证上下文提供（v41 测试用 `SubjectContext`；v42 从 token 派生）；
 - 帧内 `from` 不作授权依据；
 - 委托令牌禁止放大；禁止 token passthrough（v41 仅语义测试）；
-- 审计字段：tenantId、principalId、mainSessionId、agentId、operation、decision、reason、correlationId、occurredAt；
+- 审计字段：tenantId、subjectId、contextId、agentId、action、operation、decision、reason、correlationId、occurredAt；
 - 默认拒绝、deny 优先、未知 scope 不视为全权限；
 - 本地 private 默认；默认错误不泄漏存在性。
 
