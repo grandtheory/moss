@@ -20,6 +20,8 @@ public final class ApiModels {
             String agentType,
             String runtimeRef,
             String displayName,
+            String description,
+            String instructions,
             String protocolVersion,
             String catalogVersion,
             Map<String, Object> capabilitySummary,
@@ -32,6 +34,16 @@ public final class ApiModels {
     }
 
     public record AgentPage(List<AgentDescriptor> items, String nextCursor) {
+    }
+
+    public record OperationSummary(
+            String name,
+            String version,
+            String description,
+            String sideEffect,
+            List<String> requiredActions,
+            boolean idempotent,
+            Map<String, Object> metadata) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -61,6 +73,8 @@ public final class ApiModels {
             String agentType,
             String runtimeRef,
             String displayName,
+            String description,
+            String instructions,
             String protocolVersion,
             String catalogVersion,
             Map<String, Object> capabilitySummary,

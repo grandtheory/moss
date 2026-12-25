@@ -274,6 +274,7 @@ class CommandServiceTest {
 
         @Override
         public void updateHello(String agentId, String agentType, String runtimeRef, String displayName,
+                                String description, String instructions,
                                 String protocolVersion, String catalogVersion,
                                 Map<String, Object> capabilitySummary, Map<String, Object> metadata,
                                 Instant updatedAt) {
@@ -283,6 +284,8 @@ class CommandServiceTest {
                         agentType == null ? current.agentType() : agentType,
                         runtimeRef == null ? current.runtimeRef() : runtimeRef,
                         displayName == null ? current.displayName() : displayName,
+                        description == null ? current.description() : description,
+                        instructions == null ? current.instructions() : instructions,
                         protocolVersion == null ? current.protocolVersion() : protocolVersion,
                         catalogVersion == null ? current.catalogVersion() : catalogVersion,
                         capabilitySummary == null ? current.capabilitySummary() : capabilitySummary,

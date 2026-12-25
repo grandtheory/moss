@@ -24,11 +24,12 @@ public final class JdbcAgentDirectory implements AgentDirectory {
         try {
             jdbc.update("""
                     INSERT INTO agent_instances (agent_id, agent_type, runtime_ref, display_name,
-                        protocol_version, catalog_version, capability_summary, listed,
-                        registered_at, updated_at, revoked_at, metadata)
-                    VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?::jsonb)
+                        description, instructions, protocol_version, catalog_version,
+                        capability_summary, listed, registered_at, updated_at, revoked_at, metadata)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?::jsonb)
                     """, instance.agentId(), instance.agentType(), instance.runtimeRef(),
-                    instance.displayName(), instance.protocolVersion(), instance.catalogVersion(),
+                    instance.displayName(), instance.description(), instance.instructions(),
+                    instance.protocolVersion(), instance.catalogVersion(),
                     JsonCodec.write(instance.capabilitySummary()), instance.listed(),
                     ts(instance.registeredAt()), ts(instance.updatedAt()), ts(instance.revokedAt()),
                     JsonCodec.write(instance.metadata()));
@@ -43,10 +44,11 @@ public final class JdbcAgentDirectory implements AgentDirectory {
     public void update(AgentInstance instance) {
         jdbc.update("""
                 UPDATE agent_instances SET agent_type = ?, runtime_ref = ?, display_name = ?,
-                    protocol_version = ?, catalog_version = ?, capability_summary = ?::jsonb,
-                    listed = ?, updated_at = ?, metadata = ?::jsonb
+                    description = ?, instructions = ?, protocol_version = ?, catalog_version = ?,
+                    capability_summary = ?::jsonb, listed = ?, updated_at = ?, metadata = ?::jsonb
                 WHERE agent_id = ? AND revoked_at IS NULL
                 """, instance.agentType(), instance.runtimeRef(), instance.displayName(),
+                instance.description(), instance.instructions(),
                 instance.protocolVersion(), instance.catalogVersion(),
                 JsonCodec.write(instance.capabilitySummary()), instance.listed(),
                 ts(instance.updatedAt()), JsonCodec.write(instance.metadata()), instance.agentId());
@@ -62,21 +64,27 @@ public final class JdbcAgentDirectory implements AgentDirectory {
 
     @Override
     public void updateHello(String agentId, String agentType, String runtimeRef, String displayName,
+                            String description, String instructions,
                             String protocolVersion, String catalogVersion,
                             Map<String, Object> capabilitySummary, Map<String, Object> metadata,
                             Instant updatedAt) {
+        description = normalizeProfile(description);
+        instructions = normalizeProfile(instructions);
         jdbc.update("""
                 UPDATE agent_instances SET
                     agent_type = COALESCE(?, agent_type),
                     runtime_ref = COALESCE(?, runtime_ref),
                     display_name = COALESCE(?, display_name),
+                    description = COALESCE(?, description),
+                    instructions = COALESCE(?, instructions),
                     protocol_version = COALESCE(?, protocol_version),
                     catalog_version = COALESCE(?, catalog_version),
                     capability_summary = COALESCE(?::jsonb, capability_summary),
                     metadata = COALESCE(?::jsonb, metadata),
                     updated_at = ?
                 WHERE agent_id = ? AND revoked_at IS NULL
-                """, agentType, runtimeRef, displayName, protocolVersion, catalogVersion,
+                """, agentType, runtimeRef, displayName, description, instructions,
+                protocolVersion, catalogVersion,
                 capabilitySummary == null ? null : JsonCodec.write(capabilitySummary),
                 metadata == null ? null : JsonCodec.write(metadata), ts(updatedAt), agentId);
     }
@@ -101,12 +109,18 @@ public final class JdbcAgentDirectory implements AgentDirectory {
         return jdbc.query("SELECT * FROM agent_instances ORDER BY agent_id", (rs, rowNum) -> map(rs));
     }
 
+    private static String normalizeProfile(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
     private static AgentInstance map(ResultSet rs) throws SQLException {
         return new AgentInstance(
                 rs.getString("agent_id"),
                 rs.getString("agent_type"),
                 rs.getString("runtime_ref"),
                 rs.getString("display_name"),
+                rs.getString("description"),
+                rs.getString("instructions"),
                 rs.getString("protocol_version"),
                 rs.getString("catalog_version"),
                 JsonCodec.readMap(rs.getString("capability_summary")),

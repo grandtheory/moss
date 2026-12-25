@@ -8,6 +8,11 @@ public final class NetworkException extends RuntimeException {
         this.code = Checks.present(code, "code");
     }
 
+    public NetworkException(NetworkErrorCode code, String message, Throwable cause) {
+        super(message == null ? code.wire() : message, cause);
+        this.code = Checks.present(code, "code");
+    }
+
     public NetworkErrorCode code() {
         return code;
     }

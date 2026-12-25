@@ -163,6 +163,9 @@ public final class GatewayWebSocketHandler extends TextWebSocketHandler {
                 // Validate opaque JSON fields and current identity before touching connection state.
                 GatewayFrameCodec.map(frame, "capabilities");
                 GatewayFrameCodec.map(frame, "metadata");
+                DirectoryService.validateProfileFields(
+                        profileText(frame, "description"),
+                        profileText(frame, "instructions"));
                 if (!credentials.isUsable(session.credentialId())
                         || directory.find(agentId).filter(AgentInstance::active).isEmpty()) {
                     close(session, 4401, "REVOKED");
@@ -225,6 +228,8 @@ public final class GatewayWebSocketHandler extends TextWebSocketHandler {
         String agentType = GatewayFrameCodec.text(frame, "agentType");
         String runtimeRef = GatewayFrameCodec.text(frame, "runtimeRef");
         String displayName = GatewayFrameCodec.text(frame, "displayName");
+        String description = profileText(frame, "description");
+        String instructions = profileText(frame, "instructions");
         String protocolVersion = GatewayFrameCodec.text(frame, "protocolVersion");
         String catalogVersion = GatewayFrameCodec.text(frame, "catalogVersion");
         Map<String, Object> capabilities = GatewayFrameCodec.map(frame, "capabilities");
@@ -232,18 +237,25 @@ public final class GatewayWebSocketHandler extends TextWebSocketHandler {
         boolean changed = differs(agentType, current.agentType())
                 || differs(runtimeRef, current.runtimeRef())
                 || differs(displayName, current.displayName())
+                || differs(description, current.description())
+                || differs(instructions, current.instructions())
                 || differs(protocolVersion, current.protocolVersion())
                 || differs(catalogVersion, current.catalogVersion())
                 || (capabilities != null && !capabilities.equals(current.capabilitySummary()))
                 || (metadata != null && !metadata.equals(current.metadata()));
         if (changed) {
-            directory.updateHello(agentId, agentType, runtimeRef, displayName, protocolVersion,
-                    catalogVersion, capabilities, metadata);
+            directory.updateHello(agentId, agentType, runtimeRef, displayName, description, instructions,
+                    protocolVersion, catalogVersion, capabilities, metadata);
         }
     }
 
     private static boolean differs(String incoming, String current) {
         return incoming != null && !Objects.equals(incoming, current);
+    }
+
+    private static String profileText(Map<String, Object> frame, String key) {
+        String value = GatewayFrameCodec.rawText(frame, key);
+        return value == null || value.isBlank() ? null : value;
     }
 
     private void handleHeartbeat(GatewaySession session, Map<String, Object> frame) {
