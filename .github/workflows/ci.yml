@@ -35,6 +35,8 @@ jobs:
           cache: maven
       - name: Build and test
         run: mvn -B -ntp -f core/pom.xml verify
+      - name: Build and test agent-network service
+        run: mvn -B -ntp -f services/agent-network/pom.xml verify
       - name: Assert PostgreSQL tests executed
         run: |
           python3 - <<'PY'
