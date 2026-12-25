@@ -82,6 +82,23 @@ class TurnServiceFailureTest {
         }
     }
 
+    @Test
+    void cancelledBeforePromptDoesNotStartRuntime() throws Exception {
+        HangingRuntime runtime = new HangingRuntime();
+        SessionKernelRegistry registry = new SessionKernelRegistry(sessionId -> runtime);
+        try {
+            TurnService turns = new TurnService(
+                    registry, new SequentialIdGenerator(), Duration.ofSeconds(2));
+            assertThatThrownBy(() -> turns.run(context(), "hello", event -> {
+            }, null, () -> true))
+                    .isInstanceOf(TurnExecutionException.class)
+                    .hasMessageContaining("cancelled");
+            assertThat(runtime.awaitPrompt(0)).isFalse();
+        } finally {
+            registry.close();
+        }
+    }
+
     private static TenancyContext context() {
         Tenant tenant = new Tenant("t_default", "Default", TenantStatus.ACTIVE);
         Principal principal = new Principal(

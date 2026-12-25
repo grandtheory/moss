@@ -32,6 +32,13 @@ public final class InMemorySessionEventStore implements SessionEventStore {
     }
 
     @Override
+    public synchronized void appendAll(List<SessionEvent> batch) {
+        for (SessionEvent event : batch) {
+            append(event);
+        }
+    }
+
+    @Override
     public List<SessionEvent> listAfter(String sessionId, long seq, int limit) {
         return byEventId.values().stream()
                 .filter(event -> event.sessionId().equals(sessionId))
@@ -47,5 +54,19 @@ public final class InMemorySessionEventStore implements SessionEventStore {
                 .filter(event -> event.sessionId().equals(sessionId))
                 .filter(event -> event.type() == type)
                 .max(Comparator.comparingLong(SessionEvent::seq));
+    }
+
+    @Override
+    public Optional<SessionEvent> findByEventId(String eventId) {
+        return Optional.ofNullable(byEventId.get(eventId));
+    }
+
+    @Override
+    public long latestSeq(String sessionId) {
+        return byEventId.values().stream()
+                .filter(event -> event.sessionId().equals(sessionId))
+                .mapToLong(SessionEvent::seq)
+                .max()
+                .orElse(0L);
     }
 }
