@@ -36,8 +36,8 @@
 
 | 版本 | 主题 | 内容 |
 |---|---|---|
-| **v41** | Agent 网络地基（P1a） | 实例契约、Grant + 委托令牌、Directory 与可见性、Project Agent operation catalog、message/command/ack/event、Fake Adapter + 契约测试；不接真实 DSH、不改 UI |
-| **v42** | 实例接入与 DSH 隔离（P1b） | Agent Gateway WSS（B-ready / A 部署）、每实例凭据、本地/服务器 Project Agent 实例、stock DSH Adapter/Plugin、snapshot/outbox/幂等/fencing/重连；复用 v38 节点配对/Registry/确认/目录/文件 RPC；不切 UI |
+| **v41** | Agent 网络地基（P1a） | 实例契约、Grant + 委托令牌、Directory 与可见性、Project Agent operation catalog、message/command/ack/event、Fake Adapter + 契约测试、独立服务边界/部署形态锁定；不接真实 DSH、不改 UI |
+| **v42** | 实例接入与 DSH 隔离（P1b） | 新目录 `services/agent-network` 独立 Agent Network Service 进程、Agent Gateway WSS（B-ready / A 部署）、每实例凭据、本地/服务器 Project Agent 实例、stock DSH Adapter/Plugin、snapshot/outbox/幂等/fencing/重连；复用 v38 节点配对/Registry/确认/目录/文件 RPC；不切 UI |
 | **v43** | 主会话与统一 UI（P1c） | Main Agent 建模/过渡、主会话绑定与 `GET /moss/view` 聚合、read-through、事件流、桌面/手机一致、移除本地 iframe fallback |
 | **v44** | 跨 Principal 可见性与共享（P2a） | 显式 Grant、本地实例共享、共享服务器多 Principal 加固、撤销与审计；本地 private 默认 |
 | **v45** | 外部协议适配（P2b） | A2A Agent Card/Task、MCP、ACP 边界适配、外部 Agent 身份/信任/健康 |
@@ -68,11 +68,15 @@
 - [ ] 定义通信帧：message / command / ack / event；correlationId、idempotencyKey、sequence
 - [ ] 定义错误码、权限所需动作、幂等与重试策略
 - [ ] 现状兼容映射：现有 Task/项目、Session、SessionEvent、Assignment 如何映射到操作目录
+- [ ] 锁定 Agent Network 独立服务边界/契约（v41 契约与 Fake，v42 独立进程/WSS）
+- [ ] 主目录迁移后置：v41 不改 `core/portal`/现有构建与部署；`services/agent-network` 先独立开发/部署，上线验证后再迁移主目录
 
 **完成判据**：契约文档与 schema 评审通过；现有功能映射表完整；无外部协议依赖。
 
 ### v42 · 多实例接入（P1b）
 
+- [ ] 新增 `services/agent-network` 独立目录，落地 Agent Network Service 进程与 Agent Gateway WSS（现有 `core/portal` 暂不迁移；上线验证后再做 main 目录迁移）
+- [ ] 首个真实实例先做服务端 Project Agent（注册/WSS/Grant/调用/事件/部署验证），再接本地 Mac Project Agent
 - [ ] 服务端 Project Agent 实例注册到 Instance Directory
 - [ ] 本地节点 Project Agent 实例注册（复用 Node Registry / 出站 WSS）
 - [ ] 实例暴露项目/会话/状态/标题/事件 API（项目/会话数据留在本实例）
@@ -126,6 +130,8 @@
 | 9 | 数据边界 | read-through；控制面不持久化本地内容；元数据缓存；离线 last known |
 | 10 | 交付语义 | at-least-once + 幂等；durable inbox/outbox；snapshot/cursor；epoch/fencing；超时 UNKNOWN 不自动重试 |
 | 11 | 版本划分 | v41–v45 架构优先；原 v41 M4 后移 v46+；v38 Draft 保留；v39 暂停 |
+| 12 | 部署形态 | Agent Network 按独立可部署服务设计；v41 锁定边界/契约，v42 独立进程 + WSS；不拥有业务真相/内容/DSH/UI/Tool Guard；`core` 仍是唯一内核 |
+| 13 | 仓库形态 | 先保持现有目录不动；`services/agent-network` 独立目录/部署，上线验证后再迁移主目录（`core/portal` → `services/portal`、根聚合构建、CI/deploy）；不拆 repo |
 
 ## 仍待拍板
 
