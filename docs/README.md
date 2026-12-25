@@ -8,6 +8,8 @@
 | 框架代码写在哪一层、加代码前怎么判断 | [`architecture/code-map.md`](architecture/code-map.md) | 代码结构权威 |
 | 系统图 | [`architecture/system-diagram.html`](architecture/system-diagram.html) | 图示，服从 overview |
 | 多节点 Assignment 目标架构与路线图 | [`architecture/multi-node-assignment/ROADMAP.md`](architecture/multi-node-assignment/ROADMAP.md) | 目标方案（v37 已锁定；服从 overview） |
+| Agent 网络调研与技术架构（唯一事实源） | [`architecture/agent-collaboration/agent-network-architecture.html`](architecture/agent-collaboration/agent-network-architecture.html) | 调研事实 + 技术架构（ADR 另立） |
+| Agent 协作架构重构工作清单 | [`architecture/agent-collaboration/ROADMAP.md`](architecture/agent-collaboration/ROADMAP.md) | 草案（工作清单；架构事实以 HTML 为准） |
 | 为什么这么定 | [`decisions/`](decisions/) | 决策权威（ADR） |
 | 仓库协作策略（单核、agents、channels、部署边界） | [`repository-policy.md`](repository-policy.md) | 协作权威 |
 | 分支与工作区规则 | [`../.dev-sop/profile.md`](../.dev-sop/profile.md) | 流程权威 |

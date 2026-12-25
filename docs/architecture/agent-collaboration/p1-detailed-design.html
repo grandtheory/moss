@@ -1,0 +1,1061 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Moss · Agent 协作架构 · P1 详细设计</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #EEF3F0;
+    --surface: #FBFDFB;
+    --surface-2: #E4ECE7;
+    --surface-3: #D8E5DC;
+    --ink: #13221C;
+    --muted: #586E63;
+    --muted-2: #73877C;
+    --line: #C7D5CC;
+    --line-strong: #AFC2B6;
+    --moss: #2F6F52;
+    --moss-soft: #D9E8DF;
+    --control: #335F7A;
+    --control-soft: #DDE9F0;
+    --signal: #A9652D;
+    --signal-soft: #F2E3D4;
+    --shadow: 0 18px 48px rgba(26, 57, 44, .08), 0 2px 6px rgba(26, 57, 44, .04);
+    --display: "Space Grotesk", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --body: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0A1310;
+    --surface: #13211B;
+    --surface-2: #1A2C24;
+    --surface-3: #21382D;
+    --ink: #E8F1EB;
+    --muted: #9FB3A8;
+    --muted-2: #7E9388;
+    --line: #2C4035;
+    --line-strong: #3D5748;
+    --moss: #72BE99;
+    --moss-soft: #1C382B;
+    --control: #86B3CF;
+    --control-soft: #182F3B;
+    --signal: #E2A16B;
+    --signal-soft: #3A291B;
+    --shadow: 0 18px 48px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .25);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1100px 460px at 88% -8%, rgba(47, 111, 82, .10), transparent 60%),
+      radial-gradient(900px 460px at 0% 10%, rgba(51, 95, 122, .08), transparent 55%),
+      var(--bg);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 15px;
+    line-height: 1.68;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--moss); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  a:hover { color: var(--control); }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; border-radius: 4px; }
+  button { font: inherit; }
+  .scroll-progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; background: linear-gradient(90deg, var(--moss), var(--control), var(--signal)); z-index: 80; transition: width .08s linear; }
+  .shell { max-width: 1380px; margin: 0 auto; padding-block: 26px 70px; }
+  .layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 38px; align-items: start; }
+  .sidebar { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark { width: 30px; height: 30px; border-radius: 10px; background: var(--moss); color: var(--surface); display: grid; place-items: center; font-family: var(--display); font-weight: 700; font-size: 15px; letter-spacing: -0.04em; box-shadow: 0 5px 14px rgba(47, 111, 82, .25); }
+  .brand-text { font-family: var(--display); font-weight: 600; letter-spacing: -0.02em; }
+  .brand-sub { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; color: var(--muted-2); text-transform: uppercase; }
+  .toc { display: flex; flex-direction: column; gap: 1px; border-left: 1px solid var(--line); }
+  .toc a { display: block; color: var(--muted); text-decoration: none; font-size: 12.3px; line-height: 1.35; padding: 7px 10px 7px 13px; border-left: 2px solid transparent; margin-left: -1px; transition: color .15s, border-color .15s, background .15s; }
+  .toc a:hover { color: var(--ink); }
+  .toc a.active { color: var(--moss); border-left-color: var(--moss); background: linear-gradient(90deg, var(--moss-soft), transparent); font-weight: 600; }
+  .toc .toc-num { font-family: var(--mono); font-size: 10px; color: var(--muted-2); margin-right: 5px; }
+  .side-actions { display: flex; flex-direction: column; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 10px; padding: 8px 11px; font-size: 12px; cursor: pointer; transition: transform .15s, box-shadow .15s, border-color .15s; }
+  .btn:hover { border-color: var(--line-strong); box-shadow: 0 5px 16px rgba(26, 57, 44, .08); transform: translateY(-1px); }
+  .btn-soft { background: transparent; color: var(--muted); }
+  .main { min-width: 0; }
+  .hero { background: linear-gradient(135deg, var(--surface) 0%, var(--surface) 68%, var(--control-soft) 150%); border: 1px solid var(--line); border-radius: 24px; padding: clamp(26px, 4vw, 48px); box-shadow: var(--shadow); position: relative; overflow: hidden; }
+  .hero::after { content: ""; position: absolute; right: -80px; top: -100px; width: 280px; height: 280px; border: 1px solid var(--control); opacity: .2; border-radius: 50%; box-shadow: 0 0 0 26px transparent, 0 0 0 27px var(--control), 0 0 0 58px transparent, 0 0 0 59px var(--control); pointer-events: none; }
+  .kicker { font-family: var(--mono); font-size: 10.5px; letter-spacing: .16em; color: var(--control); text-transform: uppercase; }
+  h1 { font-family: var(--display); font-weight: 600; font-size: clamp(2rem, 4.8vw, 3.55rem); line-height: 1.05; letter-spacing: -0.04em; margin: .55rem 0 .9rem; max-width: 880px; text-wrap: balance; }
+  .lede { max-width: 780px; font-size: 1.05rem; color: var(--muted); margin: 0; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; position: relative; z-index: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); white-space: nowrap; }
+  .pill.status { border-color: var(--signal); background: var(--signal-soft); color: var(--signal); font-weight: 600; }
+  .pill.status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .pill.moss { border-color: var(--moss); background: var(--moss-soft); color: var(--moss); }
+  .pill.control { border-color: var(--control); background: var(--control-soft); color: var(--control); }
+  .thesis { margin-top: 24px; padding: 14px 17px; border-left: 3px solid var(--control); background: color-mix(in srgb, var(--control-soft) 55%, transparent); border-radius: 0 12px 12px 0; font-size: 14px; line-height: 1.7; max-width: 840px; }
+  .thesis strong { color: var(--control); }
+  section { margin-top: 54px; scroll-margin-top: 20px; }
+  .section-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 18px; }
+  .eyebrow { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; color: var(--muted-2); text-transform: uppercase; }
+  h2 { font-family: var(--display); font-size: clamp(1.5rem, 2.8vw, 2.05rem); line-height: 1.15; letter-spacing: -0.025em; margin: 0; text-wrap: balance; }
+  h3 { font-family: var(--display); font-size: 1.03rem; line-height: 1.35; margin: 0; letter-spacing: -0.01em; }
+  h4 { font-family: var(--display); font-size: .95rem; line-height: 1.35; margin: 0; }
+  p { margin: .65rem 0 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12.5px; }
+  .grid { display: grid; gap: 14px; }
+  .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 17px 18px; min-width: 0; }
+  .card.compact { padding: 14px; }
+  .card .idx { font-family: var(--mono); font-size: 10px; color: var(--muted-2); display: block; margin-bottom: 7px; letter-spacing: .06em; }
+  .card p { font-size: 13px; color: var(--muted); line-height: 1.62; }
+  .card strong { color: var(--ink); }
+  .card ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; }
+  .card li { margin: 4px 0; }
+  .diagram-card { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 18px; overflow: hidden; }
+  .diagram-caption { margin-top: 12px; color: var(--muted); font-size: 12px; }
+  .callout { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 13px; border: 1px solid var(--line); background: var(--surface); margin-top: 14px; }
+  .callout .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--signal); margin-top: 7px; flex: none; }
+  .callout p { margin: 0; font-size: 12.5px; color: var(--muted); }
+  .callout.control .dot { background: var(--control); }
+  .callout.moss .dot { background: var(--moss); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+  .chip.moss { border-color: var(--moss); background: var(--moss-soft); color: var(--moss); }
+  .chip.control { border-color: var(--control); background: var(--control-soft); color: var(--control); }
+  .chip.signal { border-color: var(--signal); background: var(--signal-soft); color: var(--signal); }
+  pre { margin: 12px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); overflow-x: auto; font-family: var(--mono); font-size: 11.5px; line-height: 1.65; color: var(--ink); tab-size: 2; }
+  code { font-family: var(--mono); font-size: .92em; }
+  p code, li code, td code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 640px; }
+  th { text-align: left; font-family: var(--mono); font-size: 10.5px; letter-spacing: .05em; color: var(--muted); font-weight: 500; text-transform: uppercase; padding: 10px 13px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+  td { padding: 11px 13px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  td strong { color: var(--ink); font-weight: 600; }
+
+  /* layer diagram */
+  .arch { display: flex; flex-direction: column; gap: 10px; }
+  .arch-layer { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; background: var(--surface); }
+  .arch-layer.client { border-left: 4px solid var(--moss); }
+  .arch-layer.network { border-left: 4px solid var(--control); background: linear-gradient(90deg, var(--control-soft), var(--surface) 65%); }
+  .arch-layer.transport { border-left: 4px solid var(--signal); }
+  .arch-layer.instance { border-left: 4px solid var(--moss); }
+  .arch-layer.dsh { border-left: 4px solid var(--line-strong); background: var(--surface-2); }
+  .arch-layer.note { border: 1px dashed var(--line-strong); background: transparent; }
+  .arch-layer-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin-bottom: 8px; }
+  .arch-layer-head .label { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; color: var(--muted-2); text-transform: uppercase; }
+  .arch-layer-head h3 { font-size: 13.5px; }
+  .arch-layer-head .hint { font-size: 11.5px; color: var(--muted); margin-left: auto; }
+  .arch-row { display: flex; flex-wrap: wrap; gap: 7px; }
+  .box { border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; background: var(--surface-2); font-size: 11.5px; line-height: 1.45; }
+  .box b { display: block; font-size: 11.5px; color: var(--ink); }
+  .box span { display: block; font-size: 10.5px; color: var(--muted); }
+  .box.moss { border-color: var(--moss); background: var(--moss-soft); }
+  .box.control { border-color: var(--control); background: var(--control-soft); }
+  .box.signal { border-color: var(--signal); background: var(--signal-soft); }
+  .arch-down { text-align: center; font-family: var(--mono); font-size: 11px; color: var(--muted-2); line-height: 1; }
+
+  /* flows */
+  .flow { display: flex; flex-direction: column; gap: 9px; }
+  .flow-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .flow-box { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; font-size: 11.5px; line-height: 1.4; }
+  .flow-box b { display: block; font-size: 11.5px; color: var(--ink); }
+  .flow-box span { color: var(--muted); font-size: 10.5px; }
+  .flow-box.control { border-color: var(--control); background: var(--control-soft); }
+  .flow-box.moss { border-color: var(--moss); background: var(--moss-soft); }
+  .flow-box.signal { border-color: var(--signal); background: var(--signal-soft); }
+  .flow-arrow { color: var(--muted-2); font-family: var(--mono); font-size: 13px; }
+
+  .seq { display: flex; flex-direction: column; gap: 8px; }
+  .seq-step { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 11px; align-items: start; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 13px; }
+  .seq-num { font-family: var(--mono); font-size: 10px; color: var(--muted-2); padding-top: 2px; }
+  .seq-step h4 { font-size: 12.5px; }
+  .seq-step p { font-size: 12px; margin-top: 3px; color: var(--muted); }
+  .seq-step .who { font-family: var(--mono); font-size: 10px; color: var(--control); margin-left: 6px; }
+
+  .kv { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; }
+  .kv-row { display: flex; gap: 8px; font-size: 12.5px; }
+  .kv-row .k { font-family: var(--mono); font-size: 10.5px; color: var(--muted-2); min-width: 84px; padding-top: 2px; }
+
+  .status-badge { font-size: 10px; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .status-badge.private { border-color: var(--signal); color: var(--signal); background: var(--signal-soft); }
+  .status-badge.shared { border-color: var(--control); color: var(--control); background: var(--control-soft); }
+  .status-badge.owner { border-color: var(--moss); color: var(--moss); background: var(--moss-soft); }
+
+  .review-card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
+  .review-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .progress { height: 7px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 13px; }
+  .progress > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--moss), var(--control)); border-radius: inherit; transition: width .25s ease; }
+  .progress-label { font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-top: 6px; }
+  .check-list { display: flex; flex-direction: column; gap: 7px; margin-top: 14px; }
+  .check-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; transition: background .15s, border-color .15s; }
+  .check-item:hover { border-color: var(--line-strong); background: var(--surface); }
+  .check-item input { margin-top: 3px; accent-color: var(--moss); width: 15px; height: 15px; flex: none; }
+  .check-item .check-text { font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+  .check-item .check-text b { color: var(--ink); font-weight: 600; }
+  .check-item:has(input:checked) { border-color: var(--moss); background: var(--moss-soft); }
+  .check-item:has(input:checked) .check-text { color: var(--ink); }
+
+  footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted-2); font-size: 12px; display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between; }
+  .footer-links { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; gap: 18px; }
+    .sidebar { position: static; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-top: 0; }
+    .toc { display: none; }
+    .side-actions { flex-direction: row; }
+    .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 680px) {
+    body { font-size: 14px; }
+    .shell { padding-block: 14px 40px; }
+    .hero { border-radius: 18px; padding: 22px 18px; }
+    .hero::after { display: none; }
+    .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    .arch-layer-head .hint { margin-left: 0; }
+    section { margin-top: 40px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+  @media print {
+    body { background: #fff; color: #111; }
+    .sidebar, .scroll-progress, .side-actions, .review-card .btn { display: none !important; }
+    .layout { display: block; }
+    .hero, .card, .diagram-card, .review-card, .table-wrap { box-shadow: none; break-inside: avoid; }
+    section { break-inside: avoid-page; }
+  }
+</style>
+</head>
+<body>
+<div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+<div class="shell">
+  <div class="layout">
+    <aside class="sidebar" aria-label="页内导航">
+      <div class="brand">
+        <div class="brand-mark">M</div>
+        <div>
+          <div class="brand-text">Moss</div>
+          <div class="brand-sub">Architecture / P1 Detail</div>
+        </div>
+      </div>
+      <nav class="toc" id="toc">
+        <a href="#scope"><span class="toc-num">00</span>范围与原则</a>
+        <a href="#isolation"><span class="toc-num">01</span>DSH 隔离与 Adapter</a>
+        <a href="#instance"><span class="toc-num">02</span>实例绑定模型</a>
+        <a href="#management"><span class="toc-num">03</span>网络管理层</a>
+        <a href="#transport"><span class="toc-num">04</span>通信层与协议</a>
+        <a href="#wss"><span class="toc-num">05</span>WSS 连接</a>
+        <a href="#project-api"><span class="toc-num">06</span>Project Agent 接口</a>
+        <a href="#discovery"><span class="toc-num">07</span>发现与渐进暴露</a>
+        <a href="#client"><span class="toc-num">08</span>客户端聚合</a>
+        <a href="#sequences"><span class="toc-num">09</span>关键时序</a>
+        <a href="#compat"><span class="toc-num">10</span>兼容与测试矩阵</a>
+        <a href="#open"><span class="toc-num">11</span>待确认</a>
+      </nav>
+      <div class="side-actions">
+        <button class="btn" id="themeToggle" type="button" aria-label="切换明暗主题">◐ 切换主题</button>
+        <button class="btn btn-soft" type="button" onclick="window.print()">⌘P 打印 / PDF</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="hero" id="scope">
+        <div class="kicker">Moss · Agent Collaboration · P1 Detailed Design</div>
+        <h1>Agent 网络与实例契约<br><span style="color:var(--control)">P1 详细设计</span></h1>
+        <p class="lede">把「一套代码、多端部署、同级 Agent、目录可见、UI 聚合」落到可实现的接口、协议、连接与隔离边界。</p>
+        <div class="meta-row">
+          <span class="pill status">草案 · 待评审</span>
+          <span class="pill">2026-12-25</span>
+          <span class="pill">非 ADR</span>
+          <span class="pill">无代码改动</span>
+          <span class="pill control">DSH 内核不变</span>
+          <span class="pill moss">网络层只认契约</span>
+        </div>
+        <div class="thesis">
+          <strong>核心约束：</strong>stock DSH 保持内核不变，只在实例层加 Moss Adapter/Plugin；Agent 网络层只认识 <code>AgentInstance</code>、<code>Operation</code>、<code>Command/ACK/Event</code>，不依赖 DSH 内部类型。DSH 升级时只改实例层适配，网络层与客户端协议不变。
+        </div>
+      </header>
+
+      <section id="scope-cards">
+        <div class="grid grid-4">
+          <div class="card">
+            <span class="idx">DESIGN / 01</span>
+            <h3>实例绑定</h3>
+            <p>一套 Project Agent 业务代码，多端部署；每个运行实例独立 <code>agentId</code>、owner、node、数据与能力。</p>
+          </div>
+          <div class="card">
+            <span class="idx">DESIGN / 02</span>
+            <h3>网络管理</h3>
+            <p>Directory、Visibility &amp; Grants、Node/Instance Registry、Routing、Audit；横切所有同级 Agent。</p>
+          </div>
+          <div class="card">
+            <span class="idx">DESIGN / 03</span>
+            <h3>通信与 WSS</h3>
+            <p>Message / Command / ACK / Event；出站 WSS、hello、heartbeat、outbox、重连、幂等。</p>
+          </div>
+          <div class="card">
+            <span class="idx">DESIGN / 04</span>
+            <h3>接口与聚合</h3>
+            <p>Project Agent operation catalog、渐进暴露、返回约定；主会话绑定 UI 经 Control 聚合。</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="principles">
+        <div class="section-head">
+          <span class="eyebrow">00 / Scope &amp; principles</span>
+          <h2>范围、非目标与原则</h2>
+        </div>
+        <div class="grid grid-3">
+          <div class="card">
+            <span class="idx">IN SCOPE</span>
+            <h3>本详细设计覆盖</h3>
+            <ul>
+              <li>AgentInstance 模型与绑定生命周期</li>
+              <li>网络管理层数据模型、发现、Grant、审计</li>
+              <li>通信帧、幂等、回执、事件、错误</li>
+              <li>出站 WSS 协议、重连、outbox</li>
+              <li>Project Agent 操作目录与返回形态</li>
+              <li>UI 绑定/聚合与离线语义</li>
+              <li>DSH Adapter/Plugin 隔离与升级</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="idx">OUT OF SCOPE</span>
+            <h3>本版不做</h3>
+            <ul>
+              <li>外部 A2A/MCP/ACP 完整协议栈实现</li>
+              <li>持久化队列 / 槽位 / 调度器</li>
+              <li>跨节点自动迁移 / 自动改派</li>
+              <li>一个 Agent 实例同时服务多 Principal</li>
+              <li>DSH fork/patch 或修改内核</li>
+              <li>跨 Principal 的复杂组织/租户共享模型</li>
+              <li>设计阶段直接写业务代码</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="idx">PRINCIPLES</span>
+            <h3>不可破坏的原则</h3>
+            <ul>
+              <li>Agent 网络是同级平面，不是总分架构</li>
+              <li>共享节点，不共享 Agent 身份</li>
+              <li>本地实例默认 private；可见性由管理层决定</li>
+              <li>网络层不依赖 DSH 类型</li>
+              <li>每种事实只有一个 owner</li>
+              <li>权限是策略层，UID/POSIX 是隔离层</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="isolation">
+        <div class="section-head">
+          <span class="eyebrow">01 / DSH isolation</span>
+          <h2>DSH 隔离：内核不变，Adapter 承担变化</h2>
+        </div>
+        <div class="diagram-card">
+          <div class="arch">
+            <div class="arch-layer client">
+              <div class="arch-layer-head"><span class="label">Client</span><h3>Main Session UI</h3><span class="hint">聚合展示；不启动 DSH、不加载 iframe</span></div>
+              <div class="arch-row">
+                <div class="box moss"><b>Workbench</b><span>项目/会话列表 · 聊天 · 状态</span></div>
+                <div class="box moss"><b>View/Event Aggregator</b><span>通过 Control/Gateway</span></div>
+              </div>
+            </div>
+            <div class="arch-down">▼ 只经 Control/Gateway</div>
+            <div class="arch-layer network">
+              <div class="arch-layer-head"><span class="label">Agent Network</span><h3>网络层 · 只认 AgentInstance 契约</h3><span class="hint">不引用 DSH 类型、不解析 JSONL、不嵌入 DSH UI</span></div>
+              <div class="arch-row">
+                <div class="box control"><b>Directory</b><span>instance / capability / owner</span></div>
+                <div class="box control"><b>Grants</b><span>discover / invoke / delegate</span></div>
+                <div class="box control"><b>Router</b><span>agentId → endpoint</span></div>
+                <div class="box control"><b>Audit</b><span>Principal · Session · Agent · Action</span></div>
+              </div>
+            </div>
+            <div class="arch-down">▼ Command / ACK / Event（标准帧）</div>
+            <div class="arch-layer instance">
+              <div class="arch-layer-head"><span class="label">Agent Instance</span><h3>Project Agent Instance · Moss Adapter/Plugin</h3><span class="hint">实例身份 + 能力 + 操作映射 + 事件标准化</span></div>
+              <div class="arch-row">
+                <div class="box moss"><b>Instance Contract</b><span>describe · help · project.* · session.*</span></div>
+                <div class="box moss"><b>Operation Mapper</b><span>command → DSH/Moss 操作</span></div>
+                <div class="box moss"><b>Event Normalizer</b><span>DSH 事件 → 标准 Event</span></div>
+                <div class="box moss"><b>Outbox / Idempotency</b><span>eventId · sequence · resume</span></div>
+              </div>
+            </div>
+            <div class="arch-down">▼ 只使用 stock DSH 公开插件 API / 会话接口</div>
+            <div class="arch-layer dsh">
+              <div class="arch-layer-head"><span class="label">Kernel</span><h3>stock DSH Host（不 fork / 不 patch）</h3><span class="hint">模型 · 工具 · 会话 JSONL · resume · 文件 · 原生审批</span></div>
+              <div class="arch-row">
+                <div class="box"><b>DSH Runtime</b><span>LLM / tools / skills</span></div>
+                <div class="box"><b>Session Store</b><span>JSONL / resume</span></div>
+                <div class="box"><b>Plugin API</b><span>events / hooks / commands</span></div>
+                <div class="box"><b>Workspace</b><span>本地文件 / 密钥</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="diagram-caption">网络层在 DSH 之上，但通过 Instance Adapter 隔离；DSH 升级时只需更新 Adapter/Plugin 并重新跑契约测试。</div>
+        </div>
+
+        <div class="grid grid-3" style="margin-top:14px">
+          <div class="card">
+            <span class="idx">OWNER / DSH</span>
+            <h3>DSH 负责</h3>
+            <ul>
+              <li>模型调用与推理循环</li>
+              <li>工具、技能、权限 hooks、审批</li>
+              <li>会话 JSONL、resume、上下文</li>
+              <li>工作目录、文件访问</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="idx">OWNER / ADAPTER</span>
+            <h3>Adapter/Plugin 负责</h3>
+            <ul>
+              <li>实例身份与能力清单</li>
+              <li>标准 operation ↔ DSH 操作映射</li>
+              <li>DSH 事件 → 标准 Event</li>
+              <li>幂等、outbox、重连 resume</li>
+              <li>DSH 版本兼容与能力降级</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="idx">OWNER / NETWORK</span>
+            <h3>网络层负责</h3>
+            <ul>
+              <li>Instance Directory 与 Grant</li>
+              <li>Agent 发现与路由</li>
+              <li>Command/ACK/Event 传输</li>
+              <li>Principal 可见性与审计</li>
+              <li>不拥有业务命令，不读 JSONL</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="margin-top:14px">
+          <table>
+            <thead><tr><th>DSH / Adapter 事件（示例）</th><th>标准网络事件</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td><code>turn/start</code></td><td><code>turn.started</code></td><td>一轮开始；携带 sessionId、turnId</td></tr>
+              <tr><td><code>message</code> / delta</td><td><code>message.delta</code> / <code>message.appended</code></td><td>增量与落盘；保证顺序与去重</td></tr>
+              <tr><td><code>turn/end</code></td><td><code>turn.ended</code></td><td>成功/失败/取消；附 stopReason</td></tr>
+              <tr><td>tool call / result</td><td><code>tool.called</code> / <code>tool.result</code></td><td>只发摘要/引用，避免大 payload</td></tr>
+              <tr><td>approval request / decided</td><td><code>approval.requested</code> / <code>approval.resolved</code></td><td>审批卡与状态</td></tr>
+              <tr><td>session title / metadata</td><td><code>session.title.changed</code> / <code>session.meta</code></td><td>标题、状态、lastActiveAt</td></tr>
+              <tr><td>file / artifact created</td><td><code>artifact.created</code></td><td>产物引用，不传大文件</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout control">
+          <span class="dot"></span>
+          <p><strong>升级策略：</strong>Adapter 声明 <code>adapterVersion</code>、<code>dshVersion</code>、<code>capabilitySet</code>；对网络层暴露稳定 <code>protocolVersion</code>。DSH 升级 → 更新 Adapter → 跑 Fake/真实 DSH 契约测试 → 网络层无改动。DSH 缺能力时清单中不声明该能力，调用返回 <code>E_UNSUPPORTED</code>。</p>
+        </div>
+      </section>
+
+      <section id="instance">
+        <div class="section-head">
+          <span class="eyebrow">02 / Instance binding</span>
+          <h2>Agent 实例如何绑定运行实例</h2>
+        </div>
+        <div class="grid grid-2">
+          <div class="card">
+            <span class="idx">MODEL / 草案</span>
+            <h3>AgentInstance 最小字段</h3>
+<pre>agentId:          agent-local-alice
+agentType:        moss.project-agent
+instanceId:       inst-local-alice-01
+tenantId:         t_default
+ownerPrincipalId: principal:alice
+nodeId:           mac-alice
+runtimeRef:       dsh-host://mac-alice/project-agent-01
+protocolVersion:  1
+adapterVersion:   0.1.0
+dshVersion:       0.2.3-alpha.3
+capabilities:     [project.*, session.*, todo.*]
+dataScope:        local projects
+visibility:       private
+health:           online
+lastSeenAt:       ...
+</pre>
+          </div>
+          <div class="card">
+            <span class="idx">LIFECYCLE</span>
+            <h3>绑定流程</h3>
+            <div class="kv">
+              <div class="kv-row"><span class="k">1 · 配对</span><span>节点/服务器完成既有 node 配对或 Principal provisioning，获得 node token 与 owner。</span></div>
+              <div class="kv-row"><span class="k">2 · 启动</span><span><code>moss node</code> 启动 stock DSH Host + Moss Adapter/Plugin；实例读取本地配置或控制面签发的 <code>agentId</code>。</span></div>
+              <div class="kv-row"><span class="k">3 · 注册</span><span>Adapter 经出站 WSS 发送 <code>hello</code>：agentId、agentType、owner、nodeId、capabilities、adapterVersion、dshVersion。</span></div>
+              <div class="kv-row"><span class="k">4 · 校验</span><span>控制面校验 token 绑定、owner、tenant；持久化 Instance Registry；返回 <code>hello.ack</code>（protocolVersion / 可接受能力）。</span></div>
+              <div class="kv-row"><span class="k">5 · 可见</span><span>实例进入 ONLINE；Directory 按 Principal 过滤展示；本地实例仅 owner 可见。</span></div>
+              <div class="kv-row"><span class="k">6 · 重连</span><span>同一 agentId 重连替换旧连接；保留 outbox，按 lastEventSeq 续传；不创建重复实例。</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="table-wrap" style="margin-top:14px">
+          <table>
+            <thead><tr><th>部署形态</th><th>实例归属</th><th>数据位置</th><th>默认可见性</th><th>典型绑定</th></tr></thead>
+            <tbody>
+              <tr><td><strong>本地节点</strong></td><td>owner = 当前 Principal</td><td>项目/JSONL/文件都在本地</td><td><span class="status-badge private">private</span></td><td><code>agent-local-alice</code> → <code>nodeId: mac-alice</code></td></tr>
+              <tr><td><strong>共享服务器</strong></td><td>每个 Principal 独立实例</td><td>各实例项目/会话独立</td><td><span class="status-badge owner">owner-scoped</span></td><td><code>agent-server-alice</code> / <code>agent-server-bob</code></td></tr>
+              <tr><td><strong>未来外部</strong></td><td>外部主体</td><td>外部</td><td><span class="status-badge shared">granted</span></td><td>通过 A2A/适配器接入</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout moss">
+          <span class="dot"></span>
+          <p><strong>绑定不是动态路由魔法：</strong>首版一个运行位置只承载一个 Project Agent 实例（本地单实例；服务器按 Principal 每实例）。节点发现、健康、出站连接由控制面/<code>moss node</code> 负责；Project Agent 业务代码不实现节点发现。</p>
+        </div>
+      </section>
+
+      <section id="management">
+        <div class="section-head">
+          <span class="eyebrow">03 / Network management</span>
+          <h2>Agent 网络管理层：目录、可见性、授权、审计</h2>
+        </div>
+        <div class="grid grid-2">
+          <div class="card">
+            <span class="idx">DATA / DIRECTORY</span>
+            <h3>Directory 查询模型</h3>
+            <div class="chips">
+              <span class="chip control">agentId</span><span class="chip control">agentType</span>
+              <span class="chip control">ownerPrincipalId</span><span class="chip control">nodeId</span>
+              <span class="chip control">capability</span><span class="chip control">tag</span>
+              <span class="chip control">health</span><span class="chip control">visibility</span>
+            </div>
+            <p>目录不返回调用方无权 <code>discover</code> 的实例；本地 private 不出现在其他 Principal 的结果中；查询必须带 Principal/Main Session 上下文。</p>
+          </div>
+          <div class="card">
+            <span class="idx">DATA / GRANT</span>
+            <h3>Grant 最小结构</h3>
+<pre>{
+  "grantId": "gr-01",
+  "tenantId": "t_default",
+  "grantor": "principal:alice",
+  "grantee": "principal:bob",
+  "agentId": "agent-local-alice",
+  "actions": ["discover", "inspect", "invoke"],
+  "resourceScope": { "projectId": "p_1" },
+  "expiresAt": "2026-12-31T00:00:00Z",
+  "revokedAt": null
+}</pre>
+          </div>
+        </div>
+        <div class="grid grid-3" style="margin-top:14px">
+          <div class="card">
+            <span class="idx">PERMISSION / ACTIONS</span>
+            <h3>六个动作</h3>
+            <div class="chips">
+              <span class="chip moss">discover</span><span class="chip moss">inspect</span>
+              <span class="chip moss">observe</span><span class="chip moss">message</span>
+              <span class="chip moss">delegate</span><span class="chip moss">control</span>
+            </div>
+            <p><code>discover</code> 看目录；<code>inspect</code> 看能力/help；<code>observe</code> 订阅事件；<code>message</code> 消息；<code>delegate</code> 委派；<code>control</code> 改标题/停止/管理。</p>
+          </div>
+          <div class="card">
+            <span class="idx">PERMISSION / ORDER</span>
+            <h3>检查顺序</h3>
+            <ol style="margin:8px 0 0; padding-left:18px; color:var(--muted); font-size:12.5px;">
+              <li>认证 Principal / Main Session / node token</li>
+              <li>确认 Agent 的 <code>discover</code> 可见性</li>
+              <li>检查操作 <code>requiredActions</code></li>
+              <li>检查资源范围（project/session/tenant）</li>
+              <li>拒绝即审计；通过后路由到实例</li>
+            </ol>
+          </div>
+          <div class="card">
+            <span class="idx">PERMISSION / DEFAULT</span>
+            <h3>默认策略</h3>
+            <p>本地实例默认 private；服务器共享节点上的实例默认 owner-scoped；跨 Principal 必须显式 Grant；Grant 撤销立即生效；UI 绑定不替代权限检查。</p>
+          </div>
+        </div>
+        <div class="callout control">
+          <span class="dot"></span>
+          <p><strong>审计字段：</strong><code>tenantId</code> / <code>principalId</code> / <code>mainSessionId</code>（如有）/ <code>agentId</code> / <code>operation</code> / <code>decision</code>（allow/deny）/ <code>reason</code> / <code>correlationId</code> / <code>occurredAt</code>。只记录摘要，不记录密钥和完整敏感 payload。</p>
+        </div>
+      </section>
+
+      <section id="transport">
+        <div class="section-head">
+          <span class="eyebrow">04 / Communication layer</span>
+          <h2>通信层：统一封装 message / command / ack / event</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>帧类型</th><th>方向</th><th>关键字段</th><th>语义</th></tr></thead>
+            <tbody>
+              <tr><td><strong>message</strong></td><td>Agent ↔ Agent</td><td><code>from</code>, <code>to</code>, <code>sessionId</code>, <code>content</code>, <code>payload</code></td><td>自然语言 / 任务意图</td></tr>
+              <tr><td><strong>command</strong></td><td>调用方 → 实例</td><td><code>operation</code>, <code>target</code>, <code>args</code>, <code>correlationId</code>, <code>idempotencyKey</code></td><td>结构化管理操作</td></tr>
+              <tr><td><strong>ack</strong></td><td>实例 → 调用方</td><td><code>correlationId</code>, <code>accepted</code>, <code>duplicate</code></td><td>接收确认；不表示完成</td></tr>
+              <tr><td><strong>result</strong></td><td>实例 → 调用方</td><td><code>correlationId</code>, <code>status</code>, <code>result</code>, <code>error</code></td><td>同步结果或最终结果</td></tr>
+              <tr><td><strong>event</strong></td><td>实例 → 订阅方</td><td><code>eventId</code>, <code>sessionId</code>, <code>sequence</code>, <code>type</code>, <code>payload</code></td><td>流式状态 / 变化</td></tr>
+              <tr><td><strong>error</strong></td><td>双向</td><td><code>code</code>, <code>message</code>, <code>retryable</code>, <code>details</code></td><td>结构化失败</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="grid grid-2" style="margin-top:14px">
+          <div class="card">
+            <span class="idx">ENVELOPE / 示例</span>
+            <h3>Command 帧</h3>
+<pre>{
+  "v": 1,
+  "type": "command",
+  "id": "cmd-01",
+  "correlationId": "req-01",
+  "idempotencyKey": "rename-s_123-20261225",
+  "from": "main-agent:alice",
+  "target": "agent-local-alice",
+  "operation": "session.rename",
+  "args": { "sessionId": "s_123", "title": "修复登录" },
+  "sentAt": "2026-12-25T10:00:00Z"
+}</pre>
+          </div>
+          <div class="card">
+            <span class="idx">SEMANTICS</span>
+            <h3>核心语义</h3>
+            <ul>
+              <li><strong>幂等：</strong>同一 <code>idempotencyKey</code> 重复请求返回首个结果或 <code>duplicate:true</code></li>
+              <li><strong>关联：</strong><code>correlationId</code> 贯穿 command / ack / result / event</li>
+              <li><strong>顺序：</strong>每个 session 的 event 有单调 <code>sequence</code>；订阅可从此续传</li>
+              <li><strong>长任务：</strong>command 先返回 <code>ack</code>，终态由 <code>result</code> 或 <code>event</code> 返回</li>
+              <li><strong>错误：</strong><code>E_FORBIDDEN</code> / <code>E_VALIDATION</code> / <code>E_NOT_FOUND</code> / <code>E_UNSUPPORTED</code> / <code>E_CONFLICT</code> / <code>E_INTERNAL</code></li>
+            </ul>
+          </div>
+        </div>
+        <div class="callout">
+          <span class="dot"></span>
+          <p><strong>A2A 边界：</strong>外部 Agent 使用 A2A Agent Card / Task / Message / streaming；内部管理命令保持轻量 JSON 帧。A2A adapter 负责映射，不把 A2A 的 Task 生命周期强加给每个内部 CRUD 操作。</p>
+        </div>
+      </section>
+
+      <section id="wss">
+        <div class="section-head">
+          <span class="eyebrow">05 / WSS connection</span>
+          <h2>WSS 连接：出站注册、命令复用、事件回流</h2>
+        </div>
+        <div class="diagram-card">
+          <div class="flow">
+            <div class="flow-row">
+              <div class="flow-box moss"><b>moss node / instance</b><span>只主动出站</span></div>
+              <span class="flow-arrow">→</span>
+              <div class="flow-box control"><b>WSS /agent-gateway</b><span>TLS + node token</span></div>
+              <span class="flow-arrow">→</span>
+              <div class="flow-box control"><b>Connection Hub</b><span>agentId → connection</span></div>
+            </div>
+            <div class="flow-row">
+              <div class="flow-box signal"><b>hello</b><span>agentId · owner · capabilities · versions</span></div>
+              <span class="flow-arrow">→</span>
+              <div class="flow-box signal"><b>heartbeat</b><span>健康 / lastEventSeq</span></div>
+              <span class="flow-arrow">→</span>
+              <div class="flow-box signal"><b>command / ack / result</b><span>按 correlationId 复用</span></div>
+            </div>
+            <div class="flow-row">
+              <div class="flow-box local"><b>outbox</b><span>本地持久化事件</span></div>
+              <span class="flow-arrow">→</span>
+              <div class="flow-box local"><b>event / event.ack</b><span>幂等入账；断线重连续传</span></div>
+              <span class="flow-arrow">→</span>
+              <div class="flow-box moss"><b>Directory / View</b><span>更新读模型与供 UI 聚合</span></div>
+            </div>
+          </div>
+          <div class="diagram-caption">节点/实例从不开放公网或局域网入站端口；控制面通过出站连接下发命令、接收事件。控制面不读取节点磁盘。</div>
+        </div>
+        <div class="grid grid-2" style="margin-top:14px">
+          <div class="card">
+            <span class="idx">HANDSHAKE</span>
+            <h3>连接生命周期</h3>
+            <ol style="margin:8px 0 0; padding-left:18px; color:var(--muted); font-size:12.5px;">
+              <li>建立 TLS WSS；携带 node token / instance credential</li>
+              <li>发送 <code>hello</code>：agentId、agentType、owner、nodeId、capabilities、adapterVersion、dshVersion、protocolVersion</li>
+              <li>控制面校验 owner/tenant/绑定；返回 <code>hello.ack</code></li>
+              <li>进入在线；开始 heartbeat；发送待补传 outbox 事件</li>
+              <li>断线：指数退避重连；同一 agentId 替换旧连接；不丢 outbox</li>
+            </ol>
+          </div>
+          <div class="card">
+            <span class="idx">FRAMES</span>
+            <h3>帧类型（草案）</h3>
+            <div class="chips">
+              <span class="chip control">hello</span><span class="chip control">hello.ack</span>
+              <span class="chip control">heartbeat</span><span class="chip control">heartbeat.ack</span>
+              <span class="chip signal">command</span><span class="chip signal">ack</span>
+              <span class="chip signal">result</span><span class="chip signal">error</span>
+              <span class="chip moss">event</span><span class="chip moss">event.ack</span>
+              <span class="chip moss">resume</span>
+            </div>
+            <p>所有帧有 <code>v</code> 与 <code>type</code>；请求类帧有 <code>id</code>/<code>correlationId</code>；事件有 <code>eventId</code>/<code>sequence</code>。</p>
+          </div>
+        </div>
+        <div class="callout">
+          <span class="dot"></span>
+          <p><strong>连接与既有 v38 的关系：</strong>首版建议复用现有 Node Gateway 的 node token / 出站 WSS / 连接管理，增加 <code>moss.agent.v1</code> 帧或独立的 <code>/agent-gateway</code> 端点；具体命名在 P1 决定。既有 v38 节点配对和确认方案不重做。</p>
+        </div>
+      </section>
+
+      <section id="project-api">
+        <div class="section-head">
+          <span class="eyebrow">06 / Project Agent interface</span>
+          <h2>Project Agent 标准接口：operation catalog</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Operation</th><th>输入（摘要）</th><th>输出（摘要）</th><th>requiredActions</th><th>形态</th></tr></thead>
+            <tbody>
+              <tr><td><code>agent.describe</code></td><td>—</td><td>AgentDescriptor（类型、版本、能力摘要、健康）</td><td>discover</td><td>sync</td></tr>
+              <tr><td><code>agent.help</code></td><td>operation?</td><td>OperationSchema[]（按权限过滤）</td><td>inspect</td><td>sync</td></tr>
+              <tr><td><code>project.list</code></td><td>cursor, limit</td><td>{items, nextCursor}</td><td>project:read</td><td>sync</td></tr>
+              <tr><td><code>project.get</code></td><td>projectId</td><td>ProjectView</td><td>project:read</td><td>sync</td></tr>
+              <tr><td><code>project.create</code></td><td>name, description?, projectDir?</td><td>ProjectView + resource id</td><td>project:create</td><td>sync</td></tr>
+              <tr><td><code>session.list</code></td><td>projectId?, cursor, limit</td><td>{items, nextCursor}</td><td>session:read</td><td>sync</td></tr>
+              <tr><td><code>session.get</code></td><td>sessionId</td><td>SessionView（title/status/role/turn 摘要）</td><td>session:read</td><td>sync</td></tr>
+              <tr><td><code>session.create</code></td><td>projectId, title?</td><td>SessionView + id</td><td>session:create</td><td>sync</td></tr>
+              <tr><td><code>session.message.append</code></td><td>sessionId, message, requestId</td><td>ack + turnId</td><td>session:message</td><td>async</td></tr>
+              <tr><td><code>session.rename</code></td><td>sessionId, title</td><td>SessionView</td><td>session:control</td><td>sync</td></tr>
+              <tr><td><code>session.markRead</code></td><td>sessionId, upToEventId?</td><td>SessionView</td><td>session:read</td><td>sync</td></tr>
+              <tr><td><code>session.cancel</code></td><td>sessionId, reason?</td><td>ack</td><td>session:control</td><td>async</td></tr>
+              <tr><td><code>session.events.subscribe</code></td><td>sessionId?, sinceEventId?</td><td>event stream</td><td>session:observe</td><td>stream</td></tr>
+              <tr><td><code>todo.list / todo.create / todo.update</code></td><td>projectId/sessionId, …</td><td>TodoView</td><td>todo:*</td><td>sync</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="grid grid-2" style="margin-top:14px">
+          <div class="card">
+            <span class="idx">OPERATION / SCHEMA</span>
+            <h3>agent.help 返回示例</h3>
+<pre>{
+  "operation": "session.create",
+  "version": 1,
+  "description": "在项目下创建会话",
+  "inputSchema": { "...": "..." },
+  "outputSchema": { "...": "..." },
+  "sideEffects": "write",
+  "requiredActions": ["session:create"],
+  "idempotent": false,
+  "timeoutMs": 10000,
+  "errors": ["E_VALIDATION", "E_FORBIDDEN", "E_PROJECT_NOT_FOUND"],
+  "examples": []
+}</pre>
+          </div>
+          <div class="card">
+            <span class="idx">RETURN CONVENTIONS</span>
+            <h3>返回约定</h3>
+            <ul>
+              <li><strong>sync：</strong><code>{accepted, result, correlationId}</code></li>
+              <li><strong>async：</strong><code>{accepted, operationId/turnId, correlationId}</code>，后续由事件/result 完成</li>
+              <li><strong>error：</strong><code>{code, message, retryable, details}</code></li>
+              <li><strong>分页：</strong><code>{items, nextCursor}</code>，cursor 不透明</li>
+              <li><strong>事件：</strong><code>{eventId, sessionId, sequence, type, occurredAt, payload}</code></li>
+              <li><strong>幂等：</strong>重复 <code>idempotencyKey</code> 返回首个结果或 <code>duplicate:true</code></li>
+            </ul>
+          </div>
+        </div>
+        <div class="callout moss">
+          <span class="dot"></span>
+          <p><strong>与现有 Moss 对齐：</strong>本设计用通用名 <code>project.*</code>、<code>session.*</code>、<code>todo.*</code>；实现时映射到现有 <code>Task</code>（项目）、<code>Session</code>、<code>Attention</code>（待处理/待办），不另造第二套数据模型。</p>
+        </div>
+      </section>
+
+      <section id="discovery">
+        <div class="section-head">
+          <span class="eyebrow">07 / Discovery &amp; progressive exposure</span>
+          <h2>发现、渐进暴露与权限过滤</h2>
+        </div>
+        <div class="grid grid-4">
+          <div class="card compact">
+            <span class="idx">L0 · 存在</span>
+            <h3>目录可见</h3>
+            <p><code>discover</code> 过滤后的 agentId、类型、健康、位置摘要；无权限不出现。</p>
+          </div>
+          <div class="card compact">
+            <span class="idx">L1 · 摘要</span>
+            <h3>describe</h3>
+            <p>agentType、版本、能力摘要、标签、owner、dataScope、health。</p>
+          </div>
+          <div class="card compact">
+            <span class="idx">L2 · 契约</span>
+            <h3>help</h3>
+            <p>operation schema、requiredActions、副作用、错误码、示例；按授权过滤。</p>
+          </div>
+          <div class="card compact">
+            <span class="idx">L3 · 调用</span>
+            <h3>invoke</h3>
+            <p>实际执行 command；校验权限、资源范围、幂等、审计。</p>
+          </div>
+        </div>
+        <div class="grid grid-2" style="margin-top:14px">
+          <div class="card">
+            <span class="idx">API / DIRECTORY</span>
+            <h3>发现接口（草案）</h3>
+<pre>GET /moss/agents?type=&amp;capability=&amp;tag=&amp;status=&amp;cursor=
+GET /moss/agents/{agentId}
+GET /moss/agents/{agentId}/help?operation=session.create
+POST /moss/agents/{agentId}/commands
+
+Context: 调用方 Principal + Main Session
+Response（只含有权 discover 的实例）:
+{
+  "items": [{ "agentId": "...", "agentType": "...", "health": "online" }],
+  "nextCursor": "..."
+}</pre>
+          </div>
+          <div class="card">
+            <span class="idx">FILTER</span>
+            <h3>渐进暴露规则</h3>
+            <ul>
+              <li>没有 <code>discover</code>：目录不返回</li>
+              <li>没有 <code>inspect</code>：<code>describe</code>/<code>help</code> 不返回该能力</li>
+              <li>没有 operation 的 <code>requiredActions</code>：不能 invoke</li>
+              <li>本地 private 实例只对 owner 可见</li>
+              <li>服务器共享节点上的实例按 owner + Grant 过滤</li>
+              <li>Grant 撤销后下一次查询/调用立即失效</li>
+            </ul>
+          </div>
+        </div>
+        <div class="callout control">
+          <span class="dot"></span>
+          <p><strong>主会话绑定：</strong><code>MainSession</code> 的 UI 保存“关注哪些 agentId”的绑定列表；它是展示偏好，不是访问权限。列表中的 agentId 仍必须通过 Directory/Grant 检查，权限撤销后隐藏/拒绝。</p>
+        </div>
+      </section>
+
+      <section id="client">
+        <div class="section-head">
+          <span class="eyebrow">08 / Client aggregation</span>
+          <h2>客户端视图：主会话绑定 UI 聚合</h2>
+        </div>
+        <div class="diagram-card">
+          <div class="flow">
+            <div class="flow-row">
+              <div class="flow-box moss"><b>Main Session UI</b><span>bindings = [agent-local-alice, agent-server-alice]</span></div>
+              <span class="flow-arrow">→</span>
+              <div class="flow-box control"><b>Control / Gateway</b><span>GET /moss/view · 订阅事件</span></div>
+              <span class="flow-arrow">→</span>
+              <div class="flow-box control"><b>Permission &amp; Directory</b><span>过滤可见实例</span></div>
+            </div>
+            <div class="flow-row">
+              <div class="flow-box moss"><b>合并 View</b><span>projects · sessions · agent status</span></div>
+              <span class="flow-arrow">←</span>
+              <div class="flow-box signal"><b>fan-out</b><span>project.list / session.list</span></div>
+              <span class="flow-arrow">←</span>
+              <div class="flow-box signal"><b>instances</b><span>本地 / 服务器 Project Agent</span></div>
+            </div>
+          </div>
+          <div class="diagram-caption">客户端不直连实例端点、不加载 DSH、不渲染 iframe；只读取 Control/Gateway 归一化后的 View 和事件流。</div>
+        </div>
+        <div class="grid grid-3" style="margin-top:14px">
+          <div class="card">
+            <span class="idx">VIEW / 草案</span>
+            <h3>GET /moss/view</h3>
+<pre>{
+  "agents": [
+    { "agentId": "agent-local-alice", "status": "online" },
+    { "agentId": "agent-server-alice", "status": "offline", "lastKnownAt": "..." }
+  ],
+  "projects": [{ "id": "p_1", "agentId": "agent-local-alice", "name": "..." }],
+  "sessions": [{ "id": "s_1", "agentId": "agent-local-alice", "title": "...", "status": "..." }]
+}</pre>
+          </div>
+          <div class="card">
+            <span class="idx">MERGE</span>
+            <h3>聚合规则</h3>
+            <ul>
+              <li>按可见 agentId 列表 fan-out；权限不通过则跳过</li>
+              <li>按 <code>projectId</code>/<code>sessionId</code> 去重</li>
+              <li>按 <code>lastActiveAt</code> 排序；分页保持稳定</li>
+              <li>单个实例失败只影响该实例，页面标 offline/error</li>
+              <li>事件流按 <code>eventId</code>/<code>sequence</code> 增量更新</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="idx">EVENT</span>
+            <h3>事件订阅</h3>
+            <p>UI 订阅 <code>/moss/view/events?agents=...</code>；Control 转发已授权实例事件，带 <code>agentId</code>、<code>sessionId</code>、<code>eventId</code>、<code>sequence</code>；断线按 lastEventId 续传。</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="sequences">
+        <div class="section-head">
+          <span class="eyebrow">09 / Sequences</span>
+          <h2>关键时序</h2>
+        </div>
+        <div class="seq">
+          <div class="seq-step"><div class="seq-num">01</div><div><h4>实例注册 <span class="who">moss node → Agent Gateway</span></h4><p>启动 stock DSH + Adapter → 出站 WSS <code>hello</code>（agentId/owner/capabilities/versions）→ 校验 → <code>hello.ack</code> → Directory ONLINE；本地实例仅 owner 可见。</p></div></div>
+          <div class="seq-step"><div class="seq-num">02</div><div><h4>发现与调用 <span class="who">Main Agent → Control → Project Agent</span></h4><p>Main Agent 带 Principal/Main Session 查询 Directory → 返回授权实例 → <code>agent.help</code> 获取 schema → 发 <code>command</code> → 实例回 <code>ack</code> → 执行 DSH → 回 <code>result</code>/<code>event</code>。</p></div></div>
+          <div class="seq-step"><div class="seq-num">03</div><div><h4>UI 聚合 <span class="who">Main Session UI → Control</span></h4><p>UI 读取绑定列表 → <code>GET /moss/view</code> → Gateway 权限过滤 + fan-out 各实例 → 合并 projects/sessions → UI 渲染；订阅 <code>/moss/view/events</code> 增量更新。</p></div></div>
+          <div class="seq-step"><div class="seq-num">04</div><div><h4>DSH 升级 <span class="who">Adapter 变更，网络层不变</span></h4><p>升级 stock DSH → 更新 Adapter/Plugin 映射 → 运行 Fake/真实 DSH 契约测试 → 更新 <code>adapterVersion</code>/<code>dshVersion</code>/能力清单 → 实例重连注册 → 网络层协议不变。</p></div></div>
+        </div>
+      </section>
+
+      <section id="compat">
+        <div class="section-head">
+          <span class="eyebrow">10 / Compatibility &amp; test matrix</span>
+          <h2>与现有 Moss 的关系、版本策略与测试矩阵</h2>
+        </div>
+        <div class="grid grid-2">
+          <div class="card">
+            <span class="idx">REUSE</span>
+            <h3>从 v38 复用什么</h3>
+            <ul>
+              <li>Node Registry / 节点配对 / node token / 出站 WSS</li>
+              <li>Node Gateway 连接管理、心跳、重连、probe</li>
+              <li>确认方案（确认卡片/一次性凭证）与项目目录规则</li>
+              <li>文件只读 RPC、本地文件不出节点</li>
+              <li>Principal / Tool Guard / UID + POSIX 隔离</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="idx">REPLACE</span>
+            <h3>不再作为架构假设</h3>
+            <ul>
+              <li>本地会话 iframe 内嵌 DSH UI</li>
+              <li>本地 JSONL 作为多端会话真相</li>
+              <li>Project Agent 业务代码内做节点发现</li>
+              <li>主会话提示词约定选择实例/节点</li>
+              <li>UI 直接直连实例端点</li>
+            </ul>
+          </div>
+        </div>
+        <div class="table-wrap" style="margin-top:14px">
+          <table>
+            <thead><tr><th>版本/兼容项</th><th>策略</th><th>验证</th></tr></thead>
+            <tbody>
+              <tr><td><code>protocolVersion</code></td><td>网络帧主版本；不兼容拒绝连接</td><td>hello 协商；旧版本 fail-closed</td></tr>
+              <tr><td><code>schemaVersion</code></td><td>operation 输入/输出 schema 版本；兼容扩展优先</td><td>schema 校验 + golden samples</td></tr>
+              <tr><td><code>adapterVersion</code></td><td>DSH adapters 独立升级；能力清单随版本变化</td><td>契约测试；升级演练</td></tr>
+              <tr><td><code>dshVersion</code></td><td>声明兼容区间；缺失能力 → <code>E_UNSUPPORTED</code></td><td>真实 DSH + Fake DSH 双跑</td></tr>
+              <tr><td>事件/命令兼容</td><td>新增字段可忽略；删除/语义变化升主版本</td><td>consumer-driven contract tests</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-wrap" style="margin-top:14px">
+          <table>
+            <thead><tr><th>测试类别</th><th>覆盖</th><th>关键断言</th></tr></thead>
+            <tbody>
+              <tr><td><strong>网络层隔离</strong></td><td>网络/目录/协议模块依赖检查</td><td>不 import DSH 类型；fake adapter 可替代</td></tr>
+              <tr><td><strong>实例契约</strong></td><td>server/local 两实例跑同一 operation 测试集</td><td>同一 schema、返回/错误一致</td></tr>
+              <tr><td><strong>可见性</strong></td><td>Alice local / server，Bob 查询</td><td>Bob 看不到 Alice 实例；Grant 前/后/撤销</td></tr>
+              <tr><td><strong>WSS</strong></td><td>注册、心跳、断线重连、outbox、重复事件</td><td>幂等、续传、无重复执行</td></tr>
+              <tr><td><strong>命令语义</strong></td><td>重复 idempotencyKey、超时、错误</td><td>返回首个结果；错误结构化；审计完整</td></tr>
+              <tr><td><strong>UI 聚合</strong></td><td>多实例、单实例离线、事件增量</td><td>不直连实例；offline/last known；无 iframe</td></tr>
+              <tr><td><strong>DSH 升级</strong></td><td>fake DSH 版本变化 + 真实 DSH 回归</td><td>只改 adapter；网络层测试不改</td></tr>
+              <tr><td><strong>安全红线</strong></td><td>跨 Principal、路径逃逸、Tool Guard</td><td>仍由 UID/POSIX + Tool Guard 拒绝</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="open">
+        <div class="section-head">
+          <span class="eyebrow">11 / Decisions</span>
+          <h2>P1 待确认</h2>
+        </div>
+        <div class="review-card">
+          <div class="review-head">
+            <div>
+              <h3>评审清单</h3>
+              <p class="small muted" style="margin-top:4px">勾选只保存在本机浏览器，用于评审标记。</p>
+            </div>
+            <button class="btn btn-soft" type="button" id="resetReview">重置</button>
+          </div>
+          <div class="progress"><i id="reviewProgress"></i></div>
+          <div class="progress-label" id="reviewLabel">0 / 8 已确认</div>
+          <div class="check-list" id="reviewList">
+            <label class="check-item"><input type="checkbox" data-review="d1"><span class="check-text"><b>1 · DSH 隔离</b>：DSH 内核不变，Adapter/Plugin 在实例层；网络层不依赖 DSH 类型？</span></label>
+            <label class="check-item"><input type="checkbox" data-review="d2"><span class="check-text"><b>2 · 实例绑定</b>：首版一个运行位置一个 Project Agent 实例；本地一个，服务器按 Principal 每实例？</span></label>
+            <label class="check-item"><input type="checkbox" data-review="d3"><span class="check-text"><b>3 · 身份</b>：实例独立 <code>agentId</code>，共享 <code>agentType</code>/package？</span></label>
+            <label class="check-item"><input type="checkbox" data-review="d4"><span class="check-text"><b>4 · 可见性</b>：本地实例默认 private；服务器共享节点 owner-scoped；跨 Principal 显式 Grant？</span></label>
+            <label class="check-item"><input type="checkbox" data-review="d5"><span class="check-text"><b>5 · 通信</b>：message / command / ack / event + correlationId + idempotencyKey；A2A 作为边界？</span></label>
+            <label class="check-item"><input type="checkbox" data-review="d6"><span class="check-text"><b>6 · WSS</b>：复用 node token / 出站 WSS，新增 agent frames 或 <code>/agent-gateway</code>？</span></label>
+            <label class="check-item"><input type="checkbox" data-review="d7"><span class="check-text"><b>7 · 接口</b>：Project Agent operation catalog（project/session/todo）+ 四层渐进暴露？</span></label>
+            <label class="check-item"><input type="checkbox" data-review="d8"><span class="check-text"><b>8 · 客户端</b>：主会话绑定 UI 经 Control/Gateway 聚合，不直连实例、不加载 iframe？</span></label>
+          </div>
+        </div>
+        <div class="callout moss" style="margin-top:14px">
+          <span class="dot"></span>
+          <p><strong>下一步：</strong>P1 详细设计评审通过 → 写 ADR（Agent 网络 / 实例契约）→ 进入 P1 实现。当前只出设计，不改代码；v38 未提交改动与 Draft PR #78 保持原样。</p>
+        </div>
+      </section>
+
+      <footer>
+        <div>Moss · Agent 协作架构 · P1 详细设计草案 · 2026-12-25</div>
+        <div class="footer-links">
+          <a href="./step-0-design.html">第 0 步设计</a>
+          <a href="./ROADMAP.md">工作清单</a>
+          <a href="../research/agent-network-collaboration.md">调研文档</a>
+          <a href="../overview.md">架构总览</a>
+        </div>
+      </footer>
+    </main>
+  </div>
+</div>
+
+<script>
+(function () {
+  const root = document.documentElement;
+  const savedTheme = localStorage.getItem('moss-p1-theme');
+  if (savedTheme === 'dark' || savedTheme === 'light') root.setAttribute('data-theme', savedTheme);
+  document.getElementById('themeToggle').addEventListener('click', function () {
+    const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('moss-p1-theme', next);
+  });
+
+  const progress = document.getElementById('scrollProgress');
+  const onScroll = function () {
+    const h = document.documentElement;
+    const max = h.scrollHeight - h.clientHeight;
+    progress.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + '%';
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  const links = Array.from(document.querySelectorAll('#toc a'));
+  const sections = links.map(function (a) { return document.querySelector(a.getAttribute('href')); }).filter(Boolean);
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          const id = '#' + entry.target.id;
+          links.forEach(function (a) { a.classList.toggle('active', a.getAttribute('href') === id); });
+        }
+      });
+    }, { rootMargin: '-15% 0px -70% 0px', threshold: 0 });
+    sections.forEach(function (s) { observer.observe(s); });
+  }
+
+  const reviewInputs = Array.from(document.querySelectorAll('[data-review]'));
+  const reviewProgress = document.getElementById('reviewProgress');
+  const reviewLabel = document.getElementById('reviewLabel');
+  const updateReview = function () {
+    const checked = reviewInputs.filter(function (i) { return i.checked; }).length;
+    const total = reviewInputs.length;
+    reviewProgress.style.width = (total ? (checked / total) * 100 : 0) + '%';
+    reviewLabel.textContent = checked + ' / ' + total + ' 已确认';
+  };
+  reviewInputs.forEach(function (input) {
+    const key = 'moss-p1-' + input.dataset.review;
+    input.checked = localStorage.getItem(key) === '1';
+    input.addEventListener('change', function () {
+      localStorage.setItem(key, input.checked ? '1' : '0');
+      updateReview();
+    });
+  });
+  updateReview();
+  document.getElementById('resetReview').addEventListener('click', function () {
+    reviewInputs.forEach(function (input) {
+      input.checked = false;
+      localStorage.setItem('moss-p1-' + input.dataset.review, '0');
+    });
+    updateReview();
+  });
+})();
+</script>
+</body>
+</html>

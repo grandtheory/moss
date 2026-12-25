@@ -10,8 +10,8 @@
 
 - **产品目标**：一个主会话管理所有项目、任务与会话；支持服务器与本地 Mac 等多个 Node 接入；用户只处理决定与验收。
 - **架构方向**：Session-centric + Control 持有的 A2A Task 风格 Assignment 账本；**不建 WorkItem 层级，不建工单级工作区**；项目/会话/Assignment 绑定 `node_id`；本地 Node 主动出站 WSS；files/DSH JSONL/模型 key 留在节点。**只存控制事实，不存聊天正文**；Assignment 是内部账本，不暴露为用户明细。
-- **当前阶段**：v37 已合并并上线生产（main `9c0e3ef`，PR #73）；v38（M2）实现与第 6 关循环审计进行中（本地分支 `feat/v38-local-deployment`，待 PR）；S1 连通性 Spike（PR #74）作为设计证据保留。
-- **下一步建议**：完成 v38 循环审计/关卡后提 PR、走预发与生产；再按队列推进 v39/v40。
+- **当前阶段**：v37 已合并并上线生产（main `9c0e3ef`，PR #73）；v38（M2）PR #78 保持 Draft，作为节点入网资产记录；v39 暂停；v40 已完成/基线；**v41–v45 让给 Agent 协作架构重构（见 [`docs/architecture/agent-collaboration/ROADMAP.md`](../agent-collaboration/ROADMAP.md)）；原 v41 M4 后移 v46+**。
+- **下一步建议**：按 [`docs/architecture/agent-collaboration/ROADMAP.md`](../agent-collaboration/ROADMAP.md) 推进 v41 → v42 → v43 → v44/v45；v46+ 再按新会话模型重排 M3/M4。
 
 ## 全局架构与设计文档
 
@@ -61,9 +61,9 @@ open docs/architecture/multi-node-assignment/node-architecture-deep-dive.html
   - `Principal × Node` workspace binding；Project/Session/Assignment `node_id`；Portal 经 Node Gateway 派发；Portal DSH Proxy 按 Session 路由。
   - 基础文件能力：只读列出/读取/下载 `Moss 主目录` 内项目与产物；不做自动同步。
 - **完成判据**：Mac 配对后创建本地项目；服务端 MAIN 向本地 Session 派发并收到 Report；文件不出 Mac；浏览器从 Portal 打开本地会话；断线重连/撤销/内置 server 节点回归；版本不兼容 fail closed；越界路径拒绝并审计。
-- **状态**：PRD/界面/技术设计/测试方案已锁定；实现与第 6 关循环审计进行中（本地分支 `feat/v38-local-deployment`，待 PR）。
+- **状态**：PR #78 保持 Draft（2026-12-25 决定不合并）；作为节点入网/Registry/确认/目录/文件 RPC 资产；新架构 v42 从 main 复用相关模块，不复用 iframe/本地 JSONL 真相假设。
 
-### [ ] v39 · M3 · 并行调度与主会话总台
+### [ ] v39 · M3 · 并行调度与主会话总台（暂停）
 
 - **对应**：M3；多任务、多节点真正可用。
 - **范围**：
@@ -71,9 +71,9 @@ open docs/architecture/multi-node-assignment/node-architecture-deep-dive.html
   - MAIN 只协调不跑长任务；结构化 Report（ready / blocked / failed / dropped）与 Attention；Outbox 先落库再唤醒；审核/返工在同一 Session 新建 Assignment。
   - Portal 聚合项目/会话列表（节点徽标、本地/远端筛选）；活跃 Assignment 视图；待处理与审核闭环；coding skill 可选 worktree。
 - **完成判据**：跨节点 3+ 并行 Assignment 按容量运行；同 Session 串行、队列、停止、取消可观察；Attention 回答恢复同一 Session；Report 恰好投递一次；重启不重复唤醒；worktree 仅 coding skill 启用。
-- **状态**：未开始。
+- **状态**：暂停；等 v43 主会话/统一 UI 与 v44 可见性完成，再按新会话模型决定是否重排到 v46+。
 
-### [ ] v41 · M4 · 可靠性与多端收口
+### [ ] v46+ · M4 · 可靠性与多端收口（原 v41，后移）
 
 - **对应**：M4；断网、休眠、撤销、升级和多端通知都能解释。
 - **范围**：
