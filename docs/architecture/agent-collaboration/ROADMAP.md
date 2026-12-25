@@ -2,7 +2,7 @@
 
 > 状态：草案（2026-12-25）。第 0 步设计进行中；**版本划分已确认：v41–v45 架构优先；v38 Draft 保留、v39 暂停；原 v41 M4 后移 v46+**。
 >
-> 唯一事实源：[Agent 网络调研与技术架构](agent-network-architecture.html)
+> 唯一事实源：v42 起薄网络模型以 [ADR 0042–0045](../../decisions/0042-agent-network-topology-model.md) 与 [v42 拓扑模型图](agent-network-topology-v42.html) 为准；早期调研与背景见 [Agent 网络调研与技术架构](agent-network-architecture.html)
 > 调研文档：[Agent 网络、能力暴露与权限协作调研](../research/agent-network-collaboration.md)
 > 历史草稿：第 0 步设计 · [step-0-design.md](step-0-design.md) · [HTML](step-0-design.html)
 > P1 详细设计：[p1-detailed-design.html](p1-detailed-design.html)
@@ -37,13 +37,13 @@
 | 版本 | 主题 | 内容 |
 |---|---|---|
 | **v41** | Agent 网络地基（P1a） | 实例契约、Grant + 委托令牌、Directory 与可见性、Project Agent operation catalog、message/command/ack/event、Fake Adapter + 契约测试、独立服务边界/部署形态锁定；不接真实 DSH、不改 UI |
-| **v42** | 实例接入与 DSH 隔离（P1b） | 新目录 `services/agent-network` 独立 Agent Network Service 进程、Agent Gateway WSS（B-ready / A 部署）、每实例凭据、本地/服务器 Project Agent 实例、stock DSH Adapter/Plugin、snapshot/outbox/幂等/fencing/重连；复用 v38 节点配对/Registry/确认/目录/文件 RPC；不切 UI |
+| **v42** | Agent Network 独立服务与实例接入（P1b） | 新目录 `services/agent-network` 独立 Agent Network Service 进程（自有 PG schema/Flyway）、AgentInstance 唯一拓扑节点、Agent Gateway WSS（v1 契约）、每实例凭据、心跳/epoch/fencing、异步命令/聚合回复/事件回放、传输审计；网络层不做 owner/Grant/Delegation/审批；参考实例 Adapter 在独立模块/进程；不切 UI |
 | **v43** | 主会话与统一 UI（P1c） | Main Agent 建模/过渡、主会话绑定与 `GET /moss/view` 聚合、read-through、事件流、桌面/手机一致、移除本地 iframe fallback |
-| **v44** | 跨 Principal 可见性与共享（P2a） | 显式 Grant、本地实例共享、共享服务器多 Principal 加固、撤销与审计；本地 private 默认 |
+| **v44** | 跨 Principal 授权与共享（P2a） | 目标 Agent/共享 SDK 侧实现 Grant/委托/共享与撤销审计；网络层只保留 `listed` 目录公开性与连接认证，不做 per-subject 过滤 |
 | **v45** | 外部协议适配（P2b） | A2A Agent Card/Task、MCP、ACP 边界适配、外部 Agent 身份/信任/健康 |
 | **v46+** | 多节点调度与可靠性（原 M3/M4） | 基于新会话模型重排队列、槽位、并行调度、故障恢复；v39 暂停、原 v41 M4 后移 |
 
-依赖：**v41 → v42 → v43 → v44/v45；v46+ 在 v43 后**。v38 保持 Draft；v42 从 main 复用其模块，不复用 iframe/本地 JSONL 真相假设。
+依赖：**v41 → v42 → v43 → v44/v45；v46+ 在 v43 后**。v38 保持 Draft；v42 核心服务与 Gateway 契约已落地，v38 资产复用、参考实例 Adapter 与真实 DSH 接入留待后续，不复用 iframe/本地 JSONL 真相假设。
 
 ## 工作清单
 
@@ -75,13 +75,11 @@
 
 ### v42 · 多实例接入（P1b）
 
-- [ ] 新增 `services/agent-network` 独立目录，落地 Agent Network Service 进程与 Agent Gateway WSS（现有 `core/portal` 暂不迁移；上线验证后再做 main 目录迁移）
-- [ ] 首个真实实例先做服务端 Project Agent（注册/WSS/Grant/调用/事件/部署验证），再接本地 Mac Project Agent
-- [ ] 服务端 Project Agent 实例注册到 Instance Directory
-- [ ] 本地节点 Project Agent 实例注册（复用 Node Registry / 出站 WSS）
-- [ ] 实例暴露项目/会话/状态/标题/事件 API（项目/会话数据留在本实例）
-- [ ] 主会话通过通信层调用实例；节点发现/路由仍在控制面
-- [ ] 节点离线/重连/迟到事件对账；不引入离线队列/调度器
+- [x] 新增 `services/agent-network` 独立目录，落地 Agent Network Service 进程与 Agent Gateway WSS（自有 `agent_network` schema/Flyway；现有 `core/portal` 暂不迁移）
+- [x] 薄网络边界：AgentInstance 唯一拓扑节点、Gateway 接入基础设施/适配器、网络只做连接认证/目录/拓扑/路由/传输审计；无 owner/Grant/Delegation/审批
+- [x] 实例注册/凭据/WSS hello/心跳/epoch/fencing/异步命令/聚合 result/事件回放/SSE/审计（按 v42 ADR 0042–0045）
+- [ ] 服务端/本地参考实例 Adapter（独立模块/进程，按 WSS + OperationCatalog 契约接入；本地实例数据留在实例侧）
+- [ ] 节点离线/重连/迟到事件对账；实例侧 durable inbox/outbox；不引入离线队列/调度器
 
 **完成判据**：服务端与本地节点各有一个可见 Project Agent 实例；主会话能创建项目/会话/追加消息并收到事件；断线可恢复。
 
@@ -97,12 +95,9 @@
 
 ### v44 · 可见性与跨 Principal 授权（P2a）
 
-- [ ] Instance Directory 按 Principal 过滤（discover）
-- [ ] Grant：grantor、grantee、agentId、actions、expiry、revokedAt
-- [ ] 权限动作：discover / inspect / observe / message / delegate / control
-- [ ] 本地实例默认 private；跨 Principal 共享必须显式授权
-- [ ] 共享服务器节点上各 Principal 的实例 owner-scoped，互不可见
-- [ ] 审计：发现/调用/委托/撤销全部可追溯
+- [ ] 目标 Agent/共享 SDK 侧实现跨 Principal 授权（Grant/委托/审批属于目标侧策略，不回写网络层目录表；见 ADR 0044）
+- [ ] 网络层只提供 `listed` 目录公开性、连接认证与传输审计；不做 per-subject 目录过滤
+- [ ] 本地实例数据与业务授权留在实例侧；共享/撤销策略由目标 Agent 落库与审计
 
 **完成判据**：Bob 的主会话默认看不到 Alice 的本地/服务器实例；显式 Grant 后可见/可调；撤销后立即失效。
 

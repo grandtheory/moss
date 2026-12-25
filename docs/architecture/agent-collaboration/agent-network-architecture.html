@@ -1044,8 +1044,8 @@ health:           online</pre>
             <thead><tr><th>版本</th><th>主题 / 内容</th><th>验收</th><th>状态</th></tr></thead>
             <tbody>
               <tr><td><strong>P0</strong></td><td>调研 + 架构 + 评审</td><td>决策清单确定；无代码改动</td><td><span class="badge ok">进行中</span></td></tr>
-              <tr><td><strong>v41 · P1a</strong></td><td>实例契约 + 授权链 + Directory + fake adapter + 服务边界</td><td>operation schema、委托令牌、目录过滤、契约测试通过；服务边界锁定；旧目录不动</td><td><span class="badge pending">下一步</span></td></tr>
-              <tr><td><strong>v42 · P1b</strong></td><td><code>services/agent-network</code> 独立服务 + WSS + 本地/服务器实例 + 真实 DSH Adapter</td><td>独立进程/WSS 落地；注册/命令/事件/重连/出站；真实 DSH 契约；数据留在本地；上线验证后再迁移主目录</td><td><span class="badge">planned</span></td></tr>
+              <tr><td><strong>v41 · P1a</strong></td><td>实例契约 + 授权链 + Directory + fake adapter + 服务边界</td><td>operation schema、委托令牌、目录过滤、契约测试通过；服务边界锁定；旧目录不动</td><td><span class="badge ok">已合并</span></td></tr>
+              <tr><td><strong>v42 · P1b</strong></td><td><code>services/agent-network</code> 独立服务 + Agent Gateway WSS + 薄网络拓扑（见 <a href="agent-network-topology-v42.html">v42 拓扑模型图</a>）</td><td>AgentInstance 唯一节点；实例凭据/心跳/epoch/fencing/异步命令/聚合 result/事件回放/传输审计；无 owner/Grant/Delegation；参考实例 Adapter 在独立模块</td><td><span class="badge pending">实现完成（待合并）</span></td></tr>
               <tr><td><strong>v43 · P1c</strong></td><td>Main Agent + UI 聚合 + 移除 iframe fallback</td><td>桌面/手机/主会话一致；read-through；无插件 reload</td><td><span class="badge">planned</span></td></tr>
               <tr><td><strong>v44 · P2a</strong></td><td>跨 Principal Grant/共享与可见性加固</td><td>显式共享/撤销；审计；本地 private 默认</td><td><span class="badge">planned</span></td></tr>
               <tr><td><strong>v45 · P2b</strong></td><td>外部 A2A/MCP/ACP 适配</td><td>外部 Agent 接入不改变内部模型</td><td><span class="badge">planned</span></td></tr>
@@ -1057,7 +1057,7 @@ health:           online</pre>
           <div class="flow">
             <div class="flow-row">
               <div class="flow-box moss"><b>v41</b><span>P1a · 契约/授权/目录/fake/服务边界</span></div><span class="flow-arrow">→</span>
-              <div class="flow-box moss"><b>v42</b><span>P1b · services/agent-network 独立服务/WSS/真实实例/DSH Adapter</span></div><span class="flow-arrow">→</span>
+              <div class="flow-box moss"><b>v42</b><span>P1b · services/agent-network 独立服务/Gateway 契约（参考 Adapter/DSH 留后续）</span></div><span class="flow-arrow">→</span>
               <div class="flow-box moss"><b>v43</b><span>P1c · Main Agent/UI 聚合/去 iframe</span></div>
             </div>
             <div class="flow-row">
@@ -1069,10 +1069,10 @@ health:           online</pre>
           <div class="diagram-caption">依赖门禁：v41 → v42 → v43 → v44/v45；v46+ 在 v43 后。v41 不接真实 DSH、不起独立生产进程、不迁移旧目录；v42 在 <code>services/agent-network</code> 落地独立服务/WSS；上线验证后再迁移主目录；v43 完成前不开调度。</div>
         </div>
         <div class="grid grid-2" style="margin-top:14px">
-          <div class="card"><span class="idx">HANDLING / v38</span><h3>v38 Draft 保留</h3><p>PR #78 保持 Draft；v42 从 <code>main</code> 复用节点配对/Registry/确认/目录/文件 RPC；不复用 iframe / 本地 JSONL 真相假设。</p></div>
+          <div class="card"><span class="idx">HANDLING / v38</span><h3>v38 Draft 保留</h3><p>PR #78 保持 Draft；v42 已落地核心服务与 Gateway 契约，v38 节点配对/Registry/确认/目录/文件 RPC 资产复用、参考实例 Adapter 与 DSH 接入留待后续；不复用 iframe / 本地 JSONL 真相假设。</p></div>
           <div class="card"><span class="idx">HANDLING / v39 · v41 M4</span><h3>暂停与后移</h3><p>v39 并行调度暂停，v43 后按新会话模型重排；原 v41 M4 后移 v46+；架构优先占用 v41–v45。</p></div>
           <div class="card"><span class="idx">WORKFLOW</span><h3>一版本一工作区</h3><p>v41 从 <code>main</code> 新开 worktree / branch / PR；每版本独立交付、feature flag、可回退；不把 v41–v43 塞进一个 PR。</p></div>
-          <div class="card"><span class="idx">CURRENT</span><h3>下一步</h3><p>P0 调研与架构已定；接下来 v41 详细设计：PRD / 技术设计 / 测试方案 / ADR。</p></div>
+          <div class="card"><span class="idx">CURRENT</span><h3>v42 现状</h3><p>v42 薄网络模型与 Gateway 契约已落地实现并本地验证；v43 Main Agent/UI 聚合与参考实例 Adapter 待后续版本。v42 细节以 <a href="agent-network-topology-v42.html">拓扑模型图</a> 与 ADR 0042–0045 为准。</p></div>
         </div>
         <div class="grid grid-3" style="margin-top:14px">
           <div class="card pending"><span class="idx">PENDING / 01</span><h3>操作确认与审批</h3><p>operation schema 加 <code>requiresConfirmation</code> 还是 Control policy 单独管？需继承 v38 确认方案。</p></div>
