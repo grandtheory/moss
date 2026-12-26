@@ -2,7 +2,7 @@
 
 > 状态：草案（2026-12-25；2026-12-26 补交付指针）。第 0 步设计进行中；**版本划分已确认：v41–v45 架构优先；v38 Draft 保留、v39 暂停；原 v41 M4 后移 v46+**。
 >
-> 已交付事实（2026-12-26）：v42 Agent Network 独立服务（ADR 0042–0045）、v43 Agent 发现协议 L0–L2（PR #83 / `f1ccd1a`，ADR 0046）、v44 Project Agent 真实实例（[PRD](../../versions/v44-project-agent/prd.md) / [契约](../../versions/v44-project-agent/outbound-api-contract.md) / [技术设计](../../versions/v44-project-agent/technical-design.md) / [ADR 0047](../../decisions/0047-project-agent-instance-boundary.md)）。Main Agent 建模/统一 UI 聚合与跨 Principal 授权仍未实现，保留在后续版本队列。
+> 已交付事实（2026-12-26）：v42 Agent Network 独立服务（ADR 0042–0045）、v43 Agent 发现协议 L0–L2（PR #83 / `f1ccd1a`，ADR 0046）、v44 Project Agent 真实实例（[PRD](../../versions/v44-project-agent/prd.md) / [契约](../../versions/v44-project-agent/outbound-api-contract.md) / [技术设计](../../versions/v44-project-agent/technical-design.md) / [ADR 0047](../../decisions/0047-project-agent-instance-boundary.md)）。v44 预发共享服务部署与本地/staging 同时入网验证通过（38/38；PR #86–#88，#88 已合入 `main`）。Main Agent 建模/统一 UI 聚合与跨 Principal 授权仍未实现，保留在后续版本队列。
 >
 > 唯一事实源：v42 起薄网络模型以 [ADR 0042–0045](../../decisions/0042-agent-network-topology-model.md) 与 [v42 拓扑模型图](agent-network-topology-v42.html) 为准；早期调研与背景见 [Agent 网络调研与技术架构](agent-network-architecture.html)
 > 调研文档：[Agent 网络、能力暴露与权限协作调研](../research/agent-network-collaboration.md)
@@ -41,11 +41,11 @@
 | **v41** | Agent 网络地基（P1a） | 实例契约、Grant + 委托令牌、Directory 与可见性、Project Agent operation catalog、message/command/ack/event、Fake Adapter + 契约测试、独立服务边界/部署形态锁定；不接真实 DSH、不改 UI |
 | **v42** | Agent Network 独立服务与实例接入（P1b） | 新目录 `services/agent-network` 独立 Agent Network Service 进程（自有 PG schema/Flyway）、AgentInstance 唯一拓扑节点、Agent Gateway WSS（v1 契约）、每实例凭据、心跳/epoch/fencing、异步命令/聚合回复/事件回放、传输审计；网络层不做 owner/Grant/Delegation/审批；参考实例 Adapter 在独立模块/进程；不切 UI |
 | **v43** | Agent 发现协议（L0–L2，已实现并上线） | L0 可见实例列表、L1 实例资料（description/instructions）、L2 `/help` 与 `catalog.request/response`、`?capability=` 过滤；见 [v43 技术设计](../../versions/v43-agent-discovery/technical-design.md) / ADR 0046。原 P1c Main Agent/统一 UI 聚合留待后续 |
-| **v44** | Project Agent 真实实例（已实现，待发布） | `core/project-agent`：出站 WSS Gateway、L0/L1 配置、L2 catalog、L3 14 个 project/session/todo operation、DSH 执行/取消/事件续传、重启恢复、`sourceRef` 最小策略；[v44 文档](../../versions/v44-project-agent/prd.md) / ADR 0047。原 v44「跨 Principal 授权与共享（P2a）」后移为后续版本 |
+| **v44** | Project Agent 真实实例（已实现并通过预发验证，待生产发布） | `core/project-agent`：出站 WSS Gateway、L0/L1 配置、L2 catalog、L3 14 个 project/session/todo operation、DSH 执行/取消/事件续传、重启恢复、`sourceRef` 最小策略；[v44 文档](../../versions/v44-project-agent/prd.md) / ADR 0047。原 v44「跨 Principal 授权与共享（P2a）」后移为后续版本 |
 | **v45** | 外部协议适配（P2b） | A2A Agent Card/Task、MCP、ACP 边界适配、外部 Agent 身份/信任/健康 |
 | **v46+** | 多节点调度与可靠性（原 M3/M4） | 基于新会话模型重排队列、槽位、并行调度、故障恢复；v39 暂停、原 v41 M4 后移 |
 
-依赖：**v41 → v42 → v43 → v44/v45；v46+ 在 v43 后**。v38 保持 Draft；v42 核心服务与 Gateway 契约已落地，v43 发现协议与 v44 Project Agent 已实现；Main Agent/统一 UI 聚合、跨 Principal 授权与真实 DSH 可选探针留待后续，不复用 iframe/本地 JSONL 真相假设。
+依赖：**v41 → v42 → v43 → v44/v45；v46+ 在 v43 后**。v38 保持 Draft（PR #78 已解决与 v44 的 V14 冲突，节点迁移顺延为 `V15__nodes.sql`）；v42 核心服务与 Gateway 契约已落地，v43 发现协议与 v44 Project Agent 已实现并通过预发验证；Main Agent/统一 UI 聚合、跨 Principal 授权与真实 DSH 可选探针留待后续，不复用 iframe/本地 JSONL 真相假设。
 
 ## 工作清单
 
@@ -100,6 +100,7 @@
 - [x] `core/project-agent` 可执行实例：出站 WSS Gateway、hello/心跳/epoch/重连、L0/L1 配置、L2 14 op catalog
 - [x] L3 14 个 operation 与 DSH 执行/取消/事件流/重启恢复，复用 Task/Session/Attention/SessionEvent
 - [x] `sourceRef` 最小策略、领域测试、本地真实 Agent Network E2E、ADR 0047
+- [x] 预发共享服务部署与本地/staging 同时入网验证（38/38，PR #86–#88）
 - [ ] 真实 DSH 可选探针 T5.7（需本机模型 key，未在本次自动化中执行）
 - [ ] 原 P2a：跨 Principal Grant/委托/共享与撤销审计（后移为后续版本；目标侧实现、网络层保持薄边界，见 ADR 0044）
 
