@@ -24,6 +24,7 @@ SERVICE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 missing=0
 ok() { printf 'ok   %s\n' "$*"; }
 bad() { printf 'FAIL %s\n' "$*" >&2; missing=$((missing + 1)); }
+warn() { printf 'warn %s\n' "$*"; }
 
 need_cmd() {
   if command -v "$1" >/dev/null 2>&1; then ok "command $1"; else bad "command $1 is missing"; fi
@@ -302,8 +303,8 @@ if command -v systemctl >/dev/null 2>&1; then
     fi
   done
   if [[ "$mem_high" =~ ^[0-9]+$ ]] && [[ "$mem_max" =~ ^[0-9]+$ ]] \
-      && [ "$mem_high" -gt "$mem_max" ]; then
-    cgroup_problems="$cgroup_problems MemoryHigh>MemoryMax"
+      && [ "$mem_high" -ne "$mem_max" ]; then
+    cgroup_problems="$cgroup_problems MemoryHigh!=MemoryMax (no soft-throttle band)"
   fi
   env_value() {
     local key="$1" value
@@ -355,8 +356,8 @@ if command -v systemctl >/dev/null 2>&1; then
   done
   env_high="$(size_bytes "$(env_value MOSS_HOST_MEMORY_HIGH)" 2>/dev/null || true)"
   env_max="$(size_bytes "$(env_value MOSS_HOST_MEMORY_MAX)" 2>/dev/null || true)"
-  if [ -n "$env_high" ] && [ -n "$env_max" ] && [ "$env_high" -gt "$env_max" ]; then
-    cgroup_problems="$cgroup_problems MOSS_HOST_MEMORY_HIGH>MAX"
+  if [ -n "$env_high" ] && [ -n "$env_max" ] && [ "$env_high" -ne "$env_max" ]; then
+    cgroup_problems="$cgroup_problems MOSS_HOST_MEMORY_HIGH!=MAX (re-run bootstrap.sh or remove the portal.env override)"
   fi
   if [ -z "$cgroup_problems" ] \
       && [ -r /sys/fs/cgroup/cgroup.controllers ] \
@@ -367,6 +368,32 @@ if command -v systemctl >/dev/null 2>&1; then
       cgroup_problems="$cgroup_problems cgroup-v2-memory-controller-missing"
     fi
     bad "moss-portal.service memory-limit settings incomplete:$cgroup_problems (re-run bootstrap.sh)"
+  fi
+  # The unit file updates on bootstrap, but the running portal only picks the
+  # new Environment up on restart; warn so a bootstrap without deploy/restart
+  # is not mistaken for an applied change.
+  if systemctl is-active --quiet moss-portal.service 2>/dev/null; then
+    main_pid="$(systemctl show -p MainPID --value moss-portal.service 2>/dev/null || true)"
+    if [ -n "$main_pid" ] && [ "$main_pid" -ge 1 ] 2>/dev/null \
+        && [ -r "/proc/$main_pid/environ" ]; then
+      env_diff=""
+      for key in MOSS_HOST_CGROUP_ROOT MOSS_HOST_MEMORY_HIGH \
+                 MOSS_HOST_MEMORY_MAX MOSS_HOST_MEMORY_SWAP_MAX; do
+        want="$(env_value "$key")"
+        got="$(tr '\0' '\n' < "/proc/$main_pid/environ" 2>/dev/null \
+               | sed -n "s/^$key=//p" | head -n1 || true)"
+        if [ "$key" != "MOSS_HOST_CGROUP_ROOT" ]; then
+          want="$(size_bytes "$want" 2>/dev/null || true)"
+          got="$(size_bytes "$got" 2>/dev/null || true)"
+        fi
+        if [ "$want" != "$got" ]; then
+          env_diff="$env_diff $key(running=${got:-unset},effective=${want:-unset})"
+        fi
+      done
+      if [ -n "$env_diff" ]; then
+        warn "running portal env differs from the effective settings:$env_diff; restart moss-portal.service (or deploy) so the new limits take effect"
+      fi
+    fi
   fi
 fi
 
