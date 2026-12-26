@@ -43,6 +43,16 @@ import tools.jackson.databind.node.ObjectNode;
 
 import io.github.grandtheory.moss.application.AssignmentException;
 import io.github.grandtheory.moss.application.AssignmentService;
+import io.github.grandtheory.moss.application.ConfirmationException;
+import io.github.grandtheory.moss.application.ConfirmationService;
+import io.github.grandtheory.moss.application.LocalFileService;
+import io.github.grandtheory.moss.application.MainWakeupService;
+import io.github.grandtheory.moss.application.NodeAssignmentService;
+import io.github.grandtheory.moss.application.NodeDirectoryService;
+import io.github.grandtheory.moss.application.NodeException;
+import io.github.grandtheory.moss.application.NodePolicy;
+import io.github.grandtheory.moss.application.NodePreferenceService;
+import io.github.grandtheory.moss.application.NodeRegistryService;
 import io.github.grandtheory.moss.application.AttentionEnvelope;
 import io.github.grandtheory.moss.application.AttentionAccessException;
 import io.github.grandtheory.moss.application.AttentionNotFoundException;
@@ -81,6 +91,13 @@ import io.github.grandtheory.moss.domain.AssignmentMode;
 import io.github.grandtheory.moss.domain.AssignmentReport;
 import io.github.grandtheory.moss.domain.AssignmentReportKind;
 import io.github.grandtheory.moss.domain.AssignmentStage;
+import io.github.grandtheory.moss.domain.ConfirmationKind;
+import io.github.grandtheory.moss.domain.ConfirmationProposal;
+import io.github.grandtheory.moss.domain.ConfirmationResult;
+import io.github.grandtheory.moss.domain.ConfirmationStatus;
+import io.github.grandtheory.moss.domain.ConfirmationTarget;
+import io.github.grandtheory.moss.domain.MainWakeup;
+import io.github.grandtheory.moss.domain.NodeStatus;
 import io.github.grandtheory.moss.domain.AttentionItem;
 import io.github.grandtheory.moss.domain.AttentionKinds;
 import io.github.grandtheory.moss.domain.AttentionPolicy;
@@ -139,6 +156,14 @@ public final class MossWebControl implements AutoCloseable {
     private final PromptPreferencesService promptPreferences;
     private final NotificationService notifications;
     private final AssignmentService assignments;
+    private final NodeRegistryService nodeRegistry;
+    private final NodePreferenceService nodePreferences;
+    private final NodeDirectoryService nodeDirectories;
+    private final ConfirmationService confirmations;
+    private final NodeAssignmentService nodeAssignments;
+    private final MainWakeupService mainWakeups;
+    private final LocalFileService localFiles;
+    private final NodePolicy nodePolicy;
     private final java.util.Map<String, Boolean> turnWaitingInput = new ConcurrentHashMap<>();
     private final ObjectMapper mapper = JsonMapper.builder().build();
 
@@ -260,6 +285,60 @@ public final class MossWebControl implements AutoCloseable {
         this.promptPreferences = promptPreferences;
         this.notifications = notifications;
         this.assignments = assignments;
+        this.nodeRegistry = null;
+        this.nodePreferences = null;
+        this.nodeDirectories = null;
+        this.confirmations = null;
+        this.nodeAssignments = null;
+        this.mainWakeups = null;
+        this.localFiles = null;
+        this.nodePolicy = NodePolicy.defaults();
+    }
+
+    public MossWebControl(MossServer server, String tenantId, String provider,
+                          String accountId, String displayName, String serviceToken,
+                          ToolGuardService toolGuard, TurnLedger turnLedger,
+                          WebTurnStore webTurns, TaskService tasks,
+                          AttentionService attention, ResultPackService results,
+                          WorkbenchEventService events, SessionService sessions,
+                          AttentionPolicyService attentionPolicies,
+                          PromptPreferencesService promptPreferences,
+                          NotificationService notifications,
+                          AssignmentService assignments,
+                          NodeRegistryService nodeRegistry,
+                          NodePreferenceService nodePreferences,
+                          NodeDirectoryService nodeDirectories,
+                          ConfirmationService confirmations,
+                          NodeAssignmentService nodeAssignments,
+                          MainWakeupService mainWakeups,
+                          LocalFileService localFiles,
+                          NodePolicy nodePolicy) {
+        this.server = server;
+        this.tenantId = tenantId;
+        this.provider = provider;
+        this.accountId = accountId;
+        this.displayName = displayName;
+        this.serviceToken = serviceToken;
+        this.toolGuard = toolGuard;
+        this.turnLedger = turnLedger;
+        this.webTurns = webTurns;
+        this.tasks = tasks;
+        this.attention = attention;
+        this.attentionPolicies = attentionPolicies;
+        this.results = results;
+        this.events = events;
+        this.sessions = sessions;
+        this.promptPreferences = promptPreferences;
+        this.notifications = notifications;
+        this.assignments = assignments;
+        this.nodeRegistry = nodeRegistry;
+        this.nodePreferences = nodePreferences;
+        this.nodeDirectories = nodeDirectories;
+        this.confirmations = confirmations;
+        this.nodeAssignments = nodeAssignments;
+        this.mainWakeups = mainWakeups;
+        this.localFiles = localFiles;
+        this.nodePolicy = nodePolicy;
     }
 
     /** {@code moss web} 启动时把解析好的固定身份交给 Control。 */
@@ -368,9 +447,64 @@ public final class MossWebControl implements AutoCloseable {
                 taskCollection(exchange);
                 return;
             }
+            if (path.equals("/moss/web/nodes")) {
+                nodesList(exchange);
+                return;
+            }
+            if (path.equals("/moss/web/confirmations")) {
+                confirmationsCollection(exchange);
+                return;
+            }
+            if (path.equals("/moss/web/confirmations/executions/next")) {
+                confirmationExecutionNext(exchange);
+                return;
+            }
+            if (path.equals("/moss/web/main-wakeups/next")) {
+                mainWakeupNext(exchange);
+                return;
+            }
+            if (path.startsWith("/moss/web/main-wakeups/") && path.endsWith("/ack")) {
+                String wakeupId = path.substring("/moss/web/main-wakeups/".length(),
+                        path.length() - "/ack".length());
+                if (wakeupId.isBlank() || wakeupId.contains("/")) {
+                    error(exchange, 404, "E_NOT_FOUND");
+                    return;
+                }
+                mainWakeupAck(exchange, wakeupId);
+                return;
+            }
+            if (path.equals("/moss/web/assignments/local-dispatch")) {
+                localDispatch(exchange);
+                return;
+            }
             if (path.equals("/moss/web/overview")) {
                 overview(exchange);
                 return;
+            }
+            if (path.startsWith("/moss/web/tasks/") && path.endsWith("/local-sessions")) {
+                String taskId = path.substring("/moss/web/tasks/".length(),
+                        path.length() - "/local-sessions".length());
+                if (taskId.isBlank() || taskId.contains("/")) {
+                    error(exchange, 404, "E_TASK_NOT_FOUND");
+                    return;
+                }
+                taskLocalSession(exchange, taskId);
+                return;
+            }
+            if (path.startsWith("/moss/web/confirmations/")) {
+                String rest = path.substring("/moss/web/confirmations/".length());
+                if (rest.endsWith("/execution-renew")) {
+                    String proposalId = rest.substring(0,
+                            rest.length() - "/execution-renew".length());
+                    confirmationExecutionRenew(exchange, proposalId);
+                    return;
+                }
+                if (rest.endsWith("/execution-result")) {
+                    String proposalId = rest.substring(0,
+                            rest.length() - "/execution-result".length());
+                    confirmationExecutionResult(exchange, proposalId);
+                    return;
+                }
             }
             if (path.startsWith("/moss/web/tasks/")) {
                 taskItem(exchange, path.substring("/moss/web/tasks/".length()));
@@ -530,7 +664,14 @@ public final class MossWebControl implements AutoCloseable {
         } catch (AttentionTransitionException failure) {
             error(exchange, 409, "E_ATTENTION_TRANSITION");
         } catch (AssignmentException failure) {
-            error(exchange, assignmentStatus(failure.code()), failure.code());
+            error(exchange, assignmentStatus(failure.code()), failure.code(),
+                    failure.getMessage(), null);
+        } catch (ConfirmationException failure) {
+            error(exchange, confirmationStatus(failure.code()), failure.code(),
+                    failure.getMessage(), failure.field());
+        } catch (NodeException failure) {
+            error(exchange, nodeStatus(failure.code()), failure.code(),
+                    failure.getMessage(), failure.field());
         } catch (IllegalStateException failure) {
             error(exchange, 503, "E_UNAVAILABLE");
         } catch (IllegalArgumentException failure) {
@@ -602,7 +743,20 @@ public final class MossWebControl implements AutoCloseable {
         }
         if ("POST".equals(exchange.getRequestMethod())) {
             JsonNode request = body(exchange);
-            if (!requireMainSession(optionalText(request, "actorSessionId"), exchange)) {
+            String actorSessionId = optionalText(request, "actorSessionId");
+            JsonNode claimNode = request.get("confirmationClaim");
+            if (claimNode != null && claimantInvalid(exchange, claimNode)) {
+                return;
+            }
+            if (claimNode != null) {
+                createTaskFromConfirmation(exchange, claimNode);
+                return;
+            }
+            if (actorSessionId != null) {
+                if (!requireMainSession(actorSessionId, exchange)) {
+                    return;
+                }
+                error(exchange, 403, "E_CONFIRMATION_REQUIRED");
                 return;
             }
             String title = text(request, "title");
@@ -631,9 +785,45 @@ public final class MossWebControl implements AutoCloseable {
                 error(exchange, 400, "E_TASK_INSTRUCTIONS");
                 return;
             }
+            String requestedDir = optionalText(request, "projectDir");
+            if (requestedDir != null && !requestedDir.isBlank()) {
+                error(exchange, 400, "E_PROJECT_DIR_INVALID");
+                return;
+            }
             PrincipalContext who = identity();
-            Task task = tasks.create(who.principal(), who.workspace(), title,
-                    description, instructions);
+            String requestedNode = optionalText(request, "nodeId");
+            String nodeId;
+            Task task;
+            if (requestedNode == null || requestedNode.isBlank()) {
+                if (nodePreferences == null || nodeRegistry == null) {
+                    nodeId = Task.DEFAULT_NODE;
+                } else {
+                    nodeId = nodePreferences.resolveForNewProject(
+                            who.tenant().tenantId(), who.principal().principalId(), null).nodeId();
+                }
+            } else {
+                if (nodeRegistry == null) {
+                    error(exchange, 503, "E_UNAVAILABLE");
+                    return;
+                }
+                nodeId = nodeRegistry.requireUsable(who.tenant().tenantId(),
+                        who.principal().principalId(), requestedNode).nodeId();
+            }
+            if (Task.DEFAULT_NODE.equals(nodeId)) {
+                task = tasks.create(who.principal(), who.workspace(), title,
+                        description, instructions);
+            } else {
+                if (nodeDirectories == null) {
+                    error(exchange, 503, "E_UNAVAILABLE");
+                    return;
+                }
+                String taskId = "t_" + UUID.randomUUID();
+                NodeDirectoryService.PreparedDir prepared = nodeDirectories.prepare(
+                        who.tenant().tenantId(), who.principal().principalId(), nodeId,
+                        taskId, title, null);
+                task = tasks.createLocal(who.principal(), who.workspace(), taskId, title,
+                        description, instructions, nodeId, prepared.projectDir());
+            }
             ObjectNode createdPayload = taskView(task);
             String planId = optionalText(request, "planId");
             String batchId = optionalText(request, "batchId");
@@ -653,6 +843,726 @@ public final class MossWebControl implements AutoCloseable {
             return;
         }
         error(exchange, 405, "E_METHOD");
+    }
+
+
+    // ---- v38 Node Registry / Confirmation / Local dispatch endpoints ----
+
+    private void nodesList(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "GET");
+        if (nodeRegistry == null || nodePreferences == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        PrincipalContext who = identity();
+        String mainSessionId = queryParam(exchange, "actorSessionId");
+        if (mainSessionId == null || mainSessionId.isBlank()) {
+            error(exchange, 403, "E_NOT_MAIN_SESSION");
+            return;
+        }
+        if (!requireMainSession(mainSessionId, exchange)) {
+            return;
+        }
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        ArrayNode nodes = response.putArray("nodes");
+        for (NodeRegistryService.NodeView view : nodeRegistry.listNodes(
+                who.tenant().tenantId(), who.principal().principalId())) {
+            nodes.add(nodeViewJson(view));
+        }
+        NodePreferenceService.PreferenceView preference = nodePreferences.get(
+                who.tenant().tenantId(), who.principal().principalId());
+        ObjectNode prefNode = response.putObject("preference");
+        if (preference == null) {
+            prefNode.putNull("defaultNodeId");
+            prefNode.putNull("unavailable");
+        } else {
+            if (preference.defaultNodeId() == null) {
+                prefNode.putNull("defaultNodeId");
+            } else {
+                prefNode.put("defaultNodeId", preference.defaultNodeId());
+            }
+            if (preference.unavailable() == null) {
+                prefNode.putNull("unavailable");
+            } else {
+                prefNode.set("unavailable", nodeViewJson(preference.unavailable()));
+            }
+        }
+        json(exchange, 200, response);
+    }
+
+    private static ObjectNode nodeViewJson(NodeRegistryService.NodeView view) {
+        ObjectNode n = JsonNodeFactory.instance.objectNode();
+        n.put("nodeId", view.nodeId());
+        n.put("name", view.name());
+        n.put("status", view.status() == null ? "unknown" : view.status().wire());
+        if (view.reason() == null) {
+            n.putNull("reason");
+        } else {
+            n.put("reason", view.reason());
+        }
+        n.put("lastSeenAt", view.lastSeenAt() == null ? null : view.lastSeenAt().toString());
+        n.put("version", view.version());
+        n.put("agentVersion", view.agentVersion());
+        n.put("dshVersion", view.dshVersion());
+        n.put("protocolVersion", view.protocolVersion());
+        n.put("mossHome", view.mossHome());
+        n.put("builtin", view.builtin());
+        n.put("revokedAt", view.revokedAt() == null ? null : view.revokedAt().toString());
+        return n;
+    }
+
+    private void confirmationsCollection(HttpExchange exchange) throws IOException {
+        if (confirmations == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        PrincipalContext who = identity();
+        String tenantId = who.tenant().tenantId();
+        String principalId = who.principal().principalId();
+        if ("GET".equals(exchange.getRequestMethod())) {
+            String mainSessionId = queryParam(exchange, "mainSessionId");
+            if (mainSessionId == null || mainSessionId.isBlank()) {
+                error(exchange, 400, "E_CONFIRMATION_INVALID");
+                return;
+            }
+            int limit = parseLimit(queryParam(exchange, "limit"));
+            String statusFilter = queryParam(exchange, "status");
+            ArrayNode list = JsonNodeFactory.instance.objectNode().putArray("proposals");
+            ObjectNode response = JsonNodeFactory.instance.objectNode();
+            ArrayNode proposals = response.putArray("proposals");
+            for (ConfirmationService.ProposalView view : confirmations.listForMain(
+                    tenantId, principalId, mainSessionId, limit)) {
+                if (statusFilter != null && !statusFilter.isBlank()
+                        && !statusFilter.equalsIgnoreCase(view.status())) {
+                    continue;
+                }
+                proposals.add(proposalViewJson(view));
+            }
+            json(exchange, 200, response);
+            return;
+        }
+        if ("POST".equals(exchange.getRequestMethod())) {
+            JsonNode request = body(exchange);
+            String mainSessionId = optionalText(request, "mainSessionId");
+            if (mainSessionId == null) {
+                error(exchange, 400, "E_CONFIRMATION_INVALID");
+                return;
+            }
+            if (!requireMainSession(mainSessionId, exchange)) {
+                return;
+            }
+            String kindValue = optionalText(request, "kind");
+            ConfirmationKind kind;
+            try {
+                kind = ConfirmationKind.fromWire(kindValue);
+            } catch (RuntimeException invalid) {
+                error(exchange, 400, "E_CONFIRMATION_INVALID");
+                return;
+            }
+            JsonNode targetNode = request.get("target");
+            if (targetNode == null || !targetNode.isObject()) {
+                targetNode = request;
+            }
+            ConfirmationTarget draft = new ConfirmationTarget(
+                    optionalText(targetNode, "title"),
+                    optionalText(targetNode, "description"),
+                    optionalText(targetNode, "label"),
+                    optionalText(targetNode, "brief"),
+                    optionalText(targetNode, "taskId"),
+                    optionalText(targetNode, "taskRef"),
+                    optionalText(targetNode, "nodeId"),
+                    null,
+                    optionalText(targetNode, "proposedTaskId"),
+                    optionalText(targetNode, "proposedSessionId"),
+                    null,
+                    null,
+                    optionalText(targetNode, "anchorMessageId"));
+            String planId = optionalText(request, "planId");
+            String batchId = optionalText(request, "batchId");
+            int targetIndex = request.path("targetIndex").asInt(0);
+            ConfirmationProposal proposal = confirmations.createProposal(
+                    who.principal(), who.workspace(), mainSessionId, kind, draft,
+                    planId, batchId, targetIndex);
+            ConfirmationService.ProposalView view = confirmations.view(proposal);
+            ObjectNode payload = proposalViewJson(view);
+            recordEvent("evt_proposal_" + proposal.proposalId(), mainSessionId,
+                    documentTaskIdForMain(mainSessionId),
+                    kind == ConfirmationKind.CREATE_PROJECT
+                            ? SessionEventType.DISPATCH_PROPOSED
+                            : SessionEventType.SPAWN_PROPOSED,
+                    payload);
+            json(exchange, 200, payload);
+            return;
+        }
+        error(exchange, 405, "E_METHOD");
+    }
+
+    private String documentTaskIdForMain(String mainSessionId) {
+        Session main = sessions == null ? null : sessions.find(mainSessionId).orElse(null);
+        return main == null ? null : main.taskId();
+    }
+
+    private static ObjectNode proposalViewJson(ConfirmationService.ProposalView view) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("proposalId", view.proposalId());
+        node.put("planId", view.planId());
+        node.put("batchId", view.batchId());
+        node.put("targetIndex", view.targetIndex());
+        node.put("kind", view.kind());
+        node.put("status", view.status());
+        node.put("title", view.title());
+        node.put("description", view.description());
+        node.put("label", view.label());
+        node.put("brief", view.brief());
+        node.put("taskId", view.taskId());
+        node.put("taskTitle", view.taskTitle());
+        node.put("nodeId", view.nodeId());
+        node.put("nodeName", view.nodeName());
+        node.put("nodeStatus", view.nodeStatus());
+        node.put("nodeReason", view.nodeReason());
+        node.put("mossHome", view.mossHome());
+        node.put("projectDir", view.projectDir());
+        node.put("proposedTaskId", view.proposedTaskId());
+        node.put("proposedSessionId", view.proposedSessionId());
+        node.put("anchorMessageId", view.anchorMessageId());
+        node.put("createdAt", view.createdAt() == null ? null : view.createdAt().toString());
+        node.put("expiresAt", view.expiresAt() == null ? null : view.expiresAt().toString());
+        node.put("confirmedAt", view.confirmedAt() == null ? null : view.confirmedAt().toString());
+        node.put("completedAt", view.completedAt() == null ? null : view.completedAt().toString());
+        node.put("errorCode", view.errorCode());
+        node.put("errorMessage", view.errorMessage());
+        if (view.result() == null) {
+            node.putNull("result");
+        } else {
+            ObjectNode result = node.putObject("result");
+            result.put("taskId", view.result().taskId());
+            result.put("sessionId", view.result().sessionId());
+            result.put("assignmentId", view.result().assignmentId());
+            result.put("projectDir", view.result().projectDir());
+            result.put("nodeId", view.result().nodeId());
+            result.put("message", view.result().message());
+        }
+        return node;
+    }
+
+    private static ObjectNode targetJson(ConfirmationTarget target) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("title", target.title());
+        node.put("description", target.description());
+        node.put("label", target.label());
+        node.put("brief", target.brief());
+        node.put("taskId", target.taskId());
+        node.put("taskRef", target.taskRef());
+        node.put("nodeId", target.nodeId());
+        node.put("projectDir", target.projectDir());
+        node.put("proposedTaskId", target.proposedTaskId());
+        node.put("proposedSessionId", target.proposedSessionId());
+        node.put("requestId", target.requestId());
+        node.put("messageId", target.messageId());
+        node.put("anchorMessageId", target.anchorMessageId());
+        return node;
+    }
+
+    private void confirmationExecutionNext(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "GET");
+        if (confirmations == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        PrincipalContext who = identity();
+        String mainSessionId = queryParam(exchange, "mainSessionId");
+        if (mainSessionId == null || mainSessionId.isBlank()) {
+            error(exchange, 400, "E_CONFIRMATION_INVALID");
+            return;
+        }
+        if (!requireMainSession(mainSessionId, exchange)) {
+            return;
+        }
+        String runtimeId = queryParam(exchange, "runtimeId");
+        if (runtimeId == null || runtimeId.isBlank()) {
+            runtimeId = "runtime";
+        }
+        long waitMs = parseWaitMs(queryParam(exchange, "waitMs"), 25000);
+        long deadline = System.nanoTime() + Duration.ofMillis(waitMs).toNanos();
+        while (true) {
+            var claimed = confirmations.claimNextExecutable(
+                    who.tenant().tenantId(), who.principal().principalId(),
+                    mainSessionId, runtimeId);
+            if (claimed.isPresent()) {
+                ConfirmationProposal proposal = claimed.get().proposal();
+                ConfirmationTarget target = confirmations.target(proposal);
+                ObjectNode response = JsonNodeFactory.instance.objectNode();
+                response.put("claimId", claimed.get().claimId());
+                response.put("claimToken", claimed.get().claimId());
+                response.set("proposal", proposalViewJson(confirmations.view(proposal)));
+                response.set("target", targetJson(target));
+                json(exchange, 200, response);
+                return;
+            }
+            if (System.nanoTime() >= deadline) {
+                exchange.sendResponseHeaders(204, -1);
+                return;
+            }
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                exchange.sendResponseHeaders(204, -1);
+                return;
+            }
+        }
+    }
+
+    private void confirmationExecutionRenew(HttpExchange exchange, String proposalId)
+            throws IOException {
+        requireMethod(exchange, "POST");
+        if (confirmations == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        JsonNode request = body(exchange);
+        String claimToken = optionalText(request, "claimToken");
+        if (claimToken == null) {
+            claimToken = optionalText(request, "claimId");
+        }
+        PrincipalContext who = identity();
+        ConfirmationProposal updated = confirmations.renewLease(
+                who.tenant().tenantId(), who.principal().principalId(),
+                proposalId, claimToken);
+        ObjectNode response = proposalViewJson(confirmations.view(updated));
+        response.put("leaseUntil", updated.leaseUntil() == null
+                ? null : updated.leaseUntil().toString());
+        json(exchange, 200, response);
+    }
+
+    private void confirmationExecutionResult(HttpExchange exchange, String proposalId)
+            throws IOException {
+        requireMethod(exchange, "POST");
+        if (confirmations == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        JsonNode request = body(exchange);
+        String claimToken = optionalText(request, "claimToken");
+        if (claimToken == null) {
+            claimToken = optionalText(request, "claimId");
+        }
+        String status = optionalText(request, "status");
+        if (status == null) {
+            status = optionalText(request, "outcome");
+        }
+        PrincipalContext who = identity();
+        String tenantId = who.tenant().tenantId();
+        String principalId = who.principal().principalId();
+        ConfirmationProposal current = confirmations.requireExecutionClaim(
+                tenantId, principalId, proposalId, claimToken);
+        if ("CONFIRMED".equalsIgnoreCase(status) || "success".equalsIgnoreCase(status)) {
+            ConfirmationResult result = null;
+            JsonNode resultNode = request.get("result");
+            if (resultNode != null && resultNode.isObject()) {
+                result = new ConfirmationResult(
+                        optionalText(resultNode, "taskId"),
+                        optionalText(resultNode, "sessionId"),
+                        optionalText(resultNode, "assignmentId"),
+                        optionalText(resultNode, "projectDir"),
+                        optionalText(resultNode, "nodeId"),
+                        optionalText(resultNode, "message"));
+            }
+            ConfirmationProposal updated = confirmations.completeExecution(
+                    tenantId, principalId, proposalId, claimToken, result);
+            recordEvent("evt_proposal_done_" + proposalId,
+                    current.mainSessionId(), documentTaskIdForMain(current.mainSessionId()),
+                    current.kind() == ConfirmationKind.CREATE_PROJECT
+                            ? SessionEventType.DISPATCH_EXECUTED
+                            : SessionEventType.SPAWN_APPROVED,
+                    proposalViewJson(confirmations.view(updated)));
+            json(exchange, 200, proposalViewJson(confirmations.view(updated)));
+            return;
+        }
+        if ("FAILED".equalsIgnoreCase(status) || "failed".equalsIgnoreCase(status)) {
+            String errorCode = optionalText(request, "errorCode");
+            String errorMessage = optionalText(request, "errorMessage");
+            ConfirmationResult partial = null;
+            JsonNode resultNode = request.get("result");
+            if (resultNode != null && resultNode.isObject()) {
+                partial = new ConfirmationResult(
+                        optionalText(resultNode, "taskId"),
+                        optionalText(resultNode, "sessionId"),
+                        optionalText(resultNode, "assignmentId"),
+                        optionalText(resultNode, "projectDir"),
+                        optionalText(resultNode, "nodeId"),
+                        optionalText(resultNode, "message"));
+            }
+            ConfirmationProposal updated = confirmations.failExecution(
+                    tenantId, principalId, proposalId, claimToken,
+                    errorCode, errorMessage, partial);
+            recordEvent("evt_proposal_failed_" + proposalId,
+                    current.mainSessionId(), documentTaskIdForMain(current.mainSessionId()),
+                    current.kind() == ConfirmationKind.CREATE_PROJECT
+                            ? SessionEventType.DISPATCH_EXECUTED
+                            : SessionEventType.SPAWN_REJECTED,
+                    proposalViewJson(confirmations.view(updated)));
+            json(exchange, 200, proposalViewJson(confirmations.view(updated)));
+            return;
+        }
+        error(exchange, 400, "E_CONFIRMATION_INVALID");
+    }
+
+    private void mainWakeupNext(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "GET");
+        if (mainWakeups == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        PrincipalContext who = identity();
+        String mainSessionId = queryParam(exchange, "mainSessionId");
+        if (mainSessionId == null || mainSessionId.isBlank()) {
+            error(exchange, 400, "E_CONFIRMATION_INVALID");
+            return;
+        }
+        if (!requireMainSession(mainSessionId, exchange)) {
+            return;
+        }
+        String runtimeId = queryParam(exchange, "runtimeId");
+        if (runtimeId == null || runtimeId.isBlank()) {
+            runtimeId = "runtime";
+        }
+        long waitMs = parseWaitMs(queryParam(exchange, "waitMs"), 25000);
+        long deadline = System.nanoTime() + Duration.ofMillis(waitMs).toNanos();
+        String tenantId = who.tenant().tenantId();
+        String principalId = who.principal().principalId();
+        while (true) {
+            var claimed = mainWakeups.claimNext(tenantId, principalId, mainSessionId, runtimeId);
+            if (claimed.isPresent()) {
+                MainWakeup wakeup = claimed.get().wakeup();
+                ObjectNode response = JsonNodeFactory.instance.objectNode();
+                response.put("wakeupId", wakeup.wakeupId());
+                response.put("claimToken", claimed.get().claimId());
+                response.put("claimId", claimed.get().claimId());
+                response.put("mainSessionId", wakeup.mainSessionId());
+                response.put("assignmentId", wakeup.assignmentId());
+                response.put("reportId", wakeup.reportId());
+                response.put("attempts", wakeup.attempts());
+                response.put("createdAt", wakeup.createdAt() == null
+                        ? null : wakeup.createdAt().toString());
+                if (assignments != null) {
+                    Assignment assignment = assignments.find(
+                            tenantId, principalId, wakeup.assignmentId()).orElse(null);
+                    if (assignment != null) {
+                        response.put("targetSessionId", assignment.targetSessionId());
+                        if (sessions != null) {
+                            var targetSession = sessions.find(assignment.targetSessionId())
+                                    .orElse(null);
+                            if (targetSession != null) {
+                                response.put("taskId", targetSession.taskId());
+                            } else {
+                                response.putNull("taskId");
+                            }
+                        } else {
+                            response.putNull("taskId");
+                        }
+                        response.put("title", assignment.title());
+                        response.put("nodeId", assignment.nodeId());
+                        response.put("mode", assignment.mode().dbValue());
+                    }
+                    AssignmentReport report = assignments.latestReport(
+                            wakeup.assignmentId()).orElse(null);
+                    if (report != null) {
+                        response.put("reportKind", report.kind().dbValue());
+                        response.put("summary", report.summary());
+                        response.put("sourceSessionId", report.sourceSessionId());
+                        response.put("messageId", report.messageId());
+                        ObjectNode refs = response.putObject("report");
+                        refs.put("reportId", report.reportId());
+                        refs.put("kind", report.kind().dbValue());
+                        refs.put("summary", report.summary());
+                        refs.put("sourceSessionId", report.sourceSessionId());
+                        refs.put("messageId", report.messageId());
+                        refs.put("reportedAt", report.reportedAt() == null
+                                ? null : report.reportedAt().toString());
+                    }
+                }
+                json(exchange, 200, response);
+                return;
+            }
+            if (System.nanoTime() >= deadline) {
+                exchange.sendResponseHeaders(204, -1);
+                return;
+            }
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                exchange.sendResponseHeaders(204, -1);
+                return;
+            }
+        }
+    }
+
+    private void mainWakeupAck(HttpExchange exchange, String wakeupId) throws IOException {
+        requireMethod(exchange, "POST");
+        if (mainWakeups == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        JsonNode request = body(exchange);
+        String claimToken = optionalText(request, "claimToken");
+        if (claimToken == null) {
+            claimToken = optionalText(request, "claimId");
+        }
+        boolean delivered = request.path("delivered").asBoolean(false);
+        PrincipalContext who = identity();
+        MainWakeup updated = mainWakeups.ack(who.tenant().tenantId(),
+                who.principal().principalId(), wakeupId, claimToken, delivered,
+                optionalText(request, "error"));
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.put("wakeupId", updated.wakeupId());
+        response.put("status", updated.status().name().toLowerCase());
+        response.put("attempts", updated.attempts());
+        response.put("deliveredAt", updated.deliveredAt() == null
+                ? null : updated.deliveredAt().toString());
+        json(exchange, 200, response);
+    }
+
+    private void localDispatch(HttpExchange exchange) throws IOException {
+        requireMethod(exchange, "POST");
+        if (nodeAssignments == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        JsonNode request = body(exchange);
+        String actorSessionId = optionalText(request, "actorSessionId");
+        if (actorSessionId == null) {
+            error(exchange, 400, "E_ASSIGNMENT_INVALID");
+            return;
+        }
+        if (!requireMainSession(actorSessionId, exchange)) {
+            return;
+        }
+        String targetSessionId = optionalText(request, "targetSessionId");
+        String requestId = optionalText(request, "requestId");
+        String messageId = optionalText(request, "messageId");
+        String mode = optionalText(request, "mode");
+        String title = optionalText(request, "title");
+        String brief = optionalText(request, "brief");
+        boolean createSession = request.path("createSession").asBoolean(false);
+        Map<String, Object> envelope = null;
+        JsonNode envelopeNode = request.get("envelope");
+        if (envelopeNode != null && envelopeNode.isObject()) {
+            Object converted = jsonValue(envelopeNode);
+            if (converted instanceof Map<?, ?> map) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> typed = (Map<String, Object>) map;
+                envelope = typed;
+            }
+        }
+        PrincipalContext who = identity();
+        NodeAssignmentService.LocalDispatchResult result = nodeAssignments.dispatchLocal(
+                who.principal(), who.workspace(), actorSessionId, targetSessionId,
+                requestId, messageId, mode, title, brief, envelope, createSession);
+        ObjectNode response = JsonNodeFactory.instance.objectNode();
+        response.set("assignment", assignmentView(result.assignment(), Instant.now()));
+        if (result.delivery() == null) {
+            response.putNull("delivery");
+        } else {
+            response.set("delivery", deliveryView(result.delivery()));
+        }
+        if (result.stage() == null) {
+            response.putNull("stage");
+        } else {
+            response.put("stage", result.stage().name());
+        }
+        response.put("accepted", result.accepted());
+        response.put("nodeError", result.nodeError());
+        json(exchange, 200, response);
+    }
+
+    private void taskLocalSession(HttpExchange exchange, String taskId) throws IOException {
+        requireMethod(exchange, "POST");
+        if (nodeAssignments == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        JsonNode request = body(exchange);
+        String sessionIdHint = optionalText(request, "sessionId");
+        PrincipalContext who = identity();
+        Session worker = nodeAssignments.createLocalSession(
+                who.principal(), who.workspace(), taskId, sessionIdHint);
+        json(exchange, 201, sessionView(worker));
+    }
+
+    private void createTaskFromConfirmation(HttpExchange exchange, JsonNode claimNode)
+            throws IOException {
+        if (confirmations == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        String proposalId = optionalText(claimNode, "proposalId");
+        String claimToken = optionalText(claimNode, "claimToken");
+        if (claimToken == null) {
+            claimToken = optionalText(claimNode, "claimId");
+        }
+        PrincipalContext who = identity();
+        String tenantId = who.tenant().tenantId();
+        String principalId = who.principal().principalId();
+        ConfirmationProposal proposal = confirmations.requireExecutionClaim(
+                tenantId, principalId, proposalId, claimToken);
+        if (proposal.kind() != ConfirmationKind.CREATE_PROJECT) {
+            throw new ConfirmationException(ConfirmationException.INVALID,
+                    "该确认方案不是新建项目");
+        }
+        ConfirmationTarget target = confirmations.target(proposal);
+        String title = target.title();
+        if (title == null || title.isBlank()) {
+            throw new ConfirmationException(ConfirmationException.INVALID,
+                    "项目名称不能为空", "title");
+        }
+        String description = target.description();
+        String nodeId = target.nodeId();
+        String proposedTaskId = target.proposedTaskId() == null || target.proposedTaskId().isBlank()
+                ? "t_" + UUID.randomUUID() : target.proposedTaskId();
+        Task existing = tasks.find(proposedTaskId).orElse(null);
+        if (existing != null) {
+            if (!existing.tenantId().equals(tenantId)
+                    || !existing.principalId().equals(principalId)
+                    || !existing.workspaceId().equals(who.workspace().workspaceId())) {
+                throw new ConfirmationException(ConfirmationException.INVALID,
+                        "确认方案预分配的项目 id 已被占用");
+            }
+            if (!existing.nodeId().equals(nodeId == null || nodeId.isBlank()
+                    ? Task.DEFAULT_NODE : nodeId)) {
+                throw new ConfirmationException(ConfirmationException.INVALID,
+                        "确认方案预分配的项目与节点不一致");
+            }
+            ObjectNode payload = taskView(existing);
+            payload.put("proposalId", proposal.proposalId());
+            payload.put("planId", proposal.planId());
+            payload.put("batchId", proposal.batchId());
+            payload.put("targetIndex", proposal.targetIndex());
+            json(exchange, 200, payload);
+            return;
+        }
+        Task task;
+        if (Task.DEFAULT_NODE.equals(nodeId)) {
+            task = tasks.createWithId(who.principal(), who.workspace(), proposedTaskId,
+                    title, description, null);
+        } else {
+            if (nodeDirectories == null || nodeRegistry == null) {
+                error(exchange, 503, "E_UNAVAILABLE");
+                return;
+            }
+            nodeRegistry.requireUsable(tenantId, principalId, nodeId);
+            NodeDirectoryService.PreparedDir prepared = nodeDirectories.prepare(
+                    tenantId, principalId, nodeId, proposedTaskId, title, null);
+            task = tasks.createLocal(who.principal(), who.workspace(), proposedTaskId, title,
+                    description, null, nodeId, prepared.projectDir());
+        }
+        ObjectNode payload = taskView(task);
+        payload.put("proposalId", proposal.proposalId());
+        payload.put("planId", proposal.planId());
+        payload.put("batchId", proposal.batchId());
+        payload.put("targetIndex", proposal.targetIndex());
+        recordEvent("task-" + task.taskId(), task.taskId(),
+                SessionEventType.TASK_CREATED, payload);
+        json(exchange, 201, payload);
+    }
+
+    private boolean claimantInvalid(HttpExchange exchange, JsonNode claimNode)
+            throws IOException {
+        if (!claimNode.isObject()) {
+            error(exchange, 400, "E_CONFIRMATION_INVALID");
+            return true;
+        }
+        String proposalId = optionalText(claimNode, "proposalId");
+        String token = optionalText(claimNode, "claimToken");
+        if (token == null) {
+            token = optionalText(claimNode, "claimId");
+        }
+        if (proposalId == null || token == null) {
+            error(exchange, 400, "E_CONFIRMATION_INVALID");
+            return true;
+        }
+        return false;
+    }
+
+    private static long parseWaitMs(String raw, long fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            long parsed = Long.parseLong(raw.trim());
+            if (parsed < 0) {
+                return 0;
+            }
+            return Math.min(parsed, 30000);
+        } catch (NumberFormatException invalid) {
+            return fallback;
+        }
+    }
+
+    private static Object jsonValue(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (node.isObject()) {
+            Map<String, Object> map = new java.util.LinkedHashMap<>();
+            node.properties().forEach(entry ->
+                    map.put(entry.getKey(), jsonValue(entry.getValue())));
+            return map;
+        }
+        if (node.isArray()) {
+            List<Object> list = new ArrayList<>();
+            for (JsonNode item : node) {
+                list.add(jsonValue(item));
+            }
+            return list;
+        }
+        if (node.isTextual()) {
+            return node.asText();
+        }
+        if (node.isBoolean()) {
+            return node.asBoolean();
+        }
+        if (node.isIntegralNumber()) {
+            return node.asLong();
+        }
+        if (node.isFloatingPointNumber()) {
+            return node.asDouble();
+        }
+        return node.asText();
+    }
+
+    private static int confirmationStatus(String code) {
+        return switch (code) {
+            case ConfirmationException.NOT_FOUND -> 404;
+            case ConfirmationException.ACCESS_DENIED -> 403;
+            case ConfirmationException.BUSY, ConfirmationException.EXPIRED,
+                    ConfirmationException.USED, ConfirmationException.TOKEN_INVALID,
+                    ConfirmationException.NODE_FIXED -> 409;
+            default -> 400;
+        };
+    }
+
+    private static int nodeStatus(String code) {
+        return switch (code) {
+            case NodeException.NOT_FOUND -> 404;
+            case NodeException.ACCESS_DENIED -> 403;
+            case NodeException.OFFLINE, NodeException.INCOMPATIBLE, NodeException.REVOKED,
+                    NodeException.UNAVAILABLE, NodeException.DEFAULT_UNAVAILABLE,
+                    NodeException.BINDING_CONFLICT, NodeException.SESSION_NODE_MISMATCH,
+                    NodeException.NOT_READY, NodeException.DIR_IN_USE,
+                    NodeException.DIR_CONFLICT -> 409;
+            default -> 400;
+        };
+    }
+
+    private static String nodeStatusWire(String code) {
+        return switch (code) {
+            case NodeException.OFFLINE -> "offline";
+            case NodeException.INCOMPATIBLE -> "incompatible";
+            case NodeException.REVOKED -> "revoked";
+            default -> "unknown";
+        };
     }
 
     private void overview(HttpExchange exchange) throws IOException {
@@ -1037,7 +1947,8 @@ public final class MossWebControl implements AutoCloseable {
             if (!requireMainSession(actorSessionId, exchange)) {
                 return;
             }
-            if (request.has("status") || request.has("goal") || request.has("acceptance")) {
+            if (request.has("status") || request.has("goal") || request.has("acceptance")
+                    || request.has("nodeId") || request.has("projectDir")) {
                 error(exchange, 400, "E_TASK_FIELD");
                 return;
             }
@@ -2313,14 +3224,64 @@ public final class MossWebControl implements AutoCloseable {
         node.put("instructions", task.instructions());
         node.put("archived", task.archived());
         node.put("nodeId", task.nodeId());
+        if (task.projectDir() == null) {
+            node.putNull("projectDir");
+        } else {
+            node.put("projectDir", task.projectDir());
+        }
         node.put("relativePath", task.relativePath());
         Path root = workspaceRoot.get();
-        node.put("cwd", root == null ? null
-                : root.resolve(task.relativePath()).toString());
+        if (Task.DEFAULT_NODE.equals(task.nodeId())) {
+            node.put("cwd", root == null ? null
+                    : root.resolve(task.relativePath()).toString());
+        } else {
+            node.putNull("cwd");
+        }
         node.put("createdAt", task.createdAt().toString());
         node.put("updatedAt", task.updatedAt().toString());
         node.put("archivedAt", task.archivedAt() == null ? null : task.archivedAt().toString());
+        setNodeInfo(node, task.nodeId());
         return node;
+    }
+
+    private void setNodeInfo(ObjectNode target, String nodeId) {
+        if (nodeRegistry == null || nodeId == null) {
+            return;
+        }
+        PrincipalContext who = identity();
+        try {
+            if (NodeRegistryService.SERVER_NODE_ID.equals(nodeId)) {
+                ObjectNode n = target.putObject("node");
+                n.put("nodeId", nodeId);
+                n.put("name", NodeRegistryService.SERVER_NODE_NAME);
+                n.put("status", "online");
+                n.put("builtin", true);
+                return;
+            }
+            var node = nodeRegistry.requireOwnedNode(who.tenant().tenantId(),
+                    who.principal().principalId(), nodeId);
+            var view = nodeRegistry.view(node);
+            ObjectNode n = target.putObject("node");
+            n.put("nodeId", view.nodeId());
+            n.put("name", view.name());
+            n.put("status", view.status().wire());
+            if (view.reason() == null) {
+                n.putNull("reason");
+            } else {
+                n.put("reason", view.reason());
+            }
+            n.put("lastSeenAt", view.lastSeenAt() == null ? null : view.lastSeenAt().toString());
+            n.put("version", view.version());
+            n.put("agentVersion", view.agentVersion());
+            n.put("dshVersion", view.dshVersion());
+            n.put("mossHome", view.mossHome());
+        } catch (RuntimeException unavailable) {
+            ObjectNode n = target.putObject("node");
+            n.put("nodeId", nodeId);
+            n.put("name", nodeId);
+            n.put("status", "unknown");
+            n.put("reason", "暂时无法确认节点状态，请稍后重试。");
+        }
     }
 
     private ObjectNode sessionView(Session session) {
@@ -3074,6 +4035,42 @@ public final class MossWebControl implements AutoCloseable {
         response.put("dormant", target.status() == SessionStatus.DORMANT);
         response.put("running", sessionRunning(sessionId));
         response.put("archived", task.archived());
+        response.put("nodeId", target.nodeId());
+        if (task.projectDir() == null) {
+            response.putNull("projectDir");
+        } else {
+            response.put("projectDir", task.projectDir());
+        }
+        boolean local = !Task.DEFAULT_NODE.equals(target.nodeId());
+        if (!local) {
+            response.put("nodeStatus", "online");
+            response.putNull("nodeName");
+            response.put("canDispatch", true);
+            response.putNull("nodeError");
+        } else if (nodeRegistry == null) {
+            response.put("nodeStatus", "unknown");
+            response.putNull("nodeName");
+            response.put("canDispatch", false);
+            response.put("nodeError", "暂时无法确认节点状态，请稍后重试。");
+        } else {
+            try {
+                PrincipalContext who = identity();
+                var ref = nodeRegistry.requireUsable(who.tenant().tenantId(),
+                        who.principal().principalId(), target.nodeId());
+                response.put("nodeStatus", ref.status().wire());
+                response.put("nodeName", ref.name());
+                response.put("canDispatch", true);
+                response.putNull("nodeError");
+            } catch (NodeException failure) {
+                PrincipalContext owner = identity();
+                response.put("nodeStatus", nodeStatusWire(failure.code()));
+                response.put("nodeName", nodeRegistry.nodeName(
+                        owner.tenant().tenantId(), owner.principal().principalId(),
+                        target.nodeId()));
+                response.put("canDispatch", false);
+                response.put("nodeError", failure.getMessage());
+            }
+        }
         json(exchange, 200, response);
     }
 
@@ -3983,8 +4980,19 @@ public final class MossWebControl implements AutoCloseable {
     }
 
     private void error(HttpExchange exchange, int status, String code) throws IOException {
+        error(exchange, status, code, null, null);
+    }
+
+    private void error(HttpExchange exchange, int status, String code,
+                       String message, String fieldError) throws IOException {
         ObjectNode body = JsonNodeFactory.instance.objectNode();
         body.put("error", code);
+        if (message != null && !message.isBlank()) {
+            body.put("message", message);
+        }
+        if (fieldError != null && !fieldError.isBlank()) {
+            body.put("fieldError", fieldError);
+        }
         json(exchange, status, body);
     }
 }

@@ -6,6 +6,10 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import io.github.grandtheory.moss.application.ConfirmationService;
+import io.github.grandtheory.moss.application.LocalFileService;
+import io.github.grandtheory.moss.application.NodePreferenceService;
+import io.github.grandtheory.moss.application.NodeRegistryService;
 import io.github.grandtheory.moss.application.NotificationService;
 import io.github.grandtheory.moss.application.SessionService;
 import io.github.grandtheory.moss.harness.MossAssembly;
@@ -60,6 +64,26 @@ public class MossRuntimeConfig {
     @Bean
     public SessionService portalSessionService(MossAssembly assembly) {
         return assembly.sessionService();
+    }
+
+    @Bean
+    public NodeRegistryService nodeRegistryService(MossAssembly assembly) {
+        return assembly.nodeRegistryService();
+    }
+
+    @Bean
+    public NodePreferenceService nodePreferenceService(MossAssembly assembly) {
+        return assembly.nodePreferenceService();
+    }
+
+    @Bean
+    public ConfirmationService confirmationService(MossAssembly assembly) {
+        return assembly.confirmationService();
+    }
+
+    @Bean
+    public LocalFileService localFileService(MossAssembly assembly) {
+        return assembly.localFileService();
     }
 
     @Bean

@@ -376,9 +376,10 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
   assert.equal(fake.mounted[0].package, '@moss/workbench-client')
   assert.deepEqual(
     fake.mounted[0].descriptors.map(descriptor => descriptor.method).sort(),
-    ['createTask', 'discardTaskSession', 'getPreferences', 'getPromptDefaults',
-      'getResultPack', 'getSessionProject', 'getTask', 'getWorkbench', 'linkSessionBranch',
-      'linkTaskSession', 'resolveAttention', 'savePreferences', 'updateTask'])
+    ['createLocalSession', 'createTask', 'discardTaskSession', 'getPreferences',
+      'getPromptDefaults', 'getResultPack', 'getSessionProject', 'getTask', 'getWorkbench',
+      'linkSessionBranch', 'linkTaskSession', 'listConfirmations', 'resolveAttention',
+      'savePreferences', 'updateTask'])
 
   const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
   assert.ok(workspace)
@@ -399,7 +400,7 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
     .filter(entry => entry.options.name === 'main')
     .map(entry => entry.options.key)
     .sort()
-  assert.deepEqual(mainKeys, ['moss-attention', 'moss-task-detail'])
+  assert.deepEqual(mainKeys, ['moss-attention', 'moss-local-session', 'moss-task-detail'])
   assert.ok(fake.registrations.some(entry =>
     entry.options.name === 'sidebar.panellist' && entry.options.id === 'moss-attention'))
   assert.ok(fake.registrations.some(entry =>
@@ -1415,8 +1416,8 @@ test('mobile css is scoped to coarse narrow screens', () => {
   assert.match(css, /@media \(max-width: 1023px\) and \(pointer: coarse\)/)
   assert.match(css, /\.mw-page-actions-mobile\{display:flex/)
   assert.match(css, /\.mw-task-dialog\{width:100vw/)
-  // 触屏没有 hover：操作按钮必须常显，行高至少 44px。
-  assert.match(css, /\.mw-actions\{opacity:1;visibility:visible\}/)
+  // 触屏没有 hover：项目行操作按钮必须常显，行高至少 44px。
+  assert.match(css, /\.mw-task-row \.mw-actions\{opacity:1;visibility:visible\}/)
   assert.match(css, /\.mw-task-row\{min-height:44px\}/)
   assert.match(css, /\.mw-task-main\{height:44px\}/)
   // 长审批内容不撑破底部抽屉。
@@ -2838,4 +2839,204 @@ test('v37: envelope CSS resets the user bubble shell and keeps card semantics', 
   assert.match(source, /@media \(max-width:767px\)\{[\s\S]*?\.mw-envelope-copy\{width:32px;height:32px\}/)
   assert.match(source, /@media \(prefers-reduced-motion:reduce\)\{/)
   assert.doesNotMatch(source, /\.mw-envelope-badge\{/)
+})
+
+test('confirmation cards accept lowercase statuses and anchor to the latest turn', async t => {
+  const baseHooks = effectHooks()
+  const unsubscribes = []
+  const hooks = {
+    ...baseHooks,
+    useCallback(callback) { return callback },
+    useSyncExternalStore(subscribe, getSnapshot) {
+      if (typeof subscribe === 'function') {
+        const unsubscribe = subscribe(() => {})
+        if (typeof unsubscribe === 'function') unsubscribes.push(unsubscribe)
+      }
+      return typeof getSnapshot === 'function' ? getSnapshot() : undefined
+    },
+  }
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ nodes: [] }) })
+  t.after(async () => {
+    if (originalFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = originalFetch
+    for (const unsubscribe of unsubscribes.splice(0)) unsubscribe()
+    await disposeEffects(fake)
+    await baseHooks.unmount()
+  })
+
+  const { module } = loadClient({}, hooks)
+  const fake = fakeContext()
+  fake.ctx.remote.mossWorkbench.listConfirmations = async () => ({
+    ok: true,
+    value: {
+      proposals: [
+        {
+          proposalId: 'cp_pending', kind: 'create_project', status: 'pending',
+          title: '周报整理', description: '旧描述', nodeId: 'server',
+          nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-24T00:00:00Z', expiresAt: '2026-12-24T00:15:00Z',
+        },
+        {
+          proposalId: 'cp_exec', kind: 'create_project', status: 'executing',
+          title: '官网改版', description: '描述', nodeId: 'server',
+          nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-24T00:00:00Z', expiresAt: '2026-12-24T00:15:00Z',
+        },
+        {
+          proposalId: 'cp_old', kind: 'create_project', status: 'confirmed',
+          title: '旧项目已确认', description: '', nodeId: 'server',
+          nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-23T00:00:00Z', expiresAt: '2026-12-23T00:15:00Z',
+        },
+      ],
+    },
+  })
+  let turnOrder = [2, 5, 9]
+  fake.ctx.sessions.binding = sessionId => ({ sessionId })
+  fake.ctx.uiConversation.binding = () => ({
+    target: name => name === 'chat'
+      ? { getSnapshot: () => ({ timeline: { turnOrder } }) }
+      : null,
+  })
+  await module.apply(fake.ctx)
+  await settle()
+
+  const card = fake.registrations.find(entry =>
+    entry.options.name === 'conversation.chat.turnTail'
+    && entry.options.id === 'moss-confirmations')
+  assert.ok(card, 'confirmation tail slot was not registered')
+  assert.equal(card.options.priority, 100)
+  const injected = card.options.inject()
+  assert.equal(injected.latestTurnOf('s_main'), 9)
+  assert.equal(injected.workbench.getSnapshot().mainSessionId, 's_main')
+
+  const props = { ...injected, sessionId: 's_main', turn: { turn: 9 } }
+  let tree = null
+  for (let attempt = 0; attempt < 50 && tree === null; attempt += 1) {
+    tree = await hooks.render(card.component, props)
+    if (tree === null) await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.ok(tree, 'pending confirmation cards did not render')
+  const cards = collectElements(tree).filter(node => classHas(node, 'mw-confirm-card'))
+  assert.deepEqual(cards.map(node => node.props['data-proposal-id']), ['cp_pending', 'cp_exec'])
+  assert.equal(classHas(cards[0], 'is-pending'), true)
+  assert.equal(classHas(cards[1], 'is-executing'), true)
+  const text = textOf(tree)
+  assert.ok(text.includes('待你确认'))
+  assert.ok(text.includes('确认创建项目'))
+  assert.ok(text.includes('确认中…'))
+  assert.equal(text.includes('旧项目已确认'), false)
+
+  // 待确认提案锚定到 turn 9 后，不会重复认领到其它 turn。
+  turnOrder = [2, 3]
+  const otherTurn = await hooks.render(card.component, {
+    ...props, turn: 3,
+  })
+  assert.equal(otherTurn, null)
+})
+
+test('server projects share the online folder color without a local status mark', async t => {
+  assert.match(source, /body\{--moss-node-online:#2e7d5e;--moss-node-muted:#75807a;--moss-node-incompatible:#8f641f\}/)
+  assert.match(source, /body\[data-ds-dark-theme\]\{--moss-node-online:#79ad91;--moss-node-muted:#7c8580;--moss-node-incompatible:#c09a5e\}/)
+  assert.match(source, /\.mw-node-folder\.is-server\{color:var\(--moss-node-online\)\}/)
+  assert.match(source, /\.mw-node-folder\.is-revoked\{color:var\(--moss-node-muted\)\}/)
+  assert.match(source, /\.mw-node-status-text\.is-revoked\{background:color-mix\(in srgb,var\(--moss-node-muted\) 14%,transparent\);color:var\(--moss-node-muted\)\}/)
+  assert.match(source, /\.mw-node-dot\.is-incompatible\{background:var\(--moss-node-incompatible\)\}/)
+  const fixed = await activeSidebarFixture()
+  t.after(() => disposeEffects(fixed.fake))
+  const tree = fixed.render()
+  const element = collectElements(tree).find(node =>
+    typeof node.type === 'function' && node.type.name === 'ProjectFolderIcon')
+  assert.ok(element, 'project folder icon element was not rendered')
+  const folder = element.type(element.props)
+  assert.equal(classHas(folder, 'is-server'), true)
+  assert.equal(folder.props['data-node-status'], 'server')
+  assert.equal(folder.props['aria-label'], '运行节点：服务器（内置） · 在线')
+  const paths = collectElements(folder).filter(node => node.type === 'path')
+  assert.deepEqual(paths.map(path => path.props.key), ['folder'])
+  assert.ok(paths[0].props.d.startsWith('M6 4h4l2 2h6'))
+})
+
+test('local projects use laptop icons with per-status marks', async t => {
+  const fixture = await activeSidebarFixture({
+    workbenchValue: {
+      mainSessionId: 's_main',
+      tasks: [
+        {
+          taskId: 't_local_on', title: '在线本地', nodeId: 'nd-on',
+          node: { nodeId: 'nd-on', name: '我的 Mac', status: 'online' },
+          sessions: [], results: [],
+        },
+        {
+          taskId: 't_local_off', title: '离线本地', nodeId: 'nd-off',
+          node: { nodeId: 'nd-off', name: '旧 Mac', status: 'offline' },
+          sessions: [], results: [],
+        },
+        {
+          taskId: 't_local_inc', title: '不兼容本地', nodeId: 'nd-inc',
+          node: {
+            nodeId: 'nd-inc', name: '待升级 Mac', status: 'incompatible',
+            reason: '需要升级 moss node 到 0.2.0。',
+          },
+          sessions: [], results: [],
+        },
+        {
+          taskId: 't_local_rev', title: '撤销本地', nodeId: 'nd-rev',
+          node: {
+            nodeId: 'nd-rev', name: '旧项目 Mac', status: 'revoked',
+            reason: '管理员已撤销该设备。',
+          },
+          sessions: [], results: [],
+        },
+        {
+          taskId: 't_local_unk', title: '未知本地', nodeId: 'nd-unk',
+          node: {
+            nodeId: 'nd-unk', name: '未知 Mac', status: 'unknown',
+            reason: '节点注册表暂不可用。',
+          },
+          sessions: [], results: [],
+        },
+      ],
+      attention: [],
+    },
+    statuses: new Map(),
+  })
+  t.after(() => disposeEffects(fixture.fake))
+  const tree = fixture.render()
+  const elements = collectElements(tree).filter(node =>
+    typeof node.type === 'function' && node.type.name === 'ProjectFolderIcon')
+  assert.equal(elements.length, 5)
+  const byTask = Object.fromEntries(elements.map(element =>
+    [element.props.task.taskId, element.type(element.props)]))
+  const markOf = icon => {
+    const paths = collectElements(icon).filter(node => node.type === 'path')
+    assert.deepEqual(paths.map(path => path.props.key), ['screen', 'base', 'mark'])
+    return paths[2].props.d
+  }
+  const onlinePaths = collectElements(byTask.t_local_on).filter(node => node.type === 'path')
+  assert.deepEqual(onlinePaths.map(path => path.props.key), ['screen', 'base'])
+  assert.equal(classHas(byTask.t_local_on, 'is-online'), true)
+  assert.equal(byTask.t_local_on.props['aria-label'], '运行节点：我的 Mac · 在线')
+  assert.equal(classHas(byTask.t_local_off, 'is-offline'), true)
+  assert.ok(byTask.t_local_off.props['aria-label'].startsWith('运行节点：旧 Mac · 离线'))
+  assert.equal(markOf(byTask.t_local_off), 'M4 4l16 16')
+  assert.equal(classHas(byTask.t_local_inc, 'is-incompatible'), true)
+  assert.equal(byTask.t_local_inc.props['aria-label'],
+    '运行节点：待升级 Mac · 需要升级 moss node 到 0.2.0。')
+  assert.equal(markOf(byTask.t_local_inc), 'M12 9v4m0 2.5v.5')
+  assert.equal(classHas(byTask.t_local_rev, 'is-revoked'), true)
+  assert.equal(byTask.t_local_rev.props['aria-label'], '运行节点：旧项目 Mac · 管理员已撤销该设备。')
+  assert.equal(markOf(byTask.t_local_rev), 'M9.5 10l5 5m0-5l-5 5')
+  assert.equal(classHas(byTask.t_local_unk, 'is-unknown'), true)
+  assert.equal(byTask.t_local_unk.props['aria-label'],
+    '运行节点：未知 Mac · 状态未知：节点注册表暂不可用。')
+  assert.equal(markOf(byTask.t_local_unk), 'M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3')
+  assert.match(source, /\.mw-node-info-warn\{margin-top:2px;font-size:12px;line-height:18px;color:var\(--moss-node-muted\)\}/)
+  assert.match(source, /\.mw-node-info-warn\.is-incompatible\{color:var\(--moss-node-incompatible\)\}/)
+  assert.match(source, /\.mw-actions\{display:flex;align-items:center;gap:8px;flex:none\}/)
+  assert.match(source, /\.mw-task-row \.mw-actions\{opacity:0;visibility:hidden;gap:1px\}/)
+  assert.match(source, /key: 'bound-node', className: 'mw-confirm-bound-node',[\s\S]*?h\(ProjectFolderIcon/)
+  assert.match(source, /detail: '如需继续本地工作，请重新配对节点。'/)
+  assert.match(source, /detail: '节点状态刷新后会自动更新。'/)
 })

@@ -27,7 +27,8 @@ public record MossPortalProperties(
         @DefaultValue Dsh dsh,
         @DefaultValue Db db,
         @DefaultValue Android android,
-        @DefaultValue ToolGuard toolGuard) {
+        @DefaultValue ToolGuard toolGuard,
+        @DefaultValue Nodes nodes) {
 
     public MossPortalProperties {
         host = host == null
@@ -39,6 +40,9 @@ public record MossPortalProperties(
         android = android == null ? new Android(null, List.of()) : android;
         toolGuard = toolGuard == null
                 ? new ToolGuard(false, false, null, null) : toolGuard;
+        nodes = nodes == null
+                ? new Nodes("https://node-{nodeKey}.{baseHost}", 1_048_576, 67_108_864L)
+                : nodes;
     }
 
     /**
@@ -190,6 +194,25 @@ public record MossPortalProperties(
         public Android {
             sha256Fingerprints = sha256Fingerprints == null
                     ? List.of() : List.copyOf(sha256Fingerprints);
+        }
+    }
+
+    /** Node 入网、隔离 origin 与静态缓存配置（v38）。 */
+    public record Nodes(
+            @DefaultValue("https://node-{nodeKey}.{baseHost}") String nodeOriginTemplate,
+            @DefaultValue("1048576") int maxFrameBytes,
+            @DefaultValue("67108864") long assetCacheMaxBytes) {
+
+        public Nodes {
+            if (nodeOriginTemplate == null || nodeOriginTemplate.isBlank()) {
+                nodeOriginTemplate = "https://node-{nodeKey}.{baseHost}";
+            }
+            if (maxFrameBytes <= 0) {
+                maxFrameBytes = 1_048_576;
+            }
+            if (assetCacheMaxBytes < 0) {
+                assetCacheMaxBytes = 67_108_864L;
+            }
         }
     }
 

@@ -45,6 +45,16 @@ public final class InMemoryTaskStore implements TaskStore {
     }
 
     @Override
+    public List<Task> listByNode(String tenantId, String principalId, String nodeId) {
+        return tasks.values().stream()
+                .filter(task -> task.tenantId().equals(tenantId))
+                .filter(task -> task.principalId().equals(principalId))
+                .filter(task -> task.nodeId().equals(nodeId))
+                .sorted(Comparator.comparing(Task::createdAt))
+                .toList();
+    }
+
+    @Override
     public void update(Task task) {
         if (!tasks.containsKey(task.taskId())) {
             throw new IllegalStateException("Task 不存在: " + task.taskId());

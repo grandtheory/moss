@@ -58,8 +58,10 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "principal_prompt_preferences", "result_packs", "session_events",
                     "notification_pairings", "notification_devices",
                     "notification_events", "notification_deliveries",
-                    "assignments", "assignment_deliveries", "assignment_reports");
-            assertThat(tables).hasSize(29);
+                    "assignments", "assignment_deliveries", "assignment_reports",
+                    "nodes", "node_bindings", "node_pairing_codes",
+                    "principal_node_preferences", "confirmation_proposals", "main_wakeups");
+            assertThat(tables).hasSize(35);
 
             List<String> taskColumns = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -74,7 +76,32 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     return names;
                 }
             });
-            assertThat(taskColumns).contains("instructions", "description", "node_id");
+            assertThat(taskColumns).contains("instructions", "description", "node_id", "project_dir");
+            var v38Columns = new java.util.HashMap<String, List<String>>();
+            database.connections().with(connection -> {
+                try (var statement = connection.prepareStatement("""
+                        SELECT table_name, column_name FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name IN ('nodes', 'node_bindings', 'node_pairing_codes',
+                                             'principal_node_preferences',
+                                             'confirmation_proposals', 'main_wakeups')
+                        """)) {
+                    var rows = statement.executeQuery();
+                    while (rows.next()) {
+                        v38Columns.computeIfAbsent(rows.getString(1), key -> new ArrayList<>())
+                                .add(rows.getString(2));
+                    }
+                }
+                return null;
+            });
+            assertThat(v38Columns.get("nodes")).contains(
+                    "node_id", "node_name", "node_token_hash", "moss_home", "last_seen_at", "revoked_at");
+            assertThat(v38Columns.get("confirmation_proposals")).contains(
+                    "proposal_id", "main_session_id", "kind", "status", "payload",
+                    "confirm_token_hash", "claim_id", "lease_until", "result");
+            assertThat(v38Columns.get("main_wakeups")).contains(
+                    "wakeup_id", "main_session_id", "assignment_id", "report_id",
+                    "status", "claim_id", "lease_until");
 
             var columnsByTable = new java.util.HashMap<String, List<String>>();
             database.connections().with(connection -> {

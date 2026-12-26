@@ -394,9 +394,10 @@ test('registers the mossWorkbench Remote namespace', async () => {
     { services: [], events: [], objects: [] })
   assert.deepEqual(
     contributions[0].invocations.map(invocation => invocation.method).sort(),
-    ['createTask', 'discardTaskSession', 'getPreferences', 'getPromptDefaults',
-      'getResultPack', 'getSessionProject', 'getTask', 'getWorkbench', 'linkSessionBranch',
-      'linkTaskSession', 'resolveAttention', 'savePreferences', 'updateTask'])
+    ['createLocalSession', 'createTask', 'discardTaskSession', 'getPreferences',
+      'getPromptDefaults', 'getResultPack', 'getSessionProject', 'getTask', 'getWorkbench',
+      'linkSessionBranch', 'linkTaskSession', 'listConfirmations', 'resolveAttention',
+      'savePreferences', 'updateTask'])
   assert.ok(contributions[0].invocations.every(invocation =>
     invocation.service === 'mossWorkbench'
     && invocation.namespace === 'mossWorkbench'

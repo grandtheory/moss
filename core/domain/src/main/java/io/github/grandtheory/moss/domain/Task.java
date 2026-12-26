@@ -20,7 +20,8 @@ public record Task(
         Instant createdAt,
         Instant updatedAt,
         Instant archivedAt,
-        String nodeId) {
+        String nodeId,
+        String projectDir) {
 
     public static final String DEFAULT_NODE = "server";
 
@@ -32,6 +33,17 @@ public record Task(
         DomainChecks.requireId(nodeId, "nodeId");
         DomainChecks.requireText(title, "title");
         DomainChecks.requireText(relativePath, "relativePath");
+        if (DEFAULT_NODE.equals(nodeId)) {
+            if (projectDir != null) {
+                throw new IllegalArgumentException("server 项目不能有 projectDir");
+            }
+        } else {
+            ProjectDirRules.Validation dir = ProjectDirRules.validateRelative(projectDir);
+            if (!dir.valid()) {
+                throw new IllegalArgumentException("本地项目需要合法的相对 projectDir: " + dir.code());
+            }
+            projectDir = dir.normalized();
+        }
         if (description != null
                 && description.codePointCount(0, description.length())
                 > PromptPreferences.MAX_PROMPT_LENGTH) {
@@ -52,11 +64,19 @@ public record Task(
         return archivedAt != null;
     }
 
+    /** 兼容 v37 的 12 参调用：本地节点无 projectDir 时由 v38 新调用显式传入。 */
+    public Task(String taskId, String tenantId, String principalId, String workspaceId,
+                String title, String description, String instructions, String relativePath,
+                Instant createdAt, Instant updatedAt, Instant archivedAt, String nodeId) {
+        this(taskId, tenantId, principalId, workspaceId, title, description, instructions,
+                relativePath, createdAt, updatedAt, archivedAt, nodeId, null);
+    }
+
     /** 兼容 v37 之前的 11 参调用：默认绑定内置 server 节点。 */
     public Task(String taskId, String tenantId, String principalId, String workspaceId,
                 String title, String description, String instructions, String relativePath,
                 Instant createdAt, Instant updatedAt, Instant archivedAt) {
         this(taskId, tenantId, principalId, workspaceId, title, description, instructions,
-                relativePath, createdAt, updatedAt, archivedAt, DEFAULT_NODE);
+                relativePath, createdAt, updatedAt, archivedAt, DEFAULT_NODE, null);
     }
 }

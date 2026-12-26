@@ -1,0 +1,2174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v38 · Node 入网与本地执行（高保真交互稿）</title>
+<style>
+  :root {
+    --page-bg: #e9ede8;
+    --page-ink: #17201a;
+    --page-muted: #5d6860;
+    --page-faint: #8b958d;
+    --page-line: #d4dcd4;
+    --page-card: #ffffff;
+
+    --dsw-bg-base: #ffffff;
+    --dsw-bg-sidebar: #f8f9f7;
+    --dsw-bg-main: #ffffff;
+    --dsw-label-primary: #1d231e;
+    --dsw-label-secondary: #5c665e;
+    --dsw-label-tertiary: #8c968e;
+    --dsw-border-l2: #e1e6e0;
+    --dsw-border-l3: #d2d9d2;
+    --dsw-hover: #eef1ed;
+    --dsw-card-fill: #ffffff;
+    --dsw-card-fill-hover: #f7f9f6;
+    --dsw-business: #1e6b4a;
+    --dsw-business-hover: #185a3e;
+    --dsw-success: #1b7f5a;
+    --dsw-warn: #a56600;
+    --dsw-error: #b42318;
+    --dsw-user-bubble: #eaf1fe;
+    --dsw-badge-bg: #f0f3ef;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--page-bg);
+    color: var(--page-ink);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+    padding: 22px 22px 44px;
+  }
+  button, input, select, textarea { font: inherit; }
+  button { cursor: pointer; }
+  .ic { display: inline-block; vertical-align: middle; flex: none; }
+
+  .page { max-width: 1560px; margin: 0 auto; }
+  .head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  .head h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 650; letter-spacing: .1px; }
+  .head p { margin: 4px 0 0; font-size: 12.5px; line-height: 19px; color: var(--page-muted); max-width: 78ch; }
+  .live-tag { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--page-line); border-radius: 999px; background: #fff; font-size: 11.5px; color: var(--page-muted); margin-left: auto; white-space: nowrap; }
+  .live-tag i { width: 6px; height: 6px; border-radius: 50%; background: #2aa268; display: block; }
+
+  .stage { display: flex; gap: 20px; align-items: flex-start; }
+  .device-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 9px; }
+  .device {
+    width: 100%;
+    max-width: 1130px;
+    height: 782px;
+    background: #fff;
+    border: 1px solid #c9d1c9;
+    border-radius: 14px;
+    box-shadow: 0 24px 64px rgba(22, 34, 26, .16), 0 2px 6px rgba(22, 34, 26, .06);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: max-width .2s ease, height .2s ease;
+  }
+  .device.narrow {
+    max-width: 390px;
+    height: 780px;
+    border-radius: 34px;
+    border: 9px solid #1d231e;
+    box-shadow: 0 26px 64px rgba(22, 34, 26, .25);
+  }
+  .winbar {
+    height: 32px; flex: none; display: flex; align-items: center; gap: 8px;
+    padding: 0 12px; background: #f2f4f1; border-bottom: 1px solid #dfe4de;
+  }
+  .narrow .winbar { display: none; }
+  .dots { display: flex; gap: 6px; flex: none; }
+  .dots i { width: 10px; height: 10px; border-radius: 50%; display: block; background: #cfd6cf; }
+  .dots i:nth-child(1) { background: #ff5f57; }
+  .dots i:nth-child(2) { background: #febc2e; }
+  .dots i:nth-child(3) { background: #28c840; }
+  .urlbar { flex: 1; max-width: 440px; margin: 0 auto; height: 21px; border: 1px solid #dde2dc; border-radius: 6px; background: #fff; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 11px; color: #838d85; overflow: hidden; white-space: nowrap; }
+  .urlbar svg { width: 9px; height: 9px; }
+  .screen { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--dsw-bg-base); display: flex; flex-direction: column; }
+  .device-caption { font-size: 11.5px; color: var(--page-faint); line-height: 17px; text-align: center; }
+
+  /* ============ shared dsw primitives ============ */
+  .ic-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: var(--dsw-label-secondary);
+  }
+  .ic-btn:hover { background: var(--dsw-hover); color: var(--dsw-label-primary); }
+  .ic-btn.active { background: var(--dsw-hover); color: var(--dsw-label-primary); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 30px; padding: 0 12px; border: 1px solid var(--dsw-border-l2);
+    border-radius: var(--radius-sm); background: var(--dsw-bg-base);
+    color: var(--dsw-label-primary); font-size: 13px; white-space: nowrap;
+  }
+  .btn:hover { background: var(--dsw-hover); }
+  .btn.primary { background: var(--dsw-business); border-color: var(--dsw-business); color: #fff; font-weight: 500; }
+  .btn.primary:hover { background: var(--dsw-business-hover); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--dsw-label-secondary); }
+  .btn.ghost:hover { background: var(--dsw-hover); color: var(--dsw-label-primary); }
+  .btn.danger { border-color: #f0c5bf; color: var(--dsw-error); background: #fff; }
+  .btn.danger:hover { background: #fff5f4; }
+  .btn.danger-solid { background: var(--dsw-error); border-color: var(--dsw-error); color: #fff; }
+  .btn.sm { height: 26px; padding: 0 9px; font-size: 12px; }
+  .btn:disabled { opacity: .48; cursor: default; }
+  .link-btn { border: 0; background: transparent; padding: 0; color: var(--dsw-business); font-size: 12px; font-weight: 500; }
+  .mono { font-family: var(--mono); }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(30,107,74,.24); border-top-color: var(--dsw-business); border-radius: 50%; animation: spin .8s linear infinite; flex: none; }
+  .spinner.lg { width: 28px; height: 28px; border-width: 3px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; display: inline-block; background: #8c968e; }
+  .dot.online { background: #2e7d5e; box-shadow: 0 0 0 2.5px rgba(46,125,94,.13); }
+  .dot.offline { background: #75807a; }
+  .dot.incompat { background: #8f641f; box-shadow: 0 0 0 2.5px rgba(143,100,31,.14); }
+  .dot.revoked { background: #75807a; box-shadow: 0 0 0 2.5px rgba(117,128,122,.12); }
+  .dot.unknown { background: transparent; border: 1.5px dashed #75807a; }
+  .status-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; flex: none; }
+  .status-pill.online { background: #eaf3ee; color: #2e7d5e; }
+  .status-pill.offline { background: #eef1ed; color: #75807a; }
+  .status-pill.incompat { background: #f7efe1; color: #8f641f; }
+  .status-pill.revoked { background: #eef1ed; color: #75807a; }
+  .status-pill.unknown { background: #f0f2f0; color: #75807a; }
+
+  /* ============ workbench shell ============ */
+  .wb { display: flex; height: 100%; min-height: 0; background: var(--dsw-bg-main); position: relative; }
+  .wb-side {
+    width: 264px; flex: none; background: var(--dsw-bg-sidebar); border-right: 1px solid var(--dsw-border-l2);
+    display: flex; flex-direction: column; min-width: 0; padding: 10px 8px 10px;
+  }
+  .side-brand { display: flex; align-items: center; gap: 8px; padding: 2px 6px 10px; min-width: 0; }
+  .brand-mark { width: 26px; height: 26px; border-radius: 8px; background: #143a2a; color: #eafff2; display: grid; place-items: center; flex: none; }
+  .side-brand .name { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+  .side-brand .ic-btn { margin-left: auto; }
+  .main-session-btn {
+    width: 100%; height: 36px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    border: 1px solid var(--dsw-border-l2); border-radius: var(--radius-md); background: #fff;
+    color: var(--dsw-label-primary); font-size: 13px; font-weight: 500; margin-bottom: 8px; position: relative;
+  }
+  .main-session-btn:hover { background: #f4f7f3; }
+  .main-session-btn.active { border-color: #c4d8cc; background: #eef6f1; color: #154d36; }
+  .main-session-btn .live { position: absolute; right: 9px; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: #2ba56f; }
+
+  .side-group-head { display: flex; align-items: center; gap: 4px; padding: 7px 6px 4px; color: var(--dsw-label-tertiary); font-size: 11.5px; font-weight: 500; min-height: 28px; }
+  .side-tabs { display: inline-flex; align-items: center; gap: 2px; }
+  .side-tab { border: 0; background: transparent; padding: 2px 5px; border-radius: 5px; font-size: 11.5px; color: var(--dsw-label-tertiary); }
+  .side-tab.active { color: var(--dsw-label-primary); background: #e9ede8; font-weight: 500; }
+  .side-group-head .sp { flex: 1; }
+  .side-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding-bottom: 8px; }
+  .side-scroll::-webkit-scrollbar { width: 5px; }
+  .side-scroll::-webkit-scrollbar-thumb { background: #d9dfd9; border-radius: 3px; }
+
+  .proj-row { display: flex; align-items: flex-start; gap: 2px; border-radius: var(--radius-md); padding-right: 2px; margin-bottom: 1px; }
+  .proj-row:hover, .proj-row.selected { background: var(--dsw-hover); }
+  .proj-main { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0 6px; height: 32px; border-radius: var(--radius-md); text-align: left; color: var(--dsw-label-primary); display: flex; flex-direction: row; align-items: center; gap: 4px; }
+  .proj-line { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; }
+  .proj-icon { color: var(--dsw-label-tertiary); display: inline-flex; flex: none; }
+  .proj-icon.active { color: var(--dsw-business); }
+  .proj-icon.online { color: #2e7d5e; }
+  .proj-icon.offline { color: #75807a; }
+  .proj-icon.incompat { color: #8f641f; }
+  .proj-icon.revoked { color: #75807a; }
+  .proj-icon.unknown { color: #75807a; }
+  .proj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; }
+  .proj-acts { display: flex; align-items: center; gap: 0; padding-top: 4px; opacity: 0; visibility: hidden; flex: none; }
+  .proj-row:hover .proj-acts, .proj-row.selected .proj-acts { opacity: 1; visibility: visible; }
+  .proj-acts .ic-btn { width: 22px; height: 24px; }
+  .sess-row { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; padding: 0 8px 0 32px; margin: 0 0 1px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--dsw-label-secondary); text-align: left; min-width: 0; }
+  .sess-row:hover { background: var(--dsw-hover); color: var(--dsw-label-primary); }
+  .sess-row.selected { background: var(--dsw-hover); color: var(--dsw-label-primary); }
+  .sess-row .s-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  .side-empty { padding: 14px 8px; font-size: 12px; line-height: 18px; color: var(--dsw-label-tertiary); }
+  .side-bottom { flex: none; border-top: 1px solid var(--dsw-border-l2); margin-top: 4px; padding-top: 7px; display: flex; flex-direction: column; gap: 2px; }
+  .side-link { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--dsw-label-secondary); font-size: 13px; text-align: left; }
+  .side-link:hover { background: var(--dsw-hover); color: var(--dsw-label-primary); }
+
+  .wb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--dsw-bg-main); }
+  .chat-head { height: 50px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--dsw-border-l2); min-width: 0; }
+  .chat-title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .chat-mode { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--dsw-label-tertiary); white-space: nowrap; flex: none; }
+  .chat-head .sp { flex: 1; }
+  .chat-tabs { height: 36px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 22px; border-bottom: 1px solid var(--dsw-border-l2); font-size: 12.5px; color: var(--dsw-label-tertiary); }
+  .chat-tab { height: 36px; display: inline-flex; align-items: center; position: relative; }
+  .chat-tab.active { color: var(--dsw-label-primary); font-weight: 500; }
+  .chat-tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--dsw-business); border-radius: 1px; }
+  .chat-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 24px 8px; }
+  .chat-grid { max-width: 1020px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 28px; align-items: start; }
+  .chat-stream { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+  .msg-user { align-self: flex-end; max-width: 86%; background: var(--dsw-user-bubble); color: #17232c; border-radius: 12px; padding: 9px 12px; font-size: 13px; line-height: 21px; white-space: pre-wrap; }
+  .msg-ai { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .msg-meta { font-size: 11.5px; color: var(--dsw-label-tertiary); display: flex; align-items: center; gap: 5px; }
+  .msg-meta::after { content: ""; flex: 1; height: 1px; background: #edf0ec; }
+  .msg-text { font-size: 13px; line-height: 22px; color: var(--dsw-label-primary); white-space: pre-wrap; word-break: break-word; }
+  .msg-text code { font-family: var(--mono); font-size: 12px; background: #f2f4f1; border-radius: 4px; padding: 1px 4px; }
+  .msg-tool { display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--dsw-border-l2); border-radius: var(--radius-sm); font-size: 12px; color: var(--dsw-label-secondary); background: #fafbfa; width: fit-content; }
+  .msg-actions { display: flex; align-items: center; gap: 4px; color: var(--dsw-label-tertiary); }
+  .env-card { border: 1px solid var(--dsw-border-l2); border-radius: var(--radius-lg); background: #fff; padding: 11px 12px; font-size: 12px; position: sticky; top: 0; }
+  .env-card .env-label { color: var(--dsw-label-tertiary); font-size: 11px; margin-bottom: 7px; }
+  .env-row { display: flex; align-items: center; gap: 6px; color: var(--dsw-label-secondary); min-width: 0; }
+  .env-row .env-ico { color: var(--dsw-label-tertiary); display: inline-flex; }
+  .env-row .env-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .confirm-card { border: 1px solid #e5d7b9; border-radius: 12px; background: #fffdf8; box-shadow: 0 3px 12px rgba(60, 45, 15, .06); padding: 12px 14px 11px; max-width: 620px; display: flex; flex-direction: column; gap: 8px; }
+  .confirm-head { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: #8a5a00; }
+  .confirm-head .badge { display: inline-flex; align-items: center; height: 19px; padding: 0 6px; border-radius: 5px; background: #fdf1d9; color: #8a5a00; font-size: 10.5px; font-weight: 600; }
+  .confirm-title { font-size: 14px; font-weight: 600; color: var(--dsw-label-primary); line-height: 21px; }
+  .confirm-grid { display: flex; flex-direction: column; gap: 7px; }
+  .confirm-row { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 9px; align-items: start; }
+  .confirm-label { font-size: 12px; color: var(--dsw-label-tertiary); padding-top: 6px; }
+  .confirm-value { font-size: 12.5px; color: var(--dsw-label-primary); line-height: 20px; overflow-wrap: anywhere; }
+  .confirm-input, .confirm-select { width: 100%; height: 32px; border: 1px solid var(--dsw-border-l3); border-radius: 7px; background: #fff; padding: 0 9px; font: inherit; font-size: 12.5px; color: var(--dsw-label-primary); outline: none; }
+  .confirm-input:focus, .confirm-select:focus { border-color: #7fae95; box-shadow: 0 0 0 2px rgba(30,107,74,.1); }
+  .confirm-task { height: auto; min-height: 56px; padding: 7px 9px; line-height: 18px; resize: vertical; }
+  .confirm-nodepick { position: relative; }
+  .confirm-nodepick .select-btn { height: 32px; font-size: 12.5px; }
+  .confirm-nodepick .select-btn .val > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .confirm-nodepick .select-btn .val { flex-wrap: nowrap; }
+  .confirm-proj-name, .confirm-proj-node { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .confirm-proj-sep { flex: none; color: var(--dsw-label-tertiary); }
+  .confirm-proj-node { color: var(--dsw-label-secondary); }
+  .confirm-proj-node .st-ic { margin-right: 3px; vertical-align: -2px; }
+  .confirm-nodes { position: absolute; z-index: 6; top: calc(100% + 4px); left: 0; right: 0; max-height: 196px; overflow-y: auto; background: #fff; border: 1px solid var(--dsw-border-l3); border-radius: 8px; box-shadow: 0 10px 26px rgba(20,30,22,.14); padding: 4px; }
+  .confirm-nodes .select-opt > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .confirm-nodes .select-opt .opt-note { flex-shrink: 0; max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .confirm-empty { padding: 8px 9px; border: 1px dashed var(--dsw-border-l3); border-radius: 8px; font-size: 12px; line-height: 18px; color: var(--dsw-label-tertiary); }
+  .confirm-error { display: flex; align-items: flex-start; gap: 5px; color: var(--dsw-error); font-size: 11.5px; line-height: 17px; }
+  .confirm-actions { display: flex; justify-content: flex-end; align-items: center; gap: 7px; border-top: 1px solid #f2e8d2; padding-top: 9px; margin-top: 1px; }
+  .confirm-done { color: var(--accent); font-size: 12.5px; line-height: 20px; display: flex; align-items: center; gap: 5px; }
+  .confirm-cancel { color: var(--dsw-label-secondary); font-size: 12.5px; line-height: 20px; }
+  .confirm-expired { color: var(--dsw-label-tertiary); font-size: 12.5px; line-height: 20px; }
+  .pref-select { height: 30px; max-width: 190px; border: 1px solid var(--dsw-border-l3); border-radius: 6px; background: #fff; padding: 0 7px; font: inherit; font-size: 12px; color: var(--dsw-label-primary); }
+
+  .composer-wrap { flex: none; padding: 6px 24px 10px; background: linear-gradient(to top, #fff 72%, rgba(255,255,255,0)); }
+  .composer { max-width: 820px; margin: 0 auto; border: 1px solid var(--dsw-border-l3); border-radius: 14px; background: #fff; box-shadow: 0 4px 16px rgba(24, 32, 27, .06); padding: 10px 12px 8px; }
+  .composer-ph { color: #98a19a; font-size: 13px; padding: 2px 2px 12px; }
+  .composer-row { display: flex; align-items: center; gap: 7px; }
+  .round-plus { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--dsw-border-l2); background: #fff; display: grid; place-items: center; color: var(--dsw-label-secondary); padding: 0; }
+  .round-plus:hover { background: var(--dsw-hover); }
+  .composer-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--dsw-label-secondary); padding: 4px 6px; border-radius: 6px; }
+  .composer-pill:hover { background: var(--dsw-hover); }
+  .composer .sp { flex: 1; }
+  .model-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--dsw-label-secondary); padding: 4px 6px; border-radius: 6px; white-space: nowrap; }
+  .model-chip b { font-weight: 500; color: var(--dsw-label-primary); }
+  .send-btn { width: 28px; height: 28px; border-radius: 50%; border: 0; background: #8fb2e8; color: #fff; display: grid; place-items: center; padding: 0; }
+  .send-btn:hover { background: #5f8bd4; }
+  .composer-stats { max-width: 820px; margin: 6px auto 0; display: flex; justify-content: center; gap: 12px; font-size: 10.5px; color: #a0a9a2; white-space: nowrap; overflow: hidden; }
+
+  /* mobile bar */
+  .mobile-bar { display: none; height: 46px; flex: none; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--dsw-border-l2); background: var(--dsw-bg-sidebar); }
+  .mobile-bar .mb-title { font-weight: 650; font-size: 14px; flex: 1; }
+  .mobile-backdrop { display: none; }
+
+  /* ============ modal shell ============ */
+  .modal-backdrop { position: absolute; inset: 0; z-index: 30; background: rgba(18, 25, 20, .34); backdrop-filter: blur(1.5px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .modal { width: min(920px, 100%); height: min(710px, 100%); background: #fff; border: 1px solid var(--dsw-border-l2); border-radius: 14px; box-shadow: 0 26px 70px rgba(18, 25, 20, .28); display: flex; overflow: hidden; position: relative; }
+  .settings-nav { width: 186px; flex: none; background: #fafbf9; border-right: 1px solid var(--dsw-border-l2); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .settings-nav .nav-title { font-size: 12px; font-weight: 600; color: var(--dsw-label-tertiary); padding: 0 9px 9px; }
+  .nav-item { display: flex; align-items: center; height: 34px; padding: 0 10px; border-radius: 7px; color: var(--dsw-label-secondary); font-size: 13px; white-space: nowrap; border: 0; background: transparent; text-align: left; width: 100%; }
+  .nav-item:hover { background: var(--dsw-hover); color: var(--dsw-label-primary); }
+  .nav-item.active { background: var(--dsw-business); color: #fff; font-weight: 500; }
+  .settings-main { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 26px 20px; position: relative; }
+  .settings-close { position: absolute; top: 12px; right: 12px; z-index: 2; }
+  .mw-prefs { max-width: 640px; display: flex; flex-direction: column; gap: 10px; }
+  .mw-prefs-header h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
+  .mw-prefs-header p { margin: 2px 0 0; font-size: 12px; line-height: 17px; color: var(--dsw-label-tertiary); }
+  .subhead { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 0; }
+  .subhead h3 { margin: 0; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--dsw-label-tertiary); }
+  .mw-card { padding: 8px 12px; border: 1px solid var(--dsw-border-l2); border-radius: var(--radius-lg); background: var(--dsw-card-fill); font-size: 13px; line-height: 20px; }
+  .mw-card + .mw-card { margin-top: 0; }
+  .mw-card.soft { background: #fafbfa; }
+  .node-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .node-main { min-width: 0; flex: 1; }
+  .node-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .node-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .node-meta { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11.5px; color: var(--dsw-label-tertiary); margin-top: 2px; line-height: 16px; }
+  .node-meta .sep { color: #c8d0c8; }
+  .node-meta .path { overflow-wrap: anywhere; }
+  .node-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+  .inline-confirm { margin-top: 10px; padding: 10px 11px; border-radius: 8px; background: #fdf1ef; border: 1px solid #f2c7c1; color: #7c1d14; font-size: 12px; line-height: 18px; }
+  .inline-confirm .row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+  .pair-card { border: 1px solid var(--dsw-border-l2); border-radius: var(--radius-lg); padding: 10px 13px; background: #fafbfa; display: flex; flex-direction: column; gap: 5px; }
+  .pair-title { font-size: 13px; font-weight: 600; margin: 0; }
+  .pair-desc { margin: -1px 0 0; font-size: 12px; color: var(--dsw-label-tertiary); line-height: 17px; }
+  .code-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .pair-code { font-family: var(--mono); font-size: 18px; font-weight: 650; letter-spacing: .06em; border: 1px solid var(--dsw-border-l3); background: #fff; border-radius: 7px; padding: 2px 9px; line-height: 24px; }
+  .pair-expiry { font-size: 11.5px; color: var(--dsw-label-tertiary); }
+  .pair-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; font-size: 11.5px; color: var(--dsw-label-secondary); line-height: 17px; }
+  .pair-steps li { display: flex; gap: 6px; align-items: baseline; }
+  .pair-steps b { font-weight: 600; color: var(--dsw-label-primary); }
+  .pair-steps code { font-family: var(--mono); font-size: 11.5px; background: #eef1ed; border-radius: 4px; padding: 1px 4px; }
+  .pair-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 2px; }
+  .hint-copy { font-size: 11.5px; color: var(--dsw-label-tertiary); line-height: 17px; }
+  .error-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border: 1px solid #f0c1bb; background: #fdf3f2; color: #9d2a1f; border-radius: var(--radius-md); font-size: 12.5px; line-height: 19px; }
+  .empty-box { padding: 18px 14px; border: 1px dashed var(--dsw-border-l3); border-radius: var(--radius-lg); background: #fff; text-align: center; color: var(--dsw-label-tertiary); font-size: 12.5px; display: flex; flex-direction: column; align-items: center; gap: 9px; }
+  .empty-box .empty-icon { color: #a3aca5; }
+  .skeleton-card { border: 1px solid var(--dsw-border-l2); border-radius: var(--radius-lg); padding: 13px 14px; background: #fff; display: flex; flex-direction: column; gap: 8px; }
+  .sk { height: 10px; border-radius: 5px; background: #eef1ed; }
+  .sk.w40 { width: 40%; } .sk.w70 { width: 70%; } .sk.w25 { width: 25%; }
+  .loading-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dsw-label-tertiary); padding: 8px 2px; }
+
+  /* create dialog */
+  .task-dialog { width: min(590px, 100%); max-height: min(700px, 100%); height: auto; background: #fff; border: 1px solid var(--dsw-border-l2); border-radius: 14px; box-shadow: 0 26px 70px rgba(18, 25, 20, .28); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 12px; border-bottom: 1px solid #eff2ee; }
+  .dialog-head h3 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+  .dialog-body { padding: 16px 20px 4px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; position: relative; }
+  .field-label { font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--dsw-label-secondary); display: flex; align-items: center; justify-content: flex-start; gap: 0; }
+  .field-label .req { color: var(--dsw-error); margin-left: 2px; }
+  .field-input, .field-textarea { width: 100%; border: 1px solid var(--dsw-border-l3); border-radius: var(--radius-sm); background: #fff; color: var(--dsw-label-primary); font-size: 13px; line-height: 20px; padding: 8px 10px; outline: none; }
+  .field-input { height: 38px; }
+  .field-textarea { min-height: 78px; resize: vertical; }
+  .field-input:focus, .field-textarea:focus { border-color: #7fae95; box-shadow: 0 0 0 2px rgba(30,107,74,.10); }
+  .field-input.invalid { border-color: #d98a81; box-shadow: 0 0 0 2px rgba(180,35,24,.08); }
+  .field-hint { font-size: 11.5px; line-height: 17px; color: var(--dsw-label-tertiary); }
+  .field-error { font-size: 11.5px; line-height: 17px; color: var(--dsw-error); display: flex; align-items: center; gap: 5px; }
+  .select-btn { width: 100%; height: 38px; border: 1px solid var(--dsw-border-l3); border-radius: var(--radius-sm); background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; font-size: 13px; color: var(--dsw-label-primary); text-align: left; }
+  .select-btn:hover { background: #fbfcfb; }
+  .select-btn .val { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .select-menu { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; background: #fff; border: 1px solid var(--dsw-border-l3); border-radius: 8px; box-shadow: 0 12px 30px rgba(20, 30, 22, .14); padding: 4px; }
+  .select-opt { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; padding: 7px 8px; border-radius: 6px; text-align: left; font-size: 12.5px; color: var(--dsw-label-primary); }
+  .select-opt:hover:not(:disabled) { background: var(--dsw-hover); }
+  .select-opt.active { background: #edf5f0; color: #154d36; font-weight: 500; }
+  .select-opt:disabled { color: #a3aca5; cursor: default; background: #fafbfa; }
+  .select-opt .opt-note { margin-left: auto; font-size: 11px; color: inherit; opacity: .8; }
+  .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid #eff2ee; background: #fbfcfb; }
+  .dialog-error { margin: 0 20px 8px; padding: 8px 10px; border: 1px solid #f0c1bb; background: #fdf3f2; color: #99271d; border-radius: 7px; font-size: 12px; line-height: 18px; }
+
+  /* project detail */
+  .detail-main { flex: 1; min-width: 0; overflow-y: auto; padding: 26px 32px 36px; background: #fff; }
+  .detail-inner { max-width: 820px; }
+  .detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
+  .detail-head h1 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; }
+  .detail-actions { display: flex; gap: 7px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+  .node-info { border: 1px solid var(--dsw-border-l2); border-radius: var(--radius-lg); background: #fafbfa; padding: 11px 13px; margin-bottom: 18px; }
+  .node-info-label { font-size: 11px; line-height: 16px; font-weight: 500; color: var(--dsw-label-tertiary); margin-bottom: 5px; }
+  .node-info-main { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; font-weight: 600; }
+  .node-info-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 12px; color: var(--dsw-label-tertiary); margin-top: 4px; }
+  .node-info-warn { margin-top: 6px; font-size: 12px; line-height: 18px; color: #75807a; }
+  .node-info-warn.warn { color: #8f641f; }
+  .detail-section { margin-top: 20px; }
+  .detail-section h2 { margin: 0 0 8px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--dsw-label-tertiary); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .detail-section h2 small { font-weight: 400; color: #a0a9a2; font-size: 11px; }
+  .section-text { margin: 0; font-size: 13.5px; line-height: 22px; white-space: pre-wrap; }
+  .session-list { display: flex; flex-direction: column; gap: 6px; }
+  .session-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border: 1px solid var(--dsw-border-l2); border-radius: 8px; background: #fff; font-size: 13px; width: 100%; text-align: left; }
+  .session-card:hover { background: #f8faf8; }
+  .session-card .sc-sub { color: var(--dsw-label-tertiary); font-size: 11.5px; white-space: nowrap; }
+  .artifact-card { display: flex; align-items: center; gap: 8px; padding: 10px 11px; border: 1px solid var(--dsw-border-l2); border-radius: 8px; font-size: 13px; background: #fff; }
+  .artifact-card .art-meta { margin-left: auto; color: var(--dsw-label-tertiary); font-size: 11.5px; }
+  .files-box { border: 1px solid var(--dsw-border-l2); border-radius: var(--radius-lg); overflow: hidden; background: #fff; }
+  .files-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 10px; background: #fafbfa; border-bottom: 1px solid var(--dsw-border-l2); font-size: 12px; color: var(--dsw-label-tertiary); }
+  .files-head .crumb { color: var(--dsw-label-secondary); font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+  .file-row { display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-bottom: 1px solid #eff2ee; font-size: 13px; min-width: 0; }
+  .file-row:last-of-type { border-bottom: 0; }
+  .file-ico { color: var(--dsw-label-tertiary); display: inline-flex; flex: none; }
+  .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-size { flex: none; width: 56px; text-align: right; font-size: 11.5px; color: var(--dsw-label-tertiary); }
+  .files-note { padding: 8px 11px; border-top: 1px solid var(--dsw-border-l2); background: #fbfcfb; font-size: 11px; line-height: 16px; color: var(--dsw-label-tertiary); }
+  .files-state { padding: 22px 14px; text-align: center; color: var(--dsw-label-tertiary); font-size: 12.5px; display: flex; flex-direction: column; align-items: center; gap: 9px; }
+  .files-state strong { color: var(--dsw-label-secondary); font-weight: 500; }
+
+  /* ============ local single-host view ============ */
+  .host-shell { height: 100%; min-height: 0; display: flex; flex-direction: column; background: #fff; }
+  .portal-bar { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: #fbfcfa; border-bottom: 1px solid var(--dsw-border-l2); min-width: 0; }
+  .portal-brand { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; flex: none; }
+  .portal-brand .brand-mark { width: 22px; height: 22px; border-radius: 6px; }
+  .portal-sep { width: 1px; height: 18px; background: var(--dsw-border-l2); flex: none; }
+  .portal-back { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-label-secondary); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+  .portal-back:hover { background: var(--dsw-hover); color: var(--dsw-label-primary); }
+  .portal-node { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; min-width: 0; }
+  .portal-node .pn-name { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .portal-node .pn-state { color: var(--dsw-label-tertiary); font-weight: 400; }
+  .portal-session { margin-left: auto; font-size: 12px; color: var(--dsw-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 36%; }
+
+  .dsh { flex: 1; min-height: 0; display: flex; background: #fff; }
+  .dsh-side { width: 236px; flex: none; border-right: 1px solid var(--dsw-border-l2); background: #f9f9f9; padding: 12px 10px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .dsh-brand { display: flex; align-items: center; gap: 5px; padding: 2px 4px 10px; font-size: 14px; font-weight: 650; letter-spacing: -.02em; }
+  .dsh-badge { font-size: 8px; line-height: 12px; font-weight: 700; color: #fff; background: #1c1f1d; border-radius: 3px; padding: 1px 4px; letter-spacing: .02em; }
+  .dsh-new { height: 34px; border: 1px solid var(--dsw-border-l3); border-radius: 8px; background: #fff; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 12.5px; font-weight: 500; margin-bottom: 5px; }
+  .dsh-nav { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 6px; border-radius: 6px; font-size: 12.5px; color: var(--dsw-label-secondary); }
+  .dsh-nav:hover { background: var(--dsw-hover); }
+  .dsh-sec { display: flex; align-items: center; gap: 4px; margin-top: 12px; padding: 0 6px 4px; font-size: 11.5px; color: var(--dsw-label-tertiary); }
+  .dsh-sec .sp { flex: 1; }
+  .dsh-folder { display: flex; align-items: center; gap: 5px; padding: 4px 6px; font-size: 12px; color: var(--dsw-label-secondary); }
+  .dsh-sess { display: flex; align-items: center; gap: 5px; width: 100%; border: 0; background: transparent; text-align: left; padding: 6px 8px; border-radius: 6px; font-size: 12.5px; color: var(--dsw-label-primary); min-width: 0; }
+  .dsh-sess.active { background: #e9ede9; font-weight: 500; }
+  .dsh-sess .dt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dsh-side .bottom { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--dsw-border-l2); font-size: 12px; color: var(--dsw-label-secondary); display: flex; align-items: center; gap: 5px; padding-left: 6px; }
+  .dsh-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .dsh-top { height: 50px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 16px; border-bottom: 1px solid var(--dsw-border-l2); }
+  .dsh-top .title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dsh-top .sp { flex: 1; }
+  .host-state-view { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 38px 24px; gap: 4px; background: #fff; }
+  .state-icon { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; margin-bottom: 10px; background: #efefed; color: #6d766f; }
+  .state-icon.warn { background: #f7efe1; color: #8f641f; }
+  .host-state-view h3 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--dsw-label-primary); }
+  .host-state-view p { margin: 4px 0 0; font-size: 13px; line-height: 20px; color: var(--dsw-label-secondary); max-width: 420px; }
+  .host-state-view .actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; justify-content: center; }
+
+  /* toast */
+  .toast { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 60; background: #1f2620; color: #f2f6f2; border-radius: 8px; padding: 8px 14px; font-size: 12.5px; box-shadow: 0 12px 30px rgba(0,0,0,.24); max-width: calc(100% - 32px); animation: rise .2s ease-out; pointer-events: none; }
+  @keyframes rise { from { transform: translate(-50%, 8px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+
+  /* ============ right control panel ============ */
+  .panel { width: 292px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+  .panel-card { background: #fff; border: 1px solid var(--page-line); border-radius: 14px; padding: 14px; box-shadow: 0 8px 24px rgba(22, 34, 26, .06); }
+  .panel-card h2 { margin: 0 0 4px; font-size: 13px; font-weight: 650; }
+  .panel-card p { margin: 0; font-size: 12px; line-height: 18px; color: var(--page-muted); }
+  .ctl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 10px; }
+  .ctl { appearance: none; border: 1px solid var(--page-line); background: #fff; color: var(--page-ink); min-height: 34px; padding: 6px 8px; border-radius: 8px; font-size: 12px; line-height: 16px; text-align: center; }
+  .ctl:hover { background: #f6f8f5; }
+  .ctl.active { background: #e8f2ec; border-color: #bfd8c9; color: #154d36; font-weight: 600; }
+  .ctl.wide { grid-column: 1 / -1; }
+  .ctl.blue { background: #edf4ff; border-color: #c5d9f7; color: #2f5ea8; font-weight: 500; }
+  .ctl.danger { color: #a4362a; }
+  .ctl:disabled { opacity: .45; cursor: default; }
+  .ctl-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .chip-ctl { border: 1px solid var(--page-line); background: #fff; border-radius: 999px; padding: 4px 9px; font-size: 11.5px; color: var(--page-muted); display: inline-flex; align-items: center; gap: 5px; }
+  .chip-ctl:hover { background: #f6f8f5; }
+  .chip-ctl.active { background: #e8f2ec; border-color: #bfd8c9; color: #154d36; font-weight: 600; }
+  .state-line { display: flex; align-items: center; gap: 7px; margin-top: 10px; padding: 8px 9px; border: 1px solid var(--page-line); border-radius: 8px; background: #f8faf8; font-size: 12px; color: var(--page-muted); line-height: 17px; }
+  .state-line b { color: var(--page-ink); font-weight: 600; }
+  .panel-label { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 11.5px; color: var(--page-muted); }
+  .panel-label select { height: 32px; border: 1px solid var(--page-line); border-radius: 8px; background: #fff; padding: 0 7px; font-size: 12px; color: var(--page-ink); outline: none; }
+  .fine { font-size: 11.5px; line-height: 17px; color: var(--page-faint); margin-top: 9px; }
+  .badge-tip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: #f1f5f1; border: 1px solid var(--page-line); font-size: 10.5px; color: var(--page-muted); }
+  .st-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .st-ic.online { color: #2e7d5e; }
+  .st-ic.offline { color: #75807a; }
+  .st-ic.incompat { color: #8f641f; }
+  .st-ic.revoked { color: #75807a; }
+  .st-ic.unknown { color: #75807a; }
+  .chip-ctl.active .st-ic.online { color: #25664d; }
+  .chip-ctl.active .st-ic.incompat { color: #754f17; }
+  .chip-ctl.active .st-ic.revoked { color: #5f6a64; }
+  .chip-ctl.active .st-ic.offline, .chip-ctl.active .st-ic.unknown { color: #5f6a64; }
+  .legend-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+
+  /* ============ embedded local session (inside workbench main) ============ */
+  .embed-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; position: relative; }
+  .embed-nodebar { height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--dsw-border-l2); background: #fbfcfa; min-width: 0; }
+  .nodebar-node { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; min-width: 0; }
+  .nodebar-node .pn-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nodebar-tag { margin-left: auto; font-size: 11.5px; color: var(--dsw-label-tertiary); white-space: nowrap; }
+  .embed-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .embed-body .dsh { flex: 1; min-height: 0; }
+  .embed-main .chat-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .embed-main .env-card { display: none; }
+  .narrow .embed-nodebar { padding: 0 10px; }
+  .narrow .nodebar-node .pn-name { max-width: 120px; }
+  .narrow .nodebar-tag { display: none; }
+
+  /* ============ right file panel (DSH-like) ============ */
+  .file-side { width: 252px; flex: none; min-height: 0; border-left: 1px solid var(--dsw-border-l2); background: #fbfcfa; display: flex; flex-direction: column; }
+  .file-side:not(.open) { display: none; }
+  .file-side-head { height: 36px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border-bottom: 1px solid var(--dsw-border-l2); min-width: 0; }
+  .file-side-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .file-side-sub { font-size: 10.5px; color: var(--dsw-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-side-head .sp { flex: 1; }
+  .file-side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 12px; }
+  .file-side .files-head { border: 0; border-radius: 7px; background: #f1f4f0; margin-bottom: 6px; padding: 5px 7px; }
+  .file-side .file-row { padding: 7px 5px; gap: 6px; font-size: 12px; }
+  .file-side .file-row .file-name { font-size: 12px; }
+  .file-side .file-size { width: 42px; font-size: 10.5px; }
+  .file-side .btn.sm { height: 24px; padding: 0 7px; font-size: 11.5px; }
+  .file-side .files-note { border-top: 0; background: transparent; padding: 8px 4px 0; }
+  .file-side .files-state { padding: 26px 10px; }
+  .nodebar-file { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-label-secondary); font-size: 11.5px; white-space: nowrap; }
+  .nodebar-file:hover { background: var(--dsw-hover); color: var(--dsw-label-primary); }
+  .nodebar-tag { margin-left: auto; font-size: 11.5px; color: var(--dsw-label-tertiary); white-space: nowrap; }
+  .file-side-backdrop { display: none; }
+  .narrow .file-side { display: flex; position: absolute; z-index: 24; top: 0; right: 0; bottom: 0; width: min(310px, 88%); transform: translateX(103%); transition: transform .18s ease; box-shadow: -10px 0 30px rgba(18,25,20,.16); pointer-events: none; }
+  .narrow .file-side.open { transform: none; pointer-events: auto; }
+  .narrow .file-side-backdrop { display: block; position: absolute; inset: 0; z-index: 23; background: rgba(15,22,17,.32); }
+  .narrow .nodebar-tag { display: none; }
+  .narrow .nodebar-file span { display: none; }
+
+  /* ============ narrow / mobile ============ */
+  .narrow .mobile-bar { display: flex; }
+  .narrow .wb-side { position: absolute; z-index: 20; left: 0; top: 0; bottom: 0; width: 272px; transform: translateX(-102%); transition: transform .18s ease; box-shadow: 10px 0 30px rgba(18,25,20,.16); }
+  .narrow .wb-side.open { transform: translateX(0); }
+  .narrow .mobile-backdrop { display: block; position: absolute; inset: 0; z-index: 19; background: rgba(15,22,17,.32); }
+  .narrow .wb { flex-direction: column; }
+  .narrow .wb-main { flex: 1; min-height: 0; }
+  .narrow .chat-head { padding: 0 10px; height: 44px; }
+  .narrow .chat-tabs { padding: 0 14px; }
+  .narrow .chat-body { padding: 12px 12px 6px; }
+  .narrow .chat-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .narrow .env-card { display: none; }
+  .narrow .msg-user { max-width: 90%; font-size: 12.5px; }
+  .narrow .composer-wrap { padding: 4px 10px 8px; }
+  .narrow .composer { padding: 8px 9px 7px; border-radius: 16px; }
+  .narrow .composer-pill { display: none; }
+  .narrow .model-chip { font-size: 11px; padding: 3px 4px; }
+  .narrow .composer-stats { font-size: 9.5px; gap: 7px; }
+  .narrow .modal-backdrop { padding: 0; align-items: stretch; justify-content: stretch; }
+  .narrow .modal { width: 100%; height: 100%; border-radius: 0; border: 0; flex-direction: column; }
+  .narrow .settings-nav { width: 100%; flex: none; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--dsw-border-l2); padding: 8px 10px; gap: 4px; scrollbar-width: none; }
+  .narrow .settings-nav::-webkit-scrollbar { display: none; }
+  .narrow .settings-nav .nav-title { display: none; }
+  .narrow .nav-item { width: auto; height: 30px; padding: 0 9px; font-size: 12px; }
+  .narrow .settings-main { padding: 16px 14px calc(22px + env(safe-area-inset-bottom, 0px)); }
+  .narrow .mw-prefs { gap: 14px; max-width: none; }
+  .narrow .node-card-head { gap: 8px; }
+  .narrow .node-title { max-width: 150px; }
+  .narrow .node-actions { flex-direction: column; align-items: flex-end; }
+  .narrow .pair-foot { align-items: flex-start; flex-direction: column; }
+  .narrow .task-dialog { width: 100%; height: 100%; max-height: 100%; border-radius: 0; border: 0; margin: 0; }
+  .narrow .dialog-body { padding: 14px 14px 4px; gap: 12px; flex: 1; }
+  .narrow .dialog-head { padding: 14px 14px 10px; }
+  .narrow .dialog-foot { padding: 11px 14px 14px; }
+  .narrow .dialog-error { margin: 0 14px 8px; }
+  .narrow .detail-main { padding: 16px 14px calc(24px + env(safe-area-inset-bottom, 0px)); }
+  .narrow .detail-head { flex-direction: column; gap: 10px; }
+  .narrow .detail-actions { justify-content: flex-start; }
+  .narrow .detail-head h1 { font-size: 19px; }
+  .narrow .file-size { display: none; }
+  .narrow .portal-bar { height: auto; min-height: 46px; padding: 8px 10px; flex-wrap: wrap; gap: 5px 8px; }
+  .narrow .portal-brand { display: none; }
+  .narrow .portal-sep { display: none; }
+  .narrow .portal-session { display: none; }
+  .narrow .portal-node .pn-name { max-width: 120px; }
+  .narrow .portal-back { padding: 0 4px; }
+  .narrow .dsh { flex-direction: column; }
+  .narrow .dsh-side { display: none; }
+  .narrow .dsh-main { flex: 1; min-height: 0; }
+  .narrow .host-state-view .actions { flex-direction: column; width: 100%; max-width: 230px; }
+  .narrow .host-state-view .actions .btn { width: 100%; }
+  .narrow .dsh-top { padding: 0 12px; height: 44px; }
+  .narrow .toast { bottom: 18px; font-size: 12px; }
+
+  @media (max-width: 1180px) {
+    .stage { flex-direction: column; align-items: stretch; }
+    .panel { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
+  }
+  @media (max-width: 700px) {
+    body { padding: 14px 8px 32px; }
+    .device:not(.narrow) { height: 680px; }
+    .panel { display: flex; flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="head">
+    <div>
+      <h1>Moss · v38 Node 入网与本地执行 · 高保真交互稿</h1>
+      <p>可点击体验：侧栏「个人笔记」下打开本地会话，或点左下「设置 / 新建项目」。右侧可切换节点状态、窄屏和异常态，验证界面说明中的所有画面。</p>
+    </div>
+    <span class="live-tag"><i></i>可点击体验 · 2026-12-24</span>
+  </header>
+
+  <div class="stage">
+    <div class="device-col">
+      <div class="device" id="device">
+        <div class="winbar">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span class="urlbar" id="urlbar"></span>
+        </div>
+        <div class="screen" id="screen"></div>
+      </div>
+      <div class="device-caption" id="caption"></div>
+    </div>
+
+    <aside class="panel">
+      <div class="panel-card">
+        <h2>演示画面</h2>
+        <p>直接在产品界面里点击也有完整交互；这里可快速跳转。</p>
+        <div class="ctl-grid">
+          <button type="button" class="ctl blue" onclick="goScene('workbench')">工作台</button>
+          <button type="button" class="ctl" onclick="openSettings()">设置 · 节点</button>
+          <button type="button" class="ctl" onclick="openCreate()">新建项目</button>
+          <button type="button" class="ctl" onclick="openDetail('notes')">项目详情</button>
+          <button type="button" class="ctl blue" onclick="openLocalSession('整理本周笔记')">本地会话</button>
+          <button type="button" class="ctl" onclick="openMainConfirm('project')">主会话·建项目</button>
+          <button type="button" class="ctl" onclick="openMainConfirm('session')">主会话·建会话</button>
+          <button type="button" class="ctl" onclick="resetDemo()">重置演示</button>
+        </div>
+        <p class="fine">侧栏点「个人笔记」展开 → 点「整理本周笔记」在工作台主区域打开本地会话（不跳页）；设置与新建项目为真实弹窗。</p>
+      </div>
+
+      <div class="panel-card">
+        <h2>节点状态 · 我的 Mac</h2>
+        <p>切换后同步影响侧栏项目图标、项目详情、设置与工作台内嵌本地会话。</p>
+        <div class="ctl-row" id="nodeStateCtl">
+          <button type="button" class="chip-ctl" data-state="online" onclick="setNodeState('online')"><span class="st-ic online" data-node-icon="online"></span>在线</button>
+          <button type="button" class="chip-ctl" data-state="offline" onclick="setNodeState('offline')"><span class="st-ic offline" data-node-icon="offline"></span>离线</button>
+          <button type="button" class="chip-ctl" data-state="incompat" onclick="setNodeState('incompat')"><span class="st-ic incompat" data-node-icon="incompat"></span>版本不兼容</button>
+          <button type="button" class="chip-ctl" data-state="revoked" onclick="setNodeState('revoked')"><span class="st-ic revoked" data-node-icon="revoked"></span>已撤销</button>
+          <button type="button" class="chip-ctl" data-state="unknown" onclick="setNodeState('unknown')"><span class="st-ic unknown" data-node-icon="unknown"></span>状态未知</button>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <h2>界面状态模拟</h2>
+        <label class="panel-label">设置 → 节点
+          <select id="settingsModeSel" onchange="setSettingsMode(this.value)">
+            <option value="normal">正常</option>
+            <option value="loading">加载中</option>
+            <option value="error">加载失败</option>
+            <option value="denied">无权限</option>
+            <option value="empty">空列表</option>
+            <option value="expired">配对码已过期</option>
+          </select>
+        </label>
+        <label class="panel-label">会话右侧文件面板
+          <select id="filesModeSel" onchange="setFilesMode(this.value)">
+            <option value="normal">正常</option>
+            <option value="empty">还没有文件</option>
+            <option value="loading">加载中</option>
+            <option value="error">读取失败</option>
+            <option value="denied">无权限</option>
+          </select>
+        </label>
+        <div class="ctl-row">
+          <button type="button" class="ctl" id="narrowBtn" onclick="toggleNarrow()">切换窄屏 390px</button>
+        </div>
+        <p class="fine">窄屏下：侧栏变为抽屉（左上角 ☰）；设置变为全屏顶部标签；新建项目全屏；内嵌本地会话保留节点上下文栏，右上角面板按钮打开右侧文件抽屉。</p>
+      </div>
+
+      <div class="panel-card">
+        <h2>当前演示状态</h2>
+        <div class="state-line" id="stateLine"></div>
+        <div class="legend-row">
+          <span class="badge-tip"><span class="st-ic online" data-node-icon="online" data-node-size="13"></span>在线</span>
+          <span class="badge-tip"><span class="st-ic offline" data-node-icon="offline" data-node-size="13"></span>离线</span>
+          <span class="badge-tip"><span class="st-ic incompat" data-node-icon="incompat" data-node-size="13"></span>版本不兼容</span>
+          <span class="badge-tip"><span class="st-ic revoked" data-node-icon="revoked" data-node-size="13"></span>已撤销</span>
+          <span class="badge-tip"><span class="st-ic unknown" data-node-icon="unknown" data-node-size="13"></span>状态未知</span>
+        </div>
+        <p class="fine">设计权威：<span class="mono">interface.md</span> + 本高保真稿；实现不得自行发明布局、文案、数值或状态。节点图标：项目内联 SVG（文件夹、设备与状态角标自绘）。</p>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+const ICON = {
+  logo: '<path d="M4 19V7.5L12 14l8-6.5V19"/><path d="M4 19V5"/><circle cx="20" cy="5" r="1.6" fill="currentColor" stroke="none"/>',
+  panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
+  panelRight: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M15 4.5v15"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  folder: '<path d="M6 4h4l2 2h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/>',
+  device: '<rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/>',
+  folderOpen: '<path d="M3.5 8V6.5a2 2 0 0 1 2-2h4l1.8 2h5.7a2 2 0 0 1 2 2V10"/><path d="M4.2 10h16.3a1.5 1.5 0 0 1 1.45 1.88l-1.5 5.7a2 2 0 0 1-1.94 1.42H5.3a2 2 0 0 1-1.94-1.5L2.3 11.8A1.5 1.5 0 0 1 3.8 10z"/>',
+  details: '<rect x="4" y="4.5" width="16" height="15" rx="2.5"/><path d="M8 9h8M8 12.5h8M8 16h5"/>',
+  more: '<circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.2" fill="currentColor" stroke="none"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.54 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.54h.02A1.7 1.7 0 0 0 10.05 3V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.44 9v.02a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15z"/>',
+  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
+  puzzle: '<path d="M9.5 4.5a1.7 1.7 0 0 1 3.4 0v1.2h2.3a1.5 1.5 0 0 1 1.5 1.5v2.3h1.2a1.7 1.7 0 0 1 0 3.4h-1.2v2.3a1.5 1.5 0 0 1-1.5 1.5h-2.3v1.2a1.7 1.7 0 0 1-3.4 0v-1.2H7.2a1.5 1.5 0 0 1-1.5-1.5v-2.3H4.5a1.7 1.7 0 0 1 0-3.4h1.2V7.2a1.5 1.5 0 0 1 1.5-1.5h2.3z"/>',
+  grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  chevronRight: '<path d="m9 6 6 6-6 6"/>',
+  arrowLeft: '<path d="M19 12H5m6-6-6 6 6 6"/>',
+  arrowUp: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  x: '<path d="m6 6 12 12M18 6 6 18"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  copy: '<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6.5A1.5 1.5 0 0 0 14.5 5h-8A1.5 1.5 0 0 0 5 6.5v8A1.5 1.5 0 0 0 6.5 16H8"/>',
+  download: '<path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14"/>',
+  refresh: '<path d="M19.5 8A8 8 0 1 0 20 14"/><path d="M19.5 4v4.5H15"/>',
+  warning: '<path d="M12 4.5 3.6 19h16.8z"/><path d="M12 10v4.2M12 16.8v.2"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.2"/>',
+  file: '<path d="M6.5 3.5h7L18 8v12.5h-11.5z"/><path d="M13.5 3.5V8H18"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  send: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  sliders: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  message: '<path d="M4 5.5h16v11H9l-4.5 3.5v-3.5H4z"/>',
+  lock: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10"/>',
+  external: '<path d="M14 5h5v5M19 5l-8 8M11 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-5"/>'
+};
+function icon(name, size = 16, style = '') {
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${style ? ` style="${style}"` : ''}>${ICON[name] || ''}</svg>`;
+}
+
+const DEVICE_BASE = '<path d="M5 7a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7z"/><path d="M3 19h18"/>';
+const NODE_ICON = {
+  // 本地项目：设备图标 + 状态角标；在线无角标，离线斜杠，角标与配色共同表达状态
+  online: DEVICE_BASE,
+  offline: DEVICE_BASE + '<path d="M4 4l16 16" stroke-width="1.8"/>',
+  incompat: DEVICE_BASE + '<path d="M12 9v4m0 2.5v.5" stroke-width="2"/>',
+  revoked: DEVICE_BASE + '<path d="M9.5 10l5 5m0-5l-5 5" stroke-width="2"/>',
+  unknown: DEVICE_BASE + '<path d="M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3" stroke-width="1.8"/>'
+};
+function nodeStatusIcon(st, size = 16) {
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NODE_ICON[st] || NODE_ICON.unknown}</svg>`;
+}
+function nodeIconFor(nodeId, st, size = 14) {
+  if (nodeId === 'server') {
+    return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${ICON.folder}</svg>`;
+  }
+  return nodeStatusIcon(st, size);
+}
+
+const NODES = {
+  server: { id: 'server', name: '服务器（内置）', builtin: true, version: 'Moss 托管' },
+  myMac: { id: 'myMac', name: '我的 Mac', version: '0.1.0', mossHome: '/Users/me/Moss' },
+  oldMac: { id: 'oldMac', name: '旧 Mac', version: '0.1.0', mossHome: '/Users/me/OldMoss', fixedStatus: 'offline', lastSeen: '2 小时前' },
+  upgradeMac: { id: 'upgradeMac', name: '版本待升级的 Mac', version: '0.0.9', mossHome: '/Users/me/Moss', fixedStatus: 'incompat' },
+  revokedMac: { id: 'revokedMac', name: '公司的 MacBook Pro（设计部）', version: '0.1.0', mossHome: '/Users/me/Moss', fixedStatus: 'revoked' }
+};
+const STATUS_TEXT = {
+  online: '在线', offline: '离线', incompat: '版本不兼容', revoked: '已撤销', unknown: '状态未知'
+};
+
+const BASE_PROJECTS = [
+  { id: 'site', name: '官网改版调研', nodeId: 'server', description: '收集竞品与现有官网问题，产出改版方向。', prompt: '先列来源，再给结论；不要改项目目录外的文件。', sessions: [{ id: 'site-1', title: '竞品资料汇总' }] },
+  { id: 'notes', name: '个人笔记', nodeId: 'myMac', dir: 'projects/notes', description: '个人笔记与资料整理。', prompt: '回答简洁，引用本地文件时给出相对路径。', sessions: [{ id: 'notes-1', title: '整理本周笔记' }] },
+  { id: 'data', name: '季度数据整理', nodeId: 'oldMac', dir: 'projects/quarterly', description: '整理季度数据并输出汇总。', prompt: '保留原始数据，不修改源文件。', sessions: [{ id: 'data-1', title: '生成季度汇总' }] },
+  { id: 'archive', name: '旧项目归档', nodeId: 'revokedMac', dir: 'projects/archive', description: '已归档的历史项目。', prompt: '', sessions: [{ id: 'archive-1', title: '历史资料整理' }] }
+];
+
+const state = {
+  scene: 'workbench', // workbench | settings | create | detail | host
+  selectedProject: 'notes',
+  activeMain: 'main',
+  activeSession: null,
+  mainTitle: '主会话',
+  mobileSidebar: false,
+  narrow: false,
+  nodeState: 'online',
+  extraRevoked: {},
+  settingsMode: 'normal',
+  pairing: { active: true, code: 'MOSS-7F2K3Q9X2A', seconds: 15 * 60 - 28, expired: false, copied: false },
+  revokeConfirm: null,
+  create: { name: '本地资料库', nodeId: 'server', selectOpen: false, error: '', fieldError: '', prefWarning: '', submitting: false },
+  projects: BASE_PROJECTS.map(p => ({ ...p })),
+  detailProject: 'notes',
+  filesMode: 'normal',
+  filesDir: 'root',
+  filesError: false,
+  host: { loading: false, sessionTitle: '整理本周笔记', nodeId: 'myMac' },
+  filePanelOpen: true,
+  defaultNodePref: 'myMac',
+  mainFlow: 'default',
+  confirm: { kind: 'project', status: 'pending', projectId: 'notes', projectName: '周报整理', nodeId: 'myMac', description: '整理每周笔记，沉淀周报。', brief: '', error: '', fieldError: '', selectOpen: false },
+  toast: null,
+  toastTimer: null,
+  pairTimer: null,
+  hostTimer: null
+};
+window.state = state;
+
+/* ---------------- node helpers ---------------- */
+function nodeStatus(id) {
+  if (id === 'server') return 'online';
+  if (id === 'myMac') return state.nodeState;
+  if (state.extraRevoked[id]) return 'revoked';
+  return NODES[id]?.fixedStatus || 'offline';
+}
+function nodeLastSeen(id) {
+  const st = nodeStatus(id);
+  if (id === 'server') return '';
+  if (id === 'myMac') {
+    if (st === 'online') return '刚刚活跃';
+    if (st === 'offline') return '2 小时前';
+    if (st === 'unknown') return '暂时无法确认';
+    return '';
+  }
+  return NODES[id]?.lastSeen || '';
+}
+function nodeStatusDetail(id) {
+  const st = nodeStatus(id);
+  if (id === 'server') return '服务器节点，始终由 Moss 托管。';
+  if (st === 'online') return '在线 · ' + (nodeLastSeen(id) || '刚刚活跃');
+  if (st === 'offline') return nodeLastSeen(id) ? `离线 · 上次在线 ${nodeLastSeen(id)}` : '离线 · 尚未连接';
+  if (st === 'incompat') return '版本不兼容，请升级 moss node 后重试。';
+  if (st === 'revoked') return '已撤销';
+  return '暂时无法确认节点状态，请稍后重试。';
+}
+function nodeBadgeClass(st) {
+  if (st === 'online') return '';
+  if (st === 'offline') return '';
+  if (st === 'incompat') return 'warn';
+  if (st === 'revoked') return '';
+  return '';
+}
+function nodeVersion(id) { return NODES[id]?.version || ''; }
+function nodeMossHome(id) { return NODES[id]?.mossHome || ''; }
+function slugProject(name) {
+  const s = String(name || '').trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+  return (Array.from(s).slice(0, 40).join('').replace(/-+$/g, '') || 'project');
+}
+function autoProjectDir(name) { return `projects/${slugProject(name)}`; }
+function resolveProjectDir(nodeId, dir) {
+  const home = nodeMossHome(nodeId).replace(/\/$/, '');
+  const rel = String(dir || '').replace(/^\/+/, '');
+  return rel ? `${home}/${rel}` : home;
+}
+function uniqueAutoProjectDir(name, nodeId, excludeId) {
+  const base = autoProjectDir(name);
+  let dir = base, i = 2;
+  const existing = new Set(state.projects.filter(p => p.id !== excludeId && p.nodeId === nodeId && p.dir).map(p => p.dir));
+  while (existing.has(dir)) dir = `${base}-${i++}`;
+  return dir;
+}
+
+/* ---------------- toast / timers ---------------- */
+function showToast(msg) {
+  state.toast = msg;
+  if (state.toastTimer) clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => { state.toast = null; render(); }, 1900);
+  render();
+}
+function renderToast() {
+  return state.toast ? `<div class="toast" role="status">${esc(state.toast)}</div>` : '';
+}
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function ensurePairTimer() {
+  if (state.pairTimer) clearInterval(state.pairTimer);
+  state.pairTimer = setInterval(() => {
+    if (state.scene === 'settings' && state.settingsMode === 'normal' && state.pairing.active && !state.pairing.expired && state.pairing.seconds > 0) {
+      state.pairing.seconds--;
+      if (state.pairing.seconds <= 0) { state.pairing.expired = true; state.pairing.active = false; }
+      updatePairCountdown();
+    }
+  }, 1000);
+}
+function fmtTime(s) {
+  const m = Math.max(0, Math.floor(s / 60));
+  const sec = Math.max(0, s % 60);
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+function updatePairCountdown() {
+  const el = document.getElementById('pairCountdown');
+  if (el) el.textContent = state.pairing.expired ? '' : `剩余 ${fmtTime(state.pairing.seconds)}`;
+}
+
+/* ---------------- actions ---------------- */
+function goScene(scene) {
+  state.scene = scene;
+  state.mobileSidebar = false;
+  if (scene === 'workbench') { state.activeMain = 'main'; state.selectedProject = null; state.mainTitle = '主会话'; state.mainFlow = 'default'; }
+  render();
+}
+function openSettings() { state.scene = 'settings'; state.mobileSidebar = false; render(); ensurePairTimer(); }
+function closeSettings() { state.scene = 'workbench'; state.revokeConfirm = null; state.pairing.copied = false; render(); }
+function openCreate() {
+  const pref = state.defaultNodePref || '';
+  const prefSt = pref && pref !== 'server' ? nodeStatus(pref) : 'online';
+  const prefUnavailable = pref && pref !== 'server' && prefSt !== 'online';
+  const reason = prefSt === 'offline' ? '当前离线' : prefSt === 'incompat' ? '版本不兼容' : prefSt === 'revoked' ? '已撤销' : '状态未知';
+  state.scene = 'create';
+  state.mobileSidebar = false;
+  state.create.selectOpen = false;
+  state.create.error = '';
+  state.create.fieldError = '';
+  state.create.prefWarning = prefUnavailable
+    ? `默认节点「${NODES[pref]?.name || pref}」${reason}；新建项目时需要另选节点或等它上线。`
+    : '';
+  state.create.nodeId = prefUnavailable ? '' : (pref || 'server');
+  render();
+}
+function closeCreate() { state.scene = 'workbench'; state.create.selectOpen = false; render(); }
+function openDetail(projectId) {
+  state.detailProject = projectId;
+  state.selectedProject = projectId;
+  state.scene = 'detail';
+  state.filesDir = 'root';
+  state.filesError = false;
+  state.mobileSidebar = false;
+  render();
+}
+function selectProject(projectId) {
+  state.selectedProject = projectId;
+  state.scene = 'detail';
+  state.detailProject = projectId;
+  state.filesDir = 'root';
+  state.filesError = false;
+  render();
+}
+function openProjectSession(projectId, session) {
+  const p = state.projects.find(x => x.id === projectId);
+  if (!p) return;
+  if (p.nodeId === 'server') {
+    state.scene = 'workbench'; state.selectedProject = projectId; state.activeMain = 'project';
+    state.activeSession = session.title; state.mainTitle = session.title; render();
+    return;
+  }
+  openLocalSession(session.title, p.nodeId, p.id);
+}
+function openLocalSession(title, nodeId = 'myMac', projectId) {
+  const ownerProject = projectId || state.projects.find(p => p.nodeId === nodeId)?.id || 'notes';
+  state.selectedProject = ownerProject;
+  state.scene = 'host';
+  state.activeSession = title || '新会话';
+  state.host.nodeId = nodeId;
+  state.host.sessionTitle = title || '新会话';
+  state.filesDir = 'root';
+  state.filesError = false;
+  state.host.loading = true;
+  state.mobileSidebar = false;
+  if (state.hostTimer) clearTimeout(state.hostTimer);
+  state.hostTimer = setTimeout(() => { state.host.loading = false; render(); }, 650);
+  render();
+}
+function reloadHost() {
+  state.host.loading = true;
+  if (state.hostTimer) clearTimeout(state.hostTimer);
+  state.hostTimer = setTimeout(() => { state.host.loading = false; render(); }, 650);
+  render();
+}
+function returnWorkbench() {
+  state.scene = 'workbench';
+  state.host.loading = false;
+  state.activeMain = 'main';
+  state.mainTitle = '主会话';
+  state.activeSession = null;
+  state.selectedProject = null;
+  render();
+}
+function setNodeState(st) {
+  state.nodeState = st;
+  if (st !== 'online') {
+    // leave selected project as-is; unavailable states render readable errors
+  }
+  if (state.scene === 'host' && (state.host.nodeId || 'myMac') === 'myMac') reloadHost(); else render();
+}
+function setSettingsMode(mode) {
+  state.settingsMode = mode;
+  if (state.scene !== 'settings') state.scene = 'settings';
+  state.revokeConfirm = null;
+  render();
+}
+function setFilesMode(mode) {
+  state.filesMode = mode;
+  if (state.scene !== 'host') {
+    state.scene = 'host';
+    state.selectedProject = 'notes';
+    state.activeSession = '整理本周笔记';
+    state.host = { loading: false, sessionTitle: '整理本周笔记', nodeId: 'myMac' };
+    state.filesDir = 'root';
+    state.filesError = false;
+    state.filePanelOpen = !state.narrow;
+  }
+  render();
+}
+function toggleNarrow() {
+  state.narrow = !state.narrow;
+  state.mobileSidebar = false;
+  state.filePanelOpen = !state.narrow;
+  render();
+}
+function toggleFilePanel() { state.filePanelOpen = !state.filePanelOpen; render(); }
+function closeFilePanel() { state.filePanelOpen = false; render(); }
+function setDefaultNodePref(value) { state.defaultNodePref = value; render(); }
+function openMainConfirm(kind) {
+  state.scene = 'workbench';
+  state.activeMain = 'main';
+  state.selectedProject = null;
+  state.activeSession = null;
+  state.mainTitle = '主会话';
+  state.mobileSidebar = false;
+  state.mainFlow = kind === 'session' ? 'session-confirm' : 'project-confirm';
+  const sessionProject = state.projects.find(p => p.id === 'notes') || state.projects[0] || null;
+  state.confirm = kind === 'session'
+    ? { kind: 'session', status: 'pending', projectId: sessionProject?.id || '', projectName: sessionProject?.name || '', nodeId: sessionProject?.nodeId || 'server', brief: '继续整理本周笔记，并补充周报提纲。', error: '', fieldError: '', selectOpen: false }
+    : { kind: 'project', status: 'pending', projectId: 'notes', projectName: '周报整理', nodeId: state.defaultNodePref || 'server', description: '整理每周笔记，沉淀周报。', brief: '', error: '', fieldError: '', selectOpen: false };
+  render();
+}
+function confirmSessionProject() {
+  return state.projects.find(p => p.id === state.confirm.projectId) || null;
+}
+function toggleConfirmProjectSelect() {
+  state.confirm.selectOpen = !state.confirm.selectOpen;
+  state.confirm.error = '';
+  render();
+}
+function chooseConfirmProject(id) {
+  const p = state.projects.find(x => x.id === id);
+  if (!p) return;
+  const st = p.nodeId === 'server' ? 'online' : nodeStatus(p.nodeId);
+  if (st !== 'online') return;
+  state.confirm.projectId = p.id;
+  state.confirm.projectName = p.name;
+  state.confirm.nodeId = p.nodeId;
+  state.confirm.selectOpen = false;
+  state.confirm.error = '';
+  state.confirm.fieldError = '';
+  render();
+}
+function toggleConfirmNodeSelect() { state.confirm.selectOpen = !state.confirm.selectOpen; render(); }
+function chooseConfirmNode(id) { state.confirm.nodeId = id; state.confirm.selectOpen = false; state.confirm.error = ''; state.confirm.fieldError = ''; render(); }
+function onConfirmProjectNameInput(value) {
+  state.confirm.projectName = value;
+  state.confirm.error = '';
+  state.confirm.fieldError = '';
+}
+function onConfirmProjectDescriptionInput(value) {
+  state.confirm.description = value;
+  state.confirm.error = '';
+  state.confirm.fieldError = '';
+}
+function onConfirmTaskInput(value) {
+  state.confirm.brief = value;
+  state.confirm.error = '';
+  state.confirm.fieldError = '';
+}
+function cancelConfirm() { state.confirm.status = 'cancelled'; state.confirm.error = ''; state.confirm.fieldError = ''; state.confirm.selectOpen = false; render(); }
+function confirmNodeOptions() {
+  return ['server', 'myMac', 'oldMac', 'upgradeMac', 'revokedMac'].map(id => createNodeRowOption(id));
+}
+function confirmProjectOptions() {
+  return state.projects.map(p => {
+    const st = p.nodeId === 'server' ? 'online' : nodeStatus(p.nodeId);
+    const n = NODES[p.nodeId] || NODES.server;
+    return {
+      id: p.id,
+      name: p.name,
+      st,
+      disabled: st !== 'online',
+      note: `${n.name} · ${STATUS_TEXT[st]}${st === 'online' ? '' : '（不可选）'}`,
+    };
+  });
+}
+function submitConfirm() {
+  const c = state.confirm;
+  if (c.status !== 'pending') return;
+  const isProject = c.kind === 'project';
+  if (isProject) {
+    const projectName = (c.projectName || '').trim();
+    if (!projectName) {
+      c.error = '项目名称不能为空';
+      c.fieldError = '';
+      c.selectOpen = false;
+      render();
+      return;
+    }
+    c.projectName = projectName;
+    c.description = (c.description || '').trim();
+    if ([...c.description].length > 8000) {
+      c.error = '项目描述最多 8000 字符';
+      c.fieldError = '';
+      c.selectOpen = false;
+      render();
+      return;
+    }
+  }
+  const selectedProject = isProject ? null : confirmSessionProject();
+  if (!isProject && selectedProject === null) {
+    c.error = '请选择项目。';
+    c.fieldError = '';
+    c.selectOpen = false;
+    render();
+    return;
+  }
+  let taskText = '';
+  if (!isProject) {
+    taskText = (c.brief || '').trim();
+    if (!taskText) {
+      c.error = '请填写本次任务。';
+      c.fieldError = '';
+      c.selectOpen = false;
+      render();
+      return;
+    }
+    if (taskText.length > 4000) {
+      c.error = '本次任务最多 4000 字。';
+      c.fieldError = '';
+      c.selectOpen = false;
+      render();
+      return;
+    }
+    c.brief = taskText;
+  }
+  const effectiveNodeId = isProject ? c.nodeId : selectedProject.nodeId;
+  const st = effectiveNodeId === 'server' ? 'online' : nodeStatus(effectiveNodeId);
+  if (st !== 'online') {
+    const errs = {
+      offline: '节点离线，暂时无法创建本地项目。请确认 Mac 上的 moss node 正在运行后重试。',
+      incompat: '节点版本不兼容，请先升级 moss node 后重试。',
+      revoked: '节点已撤销，无法创建本地项目。',
+      unknown: '暂时无法确认节点状态，请稍后重试。'
+    };
+    c.error = isProject ? errs[st] : '节点不可用，暂时无法创建会话。';
+    c.fieldError = '';
+    c.selectOpen = false;
+    render(); return;
+  }
+  let projectDir = '';
+  if (isProject && c.nodeId !== 'server') {
+    projectDir = uniqueAutoProjectDir(c.projectName, c.nodeId, 'confirm-proj');
+  }
+  c.error = ''; c.fieldError = ''; c.selectOpen = false;
+  if (isProject) {
+    const id = 'confirm-proj';
+    if (!state.projects.some(p => p.id === id)) {
+      state.projects = [...state.projects, {
+        id, name: c.projectName, nodeId: c.nodeId,
+        dir: c.nodeId === 'server' ? undefined : projectDir,
+        description: c.description, prompt: '', sessions: []
+      }];
+    }
+    state.selectedProject = id;
+  } else {
+    const p = selectedProject;
+    const title = '继续整理本周笔记';
+    if (!p.sessions.some(s => s.title === title)) {
+      p.sessions = [...p.sessions, { id: `${p.id}-confirm`, title }];
+    }
+    state.selectedProject = p.id;
+  }
+  c.status = 'done';
+  showToast(c.kind === 'project' ? '项目已创建' : '会话已创建并派发');
+}
+function currentFileProject() {
+  if (state.scene === 'detail') return state.projects.find(x => x.id === state.detailProject) || null;
+  if (state.scene === 'host') {
+    return state.projects.find(x => x.id === state.selectedProject)
+      || state.projects.find(x => x.nodeId === (state.host.nodeId || 'myMac'))
+      || null;
+  }
+  return null;
+}
+function resetDemo() {
+  state.scene = 'workbench';
+  state.selectedProject = 'notes';
+  state.activeMain = 'main';
+  state.activeSession = null;
+  state.mainTitle = '主会话';
+  state.mobileSidebar = false;
+  state.nodeState = 'online';
+  state.extraRevoked = {};
+  state.settingsMode = 'normal';
+  state.pairing = { active: true, code: 'MOSS-7F2K3Q9X2A', seconds: 15 * 60 - 28, expired: false, copied: false };
+  state.revokeConfirm = null;
+  state.create = { name: '本地资料库', nodeId: 'server', selectOpen: false, error: '', fieldError: '', prefWarning: '', submitting: false };
+  state.projects = BASE_PROJECTS.map(p => ({ ...p }));
+  state.detailProject = 'notes';
+  state.filesMode = 'normal';
+  state.filesDir = 'root';
+  state.filesError = false;
+  state.host = { loading: false, sessionTitle: '整理本周笔记', nodeId: 'myMac' };
+  state.filePanelOpen = true;
+  state.defaultNodePref = 'myMac';
+  state.mainFlow = 'default';
+  state.confirm = { kind: 'project', status: 'pending', projectId: 'notes', projectName: '周报整理', nodeId: 'myMac', description: '整理每周笔记，沉淀周报。', brief: '', error: '', fieldError: '', selectOpen: false };
+  state.narrow = false;
+  render();
+}
+function openMobileSidebar() { state.mobileSidebar = true; render(); }
+function closeMobileSidebar() { state.mobileSidebar = false; render(); }
+function selectMain() {
+  state.scene = 'workbench'; state.selectedProject = null; state.activeMain = 'main'; state.mainTitle = '主会话'; state.activeSession = null; state.mobileSidebar = false; state.mainFlow = 'default'; render();
+}
+function toggleProjectSelected(id) {
+  if (state.selectedProject === id) {
+    // keep expanded behavior; open detail is via main click
+    return;
+  }
+  state.selectedProject = id;
+  render();
+}
+function projectRowClick(id) {
+  selectProject(id);
+}
+function newSessionForProject(id) {
+  const p = state.projects.find(x => x.id === id);
+  if (!p) return;
+  if (p.nodeId === 'server') {
+    state.scene = 'workbench'; state.selectedProject = id; state.activeMain = 'project';
+    state.activeSession = '新会话'; state.mainTitle = '新会话'; render();
+    return;
+  }
+  const st = nodeStatus(p.nodeId);
+  if (st !== 'online') {
+    const errors = {
+      offline: '节点离线，暂时无法新建会话。',
+      incompat: '节点版本不兼容，请先升级 moss node 后重试。',
+      revoked: '节点已撤销，无法新建会话。',
+      unknown: '暂时无法确认节点状态，请稍后重试。'
+    };
+    showToast(errors[st] || '节点不可用。');
+    return;
+  }
+  state.selectedProject = p.id;
+  openLocalSession('新会话', p.nodeId, p.id);
+}
+
+/* pairing */
+function generatePairing() {
+  const codes = ['MOSS-7F2K3Q9X2A', 'MOSS-3Q9D8H2M4B', 'MOSS-9H4A6T7P2C'];
+  state.pairing = { active: true, code: codes[Math.floor(Math.random() * codes.length)], seconds: 15 * 60, expired: false, copied: false };
+  state.settingsMode = 'normal';
+  render();
+}
+function copyPairing() {
+  state.pairing.copied = true;
+  showToast('配对码已复制');
+  setTimeout(() => { state.pairing.copied = false; render(); }, 1400);
+}
+function askRevoke(id) { state.revokeConfirm = id; render(); }
+function cancelRevoke() { state.revokeConfirm = null; render(); }
+function confirmRevoke(id) {
+  if (id === 'myMac') state.nodeState = 'revoked';
+  else state.extraRevoked[id] = true;
+  state.revokeConfirm = null;
+  showToast('已撤销「' + (NODES[id]?.name || '节点') + '」');
+}
+function retrySettings() { state.settingsMode = 'normal'; render(); }
+
+/* create project */
+function toggleCreateSelect() { state.create.selectOpen = !state.create.selectOpen; render(); }
+function chooseCreateNode(id) {
+  state.create.nodeId = id;
+  state.create.selectOpen = false;
+  state.create.fieldError = '';
+  state.create.error = '';
+  state.create.prefWarning = '';
+  render();
+}
+function createNodeRowOption(id) {
+  const n = NODES[id];
+  const st = nodeStatus(id);
+  if (id === 'server') return { id, label: '服务器（始终可用）', st: 'online', disabled: false, note: '内置' };
+  const disabled = st !== 'online';
+  let suffix = '';
+  if (st === 'offline') suffix = '（不可选）';
+  if (st === 'incompat') suffix = '（不可选）';
+  if (st === 'revoked') suffix = '（不可选）';
+  if (st === 'unknown') suffix = '（不可选）';
+  return { id, label: `${n.name} · ${STATUS_TEXT[st]}${suffix}`, st, disabled, note: disabled ? '不可选' : '可选' };
+}
+function createValueLabel() {
+  const id = state.create.nodeId;
+  if (id === 'server') return '服务器（始终可用）';
+  const st = nodeStatus(id);
+  return `${NODES[id].name} · ${STATUS_TEXT[st]}`;
+}
+function onCreateInput(kind, value) {
+  state.create[kind] = value;
+  state.create.fieldError = '';
+  state.create.error = '';
+}
+function submitCreate() {
+  const c = state.create;
+  if (!c.nodeId) { render(); return; }
+  const name = (c.name || '').trim();
+  if (!name) { c.fieldError = '项目名称不能为空'; render(); return; }
+  let projectDir = '';
+  if (c.nodeId !== 'server') {
+    const st = nodeStatus(c.nodeId);
+    if (st !== 'online') {
+      const errs = {
+        offline: '节点离线，暂时无法创建本地项目。',
+        incompat: '节点版本不兼容，请先升级 moss node 后重试。',
+        revoked: '节点已撤销，无法创建本地项目。',
+        unknown: '暂时无法确认节点状态，请稍后重试。'
+      };
+      c.error = errs[st] || '节点不可用，无法创建本地项目。';
+      render(); return;
+    }
+    projectDir = uniqueAutoProjectDir(name, c.nodeId, null);
+  }
+  // 新建项目只创建项目，不创建会话或派发任务。
+  const p = {
+    id: 'created-' + Date.now(),
+    name,
+    nodeId: c.nodeId,
+    dir: c.nodeId === 'server' ? undefined : projectDir,
+    description: (c.description || '').trim(),
+    prompt: '',
+    sessions: []
+  };
+  state.projects = [...state.projects, p];
+  state.selectedProject = p.id;
+  state.scene = 'workbench';
+  state.activeMain = 'main';
+  state.mainTitle = '主会话';
+  state.create = { name: '', nodeId: 'server', selectOpen: false, error: '', fieldError: '', prefWarning: '', submitting: false };
+  showToast('项目已创建');
+}
+
+/* files */
+function openFileDir(dir) { state.filesDir = dir; render(); }
+function downloadFile(name) { showToast('已开始下载 ' + name); }
+function retryFiles() {
+  state.filesMode = 'normal';
+  state.filesError = false;
+  const p = currentFileProject();
+  const st = p && p.nodeId !== 'server' ? nodeStatus(p.nodeId) : 'online';
+  if (st !== 'online') { showToast('已重试，节点仍然不可用'); return; }
+  render();
+}
+
+/* ---------------- render: sidebar ---------------- */
+function projectIconHtml(p, selected) {
+  const base = `proj-icon${selected ? ' active' : ''}`;
+  if (p.nodeId === 'server') {
+    const title = '运行节点：服务器（内置） · 在线';
+    return `<span class="${base} online" title="${esc(title)}" aria-label="${esc(title)}" role="img">${icon('folder', 16)}</span>`;
+  }
+  const st = nodeStatus(p.nodeId);
+  const n = NODES[p.nodeId];
+  let title = `运行节点：${n.name} · ${STATUS_TEXT[st]}`;
+  if (st === 'offline' && nodeLastSeen(p.nodeId)) title += `，上次在线 ${nodeLastSeen(p.nodeId)}`;
+  if (st === 'incompat') title += '，请升级 moss node';
+  return `<span class="${base} ${st}" title="${esc(title)}" aria-label="${esc(title)}" role="img">${nodeStatusIcon(st, 16)}</span>`;
+}
+
+function sidebarHtml() {
+  const projs = state.projects;
+  const rows = projs.map(p => {
+    const selected = state.selectedProject === p.id;
+    const isLocal = p.nodeId !== 'server';
+    const st = isLocal ? nodeStatus(p.nodeId) : 'online';
+    const sessions = p.sessions || [];
+    const expanded = selected;
+    return `
+      <div class="proj-row${selected ? ' selected' : ''}" data-project="${p.id}">
+        <button type="button" class="proj-main" onclick="projectRowClick('${p.id}')" title="${esc(p.name)}">
+          <span class="proj-line">
+            ${projectIconHtml(p, selected)}
+            <span class="proj-name">${esc(p.name)}</span>
+          </span>
+        </button>
+        <span class="proj-acts">
+          <button type="button" class="ic-btn" title="新建会话" aria-label="在 ${esc(p.name)} 新建会话" onclick="event.stopPropagation(); newSessionForProject('${p.id}')">${icon('plus', 14)}</button>
+          <button type="button" class="ic-btn" title="项目详情" aria-label="查看 ${esc(p.name)} 项目详情" onclick="event.stopPropagation(); openDetail('${p.id}')">${icon('details', 14)}</button>
+          <button type="button" class="ic-btn" title="更多" aria-label="更多" onclick="event.stopPropagation(); showToast('更多操作（演示）')">${icon('more', 14)}</button>
+        </span>
+      </div>
+      ${expanded && sessions.length ? sessions.map(s => `
+        <button type="button" class="sess-row${state.selectedProject === p.id && state.activeSession === s.title && (state.scene === 'workbench' || state.scene === 'host') ? ' selected' : ''}" onclick="openProjectSession('${p.id}', ${JSON.stringify(s).replace(/"/g, '&quot;')})">
+          <span class="s-title">${esc(s.title)}</span>
+          ${isLocal ? `<span class="dot ${st}" title="${STATUS_TEXT[st]}" aria-label="${STATUS_TEXT[st]}"></span>` : ''}
+        </button>`).join('') : ''}
+    `;
+  }).join('');
+
+  return `
+    <aside class="wb-side${state.mobileSidebar ? ' open' : ''}" aria-label="工作台侧栏">
+      <div class="side-brand">
+        <span class="brand-mark">${icon('logo', 16)}</span>
+        <span class="name">Moss</span>
+        <button type="button" class="ic-btn" title="收起侧栏" aria-label="收起侧栏" onclick="showToast('侧栏已固定（演示）')">${icon('panel', 15)}</button>
+      </div>
+      <button type="button" class="main-session-btn${state.scene === 'workbench' && state.activeMain === 'main' ? ' active' : ''}" onclick="selectMain()">
+        ${icon('message', 14)}<span>主会话</span>${state.activeMain === 'main' && state.scene === 'workbench' ? '<span class="live" aria-hidden="true"></span>' : ''}
+      </button>
+      <div class="side-group-head">
+        <span class="side-tabs">
+          <button type="button" class="side-tab active">项目</button>
+          <button type="button" class="side-tab" onclick="showToast('已归档（演示）')">已归档</button>
+        </span>
+        <span class="sp"></span>
+        <button type="button" class="ic-btn" style="width:22px;height:22px" title="搜索项目" aria-label="搜索项目" onclick="showToast('搜索项目（演示）')">${icon('search', 13)}</button>
+        <button type="button" class="ic-btn" style="width:22px;height:22px" title="新建项目" aria-label="新建项目" onclick="openCreate()">${icon('plus', 14)}</button>
+      </div>
+      <div class="side-scroll">
+        ${rows}
+        ${projs.length ? '' : `<div class="side-empty">还没有项目，新建一个。</div>`}
+      </div>
+      <div class="side-bottom">
+        <button type="button" class="side-link" onclick="openCreate()">${icon('plus', 14)}<span>新建项目</span></button>
+        <button type="button" class="side-link" onclick="openSettings()">${icon('settings', 14)}<span>设置</span></button>
+      </div>
+    </aside>
+    ${state.mobileSidebar ? `<div class="mobile-backdrop" onclick="closeMobileSidebar()"></div>` : ''}
+  `;
+}
+
+/* ---------------- render: workbench main chat ---------------- */
+function envCardHtml() {
+  return `
+    <aside class="env-card" aria-label="环境">
+      <div class="env-label">环境</div>
+      <div class="env-row">
+        <span class="env-ico">${icon('folder', 14)}</span>
+        <span class="env-val">project · 官网改版调研</span>
+      </div>
+    </aside>`;
+}
+function confirmCardHtml() {
+  const c = state.confirm;
+  const isProject = c.kind === 'project';
+  const selectedProject = isProject ? null : confirmSessionProject();
+  const effectiveNodeId = isProject ? c.nodeId : (selectedProject?.nodeId || 'server');
+  const st = effectiveNodeId === 'server' ? 'online' : nodeStatus(effectiveNodeId);
+  const n = NODES[effectiveNodeId] || NODES.server;
+  const hasProject = isProject || selectedProject !== null;
+  const nodeUnavailable = hasProject && st !== 'online';
+  const unavailableMsg = isProject
+    ? ({ offline: '节点离线，暂时无法创建本地项目。请确认 Mac 上的 moss node 正在运行后重试。', incompat: '节点版本不兼容，请先升级 moss node 后重试。', revoked: '节点已撤销，无法创建本地项目。', unknown: '暂时无法确认节点状态，请稍后重试。' }[st])
+    : '节点不可用，暂时无法创建会话。';
+  const projectName = selectedProject?.name || c.projectName || '';
+  let body = '';
+  if (c.status === 'done') {
+    body = `<div class="confirm-done">${icon('check', 15)}<span>${isProject ? `已确认 · 项目《${esc(c.projectName)}》已创建。` : `已确认 · 会话已在《${esc(projectName)}》创建并派发到「${esc(n.name)}」。`}</span></div>`;
+  } else if (c.status === 'cancelled') {
+    body = `<div class="confirm-cancel">已取消，没有创建或派发任何内容。</div>`;
+  } else {
+    const projectOpts = confirmProjectOptions().map(o => {
+      const active = c.projectId === o.id;
+      return `<button type="button" class="select-opt${active ? ' active' : ''}" role="option" aria-selected="${active}" title="${esc(o.name)} · ${esc(o.note)}" ${o.disabled ? 'disabled' : ''} onclick="${o.disabled ? '' : `chooseConfirmProject('${o.id}')`}">
+        <span class="dot ${o.st}"></span><span>${esc(o.name)}</span><span class="opt-note">${esc(o.note)}</span>
+      </button>`;
+    }).join('');
+    const noProjects = !isProject && !selectedProject && confirmProjectOptions().length === 0;
+    const nodeOpts = confirmNodeOptions().map(o => {
+      const active = c.nodeId === o.id;
+      return `<button type="button" class="select-opt${active ? ' active' : ''}" role="option" aria-selected="${active}" title="${esc(o.label)} · ${esc(o.note)}" ${o.disabled ? 'disabled' : ''} onclick="${o.disabled ? '' : `chooseConfirmNode('${o.id}')`}">
+        <span class="st-ic ${o.st}" style="display:inline-flex">${nodeIconFor(o.id, o.st, 14)}</span><span>${esc(o.label)}</span><span class="opt-note">${esc(o.note)}</span>
+      </button>`;
+    }).join('');
+    const projectNameRow = isProject ? `
+      <div class="confirm-row">
+        <div class="confirm-label">项目名称</div>
+        <div>
+          <input class="confirm-input" id="confirmProjectName" value="${esc(c.projectName)}" placeholder="例如：官网改版调研" aria-label="项目名称" autocomplete="off" oninput="onConfirmProjectNameInput(this.value)">
+        </div>
+      </div>` : '';
+    const projectPicker = isProject ? '' : (noProjects ? `
+      <div class="confirm-row">
+        <div class="confirm-label">项目</div>
+        <div class="confirm-empty">还没有项目，请先创建项目。</div>
+      </div>` : `
+      <div class="confirm-row">
+        <div class="confirm-label">项目</div>
+        <div class="confirm-nodepick">
+          <button type="button" class="select-btn" aria-haspopup="listbox" aria-expanded="${c.selectOpen}" aria-label="${esc(selectedProject ? `${selectedProject.name} · ${n.name} · ${STATUS_TEXT[st]}（随项目绑定，不可更换）` : '选择项目')}" title="${esc(selectedProject ? `${selectedProject.name} · ${n.name} · ${STATUS_TEXT[st]}（随项目绑定，不可更换）` : '选择项目')}" onclick="toggleConfirmProjectSelect()">
+            <span class="val">${icon('folder', 14, 'color:#7d877f')}<span class="confirm-proj-name">${esc(selectedProject ? selectedProject.name : '选择项目')}</span>${selectedProject ? `<span class="confirm-proj-sep">·</span><span class="confirm-proj-node"><span class="st-ic ${st}" style="display:inline-flex">${nodeIconFor(selectedProject.nodeId, st, 14)}</span>${esc(n.name)} · ${esc(STATUS_TEXT[st])}</span>` : ''}</span>
+            ${icon('chevronDown', 13, 'color:#8c968e')}
+          </button>
+          ${c.selectOpen ? `<div class="confirm-nodes" role="listbox" aria-label="选择项目">${projectOpts || '<div class="confirm-empty">还没有项目，请先创建项目。</div>'}</div>` : ''}
+        </div>
+      </div>`);
+    const nodePick = isProject ? `
+      <div class="confirm-row">
+        <div class="confirm-label">运行节点</div>
+        <div class="confirm-nodepick">
+          <button type="button" class="select-btn" aria-haspopup="listbox" aria-expanded="${c.selectOpen}" aria-label="选择运行节点" title="${esc(n.name)} · ${STATUS_TEXT[st]}" onclick="toggleConfirmNodeSelect()">
+            <span class="val"><span class="st-ic ${st}">${nodeIconFor(c.nodeId, st, 14)}</span><span>${esc(n.name)} · ${STATUS_TEXT[st]}</span></span>
+            ${icon('chevronDown', 13, 'color:#8c968e')}
+          </button>
+          ${c.selectOpen ? `<div class="confirm-nodes" role="listbox">${nodeOpts}</div>` : ''}
+        </div>
+      </div>` : '';
+    const projectProps = isProject ? `
+      <div class="confirm-row">
+        <div class="confirm-label">项目描述</div>
+        <div>
+          <textarea class="confirm-input confirm-task" rows="2" maxlength="8000" aria-label="项目描述" placeholder="这个项目要解决什么、做到什么算完成。" oninput="onConfirmProjectDescriptionInput(this.value)">${esc(c.description || '')}</textarea>
+        </div>
+      </div>` : '';
+    const taskRow = isProject ? '' : `
+        <div class="confirm-row">
+          <div class="confirm-label">本次任务</div>
+          <div>
+            <textarea class="confirm-input confirm-task" rows="2" maxlength="4000" aria-label="本次任务" placeholder="填写或补充本次任务…" oninput="onConfirmTaskInput(this.value)">${esc(c.brief)}</textarea>
+          </div>
+        </div>`;
+    body = `
+      <div class="confirm-grid">
+        ${projectNameRow}
+        ${projectPicker}
+        ${nodePick}
+        ${projectProps}
+        ${taskRow}
+      </div>
+      ${nodeUnavailable ? `<div class="confirm-error">${icon('warning', 13)}<span>${esc(unavailableMsg)}</span></div>` : ''}
+      ${c.error && c.error !== unavailableMsg ? `<div class="confirm-error">${icon('warning', 13)}<span>${esc(c.error)}</span></div>` : ''}
+      <div class="confirm-actions">
+        <button type="button" class="btn ghost" onclick="cancelConfirm()">取消</button>
+        <button type="button" class="btn primary" ${noProjects ? 'disabled' : ''} onclick="submitConfirm()">${isProject ? '确认创建项目' : '确认创建会话'}</button>
+      </div>`;
+  }
+  return `
+    <div class="confirm-card" role="group" aria-label="待确认方案">
+      <div class="confirm-head">${icon('clock', 13)}<span>待你确认</span><span class="badge">${isProject ? '新建项目' : '新建会话'}</span></div>
+      ${isProject ? '' : `<div class="confirm-title" title="${selectedProject ? `在《${esc(selectedProject.name)}》新建会话` : '新建会话'}">${selectedProject ? `在《${esc(selectedProject.name)}》新建会话` : '新建会话'}</div>`}
+      ${body}
+    </div>`;
+}
+function mainFlowStreamHtml() {
+  if (state.mainFlow === 'project-confirm') {
+    return `
+      <div class="msg-user">帮我新建项目《周报整理》，用来整理每周笔记和周报。</div>
+      <div class="msg-ai">
+        <div class="msg-meta">${icon('check', 12)}<span>已生成方案 · 尚未创建任何内容</span></div>
+        <div class="msg-text">请确认下面的新建项目方案；确认前不会创建项目。</div>
+        ${confirmCardHtml()}
+      </div>`;
+  }
+  if (state.mainFlow === 'session-confirm') {
+    return `
+      <div class="msg-user">帮我新建一个会话，继续整理本周笔记，并补充周报提纲。</div>
+      <div class="msg-ai">
+        <div class="msg-meta">${icon('check', 12)}<span>已生成方案 · 尚未创建任何会话</span></div>
+        <div class="msg-text">请确认下面的新建会话方案；确认前不会创建会话或派发任务。</div>
+        ${confirmCardHtml()}
+      </div>`;
+  }
+  return `
+    <div class="msg-user">帮我梳理官网改版调研的下一步，先看已有资料。</div>
+    <div class="msg-ai">
+      <div class="msg-meta">${icon('check', 12)}<span>已完成，用时 4 秒</span></div>
+      <div class="msg-tool">${icon('folder', 13)}<span>已读取项目「官网改版调研」资料 · 3 个文件</span></div>
+      <div class="msg-text">我看了项目「官网改版调研」的现有资料，建议下一步按三块推进：
+
+1. 补齐竞品页面清单与更新时间；
+2. 整理现有官网问题，按影响程度排序；
+3. 产出一版改版方向初稿。
+
+需要我直接从第 1 步开始吗？</div>
+      <div class="msg-actions">
+        <button type="button" class="ic-btn" title="复制" onclick="showToast('已复制')">${icon('copy', 13)}</button>
+        <button type="button" class="ic-btn" title="赞" onclick="showToast('已反馈')">${icon('check', 13)}</button>
+      </div>
+    </div>`;
+}
+function chatMainHtml() {
+  const title = state.mainTitle || '主会话';
+  return `
+    <div class="chat-head">
+      <span class="chat-title">${esc(title)}</span>
+      <span class="chat-mode">${icon('puzzle', 13)}<span>标准模式</span></span>
+      <span class="sp"></span>
+      <button type="button" class="ic-btn" title="更多" onclick="showToast('更多操作（演示）')">${icon('more', 15)}</button>
+      <button type="button" class="ic-btn" title="收起右侧" onclick="showToast('面板操作（演示）')">${icon('panel', 15)}</button>
+    </div>
+    <div class="chat-tabs">
+      <span class="chat-tab active">对话</span>
+      <span class="chat-tab" onclick="showToast('轨迹（演示）')">轨迹</span>
+      <span class="chat-tab">…</span>
+    </div>
+    <div class="chat-body">
+      <div class="chat-grid"${state.mainFlow !== 'default' ? ' style="grid-template-columns:minmax(0,1fr)"' : ''}>
+        <div class="chat-stream">
+          ${mainFlowStreamHtml()}
+        </div>
+        ${state.mainFlow === 'default' ? envCardHtml() : ''}
+      </div>
+    </div>
+    <div class="composer-wrap">
+      <div class="composer">
+        <div class="composer-ph">发消息或创建任务，/ 调用指令，@ 文件或对话</div>
+        <div class="composer-row">
+          <button type="button" class="round-plus" title="添加" aria-label="添加" onclick="showToast('添加附件（演示）')">${icon('plus', 14)}</button>
+          <span class="composer-pill">${icon('sliders', 13)}<span>工作区内修改</span>${icon('chevronDown', 11)}</span>
+          <span class="sp"></span>
+          <span class="model-chip"><b>DeepSeek-V4.1-Flash</b><span>High</span>${icon('chevronDown', 10)}</span>
+          <button type="button" class="send-btn" title="发送" aria-label="发送" onclick="showToast('演示稿不发送消息')">${icon('send', 14)}</button>
+        </div>
+      </div>
+      <div class="composer-stats"><span>${icon('clock', 10)} 1 轮 1 步 · 412 tok/s</span><span>10.7K tok · 缓存命中 90%</span><span>${icon('check', 10)} 1%</span></div>
+    </div>
+  `;
+}
+
+/* ---------------- render: project detail ---------------- */
+function nodeStatusPill(st) {
+  return `<span class="status-pill ${st}">${st === 'online' ? '' : `<span class="dot ${st}" style="width:5px;height:5px;box-shadow:none"></span>`}${STATUS_TEXT[st]}</span>`;
+}
+function detailNodeInfo(p) {
+  if (p.nodeId === 'server') {
+    return `
+      <div class="node-info">
+        <div class="node-info-label">运行节点</div>
+        <div class="node-info-main"><span class="dot online"></span>服务器（内置）${nodeStatusPill('online')}</div>
+        <div class="node-info-meta">服务器节点，始终由 Moss 托管。</div>
+      </div>`;
+  }
+  const n = NODES[p.nodeId];
+  const st = nodeStatus(p.nodeId);
+  const detail = nodeStatusDetail(p.nodeId);
+  const meta = [];
+  if (st === 'online') meta.push('上次在线：刚刚');
+  else if (st === 'offline') meta.push('离线 · 上次在线 ' + (nodeLastSeen(p.nodeId) || '尚未连接'));
+  else if (st === 'incompat') meta.push('版本不兼容，请升级 moss node 后重试。');
+  else if (st === 'revoked') meta.push('已撤销');
+  else meta.push('暂时无法确认节点状态');
+  meta.push('版本 ' + n.version);
+  if (n.mossHome) meta.push('Moss 主目录：' + n.mossHome);
+  if (p.dir) meta.push('项目目录：' + p.dir);
+  let warn = '';
+  if (st === 'offline') warn = `<div class="node-info-warn">节点离线，暂时无法打开会话或读取文件。</div>`;
+  if (st === 'incompat') warn = `<div class="node-info-warn warn">节点版本不兼容，暂时无法打开会话或读取文件。</div>`;
+  if (st === 'revoked') warn = `<div class="node-info-warn">节点已撤销，无法访问项目会话和文件。</div>`;
+  if (st === 'unknown') warn = `<div class="node-info-warn">暂时无法确认节点状态，请稍后重试。</div>`;
+  return `
+    <div class="node-info">
+      <div class="node-info-label">运行节点</div>
+      <div class="node-info-main"><span class="dot ${st}"></span>${esc(n.name)}${nodeStatusPill(st)}</div>
+      <div class="node-info-meta">${meta.map(esc).join(' · ')}</div>
+      ${warn}
+    </div>`;
+}
+const ROOT_FILES = {
+  root: [
+    { type: 'dir', name: 'reports', size: '—' },
+    { type: 'file', name: 'summary.md', size: '12 KB' },
+    { type: 'file', name: 'data.csv', size: '2.4 MB' },
+    { type: 'file', name: 'notes-2026-12-23-with-a-very-long-file-name-for-overflow-check.md', size: '8 KB' }
+  ],
+  reports: [
+    { type: 'file', name: 'summary.md', size: '18 KB' },
+    { type: 'file', name: 'chart.png', size: '240 KB' }
+  ]
+};
+function filePanelHtml(p) {
+  if (!p || p.nodeId === 'server') return '';
+  const st = nodeStatus(p.nodeId);
+  let content = '';
+  let showPath = false;
+  if (st !== 'online') {
+    const msg = {
+      offline: '节点离线，暂时无法读取文件。',
+      incompat: '节点版本不兼容，暂时无法读取文件。',
+      revoked: '节点已撤销，无法读取文件。',
+      unknown: '暂时无法确认节点状态，请稍后重试。'
+    }[st];
+    content = `<div class="files-state">${icon(st === 'revoked' ? 'lock' : 'warning', 22)}<strong>${esc(msg)}</strong>${st === 'offline' || st === 'incompat' || st === 'unknown' ? `<button type="button" class="btn sm" onclick="retryFiles()">重试</button>` : ''}</div>`;
+  } else if (state.filesMode === 'loading') {
+    content = `<div class="files-state"><span class="spinner"></span><strong>正在读取文件…</strong></div>`;
+  } else if (state.filesMode === 'empty') {
+    content = `<div class="files-state"><strong>还没有文件。</strong></div>`;
+    showPath = true;
+  } else if (state.filesMode === 'denied') {
+    content = `<div class="files-state">${icon('lock', 22)}<strong>没有权限查看文件。</strong></div>`;
+  } else if (state.filesMode === 'error' || state.filesError) {
+    content = `<div class="files-state">${icon('warning', 22)}<strong>无法读取文件。</strong><button type="button" class="btn sm" onclick="retryFiles()">重试</button></div>`;
+  } else {
+    showPath = true;
+    const dir = state.filesDir;
+    const items = ROOT_FILES[dir] || [];
+    content = items.map(f => {
+      if (f.type === 'dir') {
+        return `<div class="file-row"><span class="file-ico">${icon('folder', 15)}</span><span class="file-name" title="${esc(f.name)}">${esc(f.name)}</span><span class="file-size">—</span><button type="button" class="btn sm" onclick="openFileDir('reports')">进入</button></div>`;
+      }
+      return `<div class="file-row"><span class="file-ico">${icon('file', 15)}</span><span class="file-name" title="${esc(f.name)} · ${esc(f.size)}">${esc(f.name)}</span><span class="file-size">${esc(f.size)}</span><button type="button" class="btn sm" onclick="downloadFile('${esc(f.name)}')">下载</button></div>`;
+    }).join('');
+  }
+  const head = showPath ? `
+    <div class="files-head">
+      ${state.filesDir !== 'root' && st === 'online' && state.filesMode === 'normal' ? `<button type="button" class="btn sm ghost" style="height:20px;padding:0 3px" onclick="openFileDir('root')">${icon('arrowLeft', 11)} 返回上一级</button>` : ''}
+      <span>路径：</span><span class="crumb" title="${esc(p.nodeId !== 'server' ? resolveProjectDir(p.nodeId, p.dir || '') : '')}">${state.filesDir === 'root' ? '/' : '/reports'}</span>
+    </div>` : '';
+  return `
+    <aside class="file-side${state.filePanelOpen ? ' open' : ''}" aria-label="本地文件（只读）">
+      <div class="file-side-head">
+        <span class="file-side-title">文件</span>
+        <span class="file-side-sub">只读 · 来自本地节点</span>
+        <span class="sp"></span>
+        <button type="button" class="ic-btn" title="收起文件面板" aria-label="收起文件面板" onclick="closeFilePanel()">${icon('panel', 14)}</button>
+      </div>
+      <div class="file-side-body">
+        ${head}
+        ${content}
+        <div class="files-note">只能查看和下载项目目录内的文件；不会同步到 Moss。</div>
+      </div>
+    </aside>`;
+}
+function detailMainHtml() {
+  const p = state.projects.find(x => x.id === state.detailProject) || state.projects[0];
+  if (!p) return `<div class="detail-main"><div class="detail-inner"><p>项目不存在。</p></div></div>`;
+  const isLocal = p.nodeId !== 'server';
+  const st = isLocal ? nodeStatus(p.nodeId) : 'online';
+  const sessions = p.sessions || [];
+  return `
+    <div class="detail-main">
+      <div class="detail-inner">
+        <div class="detail-head">
+          <h1>${esc(p.name)}</h1>
+          <div class="detail-actions">
+            <button type="button" class="btn" onclick="showToast('编辑配置（演示）')">编辑配置</button>
+            <button type="button" class="btn" onclick="showToast('归档项目（演示）')">归档项目</button>
+          </div>
+        </div>
+        ${detailNodeInfo(p)}
+        <div class="detail-section">
+          <h2>项目描述</h2>
+          <p class="section-text">${esc(p.description || '暂无描述')}</p>
+        </div>
+        <div class="detail-section">
+          <h2>项目提示词</h2>
+          <p class="section-text">${esc(p.prompt || '暂无提示词')}</p>
+        </div>
+        <div class="detail-section">
+          <h2>会话</h2>
+          <div class="session-list">
+            ${sessions.map(s => `
+              <button type="button" class="session-card" onclick="openProjectSession('${p.id}', {title: '${esc(s.title).replace(/'/g, "\\'")}'})">
+                <span>${esc(s.title)}</span>
+                <span class="sc-sub">${isLocal ? `${st === 'online' ? '打开会话' : '查看状态'} →` : '打开会话 →'}</span>
+              </button>`).join('')}
+          </div>
+        </div>
+        <div class="detail-section">
+          <h2>结果</h2>
+          <div class="artifact-card">${icon('file', 16)}<span>总结报告.md</span><span class="art-meta">结果产物</span></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------------- render: settings modal ---------------- */
+function settingsNodeRow(id) {
+  const n = NODES[id];
+  const st = nodeStatus(id);
+  const builtin = id === 'server';
+  const detail = nodeStatusDetail(id);
+  const meta = [detail];
+  if (!builtin) meta.push('版本 ' + n.version);
+  if (n.mossHome) meta.push('Moss 主目录：' + n.mossHome);
+  const canRevoke = !builtin && st !== 'revoked';
+  const confirming = state.revokeConfirm === id;
+  return `
+    <div class="mw-card${builtin ? ' soft' : ''}">
+      <div class="node-card-head">
+        <div class="node-main">
+          <div class="node-title-row">
+            <span class="dot ${st}"></span>
+            <span class="node-title" title="${esc(n.name)}">${esc(n.name)}</span>
+            ${nodeStatusPill(st)}
+          </div>
+          <div class="node-meta">${meta.map((m, i) => `${i ? '<span class="sep">·</span>' : ''}<span class="${m.startsWith('Moss 主目录') ? 'path' : ''}">${esc(m)}</span>`).join('')}</div>
+        </div>
+        <div class="node-actions">
+          ${canRevoke ? `<button type="button" class="btn sm danger" onclick="askRevoke('${id}')">撤销</button>` : (builtin ? '' : `<span class="status-pill revoked">已撤销</span>`)}
+        </div>
+      </div>
+      ${confirming ? `
+        <div class="inline-confirm">
+          撤销后，这台 Mac 上的项目和会话将无法继续从 Moss 访问；已派发的任务不会自动改派。
+          <div class="row">
+            <button type="button" class="btn sm" onclick="cancelRevoke()">取消</button>
+            <button type="button" class="btn sm danger-solid" onclick="confirmRevoke('${id}')">确认撤销</button>
+          </div>
+        </div>` : ''}
+    </div>`;
+}
+function pairingCardHtml() {
+  const p = state.pairing;
+  let inner = '';
+  if (state.settingsMode === 'expired') {
+    inner = `
+      <div class="pair-foot">
+        <span class="hint-copy" style="color:var(--dsw-error)">配对码已过期，请重新生成。</span>
+        <button type="button" class="btn sm" onclick="generatePairing()">重新生成配对码</button>
+      </div>`;
+  } else if (!p.active && !p.expired) {
+    inner = `
+      <p class="pair-desc">生成一次性配对码，在本机运行 moss node 完成配对。</p>
+      <div><button type="button" class="btn primary" onclick="generatePairing()">生成配对码</button></div>`;
+  } else if (p.expired) {
+    inner = `
+      <div class="pair-foot">
+        <span class="hint-copy" style="color:var(--dsw-error)">配对码已过期，请重新生成。</span>
+        <button type="button" class="btn sm" onclick="generatePairing()">重新生成配对码</button>
+      </div>`;
+  } else {
+    inner = `
+      <p class="pair-desc">生成一次性配对码，在本机运行 moss node 完成配对。</p>
+      <div class="code-row">
+        <span class="status-pill offline" style="background:#eef1ed">配对码</span>
+        <span class="pair-code">${esc(p.code)}</span>
+        <button type="button" class="btn sm" onclick="copyPairing()">${p.copied ? '已复制' : '复制配对码'}</button>
+        <span class="pair-expiry" id="pairCountdown">剩余 ${fmtTime(p.seconds)}</span>
+      </div>
+      <div class="pair-expiry">15 分钟内有效，仅可使用一次。</div>
+      <ul class="pair-steps">
+        <li><b>1.</b><span>在 Mac 打开终端，运行 <code>moss node</code></span></li>
+        <li><b>2.</b><span>输入上面的配对码</span></li>
+        <li><b>3.</b><span>本页节点出现并变为「在线」即完成</span></li>
+      </ul>
+      <div class="pair-foot">
+        <span class="hint-copy">节点状态会定期刷新；节点模型密钥和本地文件不会上传到 Moss。</span>
+        <button type="button" class="btn sm ghost" onclick="generatePairing()">重新生成配对码</button>
+      </div>`;
+  }
+  return `
+    <div class="pair-card">
+      ${inner}
+    </div>`;
+}
+function defaultNodePrefHtml() {
+  const pref = state.defaultNodePref || '';
+  const prefSt = pref && pref !== 'server' ? nodeStatus(pref) : 'online';
+  const prefName = pref && pref !== 'server' ? NODES[pref]?.name : '';
+  const opts = [
+    { v: '', label: '未设置（默认服务器）' },
+    { v: 'server', label: '服务器' },
+    ...[ 'myMac', 'oldMac', 'upgradeMac', 'revokedMac' ].map(id => {
+      const st = nodeStatus(id);
+      return {
+        v: id,
+        label: `${NODES[id].name} · ${STATUS_TEXT[st]}${st === 'online' ? '' : '（不可选）'}`,
+        disabled: st !== 'online'
+      };
+    })
+  ].map(o => `<option value="${o.v}"${o.disabled ? ' disabled' : ''}${pref === o.v ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+  let warn = '';
+  if (pref && pref !== 'server' && prefSt !== 'online') {
+    const reason = prefSt === 'offline' ? '当前离线' : prefSt === 'incompat' ? '版本不兼容' : prefSt === 'revoked' ? '已撤销' : '状态未知';
+    warn = `<div class="confirm-error" style="margin-top:6px">${icon('warning', 13)}<span>默认节点「${esc(prefName)}」${reason}；新建项目时需要另选节点或等它上线。</span></div>`;
+  }
+  return `
+    <div class="mw-card soft">
+      <div class="node-card-head">
+        <div class="node-main">
+          <div class="node-title-row"><span class="node-title">新建项目默认节点</span></div>
+          <div class="node-meta">只影响新建项目；已有项目绑定的节点不会改变。新建项目时若未显式指定节点，先参考这里。</div>
+        </div>
+        <div class="node-actions">
+          <select class="pref-select" aria-label="新建项目默认节点" onchange="setDefaultNodePref(this.value)">${opts}</select>
+        </div>
+      </div>
+      ${warn}
+    </div>`;
+}
+function settingsContentHtml() {
+  const mode = state.settingsMode;
+  if (mode === 'loading') {
+    return `<div class="mw-prefs">
+      <div class="mw-prefs-header"><h2>节点</h2><p>把本地 Mac 接入 Moss，让项目和会话在你的电脑上运行。</p></div>
+      <div class="loading-row"><span class="spinner"></span><span>正在加载节点…</span></div>
+      <div class="skeleton-card"><div class="sk w40"></div><div class="sk w70"></div></div>
+      <div class="skeleton-card"><div class="sk w40"></div><div class="sk w70"></div></div>
+    </div>`;
+  }
+  if (mode === 'denied') {
+    return `<div class="mw-prefs">
+      <div class="mw-prefs-header"><h2>节点</h2><p>把本地 Mac 接入 Moss，让项目和会话在你的电脑上运行。</p></div>
+      <div class="empty-box">${icon('lock', 24)}<span>没有权限管理节点。</span></div>
+    </div>`;
+  }
+  if (mode === 'error') {
+    return `<div class="mw-prefs">
+      <div class="mw-prefs-header"><h2>节点</h2><p>把本地 Mac 接入 Moss，让项目和会话在你的电脑上运行。</p></div>
+      <div class="error-box"><span>无法加载节点。你的登录仍然有效。</span><button type="button" class="btn sm" onclick="retrySettings()">重试</button></div>
+    </div>`;
+  }
+  const isEmpty = mode === 'empty';
+  const localIds = ['myMac', 'oldMac', 'upgradeMac', 'revokedMac'];
+  const list = isEmpty ? '' : localIds.map(settingsNodeRow).join('');
+  const pairing = mode === 'expired' ? pairingCardHtml() : emptyPairingOrActive();
+  return `<div class="mw-prefs">
+    <div class="mw-prefs-header"><h2>节点</h2><p>把本地 Mac 接入 Moss，让项目和会话在你的电脑上运行。</p></div>
+    <div class="subhead"><h3>本机节点</h3><button type="button" class="ic-btn" title="刷新" aria-label="刷新" onclick="showToast('节点状态已刷新'); render()">${icon('refresh', 14)}</button></div>
+    ${settingsNodeRow('server')}
+    ${list}
+    ${isEmpty ? `<div class="empty-box">${icon('folder', 22)}<span>还没有本地节点。生成配对码，把 Mac 接入 Moss。</span><button type="button" class="btn primary sm" onclick="generatePairing()">生成配对码</button></div>` : ''}
+    ${isEmpty ? '' : pairing}
+    ${defaultNodePrefHtml()}
+  </div>`;
+}
+function emptyPairingOrActive() {
+  return `
+    <div class="subhead"><h3>添加本地节点</h3></div>
+    ${pairingCardHtml()}`;
+}
+function settingsModalHtml() {
+  const tabs = ['通用设置', '模型', '偏好', '通知', '节点', '账户'];
+  return `
+    <div class="modal-backdrop" onclick="if(event.target===this) closeSettings()">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="设置">
+        <div class="settings-nav">
+          <div class="nav-title">设置</div>
+          ${tabs.map(t => `<button type="button" class="nav-item${t === '节点' ? ' active' : ''}" onclick="${t === '节点' ? '' : `showToast('${t}（演示）')`}">${t}</button>`).join('')}
+        </div>
+        <div class="settings-main">
+          <button type="button" class="ic-btn settings-close" aria-label="关闭设置" title="关闭" onclick="closeSettings()">${icon('x', 16)}</button>
+          ${settingsContentHtml()}
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ---------------- render: create project modal ---------------- */
+function createModalHtml() {
+  const c = state.create;
+  const hasNode = !!c.nodeId;
+  const selectedNodeLabel = hasNode ? createValueLabel() : '请选择运行节点';
+  const selectedSt = !hasNode ? 'unknown' : (c.nodeId === 'server' ? 'online' : nodeStatus(c.nodeId));
+  const nodeDisabled = !hasNode || (c.nodeId !== 'server' && selectedSt !== 'online');
+  const localIds = ['myMac', 'oldMac', 'upgradeMac', 'revokedMac'];
+  const usableLocal = localIds.some(id => nodeStatus(id) === 'online');
+  const optionIds = usableLocal ? ['server', ...localIds] : ['server'];
+  const options = optionIds.map(id => {
+    const o = createNodeRowOption(id);
+    const active = c.nodeId === id;
+    return `<button type="button" class="select-opt${active ? ' active' : ''}" ${o.disabled ? 'disabled' : ''} onclick="${o.disabled ? '' : `chooseCreateNode('${id}')`}">
+      <span class="dot ${o.st}"></span><span>${esc(o.label)}</span><span class="opt-note">${esc(o.note)}</span>
+    </button>`;
+  }).join('');
+  let nodeError = '';
+  if (!hasNode) {
+    nodeError = c.prefWarning
+      ? `<div class="field-error">${icon('warning', 13)}<span>${esc(c.prefWarning)}</span></div>`
+      : '';
+  } else if (nodeDisabled) {
+    const errs = {
+      offline: '节点离线，暂时无法创建本地项目。',
+      incompat: '节点版本不兼容，请先升级 moss node 后重试。',
+      revoked: '节点已撤销，无法创建本地项目。',
+      unknown: '暂时无法确认节点状态，请稍后重试。'
+    };
+    nodeError = `<div class="field-error">${icon('warning', 13)}<span>${esc(errs[selectedSt] || '节点不可用，无法创建本地项目。')}</span></div>`;
+  }
+  const nodeHint = usableLocal
+    ? '离线、不兼容、已撤销或状态未知的节点不可选；创建后不能更换节点。'
+    : '还没有可用的本地节点，先到 设置 → 节点 配对。';
+  return `
+    <div class="modal-backdrop" onclick="if(event.target===this) closeCreate()">
+      <div class="task-dialog" role="dialog" aria-modal="true" aria-label="新建项目">
+        <div class="dialog-head">
+          <h3>新建项目</h3>
+          <button type="button" class="ic-btn" aria-label="关闭" title="关闭" onclick="closeCreate()">${icon('x', 16)}</button>
+        </div>
+        <div class="dialog-body">
+          <div class="field">
+            <label class="field-label" for="create-name">项目名称<span class="req">*</span></label>
+            <input class="field-input${c.fieldError === '项目名称不能为空' ? ' invalid' : ''}" id="create-name" value="${esc(c.name)}" placeholder="例如：官网改版调研" oninput="onCreateInput('name', this.value)">
+            ${c.fieldError === '项目名称不能为空' ? `<div class="field-error">${icon('warning', 13)}<span>项目名称不能为空</span></div>` : ''}
+          </div>
+          <div class="field">
+            <label class="field-label">运行节点<span class="req">*</span></label>
+            <button type="button" class="select-btn" aria-haspopup="listbox" aria-expanded="${c.selectOpen}" onclick="toggleCreateSelect()">
+              <span class="val">${hasNode ? `<span class="dot ${selectedSt}"></span>` : ''}<span>${esc(selectedNodeLabel)}</span></span>
+              ${icon('chevronDown', 14, 'color:#8c968e')}
+            </button>
+            ${c.selectOpen ? `<div class="select-menu" role="listbox">${options}</div>` : ''}
+            <div class="field-hint">${nodeHint}</div>
+            ${nodeError}
+            ${c.error ? `<div class="field-error">${icon('warning', 13)}<span>${esc(c.error)}</span></div>` : ''}
+          </div>
+          <div class="field">
+            <label class="field-label" for="create-desc">项目描述</label>
+            <textarea class="field-textarea" id="create-desc" placeholder="这个项目要解决什么、做到什么算完成。" oninput="onCreateInput('description', this.value)"></textarea>
+          </div>
+        </div>
+        ${c.error && !nodeDisabled ? `<div class="dialog-error">${esc(c.error)}</div>` : ''}
+        <div class="dialog-foot">
+          <button type="button" class="btn ghost" onclick="closeCreate()">取消</button>
+          <button type="button" class="btn primary" ${nodeDisabled ? 'disabled' : ''} onclick="submitCreate()">创建项目</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ---------------- render: embedded local session (workbench main) ---------------- */
+function localHostMainHtml() {
+  const nodeId = state.host.nodeId || 'myMac';
+  const st = nodeStatus(nodeId);
+  const n = NODES[nodeId] || NODES.myMac;
+  let content = '';
+  if (state.host.loading) {
+    content = `<div class="host-state-view">
+      <span class="spinner lg" style="margin-bottom:10px"></span>
+      <h3>正在打开 ${esc(n.name)} 上的本地会话…</h3>
+    </div>`;
+  } else if (st !== 'online') {
+    const cfg = {
+      offline: { cls: '', ic: 'warning', title: '节点离线，暂时无法打开这个会话。', sub: '请确认 Mac 上的 moss node 正在运行后重试。', retry: true },
+      incompat: { cls: 'warn', ic: 'warning', title: '节点版本不兼容，暂时无法打开这个会话。', sub: '请升级 moss node 后重试。', retry: true },
+      revoked: { cls: '', ic: 'lock', title: '节点已撤销，无法访问这个本地会话。', sub: '如需继续本地工作，请重新配对节点。', retry: false },
+      unknown: { cls: '', ic: 'info', title: '暂时无法确认节点状态，请稍后重试。', sub: '节点状态刷新后会自动更新。', retry: true }
+    }[st];
+    content = `<div class="host-state-view">
+      <div class="state-icon ${cfg.cls}">${icon(cfg.ic, 22)}</div>
+      <h3>${cfg.title}</h3>
+      <p>${cfg.sub}</p>
+      <div class="actions">
+        ${cfg.retry ? `<button type="button" class="btn primary" onclick="reloadHost()">重试</button>` : ''}
+        <button type="button" class="btn" onclick="selectMain()">回到主会话</button>
+      </div>
+    </div>`;
+  } else {
+    content = hostDshHtml();
+  }
+  return `
+    <div class="embed-main">
+      <div class="embed-nodebar">
+        <span class="nodebar-node">
+          <span class="dot ${st}"></span><span class="pn-name">${esc(n.name)}</span>
+          <span class="status-pill ${st}" style="height:18px;font-size:10.5px">${STATUS_TEXT[st]}</span>
+        </span>
+        <span class="nodebar-tag">本地会话</span>
+      </div>
+      <div class="embed-body">${content}</div>
+    </div>`;
+}
+function hostDshHtml() {
+  return `
+    <div class="dsh dsh-embed">
+      <main class="dsh-main">
+        <div class="dsh-top">
+          <span class="title">${esc(state.host.sessionTitle || '本地会话')}</span>
+          <span class="chat-mode">${icon('puzzle', 13)}<span>标准模式</span></span>
+          <span class="sp"></span>
+          <button type="button" class="ic-btn" title="更多" onclick="showToast('更多操作（演示）')">${icon('more', 15)}</button>
+          <button type="button" class="ic-btn${state.filePanelOpen ? ' active' : ''}" title="${state.filePanelOpen ? '收起右侧面板' : '打开右侧面板'}" aria-label="${state.filePanelOpen ? '收起右侧面板' : '打开右侧面板'}" onclick="toggleFilePanel()">${icon('panelRight', 15)}</button>
+        </div>
+        <div class="chat-tabs" style="padding:0 16px">
+          <span class="chat-tab active">对话</span>
+          <span class="chat-tab" onclick="showToast('轨迹（演示）')">轨迹</span>
+          <span class="chat-tab">…</span>
+        </div>
+        <div class="chat-body">
+          <div class="chat-grid">
+            <div class="chat-stream">
+              <div class="msg-user">帮我整理 notes 目录下本周的笔记。</div>
+              <div class="msg-ai">
+                <div class="msg-meta">${icon('check', 12)}<span>已完成，用时 2 秒</span></div>
+                <div class="msg-text">已读取 <code>notes/2026-12-22.md</code> 与 <code>notes/2026-12-23.md</code>，本周主要完成了三件事：
+
+1. 官网改版调研进入竞品梳理阶段；
+2. 本地节点配对与文件列表方案完成初稿；
+3. 下周待办：补齐本地文件只读入口的错误文案。
+
+需要我把这些内容写成一份周报吗？</div>
+              </div>
+              <div class="msg-user">把结果写成一份周报。</div>
+              <div class="msg-ai">
+                <div class="msg-meta">${icon('check', 12)}<span>已完成，用时 2 秒</span></div>
+                <div class="msg-text">已在当前会话生成周报草稿，文件仍保存在本机，不会同步到 Moss。</div>
+              </div>
+            </div>
+            <aside class="env-card" aria-label="环境">
+              <div class="env-label">环境</div>
+              <div class="env-row"><span class="env-ico">${icon('folder', 14)}</span><span class="env-val">project · ~/Developer/notes</span></div>
+            </aside>
+          </div>
+        </div>
+        <div class="composer-wrap">
+          <div class="composer">
+            <div class="composer-ph">发消息或创建任务，/ 调用指令，@ 文件或对话</div>
+            <div class="composer-row">
+              <button type="button" class="round-plus" title="添加" aria-label="添加" onclick="showToast('添加附件（演示）')">${icon('plus', 14)}</button>
+              <span class="composer-pill">${icon('sliders', 13)}<span>工作区内修改</span>${icon('chevronDown', 11)}</span>
+              <span class="sp"></span>
+              <span class="model-chip"><b>DeepSeek-V4.1-Flash</b><span>High</span>${icon('chevronDown', 10)}</span>
+              <button type="button" class="send-btn" title="发送" aria-label="发送" onclick="showToast('演示稿不发送消息')">${icon('send', 14)}</button>
+            </div>
+          </div>
+          <div class="composer-stats"><span>${icon('clock', 10)} 2 轮 2 步 · 419 tok/s</span><span>21.3K tok · 缓存命中 94%</span><span>${icon('check', 10)} 1%</span></div>
+        </div>
+      </main>
+      ${filePanelHtml(currentFileProject())}
+    </div>`;
+}
+
+/* ---------------- main render ---------------- */
+function workbenchScreenHtml() {
+  const mainHtml = state.scene === 'host' ? localHostMainHtml() : state.scene === 'detail' ? detailMainHtml() : chatMainHtml();
+  let overlays = '';
+  if (state.scene === 'settings') overlays += settingsModalHtml();
+  if (state.scene === 'create') overlays += createModalHtml();
+  return `
+    <div class="wb">
+      <div class="mobile-bar">
+        <button type="button" class="ic-btn" aria-label="打开侧栏" onclick="openMobileSidebar()">${icon('menu', 17)}</button>
+        <span class="brand-mark" style="width:23px;height:23px;border-radius:6px">${icon('logo', 14)}</span>
+        <span class="mb-title">Moss</span>
+        <button type="button" class="ic-btn" aria-label="设置" onclick="openSettings()">${icon('settings', 16)}</button>
+      </div>
+      ${sidebarHtml()}
+      <main class="wb-main">${mainHtml}</main>
+      ${overlays}
+    </div>
+    ${renderToast()}
+  `;
+}
+function render() {
+  const screen = document.getElementById('screen');
+  if (!screen) return;
+  screen.innerHTML = workbenchScreenHtml();
+  document.getElementById('device').className = 'device' + (state.narrow ? ' narrow' : '');
+  document.getElementById('urlbar').innerHTML = `${icon('lock', 10, 'color:#8c968e')}<span>moss.skillmasterai.com / 工作台${state.scene === 'settings' ? ' / 设置' : state.scene === 'detail' ? ' / 项目' : ''}</span>`;
+  document.getElementById('caption').textContent = state.narrow
+    ? 'Moss 工作台 · 窄屏 390 × 780（可交互）'
+    : 'Moss 工作台 · 桌面 1130 × 782（可交互）';
+  updatePanel();
+}
+function updatePanel() {
+  document.querySelectorAll('#nodeStateCtl .chip-ctl').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.state === state.nodeState);
+  });
+  const sm = document.getElementById('settingsModeSel');
+  if (sm) sm.value = state.settingsMode;
+  const fm = document.getElementById('filesModeSel');
+  if (fm) fm.value = state.filesMode;
+  const nb = document.getElementById('narrowBtn');
+  if (nb) nb.classList.toggle('active', state.narrow);
+  const sceneNames = { workbench: '工作台', settings: '设置 → 节点', create: '新建项目', detail: '项目详情', host: '本地会话（工作台内嵌）' };
+  const line = document.getElementById('stateLine');
+  if (line) {
+    const hostNodeId = state.scene === 'host' ? (state.host.nodeId || 'myMac') : 'myMac';
+    const shownState = state.scene === 'host' ? nodeStatus(hostNodeId) : state.nodeState;
+    const shownName = NODES[hostNodeId]?.name || '我的 Mac';
+    line.innerHTML = `<span class="st-ic ${shownState}">${nodeStatusIcon(shownState, 15)}</span><span>当前：<b>${sceneNames[state.scene] || state.scene}</b> · ${esc(shownName)} <b>${STATUS_TEXT[shownState]}</b>${state.narrow ? ' · 窄屏' : ''}</span>`;
+  }
+}
+function hydratePanelIcons() {
+  document.querySelectorAll('[data-node-icon]').forEach(el => {
+    el.innerHTML = nodeStatusIcon(el.dataset.nodeIcon, Number(el.dataset.nodeSize || 14));
+  });
+}
+(function initFromQuery() {
+  const q = new URLSearchParams(location.search);
+  const node = q.get('node');
+  if (node && STATUS_TEXT[node]) state.nodeState = node;
+  const sm = q.get('settings');
+  if (sm) state.settingsMode = sm;
+  const fm = q.get('files');
+  if (fm) state.filesMode = fm;
+  if (q.get('narrow') === '1') { state.narrow = true; state.filePanelOpen = false; }
+  const sc = q.get('scene');
+  if (sc === 'settings') state.scene = 'settings';
+  else if (sc === 'create') {
+    state.scene = 'create';
+    if (q.get('createNode')) state.create.nodeId = q.get('createNode');
+    if (q.get('name')) state.create.name = q.get('name');
+  } else if (sc === 'detail') {
+    state.scene = 'detail';
+    state.detailProject = q.get('project') || 'notes';
+    state.selectedProject = state.detailProject;
+  } else if (sc === 'host') {
+    const pid = q.get('project') || 'notes';
+    const p = state.projects.find(x => x.id === pid) || state.projects.find(x => x.id === 'notes');
+    state.scene = 'host';
+    state.selectedProject = p.id;
+    state.host.nodeId = p.nodeId;
+    state.host.sessionTitle = p.sessions?.[0]?.title || '本地会话';
+    state.activeSession = state.host.sessionTitle;
+    state.host.loading = q.get('loading') === '1';
+  }
+  if (q.get('dir')) state.filesDir = q.get('dir');
+  const mm = q.get('main');
+  if (mm === 'project' || mm === 'session') {
+    state.scene = 'workbench';
+    state.activeMain = 'main';
+    state.selectedProject = null;
+    state.activeSession = null;
+    state.mainTitle = '主会话';
+    state.mainFlow = mm === 'session' ? 'session-confirm' : 'project-confirm';
+    state.confirm = mm === 'session'
+      ? { kind: 'session', status: 'pending', projectId: 'notes', projectName: '个人笔记', nodeId: 'myMac', brief: '继续整理本周笔记，并补充周报提纲。', error: '', fieldError: '', selectOpen: false }
+      : { kind: 'project', status: 'pending', projectId: 'notes', projectName: '周报整理', nodeId: state.defaultNodePref || 'server', description: '整理每周笔记，沉淀周报。', brief: '', error: '', fieldError: '', selectOpen: false };
+  }
+})();
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (state.scene === 'settings') closeSettings();
+    else if (state.scene === 'create') closeCreate();
+    else if (state.create.selectOpen) { state.create.selectOpen = false; render(); }
+  }
+});
+hydratePanelIcons();
+render();
+ensurePairTimer();
+</script>
+</body>
+</html>

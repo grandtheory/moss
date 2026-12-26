@@ -48,6 +48,7 @@
     {"name": "task_update", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "session_spawn", "scope": "SELF", "risk": "INTERNAL", "requiresPath": false, "enabled": true},
     {"name": "task_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
+    {"name": "node_list", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "task_get", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "session_overview", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
     {"name": "session_detail", "scope": "SELF", "risk": "READ", "requiresPath": false, "enabled": true},
