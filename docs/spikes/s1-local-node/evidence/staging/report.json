@@ -1,0 +1,254 @@
+{
+  "mode": "staging-network-verification",
+  "ts": "2026-12-24T09:30:57.567Z",
+  "portalUrl": "https://s1-spike.staging.skillmasterai.com",
+  "nodeGatewayUrl": "wss://s1-spike.staging.skillmasterai.com/node-gateway",
+  "nodeId": "node_e9e2cdf149af02271c",
+  "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+  "checks": [
+    {
+      "name": "staging.https_health",
+      "ok": true,
+      "portalUrl": "https://s1-spike.staging.skillmasterai.com",
+      "status": 200,
+      "service": "moss-s1-portal-harness"
+    },
+    {
+      "name": "staging.access_gate",
+      "ok": true,
+      "unauthStateStatus": 401,
+      "unauthRootStatus": 401
+    },
+    {
+      "name": "staging.wss_pair_and_heartbeat",
+      "ok": true,
+      "nodeId": "node_e9e2cdf149af02271c",
+      "nodeGatewayUrl": "wss://s1-spike.staging.skillmasterai.com/node-gateway",
+      "pairElapsedMs": 1797,
+      "pairedAt": "2026-12-24T09:29:50.499Z",
+      "allowedRoots": [
+        "/Users/lijinzhao/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/staging-node-4/project"
+      ],
+      "heartbeatCount": 1,
+      "version": {
+        "spike": "0.1.0",
+        "moss": "spike/s1-local-node",
+        "dsh": "0.2.3-alpha.2",
+        "node": "v24.22.3"
+      }
+    },
+    {
+      "name": "local.stock_dsh_loopback",
+      "ok": true,
+      "hostReady": true,
+      "bridgeUrl": "http://127.0.0.1:61224",
+      "fixtureUrl": "http://127.0.0.1:61223",
+      "dshCommand": "/Users/lijinzhao/.npm/_npx/02df0ac723a71fb9/node_modules/.bin/dsh"
+    },
+    {
+      "name": "staging.prompt_turn_events",
+      "ok": true,
+      "assignmentId": "asg_f88ad0652d70590c39",
+      "commandId": "cmd_1acc31bb5d87b351d4",
+      "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+      "dispatchElapsedMs": 1461,
+      "status": "reported",
+      "report": {
+        "kind": "ready",
+        "summary": "S1_STAGING_TURN_OK",
+        "reasonKind": "completed",
+        "turn": 1,
+        "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+        "eventId": "evt_report_session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e_22",
+        "receivedAt": "2026-12-24T09:29:52.280Z"
+      },
+      "turns": [
+        {
+          "type": "turn/start",
+          "turn": 1,
+          "seq": 4,
+          "time": 1798104590681
+        },
+        {
+          "type": "turn/end",
+          "turn": 1,
+          "seq": 22,
+          "time": 1798104591794,
+          "reasonKind": "completed"
+        }
+      ]
+    },
+    {
+      "name": "staging.duplicate_idempotent",
+      "ok": true,
+      "commandsBefore": 1,
+      "commandsAfter": 1,
+      "eventsBefore": 4,
+      "eventsAfter": 4,
+      "turnsBefore": 2,
+      "turnsAfter": 2,
+      "duplicateAccepted": true
+    },
+    {
+      "name": "staging.reconnect_probe",
+      "ok": true,
+      "probeId": "probe_e31f71ac05a0fa23d8",
+      "reconnectElapsedMs": 701,
+      "nodeOnlineAfterReconnect": true,
+      "reconnected": true,
+      "entries": [
+        {
+          "assignmentId": "asg_f88ad0652d70590c39",
+          "known": true,
+          "commandId": "cmd_1acc31bb5d87b351d4",
+          "requestId": "req_4bf014ffa038b74999",
+          "sessionId": "session-344bd1e4-1203-4d8c-b98e-11fc0af07c3e",
+          "state": "reported",
+          "executed": true,
+          "deliveredAt": "2026-12-24T09:29:50.660Z",
+          "startedAt": "2026-12-24T09:29:50.689Z",
+          "finishedAt": "2026-12-24T09:29:51.798Z",
+          "eventCount": 4,
+          "reportKind": "ready"
+        }
+      ]
+    },
+    {
+      "name": "staging.sse_streaming",
+      "ok": true,
+      "status": 200,
+      "events": 3,
+      "chunkCount": 4,
+      "firstChunkMs": 90,
+      "lastChunkMs": 540,
+      "totalMs": 541
+    },
+    {
+      "name": "staging.large_response",
+      "ok": true,
+      "status": 200,
+      "bytes": 2097152,
+      "chunks": 504,
+      "sha256": "08b608555270a9adc13850d0260e952e0756ef6da586bc1408071305e6ce4252",
+      "directSha256": "08b608555270a9adc13850d0260e952e0756ef6da586bc1408071305e6ce4252",
+      "totalMs": 15049
+    },
+    {
+      "name": "staging.ws_text_and_large_binary",
+      "ok": true,
+      "frames": [
+        {
+          "bytes": 20,
+          "isBinary": false,
+          "elapsedMs": 241
+        },
+        {
+          "bytes": 300000,
+          "isBinary": true,
+          "elapsedMs": 5242
+        }
+      ]
+    },
+    {
+      "name": "staging.ws_large_binary",
+      "ok": true,
+      "frames": [
+        {
+          "bytes": 1048576,
+          "isBinary": true,
+          "elapsedMs": 7746
+        }
+      ]
+    },
+    {
+      "name": "staging.tunnel_stats",
+      "ok": true,
+      "portalTunnelStats": {
+        "httpRequests": 2,
+        "httpChunks": 37,
+        "httpBytes": 2097303,
+        "wsStreams": 2,
+        "wsFrames": 5,
+        "wsBytes": 1348692,
+        "maxNodeBufferedAmount": 0,
+        "maxBrowserBufferedAmount": 0,
+        "cancelled": 0
+      },
+      "nodeTunnelStats": {
+        "maxBufferedAmount": 262521,
+        "httpRequests": 2,
+        "wsStreams": 2,
+        "sseChunks": 4,
+        "chunksSent": 37,
+        "bytesSent": 2097303
+      },
+      "backpressureObserved": true
+    },
+    {
+      "name": "staging.browser_open_session",
+      "ok": true,
+      "portalUrl": "https://s1-spike.staging.skillmasterai.com",
+      "browserLoadMs": 32140,
+      "stageMs": {
+        "shellMs": 22589,
+        "onboardingMs": 5830,
+        "sidebarMs": 972,
+        "openSessionMs": 550
+      },
+      "screenshot": "evidence/staging/browser-session-staging.png",
+      "textSnippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n更多\n工作区\n未分组\nS1 staging turn acknowledgment\n更多\nS1 staging turn acknowledgment\n标准模式\n会话面板\n对话\n轨迹\n环境\nproject\n~/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/staging-node-4\nReply with exactly: S1_STAGING_TURN_OK\n17:29\n已完成\n已完成，用时 1秒\n\nS1_STAGING_TURN_OK\n\n用量 10.7K tok\n17:29\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n1214\nDeepSeek-V4.1-Flash\nHigh\n1 轮 1 步·375 tok/s\n10.7K tok·缓存命中 90%\n1%"
+    },
+    {
+      "name": "staging.browser_ui_interaction",
+      "ok": true,
+      "uiElapsedMs": 952,
+      "screenshot": "evidence/staging/browser-ui-staging.png",
+      "textSnippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n更多\n工作区\n未分组\nS1 staging turn acknowledgment\n更多\nS1 staging turn acknowledgment\n标准模式\n会话面板\n对话\n轨迹\n环境\nproject\n~/Developer/moss-s1-node-spike/docs/spikes/s1-local-node/.runtime/staging-node-4\nReply with exactly: S1_STAGING_TURN_OK\n17:29\n已完成\n已完成，用时 1秒\n\nS1_STAGING_TURN_OK\n\n用量 10.7K tok\n17:29\nReply with exactly: S1_STAGING_UI_OK\n17:30\n已完成\n已完成，用时 1秒\n\nS1_STAGING_UI_OK\n\n用量 10.7K tok\n17:30\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n1214\nDeepSeek-V4.1-Flash\nHigh\n2 轮 2 步·419 tok/s\n21.3K tok·缓存命中 94%\n1%",
+      "consoleErrors": [],
+      "logErrors": []
+    },
+    {
+      "name": "staging.allowed_root_reject",
+      "ok": true,
+      "assignmentId": "asg_3772addec297cf01f9",
+      "rejected": {
+        "code": "E_OUTSIDE_ALLOWED_ROOT",
+        "message": "projectRoot outside allowed roots"
+      }
+    },
+    {
+      "name": "local.loopback_only_listeners",
+      "ok": true,
+      "pids": [
+        73121,
+        73122
+      ],
+      "listeningLines": 3,
+      "nonLoopbackLines": []
+    }
+  ],
+  "notes": {
+    "bridgeStatus": {
+      "ok": true,
+      "nodeId": "node_e9e2cdf149af02271c",
+      "hostReady": true,
+      "stats": {
+        "commands": 2,
+        "events": 4,
+        "pendingEvents": 0,
+        "probes": 1
+      },
+      "tunnelStats": {
+        "maxBufferedAmount": 5154989,
+        "httpRequests": 53,
+        "wsStreams": 3,
+        "sseChunks": 4,
+        "chunksSent": 243,
+        "bytesSent": 12631604
+      },
+      "connectionId": 2
+    }
+  },
+  "passed": true,
+  "failures": []
+}
