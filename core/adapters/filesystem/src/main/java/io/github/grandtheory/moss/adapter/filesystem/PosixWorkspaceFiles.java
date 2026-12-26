@@ -34,6 +34,8 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
             PosixFilePermissions.fromString("rw-------");
     private static final List<String> PRIVATE_DIRS =
             List.of(Workspace.RUNTIME_DIR, "sessions", "storages", "tmp", "home", ".dsh-home");
+    private static final String CORDIS_PATCH = "cordis.patch.yml";
+    private static final String CORDIS_PATCH_BASE = ".moss-cordis-patch.base.yml";
 
     private final Path storageRoot;
     private final Path sharedDshHome;
@@ -196,10 +198,12 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
         Path sharedProfiles = sharedDshHome.resolve("profiles");
         try {
             validateSharedProfiles(sharedProfiles);
-            // DSH rewrites the profile's cordis.yml on every boot. A symlink to
-            // the read-only shared profile would make that boot fail with EROFS,
-            // so each Principal gets a small writable overlay: cordis.yml and
-            // .plugin-manager are real, everything else links to the shared
+            // DSH rewrites the profile's cordis.yml on every boot, and its
+            // settings editor atomically replaces cordis.patch.yml instead of
+            // writing through a symlink. A symlink to the read-only shared
+            // profile would fail with EROFS, so each Principal gets a small
+            // writable overlay: cordis.yml, cordis.patch.yml (plus its baseline)
+            // and .plugin-manager are real, everything else links to the shared
             // read-only profile. The v12 symlink layout is migrated in place.
             if (Files.isSymbolicLink(profilesDir)) {
                 Files.delete(profilesDir);
@@ -251,6 +255,12 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
 
     private void overlayProfile(RuntimeLocation location, Path overlay, Path sharedProfile)
             throws IOException {
+        if (Files.exists(overlay, LinkOption.NOFOLLOW_LINKS)
+                && (Files.isSymbolicLink(overlay)
+                        || !Files.isDirectory(overlay, LinkOption.NOFOLLOW_LINKS))) {
+            throw new IllegalStateException("profile overlay 不是真实目录: " + overlay
+                    + "；删除该 overlay 目录后由 provision 重建");
+        }
         ensureDirectory(overlay, DIR_700);
         requireWithinDshHome(location, overlay);
         Path cordis = overlay.resolve("cordis.yml");
@@ -273,18 +283,46 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
             }
         } else if (Files.isSymbolicLink(cordis)
                 || !Files.isRegularFile(cordis, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IllegalStateException("profile 的 cordis.yml 必须是普通文件: " + cordis);
+            throw new IllegalStateException("profile 的 cordis.yml 必须是普通文件: " + cordis
+                    + "；删除该 overlay 目录后由 provision 重建");
         }
-        ensureDirectory(overlay.resolve(".plugin-manager"), DIR_700);
+        Path pluginManager = overlay.resolve(".plugin-manager");
+        if (Files.exists(pluginManager, LinkOption.NOFOLLOW_LINKS)
+                && (Files.isSymbolicLink(pluginManager)
+                        || !Files.isDirectory(pluginManager, LinkOption.NOFOLLOW_LINKS))) {
+            throw new IllegalStateException("profile 的 .plugin-manager 必须是真实目录: "
+                    + pluginManager + "；删除该 overlay 目录后由 provision 重建");
+        }
+        requireWithinDshHome(location, overlay);
+        ensureDirectory(pluginManager, DIR_700);
         // Narrow the check/use window: .plugin-manager creation must not have
         // followed a swapped-in symlink at the overlay itself.
-        requireWithinDshHome(location, overlay.resolve(".plugin-manager"));
+        requireWithinDshHome(location, pluginManager);
+        Path sharedPatch = sharedProfile.resolve(CORDIS_PATCH);
+        if (Files.exists(sharedPatch, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isRegularFile(sharedPatch, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalStateException(
+                        "共享 profile 的 cordis.patch.yml 必须是普通文件: " + sharedPatch);
+            }
+            reconcileCordisPatch(location, overlay, sharedPatch);
+        } else {
+            for (String name : new String[]{CORDIS_PATCH, CORDIS_PATCH_BASE}) {
+                Path stale = overlay.resolve(name);
+                if (Files.exists(stale, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IllegalStateException(
+                            "共享 profile 缺少 cordis.patch.yml，overlay 存在旧条目或基线: "
+                                    + stale + "；删除该 overlay 目录后由 provision 重建");
+                }
+            }
+        }
         try (Stream<Path> entries = Files.list(sharedProfile)) {
             for (Path entry : entries.toList()) {
                 String name = entry.getFileName().toString();
-                if (name.equals("cordis.yml") || name.equals(".plugin-manager")) {
+                if (name.equals("cordis.yml") || name.equals(".plugin-manager")
+                        || name.equals(CORDIS_PATCH)) {
                     continue;
                 }
+                requireWithinDshHome(location, overlay);
                 Path link = overlay.resolve(name);
                 if (Files.exists(link, LinkOption.NOFOLLOW_LINKS)) {
                     if (!Files.isSymbolicLink(link) || !linksTo(link, entry)) {
@@ -299,9 +337,107 @@ public final class PosixWorkspaceFiles implements WorkspaceFiles {
     }
 
     /**
+     * DSH 设置页保存会把 {@code cordis.patch.yml} 整体重写成新的普通文件，
+     * 原子替换符号链接；所以这里让它成为 Principal 可写副本，并保存共享版本
+     * 基线做三方合并：用户改过的条目保留，其余条目跟随共享 profile 升级。
+     * 旧布局的符号链接直接迁移成副本。
+     */
+    private void reconcileCordisPatch(RuntimeLocation location, Path overlay, Path sharedPatch)
+            throws IOException {
+        String sharedContent = readSharedPatch(sharedPatch);
+        requireWithinDshHome(location, overlay);
+        String profileName = overlay.getFileName().toString();
+        Path patchPath = overlay.resolve(CORDIS_PATCH);
+        Path basePath = overlay.resolve(CORDIS_PATCH_BASE);
+        try (OverlayDir dir = OverlayDir.open(location.principalRoot(), profileName)) {
+            OverlayDir.Kind patchKind = dir.kind(CORDIS_PATCH);
+            OverlayDir.Kind baseKind = dir.kind(CORDIS_PATCH_BASE);
+            if (baseKind == OverlayDir.Kind.OTHER) {
+                throw new IllegalStateException(
+                        "profile 的 cordis.patch.yml 基线必须是普通文件: " + basePath
+                                + "；删除该 overlay 目录后由 provision 重建");
+            }
+            if (patchKind == OverlayDir.Kind.SYMLINK) {
+                if (!linksTo(patchPath, sharedPatch)) {
+                    throw new IllegalStateException("profile overlay 条目异常: " + patchPath
+                            + "；删除该 overlay 目录后由 provision 重建");
+                }
+                dir.writeAtomic(CORDIS_PATCH, sharedContent);
+                dir.writeAtomic(CORDIS_PATCH_BASE, sharedContent);
+                return;
+            }
+            if (patchKind == OverlayDir.Kind.OTHER) {
+                throw new IllegalStateException(
+                        "profile 的 cordis.patch.yml 必须是普通文件: " + patchPath
+                                + "；删除该 overlay 目录后由 provision 重建");
+            }
+            if (patchKind == OverlayDir.Kind.MISSING) {
+                dir.writeAtomic(CORDIS_PATCH, sharedContent);
+                dir.writeAtomic(CORDIS_PATCH_BASE, sharedContent);
+                return;
+            }
+            String baseContent;
+            boolean baseNeedsWrite;
+            if (baseKind == OverlayDir.Kind.REGULAR) {
+                baseContent = dir.readRegular(CORDIS_PATCH_BASE, OverlayDir.MAX_PATCH_BYTES);
+                baseNeedsWrite = !sharedContent.equals(baseContent)
+                        || !dir.hasPermissions(CORDIS_PATCH_BASE, FILE_600);
+            } else {
+                // 迁移前没有基线（或基线被换成符号链接）：保守以当前共享版本为
+                // 基线，用户副本中与共享不同的条目按用户修改保留。
+                baseContent = sharedContent;
+                baseNeedsWrite = true;
+            }
+            for (int attempt = 0; ; attempt++) {
+                String userContent = dir.readRegular(CORDIS_PATCH, OverlayDir.MAX_PATCH_BYTES);
+                String merged = CordisPatchMerge.merge(baseContent, userContent, sharedContent);
+                if (merged.isBlank()) {
+                    throw new IllegalStateException(
+                            "合并后的 profile cordis.patch.yml 为空: " + patchPath
+                                    + "；删除该 overlay 目录后由 provision 重建");
+                }
+                if (merged.getBytes(StandardCharsets.UTF_8).length
+                        > OverlayDir.MAX_PATCH_BYTES) {
+                    throw new IllegalStateException(
+                            "合并后的 profile cordis.patch.yml 过大: " + patchPath
+                                    + "；删除该 overlay 目录后由 provision 重建");
+                }
+                boolean needsWrite = !merged.equals(userContent)
+                        || !dir.hasPermissions(CORDIS_PATCH, FILE_600);
+                if (!needsWrite) {
+                    break;
+                }
+                // DSH 可能在门户运行期间并发保存设置：写入前重读一次，内容变了就
+                // 用新副本重新合并；重试有上限，避免与持续写入互相追逐。
+                boolean stable = attempt >= 2
+                        || userContent.equals(
+                                dir.readRegular(CORDIS_PATCH, OverlayDir.MAX_PATCH_BYTES));
+                if (stable) {
+                    dir.writeAtomic(CORDIS_PATCH, merged);
+                    break;
+                }
+            }
+            if (baseNeedsWrite) {
+                dir.writeAtomic(CORDIS_PATCH_BASE, sharedContent);
+            }
+        }
+    }
+
+    private static String readSharedPatch(Path sharedPatch) throws IOException {
+        if (Files.size(sharedPatch) > OverlayDir.MAX_PATCH_BYTES) {
+            throw new IllegalStateException(
+                    "共享 profile 的 cordis.patch.yml 过大: " + sharedPatch);
+        }
+        String content = Files.readString(sharedPatch, StandardCharsets.UTF_8);
+        CordisPatchMerge.validateShared(content);
+        return content;
+    }
+
+    /**
      * overlay 的真实路径必须仍在 Principal 的 {@code .dsh-home} 下。Java 没有
      * openat 级别的一体化封装，这里只能缩小“检查后、写入前”的替换窗口；残余
-     * TOCTOU 与 storage.root 的祖先校验同一性质，Principal 只能影响自己的目录。
+     * TOCTOU 与 storage.root 的祖先校验同一性质。路径式创建操作在窗口内仍可能
+     * 被换向其他目录产生副作用后再 fail-closed（见 ADR 0012 后果）。
      */
     private static void requireWithinDshHome(RuntimeLocation location, Path path) {
         try {

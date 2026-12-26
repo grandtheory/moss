@@ -29,7 +29,7 @@
 |---|---|---|
 | `domain` | `core/domain`：`+ Node`、`+ NodeStatus`、`+ NodePairingCode`、`+ NodeBinding`、`+ PrincipalNodePreference`、`+ ProjectDirRules`、`+ ConfirmationProposal`、`+ ConfirmationStatus`、`+ MainWakeup`；v37 `Assignment*`、`Task`、`Session` 增量 | 无 IO 的节点/绑定/目录/确认/唤醒模型与校验；目录相对路径规则（§3.2） |
 | `application` | `core/application`：`+ NodeRegistryService`、`+ NodePreferenceService`、`+ NodeDirectoryService`、`NodeRegistryService.statusOf`（状态派生）、`+ LocalFileService`、`+ ConfirmationService`、`+ MainWakeupService`、`+ NodeAssignmentService`；v37 `AssignmentService` 增量；端口 `+ NodeStore`、`+ NodePairingStore`、`+ NodeBindingStore`、`+ NodePreferenceStore`、`+ ConfirmationStore`、`+ MainWakeupStore`、`+ NodeConnectionPort`、`+ NodeTransport`（原始帧传输端口，由 Portal WebSocket 适配） | 配对/鉴权/心跳/版本/撤销/状态派生；目录校验与创建编排；本地派发/事件接入/对账；确认方案状态机；本地文件授权；唤醒队列 |
-| `adapters/postgres` | `+ JdbcNodeStore`、`+ JdbcNodePairingStore`、`+ JdbcNodeBindingStore`、`+ JdbcNodePreferenceStore`、`+ JdbcConfirmationStore`、`+ JdbcMainWakeupStore`、`V14__nodes.sql`；v37 `JdbcAssignmentStore` 等 | PG 持久化与迁移；唯一约束/幂等 |
+| `adapters/postgres` | `+ JdbcNodeStore`、`+ JdbcNodePairingStore`、`+ JdbcNodeBindingStore`、`+ JdbcNodePreferenceStore`、`+ JdbcConfirmationStore`、`+ JdbcMainWakeupStore`、`V15__nodes.sql`；v37 `JdbcAssignmentStore` 等 | PG 持久化与迁移；唯一约束/幂等 |
 | `harness` | `MossAssembly` 增量装配；`+ NodeConnectionHub`（实现 `NodeConnectionPort`，承载运行中的节点传输与请求/流复用）；`MossWebControl` 增量端点；`+ memory/InMemoryNode*Store`、`+ InMemoryConfirmationStore`、`+ InMemoryMainWakeupStore`；v37 `MossWebControl` / `MossAssembly` 增量 | 组合根、回环 Control API、节点连接注册表/请求关联、内存实现、无 PG 模式 |
 | `core/portal` | `+ node/NodeGatewayHandler`、`+ node/NodeGatewayService`（WebSocket 传输适配并调用 `NodeRegistryService`/`NodeConnectionHub`）、`+ node/NodeFrontDoorFilter`、`+ node/NodeFrontDoorService`、`+ node/NodeFrontDoorWebSocketHandler`、`+ node/NodeProxyTunnel`、`+ node/NodeEmbedTicketService`、`+ node/NodeOriginResolver`、`+ node/NodeAwareHandshakeInterceptor`、`+ node/NodeAssetCache`、`+ web/NodeApiController`（指标走结构化日志与 `NodeAssetCache.stats()`，无独立指标类）；`MossPortalProperties`/`application.yml` 增量；`MossSecurityConfig`/`WorkbenchForwardController` 增量 | Node Gateway WSS 与命令/流复用；节点独立 origin 的票据/鉴权/Front Door 代理；静态资源压缩/缓存；浏览器节点设置 API；审计与指标 |
 | 本地 Node Agent | `+ node-agent/`（Node.js 24，独立 npm 包；`bin: {"moss": "./bin/moss.mjs"}`） | `moss node` 入口、本地配置/凭据（0600）、SQLite 交付账本/outbox、出站 WSS 客户端、stock DSH Host 生命周期、回环 Bridge 与鉴权、Moss 主目录/项目目录创建、只读文件 RPC、HTTP/WS/SSE 隧道代理、客户端/宿主插件安装 |
@@ -103,9 +103,9 @@ Node Agent（本机 127.0.0.1）
 
 ## 3. 数据模型
 
-### 3.1 `V14__nodes.sql`
+### 3.1 `V15__nodes.sql`
 
-> V13 由 v37 引入（`tasks.node_id`、`sessions.node_id`、`assignments`/`deliveries`/`reports`、`session_events` 归因列）。V14 仅增量；Schema 以迁移文件为准。
+> V13 由 v37 引入（`tasks.node_id`、`sessions.node_id`、`assignments`/`deliveries`/`reports`、`session_events` 归因列）。v44 已占用 V14（会话标题/已读游标）；v38 顺延为 V15，仅增量，Schema 以迁移文件为准。
 
 ```sql
 -- Node Registry（全局），一个节点只属于一个 Principal × Workspace 绑定
@@ -528,13 +528,13 @@ v37 的 `/moss/web/assignments...`、`/moss/web/events`、`/moss/web/session/...
 |---|---|
 | `core/domain/.../Node*`、`PrincipalNodePreference.java`、`ProjectDirRules.java`、`ConfirmationProposal.java`、`ConfirmationStatus.java`、`MainWakeup.java`、`Task.java`、`Session.java`、`Assignment*`（v37 已存在） | 新增领域记录/枚举/纯函数；`Task.projectDir` 末尾字段+旧构造；`Session`/`Task`/`Assignment` node 一致性校验 |
 | `core/application/.../NodeRegistryService.java`、`NodePreferenceService.java`、`NodeDirectoryService.java`、`LocalFileService.java`、`ConfirmationService.java`、`MainWakeupService.java`、`NodeAssignmentService.java`、`AssignmentService.java`、`TaskService.java`、`SessionService.java`；`port/Node*`、`ConfirmationStore`、`MainWakeupStore`、`NodeConnectionPort` | 新增服务/端口；`AssignmentService.create` 支持本地节点+node 一致性；`TaskService` 本地创建；`SessionService` 本地 worker/node 校验、`link`/reserve 增量 |
-| `core/adapters/postgres/.../JdbcNode*Store.java`、`JdbcConfirmationStore.java`、`JdbcMainWakeupStore.java`、`JdbcTaskStore.java`、`JdbcSessionStore.java`、`JdbcAssignmentStore.java`、`V14__nodes.sql` | 迁移与存储实现；契约测试 |
+| `core/adapters/postgres/.../JdbcNode*Store.java`、`JdbcConfirmationStore.java`、`JdbcMainWakeupStore.java`、`JdbcTaskStore.java`、`JdbcSessionStore.java`、`JdbcAssignmentStore.java`、`V15__nodes.sql` | 迁移与存储实现；契约测试 |
 | `core/harness/.../MossAssembly.java`、`+ NodeConnectionHub.java`、`MossWebControl.java`、`memory/InMemoryNode*Store.java`、`InMemoryConfirmationStore.java`、`InMemoryMainWakeupStore.java`、`DshWebHost.java`（如环境/插件） | 装配、Control 端点、内存实现；`MossWebControl` 新路由/视图字段/确认门禁 |
 | `core/portal/.../node/*`（`NodeGatewayHandler`、`NodeGatewayService`、`NodeProxyTunnel`、`NodeFrontDoorFilter`、`NodeFrontDoorService`、`NodeFrontDoorWebSocketHandler`、`NodeOriginResolver`、`NodeAwareHandshakeInterceptor`、`NodeEmbedTicketService`、`NodeAssetCache`）、`web/NodeApiController.java`、`config/MossPortalProperties.java`、`application.yml`、`security/MossSecurityConfig.java`、`web/WebSocketConfig.java`、`web/WorkbenchForwardController.java`、`web/NotificationApiController.java`（模式参考） | Node Gateway/Front Door/浏览器节点 API/配置/安全规则；不改现有母体代理默认路由（Server 路径行为不变） |
 | `node-agent/`（新目录）：`bin/moss.mjs`、`src/node-agent.mjs`、`src/config.mjs`、`src/credentials.mjs`、`src/ledger.mjs`、`src/gateway-client.mjs`、`src/dsh-host.mjs`、`src/bridge-server.mjs`、`src/project-dirs.mjs`、`src/file-rpc.mjs`、`src/tunnel-proxy.mjs`、`plugins/moss-node-bridge.mjs`、`plugins/moss-node-embed-client/`、`test/*.test.mjs`、`package.json` | 新的本地 Node Agent 包；无 Java 依赖；测试用 fake DSH + Bridge/账本/代理/目录脚本化测试（未提交真实 stock DSH 冒烟脚本） |
 | `web/src/moss-workbench-client/client.js`、`web/src/moss-runtime-plugin.mjs`、`moss-confirmations.mjs`（新独立插件或 runtime 内模块，建议独立）、`web/src/moss-main-dispatch.mjs`、`moss-session-tools.mjs`、`moss-task-tools.mjs`、`moss-session-prompt.mjs`、`moss-role-tools.mjs`、`install-profile.mjs`、`core/harness/src/main/resources/tool-catalog.json`（工具目录基线） | 工作台 UI、remote、确认执行器、本地派发分支、工具门禁/提示词、插件安装；不修改 `web/src/moss-tool-guard.mjs`（服务端工具目录基线需更新并测试） |
 | `core/portal/src/test/**`、`core/harness/src/test/**`、`core/**/src/test/**`、`web/test/*.test.mjs`、`node-agent/test/*` | 新增/更新测试：Node registry/契约/迁移、网关协议、代理/缓存/Front Door、确认状态机、工作台/插件契约、Node Agent SQLite/Bridge/目录/文件；保留 v27/v33/v34/v35/v37 回归 |
-| 文档：`docs/architecture/{overview,code-map}.md`、`docs/architecture/multi-node-assignment/ROADMAP.md`、`README.md`、ADR `0039`、`docs/versions/v38-node-onboarding/{prd,interface,technical-design,test-plan}.md` | 同步实现与决策；`V14` 仅在实现阶段建；ADR 编号定稿前 `next_number.py --claim` |
+| 文档：`docs/architecture/{overview,code-map}.md`、`docs/architecture/multi-node-assignment/ROADMAP.md`、`README.md`、ADR `0039`、`docs/versions/v38-node-onboarding/{prd,interface,technical-design,test-plan}.md` | 同步实现与决策；`V15` 仅在实现阶段建（v44 已占用 `V14`）；ADR 编号定稿前 `next_number.py --claim` |
 
 **不做/不动**：不修改 `core/adapters/dsh` 的 DSH 内核/包；不修改 `@deepseek-ai/*`；不改 Android/TWA/通知客户端；不新增 v39 调度器/队列/槽位/任务总台；不实现外部 A2A Gateway；不建共享挂载/自动同步。
 
@@ -544,7 +544,7 @@ v37 的 `/moss/web/assignments...`、`/moss/web/events`、`/moss/web/session/...
 
 | 期 | 交付 | 验收 |
 |---|---|---|
-| **v38-A 数据与领域** | V14 迁移 + `Node*`/`ProjectDirRules`/`Confirmation*`/`MainWakeup` 领域与 PG/内存 store、`Task.projectDir`、`AssignmentService`/`TaskService`/`SessionService` 增量、契约/迁移测试 | A1 部分、A4、A10 基础；迁移幂等/约束；内存与 PG 契约一致 |
+| **v38-A 数据与领域** | V15 迁移 + `Node*`/`ProjectDirRules`/`Confirmation*`/`MainWakeup` 领域与 PG/内存 store、`Task.projectDir`、`AssignmentService`/`TaskService`/`SessionService` 增量、契约/迁移测试 | A1 部分、A4、A10 基础；迁移幂等/约束；内存与 PG 契约一致 |
 | **v38-B Node Gateway 与 Registry** | `NodeRegistryService`、配对码/token 哈希、hello/心跳/版本/撤销/状态派生、`NodeGatewayHandler`/`NodeConnectionHub`/`NodeProxyTunnel`、Portal 节点 API（列表/配对/撤销/偏好/项目目录预校验）、审计/指标骨架、fake Node/协议单测 | A1、A2（认证/撤销/版本/配对负路径）、A14（状态源）；T1–T6、T39–T41 基础 |
 | **v38-C Node Agent 本地运行时** | `node-agent/` CLI/config/credentials/ledger、stock DSH Host 生命周期、回环 Bridge 鉴权、Bridge/embed 插件、`project-dirs`/`file-rpc`、目录/文件/账本单测、监听仅 127.0.0.1 检查（真实 stock DSH 冒烟需人工在具备 DSH/模型 key 环境执行，当前未提交自动化脚本） | A3、A4 目录自动创建/拒绝/逃逸、A10 Node 侧、A11 白名单命令；录音/脱敏扫描 |
 | **v38-D Portal Front Door、代理与文件** | 节点 origin 模板、embed ticket/cookie、NodeFrontDoor HTTP/WS/SSE 代理、`NodeAssetCache` 压缩/缓存、`LocalFileService`、`/__moss` 文件 API、`NodeAssetCache`/代理/鉴权测试 | A7、A8 后端、A9、A10 Portal/文件、A11 代理/文件审计；T21–T32 基础 |

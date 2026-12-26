@@ -61,6 +61,7 @@ class PostgresMigrationTest extends PostgresTestSupport {
                     "assignments", "assignment_deliveries", "assignment_reports",
                     "nodes", "node_bindings", "node_pairing_codes",
                     "principal_node_preferences", "confirmation_proposals", "main_wakeups");
+            assertThat(tables).hasSize(35);
 
             List<String> taskColumns = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -135,7 +136,8 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(columnsByTable.get("attention_items")).contains("assignment_id");
             assertThat(columnsByTable.get("session_events"))
                     .contains("assignment_id", "source", "message_id");
-            assertThat(columnsByTable.get("sessions")).contains("node_id");
+            assertThat(columnsByTable.get("sessions"))
+                    .contains("node_id", "title", "last_read_seq");
 
             List<String> indexes = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""
@@ -245,6 +247,22 @@ class PostgresMigrationTest extends PostgresTestSupport {
             assertThat(statusChecks).hasSize(1);
             assertThat(statusChecks.getFirst())
                     .contains("'ACTIVE'", "'IDLE'", "'DORMANT'", "'ENDED'");
+
+            List<String> readSeqChecks = database.connections().with(connection -> {
+                try (var statement = connection.prepareStatement("""
+                        SELECT pg_get_constraintdef(oid) FROM pg_constraint
+                        WHERE conname = 'sessions_last_read_seq_non_negative'
+                        """)) {
+                    var rows = statement.executeQuery();
+                    List<String> definitions = new ArrayList<>();
+                    while (rows.next()) {
+                        definitions.add(rows.getString(1));
+                    }
+                    return definitions;
+                }
+            });
+            assertThat(readSeqChecks).hasSize(1);
+            assertThat(readSeqChecks.getFirst()).contains("last_read_seq >= 0");
 
             int sessionForeignKeys = database.connections().with(connection -> {
                 try (var statement = connection.prepareStatement("""

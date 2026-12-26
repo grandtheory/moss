@@ -102,7 +102,7 @@
 |---|---|---|
 | `core/domain/.../domain/`：Node、NodeCredential/配对、WorkspaceBinding、Node 状态/能力/版本、文件引用等值对象与事件类型 | **是**（domain 共享面） | Control、Portal、Node Gateway、适配器、测试 |
 | `core/application/.../application/` 与 `port/`：NodeRegistryService、NodeGateway/NodeStore/NodeCredentialStore/WorkspaceBindingStore、FileRpc/NodeDispatch 用例与端口；版本策略 | **是**（application / port 共享面） | Portal、Control、适配器、测试 |
-| `core/adapters/postgres/`：节点注册表/配对/token 哈希/绑定与 v38 所需表/列的新 Flyway 迁移（预计 `V14`，以技术设计为准） | **是**（PG 存储/迁移） | 生产/预发部署、契约测试 |
+| `core/adapters/postgres/`：节点注册表/配对/token 哈希/绑定与 v38 所需表/列的新 Flyway 迁移（`V15`，以技术设计为准；v44 已占用 `V14`） | **是**（PG 存储/迁移） | 生产/预发部署、契约测试 |
 | `core/portal/...`：Node Gateway WSS、配对/撤销/节点查询 API、按 `sessionId → nodeId` 的 DSH HTTP/WS/SSE 代理与 DshCookieJar 路由、静态资源缓存/压缩、文件 RPC 入口、单 Host 视图/最小节点入口、审计与鉴权 | **是**（Portal 共享面） | Portal 用户、Host 插件、后续节点 |
 | 本地 Node Agent 模块（新模块/目录，路径由技术设计定；含 `moss node` 入口、本地 `Moss 主目录` 配置与校验、出站 WSS 客户端、SQLite 交付账本/outbox、本地 Bridge 鉴权、stock DSH Host 生命周期、只读文件 RPC、项目相对目录校验与自动创建） | 否（新组件；其协议与 Control/Portal 对齐） | 本地 Mac、运维/用户 |
 | 本地 Bridge/Host 侧插件（仅通过 DSH 公开 API 接入；不改 DSH 内核；新文件/新 profile 插件） | 否（新文件；若复用 `web/src` 共享插件需单独说明） | 本地 DSH Host |
@@ -157,7 +157,7 @@
 - **S1 Spike**：PR #74 的协议最小 schema、Node Gateway/配对/心跳/command ack/probe/outbox 经验、预发真实网络证据与已知限制（同源多 Host `localStorage` 污染、预发约 140 KB/s、DSH 首屏约 22.6s、loopback/访问门禁）；S1 代码是 harness，不直接当生产实现。
 - **架构基线**：`docs/architecture/multi-node-assignment/ROADMAP.md`、`architecture-target.html`、`node-architecture-deep-dive.html`；`docs/architecture/overview.md` 与 `code-map.md`；ADR 0001 安全边界、0009 Portal BFF、0036 通知、v37 新 ADR。
 - **现有系统**：Portal 现有 OIDC/session 鉴权与 DSH Host 管理/代理；v35 通知与工作台客户端不回归；本地 stock DSH `@deepseek-ai/dsh@0.2.3-alpha.2`（技术设计确认兼容范围）；本地 Mac 环境需要 Node/DSH 运行条件与模型 key（由用户本机提供，不入 Portal）。
-- **编号与迁移**：ADR 下一个可用编号由 `python3 scripts/next_number.py` 确认（当前为 `0039`，若技术设计拆多个 ADR 需逐一 `--claim`）；Flyway 在 v37 `V13` 之后预计 `V14`，以技术设计为准。
+- **编号与迁移**：ADR 下一个可用编号由 `python3 scripts/next_number.py` 确认（当前为 `0039`，若技术设计拆多个 ADR 需逐一 `--claim`）；Flyway 在 v37 `V13` 之后原计划 `V14`，因 v44 已占用 `V14` 顺延为 `V15`，以技术设计为准。
 - **环境**：macOS 本地 + Linux 服务器/预发；PG（Testcontainers PostgreSQL 16；Docker 可用）；真实浏览器验证用本机 Chrome/CDP；模型 key 条件不足时按实际记录未执行，不冒充通过。
 - **待技术设计回答的开放问题**（不阻塞需求范围，但必须在第 3 关定案）：
   - Portal 单 Host 视图的落地方式（工作台壳内嵌/独立 origin/路由隔离）与最小 UI 范围；

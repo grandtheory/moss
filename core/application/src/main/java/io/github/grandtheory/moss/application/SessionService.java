@@ -321,4 +321,27 @@ public final class SessionService {
         }
         return session;
     }
+
+    /** 设置会话标题；空白归一为 null，超长按领域规则拒绝。 */
+    public Session rename(String sessionId, String title) {
+        Session current = sessions.find(sessionId)
+                .orElseThrow(() -> new IllegalStateException("Session 不存在: " + sessionId));
+        Session normalized = current.withTitle(title);
+        sessions.updateTitle(sessionId, normalized.title());
+        return sessions.find(sessionId).orElse(normalized);
+    }
+
+    /** 推进已读游标；只增不减，负数拒绝。 */
+    public Session markRead(String sessionId, long lastReadSeq) {
+        if (lastReadSeq < 0) {
+            throw new IllegalArgumentException("lastReadSeq 不能为负数");
+        }
+        Session current = sessions.find(sessionId)
+                .orElseThrow(() -> new IllegalStateException("Session 不存在: " + sessionId));
+        long target = Math.max(current.lastReadSeq(), lastReadSeq);
+        if (target != current.lastReadSeq()) {
+            sessions.updateLastReadSeq(sessionId, target);
+        }
+        return sessions.find(sessionId).orElse(current.withLastReadSeq(target));
+    }
 }

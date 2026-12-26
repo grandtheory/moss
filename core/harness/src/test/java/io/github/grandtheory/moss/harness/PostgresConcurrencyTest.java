@@ -3,6 +3,8 @@ package io.github.grandtheory.moss.harness;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.sql.Connection;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
 import io.github.grandtheory.moss.adapter.postgres.JdbcPrincipalStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcSessionEventStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcSessionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
@@ -33,6 +36,8 @@ import io.github.grandtheory.moss.domain.Principal;
 import io.github.grandtheory.moss.domain.PrincipalIdentity;
 import io.github.grandtheory.moss.domain.PrincipalKind;
 import io.github.grandtheory.moss.domain.PrincipalStatus;
+import io.github.grandtheory.moss.domain.SessionEvent;
+import io.github.grandtheory.moss.domain.SessionEventType;
 import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
 
@@ -164,6 +169,41 @@ class PostgresConcurrencyTest extends PostgresTestSupport {
             principals.bindIdentity(
                     new PrincipalIdentity("t_identity", "p_alice", "feishu", "on_shared"));
             assertThat(principals.listIdentities("t_identity", "p_alice")).hasSize(1);
+        }
+    }
+
+    @Test
+    void sessionEventAppendWaitsForSameSessionAdvisoryTransactionLock() throws Exception {
+        try (var database = open()) {
+            var store = new JdbcSessionEventStore(database.connections());
+            String sessionId = "s_adv_lock";
+            SessionEvent event = new SessionEvent(0, "evt_adv_lock", "t_adv_lock",
+                    "p_adv_lock", null, sessionId, SessionEventType.TURN_ENDED,
+                    "{}", Instant.now());
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            try (Connection holder = database.dataSource().getConnection()) {
+                holder.setAutoCommit(false);
+                try (var lock = holder.prepareStatement(
+                        "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+                    lock.setString(1, sessionId);
+                    lock.execute();
+                }
+                long startedAt = System.nanoTime();
+                Future<?> append = pool.submit(() -> store.append(event));
+                Thread.sleep(250);
+                assertThat(append.isDone())
+                        .as("append must block while another transaction holds same-session lock")
+                        .isFalse();
+                holder.commit();
+                append.get(5, TimeUnit.SECONDS);
+                long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+                assertThat(elapsedMs).isGreaterThanOrEqualTo(200);
+            } finally {
+                pool.shutdownNow();
+            }
+            assertThat(store.listAfter(sessionId, 0, 10))
+                    .extracting(SessionEvent::eventId)
+                    .containsExactly("evt_adv_lock");
         }
     }
 

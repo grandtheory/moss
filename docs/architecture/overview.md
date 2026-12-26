@@ -192,6 +192,7 @@ adapters/
   postgres/        JDBC persistence
 harness/           宿主/一次性 CLI + contract tests
 portal/            v10 Web 入口（Spring Boot）：OIDC client、BFF、Host 管理器
+project-agent/     v44 Project Agent 实例入口（可执行 jar）：出站 WSS Gateway、L0/L1 配置、L2 catalog、L3 operation/事件、启动恢复、可选回环健康端点
 ```
 
 依赖方向：
@@ -201,10 +202,10 @@ domain ← application ← adapters
               ↑
           harness（组装所有层）
               ↑
-          portal（Web 入口，只依赖外层组装）
+          portal（Web 入口，只依赖外层组装）   project-agent（v44 实例入口，通过 harness 复用内核，不依赖 portal/network service）
 ```
 
-由 ArchUnit 在 `harness` 与 `portal` 中守门。`portal` 不被 domain/application/adapters 反向依赖。
+由 ArchUnit 在 `harness`、`portal` 与 `project-agent` 中守门。`portal`/`project-agent` 不被 domain/application/adapters 反向依赖；`project-agent` 不依赖 `portal`（可直接使用 core adapters 的公开异常/端口）；`services/agent-network` 是独立 Maven 工程，不依赖 `core`。v44 边界决定见 [ADR 0047](../decisions/0047-project-agent-instance-boundary.md)。
 
 ## 6. 非目标
 

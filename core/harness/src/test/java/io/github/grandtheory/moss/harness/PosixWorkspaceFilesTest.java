@@ -79,6 +79,710 @@ class PosixWorkspaceFilesTest {
     }
 
     @Test
+    void keepsUserCordisPatchAcrossDshRewriteAndSharedUpgrade() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        createSharedProfile(shared, "moss-web");
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        RuntimeLocation location = location(storage);
+        Files.createDirectories(location.dshHome());
+        Files.createSymbolicLink(
+                location.dshHome().resolve("profiles"), shared.resolve("profiles"));
+
+        Path sharedPatch = shared.resolve("profiles/moss-web/cordis.patch.yml");
+        String v1 = """
+                - id: agent-default-model
+                  config:
+                    provider: moss
+                    model: auto
+
+                - id: ui-chat
+                  config:
+                    transcriptView: compact
+
+                - insert:
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                """;
+        files.provision(location);
+        Files.writeString(sharedPatch, v1);
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        files.provision(location);
+        assertThat(Files.readString(overlay.resolve("cordis.patch.yml"))).isEqualTo(v1);
+
+        // 模拟 DSH 设置页保存：原子替换 cordis.patch.yml（0644）并改默认模型；另做一处空行差异。
+        Files.delete(overlay.resolve("cordis.patch.yml"));
+        Files.writeString(overlay.resolve("cordis.patch.yml"),
+                v1.replace("provider: moss", "provider: deepseek")
+                        .replace("model: auto", "model: deepseek-flash")
+                        .replace("\n\n- id: ui-chat", "\n- id: ui-chat"));
+        Files.setPosixFilePermissions(overlay.resolve("cordis.patch.yml"),
+                PosixFilePermissions.fromString("rw-r--r--"));
+
+        String v2 = """
+                - id: agent-default-model
+                  config:
+                    provider: xiaomi
+                    model: mimo
+
+                - id: ui-chat
+                  config:
+                    transcriptView: detailed
+
+                - insert:
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                    - id: moss-b
+                      name: ./plugins/moss-b/index.mjs
+
+                - id: new-row
+                  disabled: true
+                """;
+        Files.writeString(sharedPatch, v2);
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        String merged = Files.readString(overlay.resolve("cordis.patch.yml"));
+        assertThat(merged).contains("provider: deepseek");
+        assertThat(merged).contains("model: deepseek-flash");
+        assertThat(merged).doesNotContain("provider: xiaomi");
+        assertThat(merged).contains("transcriptView: detailed");
+        assertThat(merged).contains("id: moss-a");
+        assertThat(merged).contains("id: moss-b");
+        assertThat(merged).contains("id: new-row");
+        assertThat(Files.readString(overlay.resolve(".moss-cordis-patch.base.yml")))
+                .isEqualTo(v2);
+        assertThat(perms(overlay.resolve("cordis.patch.yml")))
+                .isEqualTo(PosixFilePermissions.fromString("rw-------"));
+    }
+
+    @Test
+    void restoresPermissionsAfterDshRewriteWithSameContent() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        String v1 = "- id: ui-chat\n  config:\n    transcriptView: compact\n";
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v1);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path patch = overlay.resolve("cordis.patch.yml");
+        Files.delete(patch);
+        Files.writeString(patch, v1);
+        Files.setPosixFilePermissions(patch, PosixFilePermissions.fromString("rw-r--r--"));
+
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        assertThat(Files.readString(patch)).isEqualTo(v1);
+        assertThat(perms(patch)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
+    }
+
+    @Test
+    void emptyUserPatchFallsBackToSharedInsteadOfWritingEmptyFile() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        String v1 = """
+                - id: agent-default-model
+                  config:
+                    provider: moss
+                    model: auto
+                - id: ui-chat
+                  config:
+                    transcriptView: compact
+                """;
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v1);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path patch = overlay.resolve("cordis.patch.yml");
+        Files.delete(patch);
+        Files.writeString(patch, "[]\n");
+        String v2 = v1.replace("transcriptView: compact", "transcriptView: detailed");
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v2);
+
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        assertThat(Files.readString(patch)).isEqualTo(v2);
+        assertThat(Files.readString(overlay.resolve(".moss-cordis-patch.base.yml")))
+                .isEqualTo(v2);
+    }
+
+    @Test
+    void keepsUserAddedEntryWhenSharedLaterAddsSameId() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        String v1 = """
+                - id: agent-default-model
+                  config:
+                    provider: moss
+                    model: auto
+                """;
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v1);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path patch = overlay.resolve("cordis.patch.yml");
+        Files.delete(patch);
+        Files.writeString(patch, v1 + """
+                - id: ui-chat
+                  config:
+                    transcriptView: detailed
+                """);
+
+        String v2 = v1.replace("model: auto", "model: auto")
+                .replace("provider: moss", "provider: xiaomi")
+                + "- id: ui-chat\n  config:\n    transcriptView: compact\n";
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v2);
+
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        String merged = Files.readString(patch);
+        assertThat(merged).contains("transcriptView: detailed");
+        assertThat(merged).doesNotContain("transcriptView: compact");
+        assertThat(merged).contains("provider: xiaomi");
+    }
+
+    @Test
+    void appendsUserAddedNestedEntryAfterSharedNestedEntries() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        String v1 = """
+                - id: ui-chat
+                  config:
+                    transcriptView: compact
+                - insert:
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                """;
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v1);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path patch = overlay.resolve("cordis.patch.yml");
+        Files.delete(patch);
+        Files.writeString(patch, """
+                - id: ui-chat
+                  config:
+                    transcriptView: compact
+                - insert:
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                    - id: moss-user
+                      name: ./plugins/moss-user/index.mjs
+                """);
+
+        String v2 = """
+                - id: ui-chat
+                  config:
+                    transcriptView: detailed
+                - insert:
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                    - id: moss-b
+                      name: ./plugins/moss-b/index.mjs
+                """;
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v2);
+
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        String merged = Files.readString(patch);
+        assertThat(merged.indexOf("id: moss-a")).isLessThan(merged.indexOf("id: moss-b"));
+        assertThat(merged.indexOf("id: moss-b")).isLessThan(merged.indexOf("id: moss-user"));
+        assertThat(merged).contains("transcriptView: detailed");
+    }
+
+    @Test
+    void restoresOverlayWithExistingRegularPatchWhenBaselineMissing() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        String v1 = """
+                - id: agent-default-model
+                  config:
+                    provider: moss
+                    model: auto
+                """;
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v1);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path patch = overlay.resolve("cordis.patch.yml");
+        Files.delete(overlay.resolve(".moss-cordis-patch.base.yml"));
+        Files.delete(patch);
+        String user = v1.replace("provider: moss", "provider: deepseek")
+                .replace("model: auto", "model: deepseek-flash");
+        Files.writeString(patch, user);
+        String v2 = v1.replace("provider: moss", "provider: xiaomi");
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v2);
+
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        assertThat(Files.readString(patch)).isEqualTo(user);
+        assertThat(Files.readString(overlay.resolve(".moss-cordis-patch.base.yml")))
+                .isEqualTo(v2);
+    }
+
+    @Test
+    void acceptsTwoSpaceInsertFormattingFromUserCopy() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        String v1 = """
+                - id: ui-chat
+                  config:
+                    transcriptView: compact
+                - insert:
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                """;
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v1);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path patch = overlay.resolve("cordis.patch.yml");
+        Files.delete(patch);
+        Files.writeString(patch, """
+                - id: ui-chat
+                  config:
+                    transcriptView: compact
+                - insert:
+                  - id: moss-a
+                    name: ./plugins/moss-a/index.mjs
+                """);
+
+        String v2 = """
+                - id: ui-chat
+                  config:
+                    transcriptView: detailed
+                - insert:
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                    - id: moss-b
+                      name: ./plugins/moss-b/index.mjs
+                """;
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v2);
+
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        String merged = Files.readString(patch);
+        assertThat(merged).contains("transcriptView: detailed");
+        assertThat(merged).contains("id: moss-b");
+        assertThat(merged).contains("    - id: moss-a");
+    }
+
+    @Test
+    void rejectsOverlayWhenSharedPatchIsMissing() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        files.provision(location);
+
+        Files.delete(sharedProfile.resolve("cordis.patch.yml"));
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("共享 profile 缺少 cordis.patch.yml");
+    }
+
+    @Test
+    void preservesUserCommentsAndOrderWhenSharedUnchanged() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        String v1 = """
+                - insert:
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                    - id: moss-b
+                      name: ./plugins/moss-b/index.mjs
+                """;
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v1);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path patch = overlay.resolve("cordis.patch.yml");
+        Files.delete(patch);
+        String user = """
+                # user comment
+                - insert:
+                    - id: moss-b
+                      name: ./plugins/moss-b/index.mjs
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                """;
+        Files.writeString(patch, user);
+
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        String merged = Files.readString(patch);
+        assertThat(merged).contains("# user comment");
+        assertThat(merged.indexOf("id: moss-b")).isLessThan(merged.indexOf("id: moss-a"));
+    }
+
+    @Test
+    void appliesSharedUpgradeDespiteCommentDriftFromDsh() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        String v1 = """
+                # comment for chat
+                - id: ui-chat
+                  config:
+                    transcriptView: compact
+                - id: session-query-sqlite
+                  config:
+                    openAt: never
+                """;
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v1);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path patch = overlay.resolve("cordis.patch.yml");
+        Files.delete(patch);
+        Files.writeString(patch, """
+                - id: ui-chat
+                  config:
+                    transcriptView: compact
+                # comment migrated by DSH
+                - id: session-query-sqlite
+                  config:
+                    openAt: never
+                """);
+
+        String v2 = v1.replace("openAt: never", "openAt: first-search");
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v2);
+
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        assertThat(Files.readString(patch)).contains("openAt: first-search");
+    }
+
+    @Test
+    void reindentsModifiedTwoSpaceNestedEntry() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        String v1 = """
+                - insert:
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                """;
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v1);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path patch = overlay.resolve("cordis.patch.yml");
+        Files.delete(patch);
+        Files.writeString(patch, """
+                - insert:
+                  - id: moss-a
+                    name: ./plugins/moss-a-custom.mjs
+                """);
+
+        String v2 = """
+                - insert:
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                    - id: moss-b
+                      name: ./plugins/moss-b/index.mjs
+                """;
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v2);
+
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        String merged = Files.readString(patch);
+        assertThat(merged).contains("    - id: moss-a\n      name: ./plugins/moss-a-custom.mjs");
+        assertThat(merged).contains("    - id: moss-b\n      name: ./plugins/moss-b/index.mjs");
+        assertThat(merged).doesNotContain("\n  - id: moss-a");
+    }
+
+    @Test
+    void restoresBaselinePermissionsAndReplacesBaselineSymlink() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        String v1 = "- id: ui-chat\n  config:\n    transcriptView: compact\n";
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v1);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path base = overlay.resolve(".moss-cordis-patch.base.yml");
+        Files.setPosixFilePermissions(base, PosixFilePermissions.fromString("rw-r--r--"));
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+        assertThat(perms(base)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
+
+        Files.delete(base);
+        Path elsewhere = tempDir.resolve("elsewhere.yml");
+        Files.writeString(elsewhere, "elsewhere");
+        Files.createSymbolicLink(base, elsewhere);
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+        assertThat(Files.isSymbolicLink(base)).isFalse();
+        assertThat(Files.readString(base)).isEqualTo(v1);
+        assertThat(perms(base)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
+    }
+
+    @Test
+    void rejectsBaselineOnlyOverlayWhenSharedPatchIsMissing() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        files.provision(location);
+
+        Files.delete(sharedProfile.resolve("cordis.patch.yml"));
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Files.delete(overlay.resolve("cordis.patch.yml"));
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("旧条目或基线");
+    }
+
+    @Test
+    void failsClosedOnUnparseableUserPatch() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        createSharedProfile(shared, "moss-web");
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        RuntimeLocation location = location(storage);
+        files.provision(location);
+
+        Path patch = location.dshHome().resolve("profiles/moss-web/cordis.patch.yml");
+        Files.delete(patch);
+        Files.writeString(patch,
+                "  - id: ui-chat\n    config:\n      transcriptView: detailed\n");
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("无法按条目解析");
+    }
+
+    @Test
+    void rejectsSingleLineFlowPatchEntries() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        files.provision(location);
+
+        Path patch = location.dshHome().resolve("profiles/moss-web/cordis.patch.yml");
+        Files.delete(patch);
+        Files.writeString(patch, "- { id: ui-chat, config: { transcriptView: detailed } }\n");
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("无法按块式 id 解析");
+    }
+
+    @Test
+    void rejectsFlowInsertListInPatch() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        files.provision(location);
+
+        Path patch = location.dshHome().resolve("profiles/moss-web/cordis.patch.yml");
+        Files.delete(patch);
+        Files.writeString(patch, "- insert: [ { id: moss-a, name: ./a.mjs } ]\n");
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("insert 条目无法解析");
+    }
+
+    @Test
+    void rejectsMultipleInsertBlocks() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), """
+                - insert:
+                    - id: moss-a
+                      name: ./plugins/moss-a/index.mjs
+                - id: ui-chat
+                  config:
+                    transcriptView: compact
+                - insert:
+                    - id: moss-b
+                      name: ./plugins/moss-b/index.mjs
+                """);
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("多个 insert 块");
+    }
+
+    @Test
+    void rejectsCommentOnlySharedPatch() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), "# just a comment\n");
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("无法按条目解析");
+    }
+
+    @Test
+    void treatsSpacedEmptyArrayAsEmptyUserPatch() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        String v1 = "- id: ui-chat\n  config:\n    transcriptView: compact\n";
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v1);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path patch = overlay.resolve("cordis.patch.yml");
+        Files.delete(patch);
+        Files.writeString(patch, "[ ] # empty\n");
+        String v2 = v1.replace("transcriptView: compact", "transcriptView: detailed");
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), v2);
+
+        new PosixWorkspaceFiles(storage, shared, false).provision(location);
+
+        assertThat(Files.readString(patch)).isEqualTo(v2);
+    }
+
+    @Test
+    void rejectsOversizedOverlayPatch() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        files.provision(location);
+
+        Path patch = location.dshHome().resolve("profiles/moss-web/cordis.patch.yml");
+        Files.delete(patch);
+        String row = "- id: huge\n  padding: " + "x".repeat(1024) + "\n";
+        StringBuilder huge = new StringBuilder();
+        while (huge.length() <= 4 * 1024 * 1024) {
+            huge.append(row);
+        }
+        Files.writeString(patch, huge);
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("过大");
+    }
+
+    @Test
+    void rejectsDirectoryPatchBaseline() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        files.provision(location);
+
+        Path base = location.dshHome().resolve(
+                "profiles/moss-web/.moss-cordis-patch.base.yml");
+        Files.delete(base);
+        Files.createDirectory(base);
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("基线必须是普通文件");
+    }
+
+    @Test
+    void migratesLegacyCordisPatchSymlinkToWritableCopy() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        Path sharedProfile = createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        files.provision(location);
+
+        Path overlay = location.dshHome().resolve("profiles/moss-web");
+        Path patch = overlay.resolve("cordis.patch.yml");
+        Files.delete(patch);
+        Files.delete(overlay.resolve(".moss-cordis-patch.base.yml"));
+        Files.createSymbolicLink(patch, sharedProfile.resolve("cordis.patch.yml"));
+        Files.writeString(sharedProfile.resolve("cordis.patch.yml"), "- id: upgraded\n");
+
+        files.provision(location);
+
+        assertThat(Files.isSymbolicLink(patch)).isFalse();
+        assertThat(Files.isRegularFile(patch, LinkOption.NOFOLLOW_LINKS)).isTrue();
+        assertThat(Files.readString(patch)).isEqualTo("- id: upgraded\n");
+        assertThat(Files.readString(overlay.resolve(".moss-cordis-patch.base.yml")))
+                .isEqualTo("- id: upgraded\n");
+    }
+
+    @Test
+    void rejectsCordisPatchSymlinkOutsideSharedProfile() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        files.provision(location);
+
+        Path patch = location.dshHome().resolve("profiles/moss-web/cordis.patch.yml");
+        Files.delete(patch);
+        Files.createSymbolicLink(patch, tempDir.resolve("elsewhere.yml"));
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("profile overlay 条目异常");
+    }
+
+    @Test
+    void rejectsCordisPatchDirectoryInOverlay() throws Exception {
+        Path storage = tempDir.resolve("storage").toAbsolutePath();
+        Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
+        createSharedProfile(shared, "moss-web");
+        RuntimeLocation location = location(storage);
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(storage, shared, false);
+        files.provision(location);
+
+        Path patch = location.dshHome().resolve("profiles/moss-web/cordis.patch.yml");
+        Files.delete(patch);
+        Files.createDirectory(patch);
+
+        assertThatThrownBy(() -> files.provision(location))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("cordis.patch.yml 必须是普通文件");
+    }
+
+    @Test
     void rejectsSymlinkedCordisInOverlay() throws Exception {
         Path storage = tempDir.resolve("storage").toAbsolutePath();
         Path shared = tempDir.resolve("dsh-home").toAbsolutePath();
@@ -238,7 +942,19 @@ class PosixWorkspaceFilesTest {
         assertThat(Files.isWritable(cordis)).isTrue();
         assertThat(Files.isDirectory(
                 overlay.resolve(".plugin-manager"), LinkOption.NOFOLLOW_LINKS)).isTrue();
-        for (String name : new String[]{"node_modules", "plugins", "package.json", "cordis.patch.yml"}) {
+        Path patch = overlay.resolve("cordis.patch.yml");
+        assertThat(Files.isSymbolicLink(patch)).isFalse();
+        assertThat(Files.isRegularFile(patch, LinkOption.NOFOLLOW_LINKS)).isTrue();
+        assertThat(perms(patch)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
+        assertThat(Files.isWritable(patch)).isTrue();
+        assertThat(Files.readString(patch))
+                .isEqualTo(Files.readString(sharedProfile.resolve("cordis.patch.yml")));
+        Path base = overlay.resolve(".moss-cordis-patch.base.yml");
+        assertThat(Files.isRegularFile(base, LinkOption.NOFOLLOW_LINKS)).isTrue();
+        assertThat(perms(base)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
+        assertThat(Files.readString(base))
+                .isEqualTo(Files.readString(sharedProfile.resolve("cordis.patch.yml")));
+        for (String name : new String[]{"node_modules", "plugins", "package.json"}) {
             Path link = overlay.resolve(name);
             assertThat(Files.isSymbolicLink(link)).isTrue();
             Path target = Files.readSymbolicLink(link);

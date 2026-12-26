@@ -19,10 +19,10 @@ application（框架行为 + 端口）
    ↑
 adapters（可替换实现）
    ↑
-harness（组装）      portal（Web 入口，v10）
+harness（组装）      portal（Web 入口，v10）      project-agent（Project Agent 实例入口，v44）
 ```
 
-依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`portal` 是外层入口，和 `harness` 并列，依赖 `harness` 的组装结果，不被任何内层依赖。
+依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`portal`/`project-agent` 是外层入口，和 `harness` 并列，复用 `harness`/core 组装结果（`project-agent` 不依赖 `portal` 与 network service），不被任何内层依赖。`project-agent` 用 `ProjectAgentArchitectureTest` 与既有 `ArchitectureTest`/`PortalArchitectureTest` 共同守门。
 
 ## 2. 当前文件与规划
 
@@ -162,6 +162,8 @@ Launchers.java                ProcessBuilder 的公共装配
 
 ```text
 PosixWorkspaceFiles.java      755/700、chown、私有 HOME/TMPDIR/DSH_HOME、profile overlay
+CordisPatchMerge.java         profile overlay cordis.patch.yml 按条目三方合并
+OverlayDir.java               overlay 目录句柄内 NOFOLLOW 限长读写与原子替换
 PosixTaskFiles.java           workspace/tasks/<id>/{files,sessions} 的 700 与 chown
 ```
 
@@ -196,7 +198,8 @@ db/migration/V10__task_description.sql  tasks.description + goal/acceptance 回�
 db/migration/V11__session_dormant.sql   sessions.status CHECK 扩到 DORMANT
 db/migration/V12__android_notifications.sql  notification_pairings/devices/events/deliveries
 db/migration/V13__assignments.sql  assignments 账本 + delivery/report 事实 + node_id 与事件归因列
-db/migration/V14__nodes.sql  nodes / node_bindings / node_pairing_codes / principal_node_preferences / confirmation_proposals / main_wakeups + tasks.project_dir
+db/migration/V14__session_title_and_read.sql  sessions.title / last_read_seq
+db/migration/V15__nodes.sql  nodes / node_bindings / node_pairing_codes / principal_node_preferences / confirmation_proposals / main_wakeups + tasks.project_dir
 ```
 
 ### 当前已实现（v10 门户）
@@ -229,6 +232,18 @@ portal/                        v10 Web 入口（Spring Boot，一个 JVM）
   templates/portal/            Thymeleaf 页面与 fragments
   static/portal.css            设计源 token
 ```
+
+project-agent/                 v44 Project Agent 实例入口（Maven `moss-project-agent`，可执行 jar，一个 JVM）
+  ProjectAgentMain.java        解析 `--agent-*`/`--health-port` + MossConfig 并启动实例
+  ProjectAgentRuntime.java     装配 MossAssembly、Attention 策略/TODO、事件发布、SessionTurnRunner、GatewayClient、HealthServer；启动恢复与优雅关闭
+  config/                      ProjectAgentConfig、SourceRefPolicy（sourceRef 可见性与默认只读集合）
+  catalog/                     ProjectOperationCatalog（14 个 descriptor）、CatalogResponder（L2 catalog.response）
+  ops/                         ProjectAgentOperations（project/session/todo 与事件订阅）、CommandDispatcher、CommandErrors
+  turns/                       SessionTurnRunner（ActiveTurn 投影/取消/产物扫描）、MossTurnExecutor、SessionRecovery
+  events/                      EventRecorder、EventPublisher（存储顺序发送/hold-release/重放/ack）、EventProjector
+  gateway/                     GatewayClient（hello/heartbeat/重连/epoch/catalog/command/订阅）、JdkWebSocketTransport、GatewayTransport/Sender/Outbound
+  health/                      HealthServer（127.0.0.1 `/healthz`）
+  api/                         ApiViews、CursorCodec、OperationOutcome/OperationException/ErrorCodes、DeterministicIds、JsonSupport
 
 ### 规划中（尚未实现）
 
@@ -321,7 +336,7 @@ WorkspacePathPolicyTest.java   相对路径、越界与符号链接逃逸
 TurnLedgerTest.java            单 session 单在途 turn
 PostgresToolGuardStoreTest.java PG 授权/审批/派发事实与权限读取（无 Docker 时跳过）
 PostgresSettingsTest.java      连接串凭据拒绝与 toString 脱敏
-PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env
+PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env、overlay cordis.patch.yml 迁移/合并/权限
 PosixTaskFilesTest.java        Task 目录层级、700、符号链接与未 provision
 SetprivLauncherTest.java       UID 切换命令形状
 HostCgroupTest.java            环境解析、fail-closed、限额写入、按 UID 租约清理、sh 入组

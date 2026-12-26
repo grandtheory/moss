@@ -22,7 +22,7 @@ v37 只有内置 `server` 节点：没有 Node Registry、配对/撤销、出站
 
 ## 影响
 
-- 新增 Flyway `V14__nodes.sql`（`nodes`、`node_bindings`、`node_pairing_codes`、`principal_node_preferences`、`confirmation_proposals`、`main_wakeups`、`tasks.project_dir` 与约束）；旧 `server` 任务 `project_dir` 为 NULL。
+- 新增 Flyway `V15__nodes.sql`（原 `V14` 因 v44 会话标题迁移占用而顺延为 `V15`）（`nodes`、`node_bindings`、`node_pairing_codes`、`principal_node_preferences`、`confirmation_proposals`、`main_wakeups`、`tasks.project_dir` 与约束）；旧 `server` 任务 `project_dir` 为 NULL。
 - 控制面新增 Node/Front Door/确认 API；节点 origin 请求由最高优先级 Filter 在 Spring Security 之前分流，OIDC 与节点 cookie 各自只生效于自己的 origin；`/node-gateway` 不要求 OIDC 会话而以节点握手鉴权。
 - 工作台 UI 增加节点状态文件夹图标、设置→节点、默认节点偏好、新建项目节点选择、项目详情节点信息、内嵌本地会话面板与主会话确认卡片；移除新建项目弹窗的目录/提示词输入。
 - 真实通配子域 DNS/TLS 与 nginx 路由、真实 stock DSH 端到端与真实浏览器走查需在部署环境/真实节点补齐证据（见测试方案结果表）。
