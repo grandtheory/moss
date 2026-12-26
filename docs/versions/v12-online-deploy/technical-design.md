@@ -12,8 +12,8 @@
 
 | 能力 | 现状 | 缺口 |
 |---|---|---|
-| 每 Principal UID | `SetprivLauncher`（`setpriv --reuid/--regid`）、`PosixWorkspaceFiles`（0700 目录、profile 链接、`chown -R`）、`DshRuntime` 已按 UID 启动 headless runtime | **portal 的 `DshHostLauncher`/`DshWebHost` 仍用同 UID 的 `ProcessBuilder`**，`MossRuntimeConfig` 在 `file-isolation=required` 时直接抛异常（“生产隔离由部署单元补齐”） |
-| 每 Principal DSH_HOME | `PosixWorkspaceFiles` 建 `.dsh-home`，并按 Principal 建 profile overlay（可写 `cordis.yml` + 共享条目符号链接） | `DshWebHost.startProcess` 仍把 `DSH_HOME` 设为 portal 的共享 home，没有用 Principal 的 `.dsh-home` |
+| 每 Principal UID | `SetprivLauncher`（`setpriv --reuid/--regid`）、`PosixWorkspaceFiles`（0700 目录、profile overlay、`chown -R`）、`DshRuntime` 已按 UID 启动 headless runtime | **portal 的 `DshHostLauncher`/`DshWebHost` 仍用同 UID 的 `ProcessBuilder`**，`MossRuntimeConfig` 在 `file-isolation=required` 时直接抛异常（“生产隔离由部署单元补齐”） |
+| 每 Principal DSH_HOME | `PosixWorkspaceFiles` 建 `.dsh-home`，并按 Principal 建 profile overlay（可写 `cordis.yml`/`cordis.patch.yml` 与基线、`.plugin-manager/` + 其余共享条目符号链接） | `DshWebHost.startProcess` 仍把 `DSH_HOME` 设为 portal 的共享 home，没有用 Principal 的 `.dsh-home` |
 | 生产发布 | v11 只有 staging build/deploy | 没有 Online Build/Online Deploy、没有 `production` Environment、主机无 nginx/TLS |
 | 生产配置 | staging 有 `moss-web` client、`moss_staging` 库 | GT 生产无 `moss-web` client；无生产库/白名单/域名/证书 |
 | 登录准入 | 单个 `allowed-sub` 相等判断，未配置就拒绝启动 | 生产要开放给 GT 授权的多 Principal；首次登录要自动建档 |
@@ -62,8 +62,8 @@ ReadWritePaths=/srv/moss/prod/storage /var/lib/moss/prod /var/log/moss
 ### D3 · 共享 profile 与每 Principal overlay
 
 - `/opt/moss/prod/dsh-home/profiles/moss-web` 预热一次（node_modules，约 111M）。`profiles` 顶层 0755；profile 子树 0555/0444（owner 也无写位，部署以 root 刷新），other 可读可进入。
-- **DSH 0.2.3 每次启动都重写 profile 的 `cordis.yml`**，整目录只读符号链接会让 Host 以 `EROFS` 启动失败（生产首启实测）。因此每个 Principal 的 `.dsh-home/profiles/<name>` 是真实目录（overlay，0700，Principal UID 所有）：`cordis.yml`（0600，初次从共享 profile 复制）与 `.plugin-manager/` 可写，其余条目符号链接到共享 profile（`node_modules`、`plugins`、`package.json`、`cordis.patch.yml`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`.moss-deps`、`.moss-prewarmed`）。
-- `PosixWorkspaceFiles.linkSharedProfiles` 建 overlay 并幂等校验：旧版本留下的整目录符号链接会被替换；与共享 profile 同名的 overlay 条目必须是预期的符号链接（或普通 `cordis.yml`），否则 fail-closed 并提示删除该 overlay 重建。共享 profile 仍是只读，Principal 之间不共享任何可写状态。
+- **DSH 0.2.3 每次启动都重写 profile 的 `cordis.yml`**，整目录只读符号链接会让 Host 以 `EROFS` 启动失败（生产首启实测）；DSH 设置页保存还会把 `cordis.patch.yml` 整体重写并原子替换为新文件。因此每个 Principal 的 `.dsh-home/profiles/<name>` 是真实目录（overlay，0700，Principal UID 所有）：`cordis.yml`、`cordis.patch.yml` 与基线 `.moss-cordis-patch.base.yml` 是 0600 普通文件，`.plugin-manager/` 是真实目录，其余条目符号链接到共享 profile（`node_modules`、`plugins`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`.moss-deps`、`.moss-prewarmed`）。
+- `PosixWorkspaceFiles.linkSharedProfiles` 建 overlay 并幂等校验：旧版本留下的整目录符号链接会被替换，旧布局的 `cordis.patch.yml` 符号链接会迁移为可写副本；与共享 profile 同名的 overlay 条目必须是预期的符号链接、普通 `cordis.yml`、普通 `cordis.patch.yml` 或真实 `.plugin-manager/` 目录，否则 fail-closed 并提示删除该 overlay 重建。`cordis.patch.yml` 按条目三方合并（基线 `.moss-cordis-patch.base.yml`），详见 [ADR 0012](../../decisions/0012-principal-profile-overlay-and-home.md)。共享 profile 仍是只读，Principal 之间不共享任何可写状态。
 - 见 [ADR 0012](../../decisions/0012-principal-profile-overlay-and-home.md)。
 
 ### D4 · Host 启动 seam

@@ -162,6 +162,8 @@ Launchers.java                ProcessBuilder 的公共装配
 
 ```text
 PosixWorkspaceFiles.java      755/700、chown、私有 HOME/TMPDIR/DSH_HOME、profile overlay
+CordisPatchMerge.java         profile overlay cordis.patch.yml 按条目三方合并
+OverlayDir.java               overlay 目录句柄内 NOFOLLOW 限长读写与原子替换
 PosixTaskFiles.java           workspace/tasks/<id>/{files,sessions} 的 700 与 chown
 ```
 
@@ -313,7 +315,7 @@ WorkspacePathPolicyTest.java   相对路径、越界与符号链接逃逸
 TurnLedgerTest.java            单 session 单在途 turn
 PostgresToolGuardStoreTest.java PG 授权/审批/派发事实与权限读取（无 Docker 时跳过）
 PostgresSettingsTest.java      连接串凭据拒绝与 toString 脱敏
-PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env
+PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env、overlay cordis.patch.yml 迁移/合并/权限
 PosixTaskFilesTest.java        Task 目录层级、700、符号链接与未 provision
 SetprivLauncherTest.java       UID 切换命令形状
 HostCgroupTest.java            环境解析、fail-closed、限额写入、按 UID 租约清理、sh 入组
