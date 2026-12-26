@@ -328,6 +328,8 @@ jobs:
           fi
           public="https://moss-$id.$BASE_DOMAIN"
           if [ "$HTTPS_PORT" != "443" ]; then public="$public:$HTTPS_PORT"; fi
+          node_origin="https://node-{nodeKey}-$id.$BASE_DOMAIN"
+          if [ "$HTTPS_PORT" != "443" ]; then node_origin="$node_origin:$HTTPS_PORT"; fi
           dir="/srv/moss/staging/instances/$id"
 
           allow="$(printf '%s' "$TOOL_GUARD_ALLOW" | tr -d '[:space:]')"
@@ -362,6 +364,7 @@ jobs:
              line MOSS_OIDC_REDIRECT_URI "$public/login/oauth2/code/grandtheory"
              [ "$OPEN_ADMISSION" = "true" ] || line MOSS_PORTAL_ALLOWED_SUB "$ALLOWED_SUB"
              line MOSS_PORTAL_BASE_URL "$public"
+             line MOSS_PORTAL_NODE_ORIGIN_TEMPLATE "$node_origin"
              line MOSS_PORTAL_COOKIE_SECURE "true"
              line MOSS_PORTAL_FILE_ISOLATION "off"
              line SERVER_ADDRESS "127.0.0.1"
