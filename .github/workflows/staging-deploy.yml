@@ -1,4 +1,5 @@
-# Put a built jar on the pre-release host as an isolated preview instance.
+# Put built jars on the pre-release host: either an isolated Portal preview
+# instance, or the shared staging services (Agent Network + Project Agent).
 #
 # Merges build (`staging-build.yml`); this workflow only ships an artifact
 # that already exists. A manual dispatch must start from the protected
@@ -6,7 +7,9 @@
 #
 # **A preview is not a stable release.** Each instance owns its directory,
 # port, DSH home and nginx include; `destroy` and `cleanup` remove exactly
-# those. The host is shared with SkillMaster, so nothing here writes under
+# those. The shared services own fixed directories/ports under
+# /srv/moss/staging/services and are not touched by preview destroy/cleanup.
+# The host is shared with SkillMaster, so nothing here writes under
 # /opt/skillmaster, /etc/skillmaster or /srv/skillmaster.
 name: Staging Deploy
 
@@ -14,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy, destroy, list or cleanup"
+        description: "deploy, destroy, list, cleanup, deploy-services or services-status"
         required: true
         default: deploy
         type: choice
@@ -23,10 +26,21 @@ on:
           - destroy
           - list
           - cleanup
+          - deploy-services
+          - services-status
       instance:
         description: "Instance slug; defaults to the fixed 'preview' instance (stable URL and OIDC redirect)"
         required: false
         default: ""
+      services:
+        description: "Only for deploy-services/services-status: all, agent-network or project-agent"
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - agent-network
+          - project-agent
       sha:
         description: "Optional 40-character SHA (rollback to an existing Build, or a negative test with no Build); default is the dispatch commit"
         required: false
@@ -56,6 +70,7 @@ jobs:
     env:
       ACTION: ${{ inputs.action }}
       INSTANCE_INPUT: ${{ inputs.instance }}
+      SERVICES_INPUT: ${{ inputs.services }}
       CLEANUP_DAYS: ${{ inputs.cleanup_days }}
       SHA: ${{ inputs.sha || github.sha }}
     steps:
@@ -66,8 +81,12 @@ jobs:
         run: |
           set -euo pipefail
           case "$ACTION" in
-            deploy|destroy|list|cleanup) ;;
+            deploy|destroy|list|cleanup|deploy-services|services-status) ;;
             *) echo "::error::unknown action '$ACTION'" >&2; exit 1 ;;
+          esac
+          case "$SERVICES_INPUT" in
+            all|agent-network|project-agent) ;;
+            *) echo "::error::services must be all, agent-network or project-agent (was '$SERVICES_INPUT')" >&2; exit 1 ;;
           esac
           if [ "$GITHUB_REF" != "refs/heads/staging" ]; then
             echo "::error::dispatch this workflow from the staging branch (was $GITHUB_REF)" >&2
@@ -126,7 +145,7 @@ jobs:
 
       - name: Require the Build this commit passed
         id: build
-        if: env.ACTION == 'deploy'
+        if: env.ACTION == 'deploy' || env.ACTION == 'deploy-services'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -167,6 +186,24 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: moss-web-src
+          run-id: ${{ steps.build.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: dist
+
+      - name: Download the Agent Network jar
+        if: env.ACTION == 'deploy-services'
+        uses: actions/download-artifact@v4
+        with:
+          name: moss-agent-network-jar
+          run-id: ${{ steps.build.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: dist
+
+      - name: Download the Project Agent jar
+        if: env.ACTION == 'deploy-services'
+        uses: actions/download-artifact@v4
+        with:
+          name: moss-project-agent-jar
           run-id: ${{ steps.build.outputs.run_id }}
           github-token: ${{ github.token }}
           path: dist
@@ -307,6 +344,11 @@ jobs:
             esac
           done
 
+          project_dsh_profile="${PROJECT_AGENT_DSH_PROFILE:-moss-poc}"
+          [[ "$project_dsh_profile" =~ ^[A-Za-z0-9._-]+$ ]] \
+            && [ "$project_dsh_profile" != "." ] && [ "$project_dsh_profile" != ".." ] \
+            || { echo "::error::PROJECT_AGENT_DSH_PROFILE is not a profile name" >&2; exit 1; }
+
           mkdir -p deploy
           (umask 077
            line() {
@@ -367,6 +409,270 @@ jobs:
             echo "INSTANCE_DIR=$dir"
           } >> "$GITHUB_ENV"
 
+      # Shared staging services are fixed-port/fixed-config and independent of
+      # preview lifecycles. Business values use the STAGING_* names; optional
+      # Project Agent DB/identity variables fall back to documented defaults.
+      - name: Render the shared services environment
+        if: env.ACTION == 'deploy-services'
+        env:
+          BASE_DOMAIN: ${{ vars.STAGING_BASE_DOMAIN }}
+          HTTPS_PORT: ${{ vars.STAGING_HTTPS_PORT }}
+          TLS_CERT: ${{ vars.STAGING_TLS_CERT }}
+          TLS_KEY: ${{ vars.STAGING_TLS_KEY }}
+          NETWORK_DB_URL: ${{ vars.STAGING_AGENT_NETWORK_DB_URL }}
+          NETWORK_DB_USER: ${{ vars.STAGING_AGENT_NETWORK_DB_USER }}
+          NETWORK_DB_PASSWORD: ${{ secrets.STAGING_AGENT_NETWORK_DB_PASSWORD }}
+          NETWORK_ADMIN_TOKEN: ${{ secrets.STAGING_AGENT_NETWORK_ADMIN_TOKEN }}
+          NETWORK_CALLER_TOKENS: ${{ secrets.STAGING_AGENT_NETWORK_CALLER_TOKENS }}
+          PROJECT_DB_URL: ${{ vars.STAGING_PROJECT_AGENT_DB_URL }}
+          PROJECT_DB_USER: ${{ vars.STAGING_PROJECT_AGENT_DB_USER }}
+          PROJECT_DB_PASSWORD: ${{ secrets.STAGING_PROJECT_AGENT_DB_PASSWORD }}
+          FALLBACK_DB_URL: ${{ vars.STAGING_DB_URL }}
+          FALLBACK_DB_USER: ${{ vars.STAGING_DB_USER }}
+          FALLBACK_DB_PASSWORD: ${{ secrets.STAGING_DB_PASSWORD }}
+          PROJECT_AGENT_ID: ${{ vars.STAGING_PROJECT_AGENT_ID }}
+          PROJECT_AGENT_TOKEN: ${{ secrets.STAGING_PROJECT_AGENT_TOKEN }}
+          PROJECT_AGENT_TENANT_ID: ${{ vars.STAGING_PROJECT_AGENT_TENANT_ID }}
+          PROJECT_AGENT_ACCOUNT: ${{ vars.STAGING_PROJECT_AGENT_ACCOUNT }}
+          PROJECT_AGENT_DESCRIPTION: ${{ vars.STAGING_PROJECT_AGENT_DESCRIPTION }}
+          PROJECT_AGENT_INSTRUCTIONS: ${{ vars.STAGING_PROJECT_AGENT_INSTRUCTIONS }}
+          PROJECT_AGENT_ALLOWED_SOURCE_REFS: ${{ vars.STAGING_PROJECT_AGENT_ALLOWED_SOURCE_REFS }}
+          PROJECT_AGENT_DSH_PROFILE: ${{ vars.STAGING_PROJECT_AGENT_DSH_PROFILE }}
+          PROJECT_AGENT_DSH_VERSION: ${{ vars.STAGING_PROJECT_AGENT_DSH_VERSION }}
+          PROJECT_AGENT_PROVIDER: ${{ vars.STAGING_PROJECT_AGENT_PROVIDER }}
+          PROJECT_AGENT_MODEL: ${{ vars.STAGING_PROJECT_AGENT_MODEL }}
+          MODEL_API_KEY: ${{ secrets.STAGING_MODEL_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.STAGING_DEEPSEEK_API_KEY }}
+        run: |
+          set -euo pipefail
+          component="${SERVICES_INPUT:-all}"
+          case "$component" in
+            all|agent-network|project-agent) ;;
+            *) echo "::error::unknown services component '$component'" >&2; exit 1 ;;
+          esac
+          HTTPS_PORT="${HTTPS_PORT:-443}"
+          missing=""
+
+          need_network=0
+          need_project=0
+          if [ "$component" = "all" ]; then need_network=1; need_project=1; fi
+          if [ "$component" = "agent-network" ]; then need_network=1; fi
+          if [ "$component" = "project-agent" ]; then need_project=1; fi
+
+          [ -n "${BASE_DOMAIN:-}" ] || missing="$missing BASE_DOMAIN"
+          if [ -n "${BASE_DOMAIN:-}" ] && {
+              ! [[ "$BASE_DOMAIN" =~ ^[a-z0-9][a-z0-9.-]*[a-z0-9]$ ]] \
+              || printf '%s' "$BASE_DOMAIN" | grep -q '\.\.'; }; then
+            echo "::error::STAGING_BASE_DOMAIN is not a hostname (was '$BASE_DOMAIN')" >&2
+            exit 1
+          fi
+          if ! [[ "$HTTPS_PORT" =~ ^[0-9]{1,5}$ ]] \
+              || [ "$HTTPS_PORT" -lt 1 ] || [ "$HTTPS_PORT" -gt 65535 ]; then
+            echo "::error::STAGING_HTTPS_PORT must be 1..65535 (was '$HTTPS_PORT')" >&2
+            exit 1
+          fi
+          HTTPS_PORT=$((10#$HTTPS_PORT))
+          cert="${TLS_CERT:-/etc/moss/tls/fullchain.pem}"
+          key="${TLS_KEY:-/etc/moss/tls/privkey.pem}"
+          for path in "$cert" "$key"; do
+            if ! [[ "$path" =~ ^/[A-Za-z0-9._/-]+$ ]] \
+                || printf '%s' "$path" | grep -Eq '(^|/)\.\.(/|$)'; then
+              echo "::error::TLS paths must be absolute and plain (was '$path')" >&2
+              exit 1
+            fi
+          done
+
+          if [ "$need_network" = 1 ]; then
+            for name in NETWORK_DB_URL NETWORK_DB_USER NETWORK_DB_PASSWORD \
+                        NETWORK_ADMIN_TOKEN NETWORK_CALLER_TOKENS; do
+              [ -n "${!name:-}" ] || missing="$missing $name"
+            done
+          fi
+          if [ "$need_project" = 1 ]; then
+            if [ -z "${PROJECT_DB_URL:-}" ]; then
+              PROJECT_DB_URL="${FALLBACK_DB_URL:-}"
+              PROJECT_DB_USER="${FALLBACK_DB_USER:-}"
+              PROJECT_DB_PASSWORD="${FALLBACK_DB_PASSWORD:-}"
+            fi
+            for name in PROJECT_DB_URL PROJECT_DB_USER PROJECT_DB_PASSWORD \
+                        PROJECT_AGENT_TOKEN MODEL_API_KEY DEEPSEEK_API_KEY; do
+              [ -n "${!name:-}" ] || missing="$missing $name"
+            done
+          fi
+          if [ -n "$missing" ]; then
+            echo "::error::these staging variables/secrets are not set:$missing" >&2
+            exit 1
+          fi
+
+          for name in NETWORK_ADMIN_TOKEN PROJECT_AGENT_TOKEN; do
+            if [ -n "${!name:-}" ]; then
+              case "${!name}" in
+                *$'\n'*|*$'\r'*) echo "::error::$name must be a single line" >&2; exit 1 ;;
+              esac
+            fi
+          done
+
+          # Validate the caller-token map and render it as an external Spring
+          # properties file (root 0600 on the host) keyed by opaque token.
+          if [ "$need_network" = 1 ] || [ -n "${NETWORK_CALLER_TOKENS:-}" ]; then
+            python3 - <<'PYTOKENS'
+          import json, os, pathlib, re, sys
+          raw = os.environ.get("NETWORK_CALLER_TOKENS", "")
+          try:
+              data = json.loads(raw)
+          except Exception as exc:
+              print(f"::error::STAGING_AGENT_NETWORK_CALLER_TOKENS is not valid JSON: {exc}", file=sys.stderr)
+              sys.exit(1)
+          if not isinstance(data, dict) or not data:
+              print("::error::STAGING_AGENT_NETWORK_CALLER_TOKENS must be a non-empty JSON object", file=sys.stderr)
+              sys.exit(1)
+          pairs = []
+          for token, source in data.items():
+              if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,256}", token):
+                  print("::error::caller token keys must match [A-Za-z0-9_-]{8,256}", file=sys.stderr)
+                  sys.exit(1)
+              if not isinstance(source, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}", source):
+                  print("::error::caller sourceRef values must match [A-Za-z0-9][A-Za-z0-9._:@-]{0,127}", file=sys.stderr)
+                  sys.exit(1)
+              pairs.append((token, source))
+          pairs.sort()
+          pathlib.Path("deploy").mkdir(exist_ok=True)
+          pathlib.Path("deploy/agent-network.properties").write_text(
+              "".join(f"moss.agent-network.caller-tokens.{token}={source}\n" for token, source in pairs),
+              encoding="utf-8")
+          pathlib.Path("deploy/agent-network-source-refs.txt").write_text(
+              ",".join(sorted({source for _, source in pairs})), encoding="utf-8")
+          PYTOKENS
+            chmod 600 deploy/agent-network.properties
+          fi
+
+          if [ "$need_project" = 1 ]; then
+            PROJECT_AGENT_ID="${PROJECT_AGENT_ID:-agent-project-staging}"
+            PROJECT_AGENT_TENANT_ID="${PROJECT_AGENT_TENANT_ID:-t_staging_project_agent}"
+            PROJECT_AGENT_ACCOUNT="${PROJECT_AGENT_ACCOUNT:-staging-project-agent}"
+            PROJECT_AGENT_DESCRIPTION="${PROJECT_AGENT_DESCRIPTION:-Moss 预发项目 Agent：项目、会话与待办。}"
+            PROJECT_AGENT_INSTRUCTIONS="${PROJECT_AGENT_INSTRUCTIONS:-你是 Moss 预发项目 Agent。使用提供的项目、会话与待办操作，清晰报告结果。}"
+            PROJECT_AGENT_DSH_PROFILE="${PROJECT_AGENT_DSH_PROFILE:-moss-poc}"
+            PROJECT_AGENT_DSH_VERSION="${PROJECT_AGENT_DSH_VERSION:-0.2.3-alpha.2}"
+            PROJECT_AGENT_PROVIDER="${PROJECT_AGENT_PROVIDER:-deepseek}"
+            PROJECT_AGENT_MODEL="${PROJECT_AGENT_MODEL:-deepseek-flash}"
+            allowed="${PROJECT_AGENT_ALLOWED_SOURCE_REFS:-}"
+            if [ -z "$allowed" ] && [ -f deploy/agent-network-source-refs.txt ]; then
+              allowed="$(cat deploy/agent-network-source-refs.txt)"
+            fi
+            allowed="$(printf '%s' "$allowed" | tr -d '[:space:]')"
+            [ -n "$allowed" ] || missing="$missing PROJECT_AGENT_ALLOWED_SOURCE_REFS"
+
+            [[ "$PROJECT_AGENT_ID" =~ ^[A-Za-z0-9_.@-]{1,128}$ ]] \
+              || { echo "::error::PROJECT_AGENT_ID is not a valid agent id" >&2; exit 1; }
+            [[ "$PROJECT_AGENT_TENANT_ID" =~ ^[A-Za-z0-9_-]+$ ]] \
+              || { echo "::error::PROJECT_AGENT_TENANT_ID is not a tenant id" >&2; exit 1; }
+            [[ "$PROJECT_AGENT_ACCOUNT" =~ ^[A-Za-z0-9_.@-]{1,128}$ ]] \
+              || { echo "::error::PROJECT_AGENT_ACCOUNT is not a valid account id" >&2; exit 1; }
+            [[ "$PROJECT_AGENT_DSH_PROFILE" =~ ^[A-Za-z0-9._-]+$ ]] \
+              && [ "$PROJECT_AGENT_DSH_PROFILE" != "." ] && [ "$PROJECT_AGENT_DSH_PROFILE" != ".." ] \
+              || { echo "::error::PROJECT_AGENT_DSH_PROFILE is not a profile name" >&2; exit 1; }
+            [[ "$PROJECT_AGENT_DSH_VERSION" =~ ^[A-Za-z0-9._-]+$ ]] \
+              || { echo "::error::PROJECT_AGENT_DSH_VERSION is not a DSH version" >&2; exit 1; }
+            [[ "$PROJECT_AGENT_PROVIDER" =~ ^[A-Za-z0-9._-]+$ ]] \
+              || { echo "::error::PROJECT_AGENT_PROVIDER is not a provider name" >&2; exit 1; }
+            [[ "$PROJECT_AGENT_MODEL" =~ ^[A-Za-z0-9._:-]+$ ]] \
+              || { echo "::error::PROJECT_AGENT_MODEL is not a model name" >&2; exit 1; }
+            if [ -n "$allowed" ] && ! [[ "$allowed" =~ ^(\*|[A-Za-z0-9][A-Za-z0-9._:@-]{0,127})(,(\*|[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}))*$ ]]; then
+              echo "::error::PROJECT_AGENT_ALLOWED_SOURCE_REFS must be comma-separated sourceRefs or *" >&2
+              exit 1
+            fi
+            for name in PROJECT_AGENT_DESCRIPTION PROJECT_AGENT_INSTRUCTIONS; do
+              case "${!name}" in
+                ''|*$'\n'*|*$'\r'*) echo "::error::$name must be a non-empty single line" >&2; exit 1 ;;
+              esac
+            done
+            if [ -n "$missing" ]; then
+              echo "::error::these staging variables/secrets are not set:$missing" >&2
+              exit 1
+            fi
+          fi
+
+          public_network="https://agent-network.$BASE_DOMAIN"
+          ws_url="wss://agent-network.$BASE_DOMAIN"
+          if [ "$HTTPS_PORT" != "443" ]; then
+            public_network="$public_network:$HTTPS_PORT"
+            ws_url="$ws_url:$HTTPS_PORT"
+          fi
+          ws_url="$ws_url/ws/agent-gateway"
+
+          project_dsh_profile="${PROJECT_AGENT_DSH_PROFILE:-moss-poc}"
+          [[ "$project_dsh_profile" =~ ^[A-Za-z0-9._-]+$ ]] \
+            && [ "$project_dsh_profile" != "." ] && [ "$project_dsh_profile" != ".." ] \
+            || { echo "::error::PROJECT_AGENT_DSH_PROFILE is not a profile name" >&2; exit 1; }
+
+          mkdir -p deploy
+          (umask 077
+           line() {
+             local k="$1" v="${2-}"
+             v="${v//\\/\\\\}"
+             v="${v//\"/\\\"}"
+             printf '%s="%s"\n' "$k" "$v"
+           }
+           if [ "$need_network" = 1 ]; then
+             {
+               line SERVER_ADDRESS "127.0.0.1"
+               line MOSS_AGENT_NETWORK_PORT "18600"
+               line MOSS_AGENT_NETWORK_DB_URL "$NETWORK_DB_URL"
+               line MOSS_AGENT_NETWORK_DB_USER "$NETWORK_DB_USER"
+               line MOSS_AGENT_NETWORK_DB_PASSWORD "$NETWORK_DB_PASSWORD"
+               line MOSS_AGENT_NETWORK_GATEWAY_ID "gateway-staging"
+               line MOSS_AGENT_NETWORK_GATEWAY_ENDPOINT "$public_network"
+               line MOSS_AGENT_NETWORK_ADMIN_TOKEN "$NETWORK_ADMIN_TOKEN"
+               line MOSS_AGENT_NETWORK_ALLOW_ANONYMOUS_CALLERS "false"
+             } > deploy/agent-network.env
+             chmod 600 deploy/agent-network.env
+           fi
+           if [ "$need_project" = 1 ]; then
+             {
+               line MOSS_DB_URL "$PROJECT_DB_URL"
+               line MOSS_DB_USER "$PROJECT_DB_USER"
+               line MOSS_DB_PASSWORD "$PROJECT_DB_PASSWORD"
+               line MOSS_TENANT_ID "$PROJECT_AGENT_TENANT_ID"
+               line MOSS_TENANT_NAME "Project Agent Staging"
+               line MOSS_PROJECT_AGENT_ACCOUNT_PROVIDER "cli"
+               line MOSS_PROJECT_AGENT_ACCOUNT "$PROJECT_AGENT_ACCOUNT"
+               line MOSS_PROJECT_AGENT_ID "$PROJECT_AGENT_ID"
+               line MOSS_AGENT_NETWORK_WS_URL "$ws_url"
+               line MOSS_PROJECT_AGENT_TOKEN "$PROJECT_AGENT_TOKEN"
+               line MOSS_PROJECT_AGENT_DESCRIPTION "$PROJECT_AGENT_DESCRIPTION"
+               line MOSS_PROJECT_AGENT_INSTRUCTIONS "$PROJECT_AGENT_INSTRUCTIONS"
+               line MOSS_PROJECT_AGENT_ALLOWED_SOURCE_REFS "$allowed"
+               line MOSS_PROJECT_AGENT_HEALTH_PORT "18601"
+               line MOSS_PROJECT_AGENT_STORAGE_ROOT "/srv/moss/staging/services/project-agent/storage"
+               line MOSS_DSH_HOME "/srv/moss/staging/services/project-agent/dsh-home"
+               line MOSS_DSH_PROFILE "$PROJECT_AGENT_DSH_PROFILE"
+               line MOSS_DSH_VERSION "$PROJECT_AGENT_DSH_VERSION"
+               line MOSS_PROVIDER "$PROJECT_AGENT_PROVIDER"
+               line MOSS_MODEL "$PROJECT_AGENT_MODEL"
+               line XIAOMI_API_KEY "$MODEL_API_KEY"
+               line DEEPSEEK_API_KEY "$DEEPSEEK_API_KEY"
+             } > deploy/project-agent.env
+             chmod 600 deploy/project-agent.env
+           fi)
+
+          {
+            echo "SERVICE_COMPONENT=$component"
+            echo "BASE_DOMAIN=$BASE_DOMAIN"
+            echo "HTTPS_PORT=$HTTPS_PORT"
+            echo "TLS_CERT=$cert"
+            echo "TLS_KEY=$key"
+            echo "PROJECT_DSH_PROFILE=$project_dsh_profile"
+            echo "SERVICE_NETWORK_URL=$public_network"
+            if [ "$need_project" = 1 ]; then
+              echo "SERVICE_PROJECT_AGENT_ID=$PROJECT_AGENT_ID"
+              echo "SERVICE_PROJECT_AGENT_TENANT=$PROJECT_AGENT_TENANT_ID"
+            else
+              echo "SERVICE_PROJECT_AGENT_ID="
+              echo "SERVICE_PROJECT_AGENT_TENANT="
+            fi
+          } >> "$GITHUB_ENV"
+
       # The host executes its installed copy, not this checkout. Refuse to run
       # a stale copy: a deploy with the previous layout would reopen the
       # moss-to-root symlink path even though the repository is fixed. This is
@@ -390,14 +696,20 @@ jobs:
           }
           check deploy/staging/preview.sh /usr/local/sbin/moss-preview.sh
           check deploy/staging/host-check.sh /usr/local/sbin/moss-host-check.sh
+          check deploy/staging/services.sh /usr/local/sbin/moss-staging-services.sh
+          check deploy/staging/project-agent-start.sh /usr/local/sbin/moss-staging-project-agent-start
+          check deploy/staging/systemd/moss-staging-agent-network.service \
+            /etc/systemd/system/moss-staging-agent-network.service
+          check deploy/staging/systemd/moss-staging-project-agent.service \
+            /etc/systemd/system/moss-staging-project-agent.service
           echo "host scripts match this commit"
 
       - name: Check the host
-        if: env.ACTION == 'deploy'
+        if: env.ACTION == 'deploy' || env.ACTION == 'deploy-services'
         run: |
           set -euo pipefail
           ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-            "MOSS_TLS_CERT='$TLS_CERT' MOSS_TLS_KEY='$TLS_KEY' MOSS_DSH_PROFILE='$DSH_PROFILE' /usr/local/sbin/moss-host-check.sh"
+            "MOSS_TLS_CERT='$TLS_CERT' MOSS_TLS_KEY='$TLS_KEY' MOSS_DSH_PROFILE='${DSH_PROFILE:-}' MOSS_PROJECT_AGENT_DSH_PROFILE='${PROJECT_DSH_PROFILE:-moss-poc}' /usr/local/sbin/moss-host-check.sh"
 
       - name: Upload the instance files
         if: env.ACTION == 'deploy'
@@ -443,6 +755,72 @@ jobs:
             echo "- commit: \`$SHA\`"
             echo "- url: $PUBLIC_URL"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the shared service files
+        if: env.ACTION == 'deploy-services'
+        run: |
+          set -euo pipefail
+          component="${SERVICE_COMPONENT:-$SERVICES_INPUT}"
+          ensure_dir() {
+            local dir=$1
+            ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+              "if [ -L '$dir' ]; then echo 'refusing symlink $dir' >&2; exit 1; fi; \
+               install -d -o root -g root -m 755 '$dir'"
+          }
+          if [ "$component" = "all" ] || [ "$component" = "agent-network" ]; then
+            dir=/srv/moss/staging/services/agent-network
+            jar="$(ls dist/moss-agent-network-*.jar 2>/dev/null | head -1 || true)"
+            [ -n "$jar" ] || { echo "::error::Agent Network jar was not downloaded" >&2; exit 1; }
+            [ -f deploy/agent-network.env ] && [ -f deploy/agent-network.properties ] \
+              || { echo "::error::Agent Network environment was not rendered" >&2; exit 1; }
+            ensure_dir "$dir"
+            rsync -az --chown=root:root -e "ssh $SSH_OPTS" \
+              "$jar" "$DEPLOY_USER@$DEPLOY_HOST:$dir/incoming-$SHA.jar"
+            rsync -az --chown=root:root -e "ssh $SSH_OPTS" \
+              deploy/agent-network.env "$DEPLOY_USER@$DEPLOY_HOST:$dir/service.env"
+            rsync -az --chown=root:root -e "ssh $SSH_OPTS" \
+              deploy/agent-network.properties "$DEPLOY_USER@$DEPLOY_HOST:$dir/agent-network.properties"
+            ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+              "chmod 600 '$dir/service.env' '$dir/agent-network.properties'"
+          fi
+          if [ "$component" = "all" ] || [ "$component" = "project-agent" ]; then
+            dir=/srv/moss/staging/services/project-agent
+            jar="$(ls dist/moss-project-agent-*.jar 2>/dev/null | head -1 || true)"
+            [ -n "$jar" ] || { echo "::error::Project Agent jar was not downloaded" >&2; exit 1; }
+            [ -f deploy/project-agent.env ] \
+              || { echo "::error::Project Agent environment was not rendered" >&2; exit 1; }
+            ensure_dir "$dir"
+            rsync -az --chown=root:root -e "ssh $SSH_OPTS" \
+              "$jar" "$DEPLOY_USER@$DEPLOY_HOST:$dir/incoming-$SHA.jar"
+            rsync -az --chown=root:root -e "ssh $SSH_OPTS" \
+              deploy/project-agent.env "$DEPLOY_USER@$DEPLOY_HOST:$dir/service.env"
+            ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+              "chmod 600 '$dir/service.env'"
+          fi
+
+      - name: Deploy the shared services
+        if: env.ACTION == 'deploy-services'
+        run: |
+          set -euo pipefail
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "/usr/local/sbin/moss-staging-services.sh deploy '$SERVICE_COMPONENT' '$SHA' '$BASE_DOMAIN' '$HTTPS_PORT' '$TLS_CERT' '$TLS_KEY'"
+          {
+            echo "### Staging shared services"
+            echo ""
+            echo "- component: \`$SERVICE_COMPONENT\`"
+            echo "- commit: \`$SHA\`"
+            echo "- agent network: $SERVICE_NETWORK_URL"
+            if [ -n "${SERVICE_PROJECT_AGENT_ID:-}" ]; then
+              echo "- project agent: \`$SERVICE_PROJECT_AGENT_ID\` (tenant \`$SERVICE_PROJECT_AGENT_TENANT\`)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Show shared services status
+        if: env.ACTION == 'services-status'
+        run: |
+          set -euo pipefail
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            "/usr/local/sbin/moss-staging-services.sh status '$SERVICES_INPUT'" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Destroy the instance
         if: env.ACTION == 'destroy'
@@ -514,8 +892,34 @@ jobs:
           fi
           REMOTE
 
+      # Shared-service deploy failures roll back app/env files in services.sh;
+      # this removes only staging uploads if a failure happened before the
+      # script could consume them.
+      - name: Remove early shared service staging files
+        if: (failure() || cancelled()) && env.ACTION == 'deploy-services' && env.SERVICE_COMPONENT != ''
+        continue-on-error: true
+        run: |
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "$SERVICE_COMPONENT" "$SHA" <<'REMOTE'
+          set -u
+          component=$1
+          sha=$2
+          case "$component" in all|agent-network|project-agent) ;; *) exit 0 ;; esac
+          cleanup() {
+            local svc=$1 dir="/srv/moss/staging/services/$1"
+            [ -L "$dir" ] && return 0
+            [ -d "$dir" ] || return 0
+            rm -f "$dir/incoming-$sha.jar" "$dir/service.env" "$dir/agent-network.properties"
+          }
+          case "$component" in
+            all) cleanup agent-network; cleanup project-agent ;;
+            agent-network|project-agent) cleanup "$component" ;;
+          esac
+          REMOTE
+
       - name: Remove the rendered secrets and key
         if: always()
         run: |
-          rm -f deploy/instance.env "$RUNNER_TEMP/moss_staging_deploy_key" \
+          rm -f deploy/instance.env deploy/agent-network.env \
+            deploy/agent-network.properties deploy/agent-network-source-refs.txt \
+            deploy/project-agent.env "$RUNNER_TEMP/moss_staging_deploy_key" \
             "$RUNNER_TEMP/moss_staging_known_hosts"

@@ -19,10 +19,10 @@ application（框架行为 + 端口）
    ↑
 adapters（可替换实现）
    ↑
-harness（组装）      portal（Web 入口，v10）
+harness（组装）      portal（Web 入口，v10）      project-agent（Project Agent 实例入口，v44）
 ```
 
-依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`portal` 是外层入口，和 `harness` 并列，依赖 `harness` 的组装结果，不被任何内层依赖。
+依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`portal`/`project-agent` 是外层入口，和 `harness` 并列，复用 `harness`/core 组装结果（`project-agent` 不依赖 `portal` 与 network service），不被任何内层依赖。`project-agent` 用 `ProjectAgentArchitectureTest` 与既有 `ArchitectureTest`/`PortalArchitectureTest` 共同守门。
 
 ## 2. 当前文件与规划
 
@@ -147,8 +147,9 @@ TurnBridge.java               DSH 事件 → TurnResult
 DshKernelRuntime.java         KernelRuntime 实现
 DshRuntimeFactory.java        KernelRuntimeFactory 实现，provision、写 patch、起进程、等插件就绪
 DshToolGuardPlugin.java       把 moss-tool-guard.mjs 安装到共享 baseHome/plugins（0444）
+DshModelRouterPlugin.java     v40 把 web/src/moss-model-router.mjs（构建复制到 classpath）安装到共享 plugins（0444）
 resources/dsh/moss-tool-guard.mjs  DSH tools/execute 适配器：authorize + dispatched + 就绪标记
-DshSessionPatch.java          per-principal patch：Provider 目录、默认模型、persona
+DshSessionPatch.java          per-principal patch：Provider 目录（跳过 moss-auto 自动项）、默认模型、persona、插入 moss-model-router/moss-tool-guard
 DshSessionPatchTest.java      同一模块的 patch 渲染与 YAML 转义单测
 DshProcessLauncher.java       启动身份接口
 SetprivLauncher.java          setpriv --reuid/--regid 切到 Principal UID；可选包一层 Host cgroup
@@ -161,6 +162,8 @@ Launchers.java                ProcessBuilder 的公共装配
 
 ```text
 PosixWorkspaceFiles.java      755/700、chown、私有 HOME/TMPDIR/DSH_HOME、profile overlay
+CordisPatchMerge.java         profile overlay cordis.patch.yml 按条目三方合并
+OverlayDir.java               overlay 目录句柄内 NOFOLLOW 限长读写与原子替换
 PosixTaskFiles.java           workspace/tasks/<id>/{files,sessions} 的 700 与 chown
 ```
 
@@ -227,6 +230,18 @@ portal/                        v10 Web 入口（Spring Boot，一个 JVM）
   static/portal.css            设计源 token
 ```
 
+project-agent/                 v44 Project Agent 实例入口（Maven `moss-project-agent`，可执行 jar，一个 JVM）
+  ProjectAgentMain.java        解析 `--agent-*`/`--health-port` + MossConfig 并启动实例
+  ProjectAgentRuntime.java     装配 MossAssembly、Attention 策略/TODO、事件发布、SessionTurnRunner、GatewayClient、HealthServer；启动恢复与优雅关闭
+  config/                      ProjectAgentConfig、SourceRefPolicy（sourceRef 可见性与默认只读集合）
+  catalog/                     ProjectOperationCatalog（14 个 descriptor）、CatalogResponder（L2 catalog.response）
+  ops/                         ProjectAgentOperations（project/session/todo 与事件订阅）、CommandDispatcher、CommandErrors
+  turns/                       SessionTurnRunner（ActiveTurn 投影/取消/产物扫描）、MossTurnExecutor、SessionRecovery
+  events/                      EventRecorder、EventPublisher（存储顺序发送/hold-release/重放/ack）、EventProjector
+  gateway/                     GatewayClient（hello/heartbeat/重连/epoch/catalog/command/订阅）、JdkWebSocketTransport、GatewayTransport/Sender/Outbound
+  health/                      HealthServer（127.0.0.1 `/healthz`）
+  api/                         ApiViews、CursorCodec、OperationOutcome/OperationException/ErrorCodes、DeterministicIds、JsonSupport
+
 ### 规划中（尚未实现）
 
 ```text
@@ -265,7 +280,7 @@ StoreToolResourceLookup.java   用现有 stores 校验跨 Principal 资源
 IdleRuntimeReaper.java         周期性调用 SessionKernelRegistry.reapIdle
 UuidIdGenerator.java           生产 id
 AtomicUidAllocator.java        进程内 UID 分配（无数据库时用；v4 用于文件隔离）
-StaticModelProviderCatalog.java 构建期内置只读 Provider 目录（K1 只有 Xiaomi）
+StaticModelProviderCatalog.java 构建期内置只读 Provider 目录（xiaomi / deepseek / moss/auto）
 logback.xml                    生命周期日志输出到 stderr
 memory/                        内存 stores（含 InMemoryPromptPreferencesStore / InMemoryNotificationStore / InMemoryAssignmentStore）与 ImmediateTransactions（开发/回退）
 
@@ -300,7 +315,7 @@ WorkspacePathPolicyTest.java   相对路径、越界与符号链接逃逸
 TurnLedgerTest.java            单 session 单在途 turn
 PostgresToolGuardStoreTest.java PG 授权/审批/派发事实与权限读取（无 Docker 时跳过）
 PostgresSettingsTest.java      连接串凭据拒绝与 toString 脱敏
-PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env
+PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env、overlay cordis.patch.yml 迁移/合并/权限
 PosixTaskFilesTest.java        Task 目录层级、700、符号链接与未 provision
 SetprivLauncherTest.java       UID 切换命令形状
 HostCgroupTest.java            环境解析、fail-closed、限额写入、按 UID 租约清理、sh 入组
@@ -322,10 +337,11 @@ harness 负责把适配器装进服务并做契约测试；v6 起 `MossAssembly`
 ### `web/`（v9 起，v14 扩展的 Node 运行时资产）
 
 ```text
-web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）；依赖对齐 DSH 0.2.3-alpha.3，overrides 写在 pnpm-workspace.yaml 为 visualize 补 peer（pnpm 11+ 不读 package.json#pnpm）；从 dsh --dump-default-config 生成 preset-standard override：关 skill-filesystem 默认根，并给 compaction-basic 注入 xiaomi/mimo-v2.6-flash 的 modelPolicies（保留预算与摘要上限见脚本内 COMPACTION_POLICY）；缺源/缺行/该行已有 config 时 fail-closed；v37 把共享 helper（moss-envelope.mjs / moss-assignment-client.mjs）随单文件插件复制
+web/src/install-profile.mjs   生成/更新 DSH moss-web profile（dsh-base + dsh-web-app）；依赖对齐 DSH 0.2.3-alpha.3，overrides 写在 pnpm-workspace.yaml 为 visualize 补 peer（pnpm 11+ 不读 package.json#pnpm）；从 dsh --dump-default-config 生成 preset-standard override：关 skill-filesystem 默认根，并给 compaction-basic 注入 moss/auto、deepseek/deepseek-flash、xiaomi/mimo-v2.6-flash 的 modelPolicies（保留预算与摘要上限见脚本内 COMPACTION_POLICY）；缺源/缺行/该行已有 config 时 fail-closed；v37 把共享 helper（moss-envelope.mjs / moss-assignment-client.mjs）随单文件插件复制；v40 复制 moss-model-router 单文件插件
 web/src/moss-envelope.mjs     v37 Moss Agent Envelope v1 构造/序列化/解析 helper
 web/src/moss-assignment-client.mjs v37 派发工具共享的 Assignment Control 客户端（create/dispatched/acked/failed/cancel/按 requestId 查询）
-web/src/cordis.patch.yml      MiMo provider（Anthropic Messages 端点）、禁用 DeepSeek、插入 Moss 插件；tool-web 在子代理 preset 显式开 search
+web/src/cordis.patch.yml      v40：MiMo + DeepSeek provider（Anthropic Messages 端点）、默认 moss/auto、禁用 stock DeepSeek、插入 moss-model-router 与 Moss 插件；tool-web 在子代理 preset 显式开 search
+web/src/moss-model-router.mjs v40 自动路由插件：注册 moss/auto DSH LLM adapter（补齐 imageRequestPricing/imageRequestTarget 默认行为），按北京时间峰谷在 turn/start 冻结目标并委托 xiaomi/deepseek；跨目标剥离 replayState；缺 key 文案替换；CN_HOLIDAYS 写死 2026/2027
 web/src/moss-web-search.mjs   DSH ctx.web 的 search provider（id `moss`，火山引擎）；返回来源，不生成答案；不 import DSH 内部包
 web/src/moss-runtime-plugin.mjs  root session 采纳、agent/pre-step 授权、turn/end 审计、停止后用户插话接续、v33 mossMainDispatch 来源登记与子会话完成/失败回传唤醒、偏好/项目 Remote 与提示词缓存写回；v37 信封发送/REPORT 归属、重启后按 requestId 恢复 origin、事件归因与 Report 先落账
 web/src/moss-tool-guard.mjs   tools/execute allow/deny、root session 归并、派发标记
@@ -349,7 +365,7 @@ web/test/                     插件的 node:test 契约测试（假 Control）
 
 `web/` 不 in-process 依赖 Java；它通过回环 HTTP + service token 调 `MossWebControl`。V1 的 `moss-session-controller.ts` / `moss-workspace-controller.ts` 已不被安装流程引用，待 v1 清理单元删除。
 
-portal / Web Host 的 provider 路由以安装后的 `cordis.patch.yml` 为准；CLI / `moss serve` 的会话 patch 由 `StaticModelProviderCatalog` 渲染。两处必须同步，见 [ADR 0019](../decisions/0019-mimo-anthropic-messages-endpoint.md)。
+portal / Web Host 的 provider 路由以安装后的 `cordis.patch.yml` 为准；CLI / `moss serve` 的会话 patch 由 `StaticModelProviderCatalog` 渲染。两处必须同步，见 [ADR 0019](../decisions/0019-mimo-anthropic-messages-endpoint.md)；v40 的目录/自动路由决策见 [ADR 0040](../decisions/0040-model-provider-switch-and-auto-routing.md)。
 
 ## 3. 为什么把 `WorkspaceService` 拆开
 

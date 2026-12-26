@@ -319,7 +319,8 @@ public final class DshWebHost implements AutoCloseable {
     /**
      * 子进程的运行时环境。隔离模式下 Principal 的可写状态只能落在自己的目录：
      * 共享 profile 由 `.dsh-home/profiles` 的每 Principal overlay 只读引用，只有
-     * cordis.yml 与 .plugin-manager 落在 overlay 内。HOME 指向 workspace，让 DSH
+     * cordis.yml、cordis.patch.yml（含基线）与 .plugin-manager 是 overlay 内的真实
+     * 文件/目录。HOME 指向 workspace，让 DSH
      * 文件工具展开的 `~/x` 与 shell cwd 一致；缓存/XDG/agents 状态仍在 Principal
      * 的 home，不污染 workspace。显式 off（staging/UAT）保持旧行为：共享 baseHome、
      * 继承 HOME/TMPDIR。

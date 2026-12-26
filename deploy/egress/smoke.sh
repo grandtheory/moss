@@ -23,6 +23,7 @@ check 'google (airport)' https://www.google.com foreign -x "$PROXY"
 check 'x.com (airport)' https://x.com foreign -x "$PROXY"
 check 'anthropic (airport)' https://www.anthropic.com foreign -x "$PROXY"
 check 'mimo api (direct)' https://api.xiaomimimo.com direct -x "$PROXY"
+check 'deepseek api (direct)' https://api.deepseek.com direct -x "$PROXY"
 check 'skillmaster (direct)' https://console.skillmasterai.com direct -x "$PROXY"
 if [ "$fail" -ne 0 ]; then
   echo "egress smoke: FAIL" >&2

@@ -30,6 +30,32 @@ class MossConfigTest {
         assertThat(config.healthInterval()).isEqualTo(Duration.ofSeconds(30));
         assertThat(config.database()).isNull();
         assertThat(config.enforceIsolation()).isTrue();
+        assertThat(config.dsh().provider()).isEqualTo("moss");
+        assertThat(config.dsh().model()).isEqualTo("auto");
+    }
+
+    @Test
+    void explicitProviderWithoutModelOrKeyEnvDerivesBoth() {
+        MossConfig deepseek = MossConfig.parse(new String[]{
+                "--storage-root", tempDir.toString(),
+                "--provider", "deepseek"}, Map.of());
+        assertThat(deepseek.dsh().provider()).isEqualTo("deepseek");
+        assertThat(deepseek.dsh().model()).isEqualTo("deepseek-flash");
+        assertThat(deepseek.dsh().resolvedApiKeyEnvName()).isEqualTo("DEEPSEEK_API_KEY");
+
+        MossConfig xiaomi = MossConfig.parse(new String[]{
+                "--storage-root", tempDir.toString(),
+                "--provider", "xiaomi"}, Map.of());
+        assertThat(xiaomi.dsh().model()).isEqualTo("mimo-v2.6-flash");
+        assertThat(xiaomi.dsh().resolvedApiKeyEnvName()).isEqualTo("XIAOMI_API_KEY");
+
+        MossConfig explicit = MossConfig.parse(new String[]{
+                "--storage-root", tempDir.toString(),
+                "--provider", "deepseek",
+                "--model", "custom-model",
+                "--api-key-env", "CUSTOM_KEY"}, Map.of());
+        assertThat(explicit.dsh().model()).isEqualTo("custom-model");
+        assertThat(explicit.dsh().resolvedApiKeyEnvName()).isEqualTo("CUSTOM_KEY");
     }
 
     @Test

@@ -1,7 +1,9 @@
 package io.github.grandtheory.moss.application;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import io.github.grandtheory.moss.application.port.AttentionQuery;
@@ -31,6 +33,8 @@ public final class AttentionService {
     private final IdGenerator ids;
     private final Clock clock;
     private final TransactionRunner transactions;
+    private final ThreadLocal<List<SessionEvent>> pendingNotifications = new ThreadLocal<>();
+    private volatile Consumer<SessionEvent> eventListener;
 
     private static final TransactionRunner IMMEDIATE = new TransactionRunner() {
         @Override
@@ -58,6 +62,11 @@ public final class AttentionService {
         this.transactions = transactions;
     }
 
+    /** 追加事件后（事务提交完成）回调；用于 Project Agent 等外层实时投影。 */
+    public void setEventListener(Consumer<SessionEvent> listener) {
+        this.eventListener = listener;
+    }
+
     public AttentionItem emit(Principal principal, AttentionEnvelope envelope) {
         return emitResult(principal, envelope).item();
     }
@@ -67,7 +76,7 @@ public final class AttentionService {
     }
 
     public EmitResult emitResult(Principal principal, AttentionEnvelope envelope) {
-        return transactions.run(() -> emitInTransaction(principal, envelope));
+        return runInTransaction(() -> emitInTransaction(principal, envelope));
     }
 
     private EmitResult emitInTransaction(Principal principal, AttentionEnvelope envelope) {
@@ -111,6 +120,14 @@ public final class AttentionService {
         return items.list(principal.tenantId(), principal.principalId(), query);
     }
 
+    /** 稳定游标分页；见 {@link AttentionStore#listPage}。 */
+    public List<AttentionItem> listPage(Principal principal, AttentionQuery query,
+                                        Instant beforeCreatedAt, String beforeId) {
+        expire(principal, clock.now());
+        return items.listPage(principal.tenantId(), principal.principalId(),
+                query, beforeCreatedAt, beforeId);
+    }
+
     public AttentionItem get(Principal principal, String attentionId) {
         expire(principal, clock.now());
         AttentionItem item = items.find(attentionId)
@@ -122,6 +139,16 @@ public final class AttentionService {
         return item;
     }
 
+    /** 只读查询（不触发到期扫描）；供事件投影等读路径使用。 */
+    public java.util.Optional<AttentionItem> peek(Principal principal, String attentionId) {
+        if (attentionId == null) {
+            return java.util.Optional.empty();
+        }
+        return items.find(attentionId)
+                .filter(item -> item.tenantId().equals(principal.tenantId())
+                        && item.principalId().equals(principal.principalId()));
+    }
+
     public AttentionItem transition(Principal principal, String attentionId,
                                     AttentionState to, String by, String reason) {
         if (to != AttentionState.RESOLVED && to != AttentionState.CANCELLED) {
@@ -131,7 +158,7 @@ public final class AttentionService {
     }
 
     public int expire(Principal principal, Instant now) {
-        return transactions.run(() -> expireInTransaction(principal, now));
+        return runInTransaction(() -> expireInTransaction(principal, now));
     }
 
     private int expireInTransaction(Principal principal, Instant now) {
@@ -160,7 +187,7 @@ public final class AttentionService {
     }
 
     public int cancelForTask(Principal principal, String taskId, String by, String reason) {
-        return transactions.run(() -> cancelForTaskInTransaction(principal, taskId, by, reason));
+        return runInTransaction(() -> cancelForTaskInTransaction(principal, taskId, by, reason));
     }
 
     private int cancelForTaskInTransaction(Principal principal, String taskId,
@@ -191,8 +218,43 @@ public final class AttentionService {
 
     private AttentionItem transitionInternal(Principal principal, String attentionId,
                                              AttentionState to, String by, String reason) {
-        return transactions.run(() ->
+        return runInTransaction(() ->
                 transitionInTransaction(principal, attentionId, to, by, reason));
+    }
+
+    /**
+     * 同一事务内的所有 ATTENTION_* 事件在提交后才回调监听器；嵌套事务复用最外层列表，
+     * 避免把未提交事件提前发给外部订阅者。
+     */
+    private <T> T runInTransaction(Supplier<T> work) {
+        List<SessionEvent> pending = pendingNotifications.get();
+        boolean outer = pending == null;
+        if (outer) {
+            pending = new ArrayList<>();
+            pendingNotifications.set(pending);
+        }
+        T result;
+        try {
+            result = transactions.run(work);
+            if (outer) {
+                pendingNotifications.remove();
+                Consumer<SessionEvent> listener = eventListener;
+                if (listener != null) {
+                    for (SessionEvent event : pending) {
+                        try {
+                            listener.accept(event);
+                        } catch (RuntimeException ignored) {
+                            // 观察者失败不能回滚或阻断核心 Attention 事务。
+                        }
+                    }
+                }
+            }
+            return result;
+        } finally {
+            if (outer) {
+                pendingNotifications.remove();
+            }
+        }
     }
 
     private AttentionItem transitionInTransaction(Principal principal, String attentionId,
@@ -269,9 +331,27 @@ public final class AttentionService {
                     + ",\"by\":" + JsonText.quote(by)
                     + ",\"reason\":" + JsonText.quote(reason) + "}";
         }
+        String eventId = ids.next("evt_");
         events.append(new SessionEvent(
-                0, ids.next("evt_"), item.tenantId(), item.principalId(),
+                0, eventId, item.tenantId(), item.principalId(),
                 item.taskId(), stream, type, payload, clock.now()));
+        SessionEvent stored = events.findByEventId(eventId).orElse(null);
+        if (stored == null || stored.seq() <= 0) {
+            return;
+        }
+        List<SessionEvent> pending = pendingNotifications.get();
+        if (pending != null) {
+            pending.add(stored);
+        } else {
+            Consumer<SessionEvent> listener = eventListener;
+            if (listener != null) {
+                try {
+                    listener.accept(stored);
+                } catch (RuntimeException ignored) {
+                    // 观察者失败不能阻断核心 Attention 写入。
+                }
+            }
+        }
     }
 
     private record Ref(String taskId, String sessionId) {

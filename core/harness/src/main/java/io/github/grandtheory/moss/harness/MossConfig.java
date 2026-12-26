@@ -116,13 +116,21 @@ public record MossConfig(
 
         Path baseHome = Path.of(options.getOrDefault(
                 "--dsh-home", System.getProperty("user.home") + "/.config/moss/dsh-poc"));
+        String provider = options.getOrDefault("--provider", "moss");
+        String defaultApiKeyEnv = "deepseek".equals(provider)
+                ? "DEEPSEEK_API_KEY" : "XIAOMI_API_KEY";
+        String defaultModel = switch (provider) {
+            case "xiaomi" -> "mimo-v2.6-flash";
+            case "deepseek" -> "deepseek-flash";
+            default -> "auto";
+        };
         DshSettings dsh = new DshSettings(
                 options.getOrDefault("--dsh-version", "0.2.3-alpha.2"),
                 options.getOrDefault("--dsh-profile", "moss-poc"),
-                options.getOrDefault("--provider", "xiaomi"),
-                options.getOrDefault("--model", "mimo-v2.6-flash"),
+                provider,
+                options.getOrDefault("--model", defaultModel),
                 baseHome,
-                options.getOrDefault("--api-key-env", "XIAOMI_API_KEY"),
+                options.getOrDefault("--api-key-env", defaultApiKeyEnv),
                 duration(options, "--dsh-init-timeout", "60s", false),
                 duration(options, "--dsh-shutdown-timeout", "10s", false),
                 commandOverride(options));

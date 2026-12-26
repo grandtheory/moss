@@ -23,7 +23,14 @@ public final class JdbcSessionEventStore implements SessionEventStore {
 
     @Override
     public void append(SessionEvent event) {
-        connections.with(connection -> {
+        // 同一 session 的事件写入用事务级 advisory lock 串行化，保证 seq 分配顺序等于提交顺序；
+        // 否则 PostgreSQL 事务提交乱序会让较小 seq 在更大 seq 发送后才可见，EventPublisher 永久跳过它。
+        connections.inTransaction(() -> connections.with(connection -> {
+            try (var lock = connection.prepareStatement(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+                lock.setString(1, event.sessionId() == null ? "" : event.sessionId());
+                lock.execute();
+            }
             try (var statement = connection.prepareStatement("""
                     INSERT INTO session_events (
                         event_id, tenant_id, principal_id, task_id, session_id,
@@ -45,6 +52,19 @@ public final class JdbcSessionEventStore implements SessionEventStore {
                 statement.executeUpdate();
                 return null;
             }
+        }));
+    }
+
+    @Override
+    public void appendAll(List<SessionEvent> batch) {
+        if (batch == null || batch.isEmpty()) {
+            return;
+        }
+        connections.inTransaction(() -> {
+            for (SessionEvent event : batch) {
+                append(event);
+            }
+            return null;
         });
     }
 
@@ -88,6 +108,40 @@ public final class JdbcSessionEventStore implements SessionEventStore {
                 statement.setString(2, type.name());
                 try (ResultSet rows = statement.executeQuery()) {
                     return rows.next() ? Optional.of(map(rows)) : Optional.empty();
+                }
+            }
+        });
+    }
+
+    @Override
+    public Optional<SessionEvent> findByEventId(String eventId) {
+        return connections.with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    SELECT seq, event_id, tenant_id, principal_id, task_id, session_id,
+                           type, payload, occurred_at, assignment_id, source, message_id
+                    FROM session_events
+                    WHERE event_id = ?
+                    """)) {
+                statement.setString(1, eventId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    return rows.next() ? Optional.of(map(rows)) : Optional.empty();
+                }
+            }
+        });
+    }
+
+    @Override
+    public long latestSeq(String sessionId) {
+        return connections.with(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    SELECT COALESCE(MAX(seq), 0)
+                    FROM session_events
+                    WHERE session_id = ?
+                    """)) {
+                statement.setString(1, sessionId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    rows.next();
+                    return rows.getLong(1);
                 }
             }
         });

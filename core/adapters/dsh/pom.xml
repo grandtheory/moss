@@ -44,4 +44,20 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+
+  <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- v40：DSH 插件源码单一来源在 web/src；打包进 adapter 资源供 SDK/CLI 路径安装。 -->
+      <resource>
+        <directory>${project.basedir}/../../../web/src</directory>
+        <targetPath>dsh</targetPath>
+        <includes>
+          <include>moss-model-router.mjs</include>
+        </includes>
+      </resource>
+    </resources>
+  </build>
 </project>

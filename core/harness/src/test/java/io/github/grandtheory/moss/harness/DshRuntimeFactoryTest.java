@@ -239,6 +239,44 @@ class DshRuntimeFactoryTest {
     }
 
     @Test
+    void autoProviderStartsWithoutEitherModelKeyAndInstallsRouterPlugin() throws Exception {
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        List<String> command = List.of(
+                java.toString(), "-cp", System.getProperty("java.class.path"),
+                FakeDshMain.class.getName(), "happy");
+        DshSettings settings = new DshSettings(
+                "0.2.3-alpha.2", "moss-poc", "moss", "auto",
+                tempDir.resolve("dsh-base").toAbsolutePath(), null,
+                Duration.ofSeconds(5), Duration.ofSeconds(2), command);
+        AgentRuntimeConfig config = new AgentRuntimeConfig(
+                TestAgentRuntimes.definition("moss", "auto"),
+                new io.github.grandtheory.moss.domain.ModelSelection("moss", "auto", null),
+                StaticModelProviderCatalog.mossAuto("moss", "auto"));
+        PosixWorkspaceFiles files = new PosixWorkspaceFiles(
+                tempDir.toAbsolutePath(), settings.baseHome(), false);
+        RecordingLauncher launcher = new RecordingLauncher(new AtomicBoolean(true));
+        DshRuntimeFactory factory = new DshRuntimeFactory(
+                settings, lookup(), TestAgentRuntimes.lookup(config),
+                TestAgentRuntimes.providers(config), location -> files.provision(location),
+                launcher);
+
+        KernelRuntime runtime = factory.start("s_1");
+        try {
+            String patch = Files.readString(location().patchFile());
+            assertThat(patch).contains("provider: \"moss\"").contains("model: \"auto\"");
+            assertThat(patch).contains("moss-model-router");
+            assertThat(patch).doesNotContain("127.0.0.1/auto");
+            Path plugin = settings.baseHome().resolve("plugins/moss-model-router.mjs");
+            assertThat(plugin).exists();
+            assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(plugin)))
+                    .isEqualTo("r--r--r--");
+            assertThat(launcher.environment).doesNotContainKey("OTHER_API_KEY");
+        } finally {
+            runtime.shutdown("s_1");
+        }
+    }
+
+    @Test
     void missingProfileFailsBeforeLaunching() {
         DshSettings settings = defaultSettings(tempDir.resolve("dsh-base"), "custom");
 

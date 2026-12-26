@@ -22,6 +22,25 @@ test('the Moss profile declares that MiMo accepts unsigned thinking', () => {
   assert.match(xiaomi, /compat:\n\s+allowEmptySignature: true/)
 })
 
+test('v40 profile declares DeepSeek, defaults to moss/auto, and installs the router plugin', () => {
+  const patch = readFileSync(join(source, 'cordis.patch.yml'), 'utf8')
+  const start = patch.indexOf('      deepseek:')
+  assert.ok(start > 0, 'deepseek provider missing')
+  const deepseek = patch.slice(start, patch.indexOf('- id: llm-deepseek', start))
+  assert.match(deepseek, /apiKeyEnv: DEEPSEEK_API_KEY/)
+  assert.match(deepseek, /api: anthropic-messages/)
+  assert.match(deepseek, /baseURL: https:\/\/api\.deepseek\.com\/anthropic/)
+  assert.match(deepseek, /compat:\n\s+allowEmptySignature: true/)
+  assert.match(deepseek, /id: deepseek-flash/)
+  assert.match(deepseek, /name: DeepSeek V4\.1 Flash/)
+  assert.match(deepseek, /contextWindow: 1000000/)
+
+  const defaultModel = patch.slice(patch.indexOf('- id: agent-default-model'))
+  assert.match(defaultModel, /provider: moss\n\s+model: auto/)
+  assert.match(patch, /- id: moss-model-router\n\s+name: \.\/plugins\/moss-model-router\/index\.mjs/)
+  assert.doesNotMatch(patch, /providers:\n[\s\S]*?      moss:/)
+})
+
 test('install-profile copies the vendored mobile UI and its patch row', () => {
   const home = mkdtempSync(join(tmpdir(), 'moss-mobile-profile-'))
   try {
@@ -43,6 +62,8 @@ test('install-profile copies the vendored mobile UI and its patch row', () => {
     assert.ok(existsSync(join(plugin, 'FORK.md')), 'fork notes are missing')
 
     const sessionTools = join(profile, 'plugins/moss-session-tools')
+    assert.ok(existsSync(join(profile, 'plugins/moss-model-router/index.mjs')),
+      'model router plugin is missing')
     assert.ok(existsSync(join(sessionTools, 'index.mjs')), 'session tools are missing')
     assert.ok(existsSync(join(sessionTools, 'moss-envelope.mjs')),
       'shared envelope helper is missing')
@@ -59,6 +80,7 @@ test('install-profile copies the vendored mobile UI and its patch row', () => {
     assert.match(patch, /id: dsh-web-mobile/)
     assert.match(patch, /plugins\/moss-mobile-ui\/index\.mjs/)
     assert.match(patch, /id: moss-session-tools/)
+    assert.match(patch, /- id: moss-model-router\n\s+name: \.\/plugins\/moss-model-router\/index\.mjs/)
     assert.match(patch, /plugins\/moss-session-tools\/index\.mjs/)
     assert.match(patch, /- id: moss-main-dispatch\n\s+name: \.\/plugins\/moss-main-dispatch\/index\.mjs/)
     assert.match(patch,
@@ -176,6 +198,14 @@ test('install-profile installs SkillMaster and generates the standard preset ove
       "            name: '@deepseek-ai/dsh-compaction-basic'",
       "            config:",
       "              modelPolicies:",
+      "                - provider: moss",
+      "                  model: auto",
+      "                  retainTokens: 86016",
+      "                  maxTokens: 16384",
+      "                - provider: deepseek",
+      "                  model: deepseek-flash",
+      "                  retainTokens: 86016",
+      "                  maxTokens: 16384",
       "                - provider: xiaomi",
       "                  model: mimo-v2.6-flash",
       "                  retainTokens: 86016",
@@ -241,6 +271,14 @@ test('a reinstall derives the override from the stock preset, not the previous p
       "            name: '@deepseek-ai/dsh-compaction-basic'",
       "            config:",
       "              modelPolicies:",
+      "                - provider: moss",
+      "                  model: auto",
+      "                  retainTokens: 86016",
+      "                  maxTokens: 16384",
+      "                - provider: deepseek",
+      "                  model: deepseek-flash",
+      "                  retainTokens: 86016",
+      "                  maxTokens: 16384",
       "                - provider: xiaomi",
       "                  model: mimo-v2.6-flash",
       "                  retainTokens: 86016",

@@ -20,11 +20,23 @@ public final class WorkbenchEventService {
         events.append(event);
     }
 
+    public void appendAll(List<SessionEvent> batch) {
+        events.appendAll(batch);
+    }
+
     public List<SessionEvent> listAfter(String sessionId, long seq, int limit) {
         return events.listAfter(sessionId, seq, limit);
     }
 
     public Optional<SessionEvent> latestOfType(String sessionId, SessionEventType type) {
         return events.latestOfType(sessionId, type);
+    }
+
+    public Optional<SessionEvent> findByEventId(String eventId) {
+        return events.findByEventId(eventId);
+    }
+
+    public long latestSeq(String sessionId) {
+        return events.latestSeq(sessionId);
     }
 }

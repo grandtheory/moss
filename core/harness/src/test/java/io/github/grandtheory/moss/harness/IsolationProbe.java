@@ -89,6 +89,18 @@ public final class IsolationProbe {
                 "cordis.yml 不是普通文件");
         require(uidOf(overlayCordis) == UID_A, "cordis.yml owner 不是 " + UID_A);
         require(modeOf(overlayCordis).equals("rw-------"), "cordis.yml 不是 600");
+        Path overlayPatch = overlay.resolve("cordis.patch.yml");
+        require(!Files.isSymbolicLink(overlayPatch)
+                        && Files.isRegularFile(overlayPatch, LinkOption.NOFOLLOW_LINKS),
+                "cordis.patch.yml 不是普通文件");
+        require(uidOf(overlayPatch) == UID_A, "cordis.patch.yml owner 不是 " + UID_A);
+        require(modeOf(overlayPatch).equals("rw-------"), "cordis.patch.yml 不是 600");
+        Path overlayPatchBase = overlay.resolve(".moss-cordis-patch.base.yml");
+        require(!Files.isSymbolicLink(overlayPatchBase)
+                        && Files.isRegularFile(overlayPatchBase, LinkOption.NOFOLLOW_LINKS),
+                "cordis.patch.yml 基线不是普通文件");
+        require(uidOf(overlayPatchBase) == UID_A, "cordis.patch.yml 基线 owner 不是 " + UID_A);
+        require(modeOf(overlayPatchBase).equals("rw-------"), "cordis.patch.yml 基线不是 600");
         require(uidOf(overlay.resolve(".plugin-manager")) == UID_A,
                 ".plugin-manager owner 不是 " + UID_A);
         require(Files.isSymbolicLink(overlay.resolve("node_modules"))
@@ -210,6 +222,9 @@ public final class IsolationProbe {
                 location.principalRoot().resolve("storages"),
                 location.tmpRoot(), location.homeRoot(), location.dshHome(),
                 location.dshHome().resolve("npm-cache"),
+                location.dshHome().resolve("profiles/moss-web"),
+                location.dshHome().resolve("profiles/moss-web/cordis.patch.yml"),
+                location.dshHome().resolve("profiles/moss-web/.moss-cordis-patch.base.yml"),
                 location.sessionsRoot().resolve("old.jsonl")));
         Map<Path, String> state = new LinkedHashMap<>();
         for (Path path : paths) {

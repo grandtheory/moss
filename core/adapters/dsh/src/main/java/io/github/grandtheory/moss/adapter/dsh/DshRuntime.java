@@ -81,10 +81,10 @@ public final class DshRuntime implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean();
 
     private DshRuntime(DshSettings settings, Process process, Map<String, String> environment,
-                       List<String> userEnvValues, String apiKeyEnvName) {
+                       List<String> userEnvValues, List<String> apiKeyEnvNames) {
         this.settings = settings;
         this.process = process;
-        this.secrets = secretValues(environment, userEnvValues, apiKeyEnvName);
+        this.secrets = secretValues(environment, userEnvValues, apiKeyEnvNames);
         this.rpc = new JsonRpcConnection(
                 process.getInputStream(), process.getOutputStream(), MAPPER,
                 new JsonRpcConnection.Handler() {
@@ -125,14 +125,8 @@ public final class DshRuntime implements AutoCloseable {
         if (extraEnvironment != null && !extraEnvironment.isEmpty()) {
             environment.putAll(extraEnvironment);
         }
-        String keyName = provider.apiKeyEnv();
-        if (settings.usesDefaultCommand() && keyName != null) {
-            String key = environment.get(keyName);
-            if (key == null || key.isBlank()) {
-                throw new IllegalStateException(
-                        "缺少模型 API key：环境变量 " + keyName + " 未设置（可写入 workspace/.env）");
-            }
-        }
+        List<String> keyNames = keyEnvNames(provider);
+        requireModelKey(settings, provider, environment);
 
         Process process = launcher.start(
                 settings.command(location.patchFile()),
@@ -142,7 +136,7 @@ public final class DshRuntime implements AutoCloseable {
         DshRuntime runtime = null;
         try {
             runtime = new DshRuntime(
-                    settings, process, environment, resolved.userValues(), keyName);
+                    settings, process, environment, resolved.userValues(), keyNames);
             runtime.drainStderr();
             runtime.initialize(location, config);
             runtime.resumeQuietly(sessionId);
@@ -237,8 +231,7 @@ public final class DshRuntime implements AutoCloseable {
         runtime.put("npm_config_cache", location.dshHome().resolve("npm-cache").toString());
         environment.putAll(runtime);
 
-        String keyName = provider.apiKeyEnv();
-        if (keyName != null) {
+        for (String keyName : keyEnvNames(provider)) {
             String key = source.get(keyName);
             if (key != null) {
                 environment.put(keyName, key);
@@ -248,6 +241,37 @@ public final class DshRuntime implements AutoCloseable {
         // 用户 .env 可以覆盖模型 key，但不能改运行边界。
         environment.putAll(runtime);
         return new ResolvedEnvironment(Map.copyOf(environment), List.copyOf(userValues));
+    }
+
+    /**
+     * 默认命令启动前的单 provider key 预检；自动路由 provider 的 apiKeyEnv 为 null，
+     * 由运行时插件按目标 provider 返回定稿缺 key 文案，不在启动期因缺单把 key 拒绝。
+     */
+    static void requireModelKey(DshSettings settings, ModelProvider provider,
+                                Map<String, String> environment) {
+        String keyName = provider.apiKeyEnv();
+        if (!settings.usesDefaultCommand() || keyName == null) {
+            return;
+        }
+        String key = environment.get(keyName);
+        if (key == null || key.isBlank()) {
+            throw new IllegalStateException(
+                    "缺少模型 API key：环境变量 " + keyName + " 未设置（可写入 workspace/.env）");
+        }
+    }
+
+    /**
+     * 需要从父环境注入子进程的密钥变量名。自动路由 provider 不绑定单个 key：
+     * 两把 key 存在则都注入，运行时由 moss-model-router 按目标 provider 检查。
+     */
+    static List<String> keyEnvNames(ModelProvider provider) {
+        if (provider.apiKeyEnv() != null) {
+            return List.of(provider.apiKeyEnv());
+        }
+        if (DshSessionPatch.AUTO_API.equals(provider.api())) {
+            return List.of("XIAOMI_API_KEY", "DEEPSEEK_API_KEY");
+        }
+        return List.of();
     }
 
     private static List<String> applyUserEnv(Path workspaceRoot, Map<String, String> environment) {
@@ -633,13 +657,13 @@ public final class DshRuntime implements AutoCloseable {
         });
     }
 
-    private List<String> secretValues(Map<String, String> environment,
-                                      List<String> userEnvValues, String apiKeyEnvName) {
+    static List<String> secretValues(Map<String, String> environment,
+                                      List<String> userEnvValues, List<String> apiKeyEnvNames) {
         Set<String> values = new java.util.LinkedHashSet<>();
         for (Map.Entry<String, String> entry : environment.entrySet()) {
             String key = entry.getKey();
             String value = entry.getValue();
-            boolean secretName = key.equals(apiKeyEnvName)
+            boolean secretName = apiKeyEnvNames.contains(key)
                     || key.endsWith("_KEY")
                     || key.endsWith("_TOKEN")
                     || key.endsWith("_SECRET")
@@ -660,7 +684,7 @@ public final class DshRuntime implements AutoCloseable {
                 .toList();
     }
 
-    private static String redact(String line, List<String> secrets) {
+    static String redact(String line, List<String> secrets) {
         String result = line;
         for (String secret : secrets) {
             result = result.replace(secret, "***");

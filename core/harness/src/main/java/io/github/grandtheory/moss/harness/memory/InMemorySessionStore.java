@@ -112,6 +112,14 @@ public final class InMemorySessionStore implements SessionStore {
                 && session.status() != SessionStatus.ENDED) {
             return;
         }
+        if (existing != null) {
+            sessions.put(session.sessionId(), new Session(
+                    session.sessionId(), session.scope(), session.status(),
+                    session.lastActiveAt(), session.role(), session.taskId(),
+                    session.parentSessionId(), session.subagentLabel(), session.nodeId(),
+                    existing.title(), existing.lastReadSeq()));
+            return;
+        }
         sessions.put(session.sessionId(), session);
     }
 
@@ -135,5 +143,16 @@ public final class InMemorySessionStore implements SessionStore {
                 session.status() == SessionStatus.ENDED
                         ? session
                         : session.withStatus(session.status(), at));
+    }
+
+    @Override
+    public synchronized void updateTitle(String sessionId, String title) {
+        sessions.computeIfPresent(sessionId, (id, session) -> session.withTitle(title));
+    }
+
+    @Override
+    public synchronized void updateLastReadSeq(String sessionId, long lastReadSeq) {
+        sessions.computeIfPresent(sessionId, (id, session) ->
+                session.withLastReadSeq(Math.max(session.lastReadSeq(), lastReadSeq)));
     }
 }

@@ -69,8 +69,10 @@ public final class DshRuntimeFactory implements KernelRuntimeFactory {
             issued = toolGuard.issue(sessionId, location, config).orElse(null);
             Path plugin = issued == null
                     ? null : DshToolGuardPlugin.install(settings.baseHome());
+            Path routerPlugin = DshModelRouterPlugin.install(settings.baseHome());
             DshSessionPatch.write(location.patchFile(),
-                    DshSessionPatch.render(location, config, providers.list(), plugin));
+                    DshSessionPatch.render(
+                            location, config, providers.list(), plugin, routerPlugin));
             // patch 由网关写入；DSH 以 Principal UID 运行，必须能读。
             Files.setPosixFilePermissions(
                     location.patchFile(), java.nio.file.attribute.PosixFilePermissions
