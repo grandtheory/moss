@@ -1,7 +1,8 @@
 # A merge to `staging` builds the candidate; it does not put it on a host.
 #
 # Build and deploy are separate decisions. This workflow answers "does this
-# merge produce a portal jar and the web runtime assets?" and uploads them;
+# merge produce the portal/Project Agent/Agent Network jars and the web runtime
+# assets?" and uploads them;
 # `staging-deploy.yml` answers "put this build on the pre-release host" and is
 # started by hand.
 name: Staging Build
@@ -33,20 +34,27 @@ jobs:
           java-version: "25"
           cache: maven
 
-      - name: Package the portal
-        run: mvn -B -ntp -f core/pom.xml -pl portal -am clean package -DskipTests
+      - name: Package the portal, Project Agent and Agent Network
+        run: |
+          mvn -B -ntp -f core/pom.xml -pl portal,project-agent -am clean package -DskipTests
+          mvn -B -ntp -f services/agent-network/pom.xml clean package -DskipTests
 
       # A missing jar would otherwise surface as a deploy that downloads an
       # empty artifact. Fail here, where the message names the reason.
-      - name: Assert the portal jar exists
+      - name: Assert the jars exist
         run: |
           set -euo pipefail
-          jar="$(ls core/portal/target/moss-portal-*.jar 2>/dev/null | head -1 || true)"
-          if [ -z "$jar" ]; then
-            echo "::error::no portal jar at this commit (core/portal was not built)"
-            exit 1
-          fi
-          echo "portal jar: $jar"
+          portal="$(ls core/portal/target/moss-portal-*.jar 2>/dev/null | head -1 || true)"
+          project_agent="$(ls core/project-agent/target/moss-project-agent-*.jar 2>/dev/null | head -1 || true)"
+          agent_network="$(ls services/agent-network/target/moss-agent-network-*.jar 2>/dev/null | head -1 || true)"
+          missing=0
+          [ -n "$portal" ] || { echo "::error::no portal jar at this commit (core/portal was not built)"; missing=1; }
+          [ -n "$project_agent" ] || { echo "::error::no project-agent jar at this commit (core/project-agent was not built)"; missing=1; }
+          [ -n "$agent_network" ] || { echo "::error::no agent-network jar at this commit (services/agent-network was not built)"; missing=1; }
+          [ "$missing" = 0 ] || exit 1
+          echo "portal jar: $portal"
+          echo "project-agent jar: $project_agent"
+          echo "agent-network jar: $agent_network"
 
       - name: Pack the web runtime assets
         run: tar -czf web-src.tar.gz -C web src
@@ -88,5 +96,21 @@ jobs:
         with:
           name: moss-web-src
           path: web-src.tar.gz
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Upload the Project Agent jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-project-agent-jar
+          path: core/project-agent/target/moss-project-agent-*.jar
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Upload the Agent Network jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-agent-network-jar
+          path: services/agent-network/target/moss-agent-network-*.jar
           if-no-files-found: error
           overwrite: true
