@@ -19,10 +19,10 @@ application（框架行为 + 端口）
    ↑
 adapters（可替换实现）
    ↑
-harness（组装）      portal（Web 入口，v10）
+harness（组装）      portal（Web 入口，v10）      project-agent（Project Agent 实例入口，v44）
 ```
 
-依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`portal` 是外层入口，和 `harness` 并列，依赖 `harness` 的组装结果，不被任何内层依赖。
+依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`portal`/`project-agent` 是外层入口，和 `harness` 并列，复用 `harness`/core 组装结果（`project-agent` 不依赖 `portal` 与 network service），不被任何内层依赖。`project-agent` 用 `ProjectAgentArchitectureTest` 与既有 `ArchitectureTest`/`PortalArchitectureTest` 共同守门。
 
 ## 2. 当前文件与规划
 
@@ -229,6 +229,18 @@ portal/                        v10 Web 入口（Spring Boot，一个 JVM）
   templates/portal/            Thymeleaf 页面与 fragments
   static/portal.css            设计源 token
 ```
+
+project-agent/                 v44 Project Agent 实例入口（Maven `moss-project-agent`，可执行 jar，一个 JVM）
+  ProjectAgentMain.java        解析 `--agent-*`/`--health-port` + MossConfig 并启动实例
+  ProjectAgentRuntime.java     装配 MossAssembly、Attention 策略/TODO、事件发布、SessionTurnRunner、GatewayClient、HealthServer；启动恢复与优雅关闭
+  config/                      ProjectAgentConfig、SourceRefPolicy（sourceRef 可见性与默认只读集合）
+  catalog/                     ProjectOperationCatalog（14 个 descriptor）、CatalogResponder（L2 catalog.response）
+  ops/                         ProjectAgentOperations（project/session/todo 与事件订阅）、CommandDispatcher、CommandErrors
+  turns/                       SessionTurnRunner（ActiveTurn 投影/取消/产物扫描）、MossTurnExecutor、SessionRecovery
+  events/                      EventRecorder、EventPublisher（存储顺序发送/hold-release/重放/ack）、EventProjector
+  gateway/                     GatewayClient（hello/heartbeat/重连/epoch/catalog/command/订阅）、JdkWebSocketTransport、GatewayTransport/Sender/Outbound
+  health/                      HealthServer（127.0.0.1 `/healthz`）
+  api/                         ApiViews、CursorCodec、OperationOutcome/OperationException/ErrorCodes、DeterministicIds、JsonSupport
 
 ### 规划中（尚未实现）
 

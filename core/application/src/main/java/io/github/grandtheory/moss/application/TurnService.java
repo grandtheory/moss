@@ -5,6 +5,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import org.slf4j.Logger;
@@ -57,6 +58,26 @@ public final class TurnService {
      * <p>事件回调在 Runtime 的读取线程上执行；回调抛错只记日志，不能打断这一轮。
      */
     public TurnResult run(TenancyContext context, String text, Consumer<TurnEvent> events) {
+        return run(context, text, events, null);
+    }
+
+    /**
+     * 跑一轮，并把本轮事件交给 {@code events}；内核受理 prompt 后回调 {@code onAccepted}。
+     *
+     * <p>{@code kernel.prompt} 返回表示 Runtime 已接收本轮（DSH 的 prompt RPC 已回复），
+     * 终态仍由后续 turn/end 事件给出。回调异常只记日志，不改变本轮状态。
+     */
+    public TurnResult run(TenancyContext context, String text, Consumer<TurnEvent> events,
+                          Runnable onAccepted) {
+        return run(context, text, events, onAccepted, null);
+    }
+
+    /**
+     * 同 {@link #run(TenancyContext, String, Consumer, Runnable)}，并在真正向内核提交 prompt 前
+     * 调用 {@code cancelled} 检查；返回 true 时不再启动 Runtime（用于命令受理超时后避免幽灵轮次）。
+     */
+    public TurnResult run(TenancyContext context, String text, Consumer<TurnEvent> events,
+                          Runnable onAccepted, BooleanSupplier cancelled) {
         if (events == null) {
             throw new IllegalArgumentException("events 不能为 null");
         }
@@ -86,6 +107,9 @@ public final class TurnService {
                 }
             }
         };
+        if (cancelled != null && cancelled.getAsBoolean()) {
+            throw new TurnExecutionException("turn cancelled before start");
+        }
         KernelPort.Prompt prompt = new KernelPort.Prompt(
                 ids.next("t_"),
                 context.session().sessionId(),
@@ -96,6 +120,14 @@ public final class TurnService {
             kernel.prompt(prompt);
         } catch (RuntimeException failure) {
             throw new TurnExecutionException("提交 turn 失败: " + prompt.runId(), failure);
+        }
+        if (onAccepted != null) {
+            try {
+                onAccepted.run();
+            } catch (RuntimeException failure) {
+                log.warn("turn accepted callback failed run={}: {}",
+                        prompt.runId(), failure.getMessage());
+            }
         }
         return await(prompt, finished);
     }

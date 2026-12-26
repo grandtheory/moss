@@ -1,5 +1,6 @@
 package io.github.grandtheory.moss.application;
 
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import org.slf4j.Logger;
@@ -50,6 +51,24 @@ public final class TurnGateway {
     public TurnResult submit(TenancyContext context, String text, Consumer<TurnEvent> events) {
         TenancyContext live = requireLiveContext(context);
         return turns.run(live, text, events);
+    }
+
+    /**
+     * 按 sessionId 定向提交一轮（Project Agent 会话级入口），不切到当前默认会话。
+     *
+     * <p>每次进入都重新校验身份与会话归属/可续跑；{@code onAccepted} 在内核受理后回调。
+     */
+    public TurnResult submitSession(String tenantId, String principalId, String sessionId,
+                                    String text, Consumer<TurnEvent> events,
+                                    Runnable onAccepted) {
+        return submitSession(tenantId, principalId, sessionId, text, events, onAccepted, null);
+    }
+
+    public TurnResult submitSession(String tenantId, String principalId, String sessionId,
+                                    String text, Consumer<TurnEvent> events,
+                                    Runnable onAccepted, BooleanSupplier cancelled) {
+        TenancyContext live = tenancy.enterSession(tenantId, principalId, sessionId);
+        return turns.run(live, text, events, onAccepted, cancelled);
     }
 
     /** 关闭该 Session 的 Runtime，不结束 Session；在途轮次收口为 STOPPED。 */
