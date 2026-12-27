@@ -17,6 +17,10 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      # setup-java writes ${env.LATTICE_PACKAGES_TOKEN} into settings.xml;
+      # the variable must be present while Maven runs, not only in setup-java.
+      LATTICE_PACKAGES_TOKEN: ${{ secrets.LATTICE_PACKAGES_TOKEN || github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: Check document links
@@ -30,8 +34,6 @@ jobs:
       - name: Test nginx rendering
         run: bash deploy/online/test-render-nginx.sh
       - uses: actions/setup-java@v4
-        env:
-          LATTICE_PACKAGES_TOKEN: ${{ secrets.LATTICE_PACKAGES_TOKEN || github.token }}
         with:
           distribution: temurin
           java-version: "25"
@@ -39,21 +41,6 @@ jobs:
           server-id: github
           server-username: GITHUB_ACTOR
           server-password: LATTICE_PACKAGES_TOKEN
-      - name: Diagnose GitHub Packages auth
-        env:
-          LATTICE_PACKAGES_TOKEN: ${{ secrets.LATTICE_PACKAGES_TOKEN || github.token }}
-        run: |
-          echo "token length: ${#LATTICE_PACKAGES_TOKEN}"
-          case "$LATTICE_PACKAGES_TOKEN" in
-            ghp_*) echo "token kind: classic-pat" ;;
-            ghs_*) echo "token kind: actions-token" ;;
-            *) echo "token kind: other" ;;
-          esac
-          echo "actor: ${GITHUB_ACTOR:-unset}"
-          code=$(curl -s -o /dev/null -w '%{http_code}' -u "${GITHUB_ACTOR:-x}:$LATTICE_PACKAGES_TOKEN" https://maven.pkg.github.com/grandtheory/lattice/cn/grandtheory/lattice-sdk/1.2.0/lattice-sdk-1.2.0.pom)
-          echo "packages status with actor: $code"
-          code2=$(curl -s -o /dev/null -w '%{http_code}' -u "lijinzhao86:$LATTICE_PACKAGES_TOKEN" https://maven.pkg.github.com/grandtheory/lattice/cn/grandtheory/lattice-sdk/1.2.0/lattice-sdk-1.2.0.pom)
-          echo "packages status with owner: $code2"
       - name: Build and test
         run: mvn -B -ntp -f core/pom.xml verify
       - name: Build and test project-agent service

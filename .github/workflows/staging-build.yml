@@ -24,14 +24,16 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    env:
+      # setup-java writes ${env.LATTICE_PACKAGES_TOKEN} into settings.xml;
+      # the variable must be present while Maven runs, not only in setup-java.
+      LATTICE_PACKAGES_TOKEN: ${{ secrets.LATTICE_PACKAGES_TOKEN || github.token }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Set up JDK
         uses: actions/setup-java@v4
-        env:
-          LATTICE_PACKAGES_TOKEN: ${{ secrets.LATTICE_PACKAGES_TOKEN || github.token }}
         with:
           distribution: temurin
           java-version: "25"
