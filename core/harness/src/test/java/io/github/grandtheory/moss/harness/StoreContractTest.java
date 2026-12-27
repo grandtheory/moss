@@ -417,9 +417,22 @@ abstract class StoreContractTest {
 
             Session first = stores.sessions().findOrCreate(scope, "s_contract_1", NOW);
             assertThat(first.sessionId()).isEqualTo("s_contract_1");
+            assertThat(first.title()).isNull();
+            assertThat(first.lastReadSeq()).isZero();
+            stores.sessions().updateTitle("s_contract_1", "排查登录回归");
+            stores.sessions().updateLastReadSeq("s_contract_1", 42L);
+            assertThat(stores.sessions().find("s_contract_1")).get()
+                    .satisfies(session -> {
+                        assertThat(session.title()).isEqualTo("排查登录回归");
+                        assertThat(session.lastReadSeq()).isEqualTo(42L);
+                    });
+            stores.sessions().updateTitle("s_contract_1", "   ");
+            assertThat(stores.sessions().find("s_contract_1")).get()
+                    .extracting(Session::title).isNull();
             assertThat(stores.sessions().findOrCreate(scope, "s_other", NOW.plusSeconds(1)))
                     .extracting(Session::sessionId).isEqualTo("s_contract_1");
-            assertThat(stores.sessions().findLatestResumable(scope)).contains(first);
+            assertThat(stores.sessions().findLatestResumable(scope))
+                    .get().extracting(Session::sessionId).isEqualTo("s_contract_1");
 
             stores.sessions().touch("s_contract_1", NOW.plusSeconds(5));
             assertThat(stores.sessions().find("s_contract_1")).get()
@@ -722,6 +735,24 @@ abstract class StoreContractTest {
                     .contains("\"lastAssistantMessage\"", "完成");
             assertThat(stores.events().latestOfType(
                     "s_worker_roles", SessionEventType.TASK_UPDATED)).isEmpty();
+
+            SessionEvent stored = stores.events().findByEventId("evt_contract")
+                    .orElseThrow();
+            assertThat(stored.seq()).isPositive();
+            assertThat(stored.type()).isEqualTo(SessionEventType.TURN_ENDED);
+            assertThat(stores.events().latestSeq("s_worker_roles"))
+                    .isEqualTo(stores.events().findByEventId("evt_contract_2")
+                            .orElseThrow().seq());
+            SessionEvent batched = new SessionEvent(0, "evt_contract_3", stores.tenantId(),
+                    principal.principalId(), "t_roles", "s_worker_roles",
+                    SessionEventType.TASK_UPDATED, "{}", NOW.plusSeconds(2));
+            stores.events().appendAll(List.of(event, batched));
+            assertThat(stores.events().findByEventId("evt_contract_3")).isPresent();
+            assertThat(stores.events().latestSeq("s_worker_roles"))
+                    .isEqualTo(stores.events().findByEventId("evt_contract_3")
+                            .orElseThrow().seq());
+            assertThat(stores.events().listAfter("s_worker_roles", 0, 10)).hasSize(3);
+            assertThat(stores.events().latestSeq("s_unknown_session")).isZero();
         }
     }
 

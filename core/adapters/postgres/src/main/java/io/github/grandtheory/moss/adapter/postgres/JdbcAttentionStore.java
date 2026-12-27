@@ -106,6 +106,18 @@ public final class JdbcAttentionStore implements AttentionStore {
 
     @Override
     public List<AttentionItem> list(String tenantId, String principalId, AttentionQuery query) {
+        return query(tenantId, principalId, query, null, null);
+    }
+
+    @Override
+    public List<AttentionItem> listPage(String tenantId, String principalId,
+                                        AttentionQuery query, Instant beforeCreatedAt,
+                                        String beforeId) {
+        return query(tenantId, principalId, query, beforeCreatedAt, beforeId);
+    }
+
+    private List<AttentionItem> query(String tenantId, String principalId, AttentionQuery query,
+                                      Instant beforeCreatedAt, String beforeId) {
         StringBuilder sql = new StringBuilder("SELECT " + COLUMNS
                 + " FROM attention_items WHERE tenant_id = ? AND principal_id = ?");
         List<Object> params = new ArrayList<>();
@@ -134,6 +146,12 @@ public final class JdbcAttentionStore implements AttentionStore {
         if (query.expiresBefore() != null) {
             sql.append(" AND expires_at IS NOT NULL AND expires_at <= ?");
             params.add(Timestamp.from(query.expiresBefore()));
+        }
+        if (beforeCreatedAt != null) {
+            sql.append(" AND (created_at < ? OR (created_at = ? AND attention_id > ?))");
+            params.add(Timestamp.from(beforeCreatedAt));
+            params.add(Timestamp.from(beforeCreatedAt));
+            params.add(beforeId == null ? "" : beforeId);
         }
         sql.append(" ORDER BY created_at DESC, attention_id LIMIT ?");
         params.add(query.limit());

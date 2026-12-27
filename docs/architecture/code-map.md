@@ -13,16 +13,19 @@
 | `harness` | 怎么把真实适配器装成可运行系统 | 所有层 | composition root、CLI、契约测试 |
 
 ```text
-domain（是什么）
+core/domain（是什么）
    ↑
-application（框架行为 + 端口）
+core/application（框架行为 + 端口）
    ↑
-adapters（可替换实现）
+core/adapters（可替换实现）
    ↑
-harness（组装）      portal（Web 入口，v10）
+core/harness（组装/共享库）
+   ↑ 依赖同版本 core 制品
+services/portal（Web 入口，v10）        services/project-agent（v46，+ Lattice SDK 1.2.0）
+services/agent-network（旧网络服务目录，不依赖 core）
 ```
 
-依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`portal` 是外层入口，和 `harness` 并列，依赖 `harness` 的组装结果，不被任何内层依赖。
+依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`core` 只保留共享库模块（domain/application/adapters/harness），不包含可部署入口；`core/portal` 已于 v46 整体迁出为 `services/portal`。两个服务都通过独立 POM 依赖同一版本的 core Maven 制品（`moss-harness`/`moss-application`/`moss-adapter-*`/`moss-domain`），构建时先把 core 安装到本地 Maven 仓库；最终各服务的可执行 jar 把 core jar 内嵌在 `BOOT-INF/lib/`，不需要单独部署 core。`services/project-agent` 另依赖 `cn.grandtheory:lattice-sdk:1.2.0` 的 `LatticeNode`，不依赖 portal 或 network service，也不含 core 源码/资源副本。core 内由 `ArchitectureTest` 守门，portal 内由 `PortalArchitectureTest`、project-agent 内由 `ProjectAgentArchitectureTest` 守门；详见 [ADR 0050](../decisions/0050-core-shared-kernel-and-two-services.md)。
 
 ## 2. 当前文件与规划
 
@@ -162,6 +165,8 @@ Launchers.java                ProcessBuilder 的公共装配
 
 ```text
 PosixWorkspaceFiles.java      755/700、chown、私有 HOME/TMPDIR/DSH_HOME、profile overlay
+CordisPatchMerge.java         profile overlay cordis.patch.yml 按条目三方合并
+OverlayDir.java               overlay 目录句柄内 NOFOLLOW 限长读写与原子替换
 PosixTaskFiles.java           workspace/tasks/<id>/{files,sessions} 的 700 与 chown
 ```
 
@@ -196,10 +201,12 @@ db/migration/V10__task_description.sql  tasks.description + goal/acceptance 回�
 db/migration/V11__session_dormant.sql   sessions.status CHECK 扩到 DORMANT
 db/migration/V12__android_notifications.sql  notification_pairings/devices/events/deliveries
 db/migration/V13__assignments.sql  assignments 账本 + delivery/report 事实 + node_id 与事件归因列
-db/migration/V14__nodes.sql  nodes / node_bindings / node_pairing_codes / principal_node_preferences / confirmation_proposals / main_wakeups + tasks.project_dir
+db/migration/V14__session_title_and_read.sql  sessions.title + last_read_seq 非负 CHECK
+db/migration/V15__nodes.sql  nodes / node_bindings / node_pairing_codes / principal_node_preferences / confirmation_proposals / main_wakeups + tasks.project_dir
+db/migration/V16__session_title_not_blank.sql  sessions.title 非空白 CHECK
 ```
 
-### 当前已实现（v10 门户）
+### 当前已实现（v10 门户共享业务模块，仍在 `core`）
 
 ```text
 application/audit/
@@ -218,17 +225,47 @@ harness/
   DshWebHostSettings.java
   HostEnvironment.java         子进程环境白名单与脱敏
   memory/InMemoryPortalEventStore.java
-
-portal/                        v10 Web 入口（Spring Boot，一个 JVM）
-  MossPortalApplication.java
-  config/                      moss.portal.* 配置、MossAssembly 生命周期
-  security/                    OAuth2 client、PKCE、token 校验、会话/刷新/登出
-  host/                        HostManager、HostRuntime、ProxyTarget、HostLauncher、DshHostLauncher、DshCookieJar
-  web/                         PortalController（含 host-status）、ProxyController/Service、WS 桥；PortalOpenController、NotificationApiController、NotificationDeviceController、NotificationExceptionHandler、PortalNotificationDelivery（v35）；NodeApiController、NodeApiExceptionHandler（v38）
-  node/                        NodeGatewayHandler/Service、NodeFrontDoorFilter/Service、NodeFrontDoorWebSocketHandler、NodeProxyTunnel、NodeOriginResolver、NodeAwareHandshakeInterceptor、NodeEmbedTicketService、NodeAssetCache（v38）
-  templates/portal/            Thymeleaf 页面与 fragments
-  static/portal.css            设计源 token
 ```
+
+### 当前已实现（`services/portal`，v46 自 `core/portal` 迁出）
+
+```text
+services/portal/               v10 Web 入口（Spring Boot 可执行 jar，一个 JVM；依赖同版本 core 制品）
+  pom.xml                      独立 POM（Spring Boot parent 4.1.1），依赖 moss-harness/moss-application
+  src/main/java/io/github/grandtheory/moss/portal/
+    MossPortalApplication.java
+    config/                    moss.portal.* 配置、MossAssembly 生命周期
+    security/                  OAuth2 client、PKCE、token 校验、会话/刷新/登出
+    host/                      HostManager、HostRuntime、ProxyTarget、HostLauncher、DshHostLauncher、DshCookieJar
+    web/                       PortalController（含 host-status）、ProxyController/Service、WS 桥；PortalOpenController、NotificationApiController、NotificationDeviceController、NotificationExceptionHandler、PortalNotificationDelivery（v35）；NodeApiController、NodeApiExceptionHandler（v38）
+    node/                      NodeGatewayHandler/Service、NodeFrontDoorFilter/Service、NodeFrontDoorWebSocketHandler、NodeProxyTunnel、NodeOriginResolver、NodeAwareHandshakeInterceptor、NodeEmbedTicketService、NodeAssetCache（v38）
+  src/main/resources/
+    application.yml            配置键不变
+    templates/portal/          Thymeleaf 页面与 fragments
+    static/  templates 资源     静态资源/图标/manifest；行为与 v10 一致
+```
+
+门户相关的共享业务模块仍在 core：`application/audit`（PortalEvent/PortalAuditService）、`application/port/PortalEventStore`、`adapters/postgres/JdbcPortalEventStore`（V6）、`harness/DshWebHost`、`harness/HostEnvironment` 等；`services/portal` 只封装 Web/OIDC/Host/代理/页面/通知入口。
+
+### 当前已实现（`services/project-agent`，v46）
+
+```text
+services/project-agent/       v46 本地 Project Agent 独立实例入口（Maven `moss-project-agent`，Spring Boot 可执行 jar，独立 POM，一个 JVM）
+  pom.xml                      Spring Boot parent 4.1.1；依赖同版本 core 制品（moss-harness/moss-application/moss-domain）+ cn.grandtheory:lattice-sdk:1.2.0
+  src/main/java/.../projectagent/
+    ProjectAgentMain.java      解析 `--agent-*`/`--health-port` + MossConfig 并启动实例
+    ProjectAgentRuntime.java   装配 core 的 MossAssembly、Attention 策略/TODO、事件发布、SessionTurnRunner、LatticeNode（SDK）、HealthServer；启动恢复与优雅关闭
+    config/                    ProjectAgentConfig、SourceRefPolicy（sourceRef 可见性与默认只读集合）
+    catalog/                   ProjectOperationCatalog（14 个 descriptor）、CatalogResponder（实现 SDK CatalogHandler）
+    ops/                       ProjectAgentOperations（project/session/todo 与事件订阅）、CommandDispatcher（实现 SDK CommandHandler/beforeAck）、CommandErrors
+    turns/                     SessionTurnRunner（ActiveTurn 投影/取消/产物扫描）、MossTurnExecutor、SessionRecovery
+    events/                    EventRecorder、EventPublisher（实现 SDK EventReplayHandler；存储顺序/hold-release/重放经 LatticeNode.publish 统一发布）、EventProjector
+    gateway/                   ProjectAgentProfile（构造 SDK AgentProfile/hello 字段）；旧自研 GatewayClient/JdkWebSocketTransport 已删除
+    health/                    HealthServer（读取 LatticeNode 状态，127.0.0.1 `/healthz`）
+    api/                       ApiViews、CursorCodec、OperationOutcome/OperationException/ErrorCodes、DeterministicIds、JsonSupport
+```
+
+`services/project-agent` 不再包含 core `domain`/`application`/`adapter`/`harness` 源码或 `src/main/resources` 副本：迁移 SQL 来自 `moss-adapter-postgres` jar、DSH 插件和 `moss-model-router.mjs` 来自 `moss-adapter-dsh` jar、`logback.xml`/`tool-catalog.json` 来自 `moss-harness` jar。若 Spring Boot 嵌套 jar 读取需要，可在打包插件对相关依赖使用 `<requiresUnpack>`（不复制资源回服务）。
 
 ### 规划中（尚未实现）
 
@@ -238,23 +275,6 @@ application/port/
 
 harness/
   LeaseContractTest.java
-```
-
-### `node-agent/`（v38 本地节点运行时）
-
-```text
-bin/moss.mjs                   CLI 入口（`node` / `node status`）
-src/config.mjs                 ~/.moss/node 配置/凭据（0600）、单实例锁
-src/node-agent.mjs             节点主循环：出站 Gateway、命令分派、ledger/outbox、目录/会话/文件 RPC
-src/gateway-client.mjs         出站 WSS 客户端：hello/心跳/重连/帧分派
-src/dsh-host.mjs               独立 DSH_HOME 与 moss-node profile、stock dsh 子进程生命周期
-src/bridge-server.mjs          仅 127.0.0.1 的回环 Bridge（Bearer 鉴权）
-src/ledger.mjs                 SQLite commands/events/probes/meta 账本
-src/project-dirs.mjs           项目相对目录规则与原子创建
-src/file-rpc.mjs               只读文件列表/流式下载
-src/tunnel-proxy.mjs           proxy.http/ws 隧道：压缩/ETag/分片/取消
-plugins/moss-node-bridge.mjs   本地 DSH Bridge 插件（派发→session/prompt、turn→Report）
-plugins/moss-node-embed-client/client.js  内嵌会话右侧只读文件面板（sidebarRightTabs）
 ```
 
 ### `adapters/` 的职责（已实现适配器同样适用）
@@ -271,17 +291,16 @@ plugins/moss-node-embed-client/client.js  内嵌会话右侧只读文件面板�
 MossHarness.java               一次性 CLI：账号 → 归属链 → 一轮 DSH
 MossServe.java                 长驻宿主：装配、信号、health 日志
 MossWeb.java                   v9 Web 入口：Control + profile + stock DSH Host 生命周期
-MossWebControl.java            回环 Control：runtime/session/turn/tool 授权与审计；v33 report-context 与 lastTurn 派生；v34 DORMANT 生命周期、session detail/overview state+counts、unresumable、stop clearQueue、派发/待处理审计事件；v35 完成事件通知钩子；v37 Assignment API、latestAssignment/nodeId 读面、stop 取消落账、事件归因与 Attention 关联；v38 节点 API/node_list、确认方案执行认领/续租/结果、本地派发与本地项目/会话创建
+MossWebControl.java            回环 Control：runtime/session/turn/tool 授权与审计；v33 report-context 与 lastTurn 派生；v34 DORMANT 生命周期、session detail/overview state+counts、unresumable、stop clearQueue、派发/待处理审计事件；v35 完成事件通知钩子；v37 Assignment API、latestAssignment/nodeId 读面、stop 取消落账、事件归因与 Attention 关联
 MossWebConfig.java             Web 入口参数（--web-* / --file-isolation）
-MossAssembly.java              唯一组合根（CLI/serve/web 共用）；v38 装配 Node Registry/Preference/Directory/LocalFile/Confirmation/MainWakeup/NodeAssignment 服务与 NodeConnectionHub
-NodeConnectionHub.java         实现 NodeConnectionPort；节点连接 attach/detach、请求 future 与文件流关联（Portal NodeGatewayService 适配）
+MossAssembly.java              唯一组合根（CLI/serve/web 共用）
 MossServer.java                在途计数、idle reaper、stop/end、优雅停机、health
 MossConfig.java                CLI/serve/web 共用参数、时长解析、DB 预检
 ToolGuardSettings.java         guard 开关、approvalsEnabled、审批超时、租户审批人
 ToolGuardHttpServer.java       只绑回环的 /moss/tools/* 端点
 ToolGuardTokenRegistry.java    每 Runtime 一个绑定身份的 token
 StaticToolCatalog.java         构建期只读工具目录；baseline() 读 tool-catalog.json
-resources/tool-catalog.json    61 个工具：42 个 DSH 实际工具 + 19 个 Moss 工作台工具（v38 增 node_list），及 scope/risk/path 基线
+resources/tool-catalog.json    60 个工具：42 个 DSH 实际工具 + 18 个 Moss 工作台工具，及 scope/risk/path 基线
 StoreToolResourceLookup.java   用现有 stores 校验跨 Principal 资源
 IdleRuntimeReaper.java         周期性调用 SessionKernelRegistry.reapIdle
 UuidIdGenerator.java           生产 id
@@ -321,7 +340,7 @@ WorkspacePathPolicyTest.java   相对路径、越界与符号链接逃逸
 TurnLedgerTest.java            单 session 单在途 turn
 PostgresToolGuardStoreTest.java PG 授权/审批/派发事实与权限读取（无 Docker 时跳过）
 PostgresSettingsTest.java      连接串凭据拒绝与 toString 脱敏
-PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env
+PosixWorkspaceFilesTest.java   布局、mode、幂等、路径逃逸、.env、overlay cordis.patch.yml 迁移/合并/权限
 PosixTaskFilesTest.java        Task 目录层级、700、符号链接与未 provision
 SetprivLauncherTest.java       UID 切换命令形状
 HostCgroupTest.java            环境解析、fail-closed、限额写入、按 UID 租约清理、sh 入组
@@ -366,8 +385,7 @@ web/src/moss-skillmaster-cards/  按 bash 命令渲染 skmr search / invoke 卡�
 web/src/moss-skillmaster-panel/  侧栏 SkillMaster 控制台 iframe（client-capable package）
 web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区 / v34 侧栏「全部 / 活跃 N」切换与活跃列表 / v35 通知深链打开 / v37 聊天流信封 ASSIGNMENT·REPORT block 展示（折叠、复制、产物预览；client-capable package）
 web/src/moss-notifications-client/ v35 设置“通知”分区、配对/测试/解绑与 standalone presence 上报（client-capable package）
-web/test/                     插件的 node:test 契约测试（假 Control）；v38 增 moss-confirmations/moss-envelope 等
-node-agent/test/              节点运行时 node:test 契约测试（ledger/bridge/project-dirs/tunnel-proxy）
+web/test/                     插件的 node:test 契约测试（假 Control）
 ```
 
 `web/` 不 in-process 依赖 Java；它通过回环 HTTP + service token 调 `MossWebControl`。V1 的 `moss-session-controller.ts` / `moss-workspace-controller.ts` 已不被安装流程引用，待 v1 清理单元删除。

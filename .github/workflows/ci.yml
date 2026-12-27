@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -16,6 +17,10 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      # setup-java writes ${env.LATTICE_PACKAGES_TOKEN} into settings.xml;
+      # the variable must be present while Maven runs, not only in setup-java.
+      LATTICE_PACKAGES_TOKEN: ${{ secrets.LATTICE_PACKAGES_TOKEN || github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: Check document links
@@ -33,8 +38,80 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
-      - name: Build and test
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: LATTICE_PACKAGES_TOKEN
+      - name: Check service and core layout
+        run: |
+          set -euo pipefail
+          test ! -d core/portal
+          test ! -d core/project-agent
+          if grep -q '<module>portal</module>' core/pom.xml; then
+            echo '::error::core/pom.xml must not include the portal module' >&2
+            exit 1
+          fi
+          if find core -name pom.xml -not -path '*/target/*' \
+              -exec grep -Hn -E 'moss-portal|moss-project-agent|moss-agent-network|services/' {} + | grep -q .; then
+            echo '::error::core POMs must not reference services/*' >&2
+            exit 1
+          fi
+          if grep -q -E 'moss-project-agent|moss-agent-network' services/portal/pom.xml; then
+            echo '::error::services/portal must not depend on another service' >&2
+            exit 1
+          fi
+          if grep -q -E 'moss-portal|moss-agent-network' services/project-agent/pom.xml; then
+            echo '::error::services/project-agent must not depend on another service' >&2
+            exit 1
+          fi
+          moss_src="services/project-agent/src/main/java/io/github/grandtheory/moss"
+          for dir in domain application adapter adapters harness; do
+            if [ -d "$moss_src/$dir" ]; then
+              echo "::error::copied core source in services/project-agent: $dir" >&2
+              exit 1
+            fi
+          done
+          if [ -d services/project-agent/src/main/resources ]; then
+            echo '::error::core resources must come from core artifacts, not services/project-agent/src/main/resources' >&2
+            exit 1
+          fi
+      - name: Build and test core
         run: mvn -B -ntp -f core/pom.xml verify
+      - name: Install core artifacts for services
+        run: mvn -B -ntp -f core/pom.xml install -DskipTests
+      - name: Build and test portal service
+        run: mvn -B -ntp -f services/portal/pom.xml verify
+      - name: Assert portal tests executed
+        run: |
+          python3 - <<'PY'
+          import glob
+          import sys
+          import xml.etree.ElementTree as ET
+
+          reports = glob.glob("services/portal/target/surefire-reports/TEST-*.xml")
+          if not reports:
+              sys.exit("portal surefire reports missing")
+          tests = failures = errors = skipped = 0
+          seen = set()
+          for path in reports:
+              root = ET.parse(path).getroot()
+              name = root.get("name", "")
+              seen.add(name)
+              tests += int(root.get("tests", "0"))
+              failures += int(root.get("failures", "0"))
+              errors += int(root.get("errors", "0"))
+              skipped += int(root.get("skipped", "0"))
+          if tests <= 0 or failures or errors or skipped:
+              sys.exit(
+                  f"portal tests incomplete: tests={tests} failures={failures} "
+                  f"errors={errors} skipped={skipped}")
+          if "io.github.grandtheory.moss.portal.PortalArchitectureTest" not in seen:
+              sys.exit("portal architecture test did not execute")
+          print(f"portal tests executed: {tests}")
+          PY
+      - name: Build and test project-agent service
+        run: mvn -B -ntp -f services/project-agent/pom.xml verify
+      - name: Build and test agent-network service
+        run: mvn -B -ntp -f services/agent-network/pom.xml verify
       - name: Assert PostgreSQL tests executed
         run: |
           python3 - <<'PY'
@@ -71,6 +148,29 @@ jobs:
                   f"PostgreSQL tests missing/skipped: missing={sorted(missing)} "
                   f"tests={tests} skipped={skipped}")
           print(f"PostgreSQL tests executed: {tests}")
+          PY
+      - name: Assert project-agent PostgreSQL tests executed
+        run: |
+          python3 - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          path = ("services/project-agent/target/surefire-reports/"
+                  "TEST-io.github.grandtheory.moss.projectagent."
+                  "ProjectAgentPostgresPersistenceTest.xml")
+          try:
+              root = ET.parse(path).getroot()
+          except (OSError, ET.ParseError) as failure:
+              sys.exit(f"project-agent PostgreSQL test report missing: {failure}")
+          tests = int(root.get("tests", "0"))
+          skipped = int(root.get("skipped", "0"))
+          failures = int(root.get("failures", "0"))
+          errors = int(root.get("errors", "0"))
+          if tests < 2 or skipped or failures or errors:
+              sys.exit(
+                  f"project-agent PostgreSQL tests incomplete: tests={tests} "
+                  f"skipped={skipped} failures={failures} errors={errors}")
+          print(f"project-agent PostgreSQL tests executed: {tests}")
           PY
       - name: Prepare isolation probe classpath
         run: >

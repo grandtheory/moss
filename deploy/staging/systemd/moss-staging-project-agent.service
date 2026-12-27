@@ -1,0 +1,22 @@
+[Unit]
+Description=Moss staging Project Agent
+After=network-online.target moss-staging-agent-network.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=moss
+Group=moss
+WorkingDirectory=/srv/moss/staging/services/project-agent
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+EnvironmentFile=/etc/moss/staging/services/project-agent.env
+ExecStart=/usr/local/sbin/moss-staging-project-agent-start
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+MemoryMax=1500M
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

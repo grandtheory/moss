@@ -23,7 +23,7 @@
 
 - 前置：Linux、root 或具备 `CAP_CHOWN`；临时 `storage.root`；一个 Principal `os_uid=31001`、一个 Workspace。
 - 步骤：调用 `WorkspaceFiles.provision(location)`；对 `principals/`、Principal 根、`workspace/ sessions/ storages/ tmp/ .dsh-home/ home/` 执行 `stat`；再调用一次 provision，重复 `stat`。
-- 期望：`principals/` 为 `711`（owner 为网关进程）；Principal 根及子树为 `700`、owner 为 `31001`；第二次结果与第一次逐项相同，不报错。
+- 期望：`principals/` 为 `711`（owner 为网关进程；2026-12-13 hotfix 后现行实现与 v12 T5 为 `0755`，见 v12 technical-design 注记）；Principal 根及子树为 `700`、owner 为 `31001`；第二次结果与第一次逐项相同，不报错。
 
 ### T2 · v3 遗留目录修正
 
@@ -35,7 +35,7 @@
 
 - 前置：T1 已为 A（`31001`）和 B（`31002`）各 provision 一套；准备一个以指定 UID 运行的小探针（读、列目录、写文件）。
 - 步骤：以 `31001` 运行探针对 B 的 `workspace/`、`sessions/`、`.dsh-home/` 做读、列、写；再对 A 自己的目录做同样操作。
-- 期望：对 B 的读/列/写返回 `EACCES`；对 A 自己的操作成功；`principals/` 可穿越不可列。
+- 期望：对 B 的读/列/写返回 `EACCES`；对 A 自己的操作成功；`principals/` 在 711 验收时可穿越不可列（2026-12-13 hotfix 后为 0755，可列目录名，Principal 根仍 0700 不可读列）。
 
 ### T4 · Runtime 以 Principal UID 启动
 
@@ -46,8 +46,9 @@
 ### T5 · 私有运行环境
 
 - 前置：T4 环境；脚本化 DSH 打印 `HOME`、`TMPDIR`、`DSH_HOME`、`npm_config_cache` 与 `ls -ld`。
-- 步骤：启动 Runtime，捕获环境；检查 `.dsh-home/profiles` 链接目标与权限；尝试从另一个 Principal 写该目录。
-- 期望：四个变量都位于 `p_A` 之下且为 `700`；`profiles` 指向共享只读目录、不可写；跨 Principal 写失败；没有共享可写缓存。
+- 步骤：启动 Runtime，捕获环境；检查 `.dsh-home/profiles` 链接目标与权限；尝试从另一个 Principal 写该目录。（后续由 [ADR 0012](../../decisions/0012-principal-profile-overlay-and-home.md) 修订为每 Principal overlay，验收以 ADR 0012 与 v12 T5 为准。）
+- 期望（历史，ADR 0012 前）：四个变量都位于 `p_A` 之下且为 `700`；`profiles` 指向共享只读目录、不可写；跨 Principal 写失败；没有共享可写缓存。
+- 现行期望（ADR 0012 后，验收以 v12 T5 为准）：四个变量都位于 `p_A` 之下且为 `700`；`.dsh-home/profiles` 是真实目录，overlay 条目逐项符号链接，`cordis.yml`/`cordis.patch.yml`/基线为 0600 可写副本；跨 Principal 写失败；没有共享可写缓存。
 
 ### T6 · 隔离失败时 fail-closed
 

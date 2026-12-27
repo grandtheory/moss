@@ -46,6 +46,13 @@ public final class InMemoryAttentionStore implements AttentionStore {
 
     @Override
     public List<AttentionItem> list(String tenantId, String principalId, AttentionQuery query) {
+        return listPage(tenantId, principalId, query, null, null);
+    }
+
+    @Override
+    public List<AttentionItem> listPage(String tenantId, String principalId,
+                                        AttentionQuery query, Instant beforeCreatedAt,
+                                        String beforeId) {
         return items.values().stream()
                 .filter(item -> item.tenantId().equals(tenantId))
                 .filter(item -> item.principalId().equals(principalId))
@@ -59,6 +66,11 @@ public final class InMemoryAttentionStore implements AttentionStore {
                 .filter(item -> query.expiresBefore() == null
                         || (item.expiresAt() != null
                         && !item.expiresAt().isAfter(query.expiresBefore())))
+                .filter(item -> beforeCreatedAt == null
+                        || item.createdAt().isBefore(beforeCreatedAt)
+                        || (item.createdAt().equals(beforeCreatedAt)
+                        && beforeId != null
+                        && item.attentionId().compareTo(beforeId) > 0))
                 .sorted(Comparator.comparing(AttentionItem::createdAt).reversed()
                         .thenComparing(AttentionItem::attentionId))
                 .limit(query.limit())

@@ -6,7 +6,7 @@
 >
 > 调研范围：学界论文、产业协议与标准、GitHub 开源代码、IETF 草案与厂商文档。资料检索截至 2026-12-25。
 >
-> 关联背景：[v38 技术设计](../../versions/v38-node-onboarding/technical-design.md) · [多节点路线图](../multi-node-assignment/ROADMAP.md) · [系统总览](../overview.md)
+> 关联背景：[v38 技术设计（Draft 分支）](https://github.com/grandtheory/moss/blob/feat/v38-local-deployment/docs/versions/v38-node-onboarding/technical-design.md) · [多节点路线图](../multi-node-assignment/ROADMAP.md) · [系统总览](../overview.md)
 
 ---
 

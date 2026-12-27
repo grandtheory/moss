@@ -276,10 +276,20 @@ test('session.ensure calls bridge plugin and returns result', async () => {
       method: 'POST', headers, body: JSON.stringify({ hostReady: true }),
     });
     const poll = (async () => {
-      const response = await fetch(`${agent.bridge.url}/bridge/commands/next?waitMs=5000`, {
-        headers: { Authorization: `Bearer ${agent.bridge.token}` },
-      });
-      const command = await response.json();
+      let command = null;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const response = await fetch(`${agent.bridge.url}/bridge/commands/next?waitMs=5000`, {
+          headers: { Authorization: `Bearer ${agent.bridge.token}` },
+        });
+        command = await response.json();
+        if (command.type === 'session.snapshot') {
+          await fetch(`${agent.bridge.url}/bridge/results/${encodeURIComponent(command.commandId)}`, {
+            method: 'POST', headers, body: JSON.stringify({ ok: true }),
+          });
+          continue;
+        }
+        break;
+      }
       assert.equal(command.type, 'session.ensure');
       await fetch(`${agent.bridge.url}/bridge/results/${encodeURIComponent(command.commandId)}`, {
         method: 'POST', headers,

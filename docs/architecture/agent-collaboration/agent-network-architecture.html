@@ -351,6 +351,11 @@
             <h3>版本划分：v41–v45 架构优先</h3>
             <p>v41 P1a、v42 P1b、v43 P1c、v44 跨 Principal、v45 外部协议；原 v41 M4 后移 v46+；v38 Draft 保留；v39 暂停。</p>
           </div>
+          <div class="card confirmed">
+            <span class="idx">CONFIRMED / 10</span>
+            <h3>独立服务边界：Agent Network</h3>
+            <p>Agent Network 是独立基础设施服务，也是<strong>通用的 Agent 网络协议、拓扑与传输层</strong>：拥有目录、Grant/委托、路由、Agent Gateway、审计；不绑定 Moss 工作台、MainSession/Project/Session/Task 模型、Portal/UI 或 DSH。通用层只认 AgentInstance / Capability / Operation / Grant / Delegation / Command / Ack / Result / Event / Connection / Audit；Moss 与 DSH 通过 Adapter 映射（Moss: Principal/MainSession → subject/contextId；DSH: Operation/Event）。Main Agent 不是网络层特殊实体，而是普通 AgentInstance；操作确认/审批属于业务/实例或 Moss Control，网络层不解析、不执行。现有目录与代码先不动：Agent Network 先在 <code>services/agent-network</code> 独立目录做好、独立部署并测试通过，再迁移主目录（<code>core/portal</code> → <code>services/portal</code> 等）；<code>core</code> 仍是唯一内核。</p>
+          </div>
         </div>
         <div class="grid grid-3" style="margin-top:14px">
           <div class="card pending">
@@ -598,6 +603,7 @@
           </div>
           <div class="diagram-caption">客户端只读控制面聚合的 View/Event；不直连实例、不启动 DSH、不加载 iframe。</div>
         </div>
+        <div class="callout moss" style="margin-top:14px"><span class="dot"></span><p><strong>部署形态（v41 决策）：</strong>Agent Network 按独立可部署服务设计。现有目录与代码先不动（<code>core/portal</code>、现有构建/CI/deploy/SOP 路径保持）；v41 在独立目录 <code>services/agent-network</code> 新增契约与 Fake（独立 Maven 工程，不改 <code>core</code>）；v42 在同一目录落地 <code>Agent Network Service</code> 进程与 Agent Gateway WSS。先独立部署、在预发/生产测试通过，再单独迁移主目录（<code>core/portal</code> → <code>services/portal</code>、根聚合构建等）；不拆新 repo、不把服务塞进内核。Agent Network 不依赖 Moss core/DSH；Moss Control/Portal 通过 Adapter 映射 Principal/MainSession 为通用 subject/contextId，实例通过 per-instance 出站 WSS 连接；Network 不拥有业务真相、会话内容、DSH、UI 或 Tool Guard。扩展 Agent 类型或外部协议不修改 Portal 与 DSH 内核。</p></div>
       </section>
 
       <section id="isolation">
@@ -632,7 +638,7 @@
             </tbody>
           </table>
         </div>
-        <div class="callout control"><span class="dot"></span><p><strong>升级契约：</strong>Adapter 声明 <code>protocolVersion</code> / <code>adapterVersion</code> / <code>dshVersion</code> / <code>capabilitySet</code>；缺失能力 → <code>E_UNSUPPORTED</code>。DSH 升级只更新 Adapter；Fake + 真实 DSH 契约测试通过后，网络层不动。</p></div>
+        <div class="callout control"><span class="dot"></span><p><strong>升级契约：</strong>Adapter 声明 <code>protocolVersion</code> / <code>adapterVersion</code> / <code>runtimeVersion</code> / <code>capabilitySet</code>；缺失能力 → <code>E_UNSUPPORTED</code>。DSH 升级只更新 Adapter；Fake + 真实 DSH 契约测试通过后，网络层不动。</p></div>
       </section>
 
       <section id="instance">
@@ -665,7 +671,7 @@ nodeId:           mac-alice
 runtimeRef:       dsh-host://mac-alice/project-agent-01
 protocolVersion:  1
 adapterVersion:   0.1.0
-dshVersion:       0.2.3-alpha.3
+runtimeVersion:   0.2.3-alpha.3
 dataScope:        local projects
 visibility:       private
 health:           online</pre>
@@ -851,6 +857,42 @@ health:           online</pre>
           <div class="card compact"><span class="idx">L2</span><h3>help</h3><p>operation schema、requiredActions、副作用、错误码、示例；按权限过滤。</p></div>
           <div class="card compact"><span class="idx">L3</span><h3>invoke</h3><p>执行 command；权限、资源范围、幂等、确认、审计。</p></div>
         </div>
+        <div class="table-wrap" style="margin-top:14px">
+          <table>
+            <thead><tr><th>级别</th><th>调用方动作</th><th>网络层负责</th><th>Agent 实例负责</th></tr></thead>
+            <tbody>
+              <tr><td><strong>L0 存在</strong></td><td>查目录：有哪些 Agent</td><td>Directory 按 Principal / Main Session / Grant 过滤；返回 agentId、类型、owner、node、health 摘要</td><td>注册/更新自己的摘要、能力标签、catalogVersion、health</td></tr>
+              <tr><td><strong>L1 描述</strong></td><td><code>agent.describe</code></td><td>校验 discover / inspect；路由到实例；审计</td><td>返回 AgentDescriptor：类型、版本、能力摘要、dataScope、health</td></tr>
+              <tr><td><strong>L2 契约</strong></td><td><code>agent.help</code></td><td>校验 inspect；传入调用方 effective actions / AuthContext；审计</td><td>从自己的 OperationCatalog 过滤出调用方可见操作，返回 schema、requiredActions、副作用、错误码、示例</td></tr>
+              <tr><td><strong>L3 调用</strong></td><td>执行 operation</td><td>校验 Grant、委托令牌、资源范围、确认策略；生成 command 并路由</td><td>再次校验 AuthContext / requiredActions / 资源 / 幂等 / 确认；执行；返回 ack / result / event</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="grid grid-2" style="margin-top:14px">
+          <div class="card">
+            <span class="idx">NETWORK LAYER</span>
+            <h3>网络层：门禁 + 目录 + 路由 + 审计</h3>
+            <ul>
+              <li>认证 Principal / Main Session / Agent；tenant/principal 从认证凭据派生</li>
+              <li>可见性：discover / inspect / observe / message / delegate / control</li>
+              <li>委托令牌：sub / act / aud / scope / exp / depth / delegationId；只能收紧</li>
+              <li>路由、版本/能力协商、调用前授权、审计</li>
+              <li>不拥有 operation 语义/schema；不解析 DSH JSONL；不信任帧内 <code>from</code></li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="idx">AGENT INSTANCE</span>
+            <h3>实例：能力目录 + 执行器 + 数据 owner</h3>
+            <ul>
+              <li>OperationCatalog：操作、input/output schema、sideEffects、requiredActions、errors、examples</li>
+              <li>按 effective actions 生成 <code>help</code>，不返回无权 operation</li>
+              <li>执行操作、返回 ack/result、生成事件（sequence/cursor）</li>
+              <li>实例级防御：AuthContext、资源、幂等、fencing；即使绕过网络层也拒绝</li>
+              <li>能力变化：只有 Adapter 声明的能力才出现；<code>catalogVersion</code> 变更后 help 更新</li>
+            </ul>
+          </div>
+        </div>
+        <div class="callout control"><span class="dot"></span><p><strong>一句话：</strong>网络层决定「你能不能看见、能看到哪一级、能不能调」；Agent 实例决定「我有什么、schema 是什么、实际怎么执行、返回什么」。未授权与不存在统一返回不泄露存在性的错误；<code>help</code> 不返回无权 operation；直接调用也拒绝。</p></div>
         <div class="grid grid-2" style="margin-top:14px">
           <div class="card">
             <span class="idx">HELP / 示例</span>
@@ -914,7 +956,7 @@ health:           online</pre>
           <div class="seq-step"><div class="seq-num">01</div><div><h4>实例注册 <span class="who">Instance → Agent Gateway</span></h4><p>启动 stock DSH + Adapter → 出站 WSS <code>hello</code>（agentId/owner/node/capabilities/versions）→ 控制面校验 token/owner/tenant → <code>hello.ack</code> → Directory ONLINE；本地实例仅 owner 可见。</p></div></div>
           <div class="seq-step"><div class="seq-num">02</div><div><h4>授权调用 <span class="who">Main Agent → Control → Project Agent</span></h4><p>Main Agent 查询 Directory → <code>agent.help</code> 获取 schema → 控制面签发/校验委托令牌（sub/act/aud/scope/exp/depth）→ 发 command → 实例持久化后 ack → 执行 DSH → result/event。</p></div></div>
           <div class="seq-step"><div class="seq-num">03</div><div><h4>UI 聚合 <span class="who">Main Session UI → Control</span></h4><p>UI 读取绑定列表 → <code>GET /moss/view</code> → 权限过滤 + fan-out → 按权限 read-through 实例 → 合并 projects/sessions → 渲染；订阅事件增量更新；不加载 iframe。</p></div></div>
-          <div class="seq-step"><div class="seq-num">04</div><div><h4>DSH 升级 <span class="who">Adapter 变更，网络层不变</span></h4><p>升级 stock DSH → 更新 Adapter/Plugin 映射 → Fake + 真实 DSH 契约测试 → 更新 adapterVersion/dshVersion/capabilitySet → 实例重连注册 → 网络协议不变。</p></div></div>
+          <div class="seq-step"><div class="seq-num">04</div><div><h4>DSH 升级 <span class="who">Adapter 变更，网络层不变</span></h4><p>升级 stock DSH → 更新 Adapter/Plugin 映射 → Fake + 真实 DSH 契约测试 → 更新 adapterVersion/runtimeVersion/capabilitySet → 实例重连注册 → 网络协议不变。</p></div></div>
           <div class="seq-step"><div class="seq-num">05</div><div><h4>断线恢复 <span class="who">Instance ↔ Gateway</span></h4><p>连接断开 → 事件持久化在 outbox → 重连 <code>hello</code> + <code>sinceSeq</code> → 替换连接、递增 epoch、拒绝旧连接 → 补传未 ack 事件 → 幂等入账；命令超时返回 <code>UNKNOWN</code>，不自动重试非幂等操作。</p></div></div>
         </div>
       </section>
@@ -1002,8 +1044,8 @@ health:           online</pre>
             <thead><tr><th>版本</th><th>主题 / 内容</th><th>验收</th><th>状态</th></tr></thead>
             <tbody>
               <tr><td><strong>P0</strong></td><td>调研 + 架构 + 评审</td><td>决策清单确定；无代码改动</td><td><span class="badge ok">进行中</span></td></tr>
-              <tr><td><strong>v41 · P1a</strong></td><td>实例契约 + 授权链 + Directory + fake adapter</td><td>operation schema、委托令牌、目录过滤、契约测试通过</td><td><span class="badge pending">下一步</span></td></tr>
-              <tr><td><strong>v42 · P1b</strong></td><td>WSS + 本地/服务器实例 + 真实 DSH Adapter</td><td>注册/命令/事件/重连/出站；真实 DSH 契约；数据留在本地</td><td><span class="badge">planned</span></td></tr>
+              <tr><td><strong>v41 · P1a</strong></td><td>实例契约 + 授权链 + Directory + fake adapter + 服务边界</td><td>operation schema、委托令牌、目录过滤、契约测试通过；服务边界锁定；旧目录不动</td><td><span class="badge ok">已合并</span></td></tr>
+              <tr><td><strong>v42 · P1b</strong></td><td><code>services/agent-network</code> 独立服务 + Agent Gateway WSS + 薄网络拓扑（见 <a href="agent-network-topology-v42.html">v42 拓扑模型图</a>）</td><td>AgentInstance 唯一节点；实例凭据/心跳/epoch/fencing/异步命令/聚合 result/事件回放/传输审计；无 owner/Grant/Delegation；参考实例 Adapter 在独立模块</td><td><span class="badge pending">实现完成（待合并）</span></td></tr>
               <tr><td><strong>v43 · P1c</strong></td><td>Main Agent + UI 聚合 + 移除 iframe fallback</td><td>桌面/手机/主会话一致；read-through；无插件 reload</td><td><span class="badge">planned</span></td></tr>
               <tr><td><strong>v44 · P2a</strong></td><td>跨 Principal Grant/共享与可见性加固</td><td>显式共享/撤销；审计；本地 private 默认</td><td><span class="badge">planned</span></td></tr>
               <tr><td><strong>v45 · P2b</strong></td><td>外部 A2A/MCP/ACP 适配</td><td>外部 Agent 接入不改变内部模型</td><td><span class="badge">planned</span></td></tr>
@@ -1014,8 +1056,8 @@ health:           online</pre>
         <div class="diagram-card" style="margin-top:14px">
           <div class="flow">
             <div class="flow-row">
-              <div class="flow-box moss"><b>v41</b><span>P1a · 契约/授权/目录/fake</span></div><span class="flow-arrow">→</span>
-              <div class="flow-box moss"><b>v42</b><span>P1b · WSS/真实实例/DSH Adapter</span></div><span class="flow-arrow">→</span>
+              <div class="flow-box moss"><b>v41</b><span>P1a · 契约/授权/目录/fake/服务边界</span></div><span class="flow-arrow">→</span>
+              <div class="flow-box moss"><b>v42</b><span>P1b · services/agent-network 独立服务/Gateway 契约（参考 Adapter/DSH 留后续）</span></div><span class="flow-arrow">→</span>
               <div class="flow-box moss"><b>v43</b><span>P1c · Main Agent/UI 聚合/去 iframe</span></div>
             </div>
             <div class="flow-row">
@@ -1024,13 +1066,13 @@ health:           online</pre>
               <div class="flow-box signal"><b>v46+</b><span>旧 M3/M4 调度/可靠性</span></div>
             </div>
           </div>
-          <div class="diagram-caption">依赖门禁：v41 → v42 → v43 → v44/v45；v46+ 在 v43 后。v41 不接真实 DSH；v42 不切 UI；v43 完成前不开调度。</div>
+          <div class="diagram-caption">依赖门禁：v41 → v42 → v43 → v44/v45；v46+ 在 v43 后。v41 不接真实 DSH、不起独立生产进程、不迁移旧目录；v42 在 <code>services/agent-network</code> 落地独立服务/WSS；上线验证后再迁移主目录；v43 完成前不开调度。</div>
         </div>
         <div class="grid grid-2" style="margin-top:14px">
-          <div class="card"><span class="idx">HANDLING / v38</span><h3>v38 Draft 保留</h3><p>PR #78 保持 Draft；v42 从 <code>main</code> 复用节点配对/Registry/确认/目录/文件 RPC；不复用 iframe / 本地 JSONL 真相假设。</p></div>
+          <div class="card"><span class="idx">HANDLING / v38</span><h3>v38 Draft 保留</h3><p>PR #78 保持 Draft；v42 已落地核心服务与 Gateway 契约，v38 节点配对/Registry/确认/目录/文件 RPC 资产复用、参考实例 Adapter 与 DSH 接入留待后续；不复用 iframe / 本地 JSONL 真相假设。</p></div>
           <div class="card"><span class="idx">HANDLING / v39 · v41 M4</span><h3>暂停与后移</h3><p>v39 并行调度暂停，v43 后按新会话模型重排；原 v41 M4 后移 v46+；架构优先占用 v41–v45。</p></div>
           <div class="card"><span class="idx">WORKFLOW</span><h3>一版本一工作区</h3><p>v41 从 <code>main</code> 新开 worktree / branch / PR；每版本独立交付、feature flag、可回退；不把 v41–v43 塞进一个 PR。</p></div>
-          <div class="card"><span class="idx">CURRENT</span><h3>下一步</h3><p>P0 调研与架构已定；接下来 v41 详细设计：PRD / 技术设计 / 测试方案 / ADR。</p></div>
+          <div class="card"><span class="idx">CURRENT</span><h3>v42 现状</h3><p>v42 薄网络模型与 Gateway 契约已落地实现并本地验证；v43 Main Agent/UI 聚合与参考实例 Adapter 待后续版本。v42 细节以 <a href="agent-network-topology-v42.html">拓扑模型图</a> 与 ADR 0042–0045 为准。</p></div>
         </div>
         <div class="grid grid-3" style="margin-top:14px">
           <div class="card pending"><span class="idx">PENDING / 01</span><h3>操作确认与审批</h3><p>operation schema 加 <code>requiresConfirmation</code> 还是 Control policy 单独管？需继承 v38 确认方案。</p></div>

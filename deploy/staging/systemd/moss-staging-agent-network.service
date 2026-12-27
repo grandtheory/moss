@@ -1,0 +1,22 @@
+[Unit]
+Description=Moss staging Agent Network
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=moss
+Group=moss
+WorkingDirectory=/srv/moss/staging/services/agent-network
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+EnvironmentFile=/etc/moss/staging/services/agent-network.env
+ExecStart=/usr/bin/env java -jar /srv/moss/staging/services/agent-network/app.jar --spring.config.additional-location=file:/etc/moss/staging/services/agent-network.properties
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+MemoryMax=700M
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

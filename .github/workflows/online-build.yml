@@ -86,14 +86,16 @@ jobs:
           fi
 
       - name: Package the portal
-        run: mvn -B -ntp -f core/pom.xml -pl portal -am clean package -DskipTests
+        run: |
+          mvn -B -ntp -f core/pom.xml install -DskipTests
+          mvn -B -ntp -f services/portal/pom.xml clean package -DskipTests
 
       - name: Assert the portal jar exists
         run: |
           set -euo pipefail
-          jar="$(ls core/portal/target/moss-portal-*.jar 2>/dev/null | head -1 || true)"
+          jar="$(ls services/portal/target/moss-portal-*.jar 2>/dev/null | head -1 || true)"
           if [ -z "$jar" ]; then
-            echo "::error::no portal jar at this commit (core/portal was not built)"
+            echo "::error::no portal jar at this commit (services/portal was not built)"
             exit 1
           fi
           echo "portal jar: $jar"
@@ -151,7 +153,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: moss-online-jar
-          path: core/portal/target/moss-portal-*.jar
+          path: services/portal/target/moss-portal-*.jar
           if-no-files-found: error
           overwrite: true
 

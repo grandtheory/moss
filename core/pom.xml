@@ -32,7 +32,6 @@
     <module>application</module>
     <module>adapters</module>
     <module>harness</module>
-    <module>portal</module>
   </modules>
 
   <properties>

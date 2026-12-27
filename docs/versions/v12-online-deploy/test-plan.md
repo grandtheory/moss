@@ -61,9 +61,10 @@
   3. `ps -o pid,user,args -C node` 或 `/proc/<pid>/status` 记录两个 dsh 进程的 UID，必须不同且 ≥ 30000；同时确认两个进程的 `CapEff=0`；
   4. `stat -c '%U %a' /srv/moss/prod/storage/tenants/<tenant>/principals/<principal>` 两目录 owner 不同（中间 `tenants/<tenant>` 归 `moss`）；
   5. 以 `p_second` 的 UID 尝试读 `p_owner` 的 `.dsh-home`/workspace（`sudo -u '#<uid>' cat ...`）；
-  6. 检查 `.dsh-home/profiles/<profile>` 是真实目录：`cordis.yml` 是 0600 普通文件、`.plugin-manager` 是真实目录，`node_modules`/`plugins`/`package.json`/`cordis.patch.yml` 是指向共享 profile 的符号链接；共享目录 root 所有、group/other 不可写、other 可读可进入；
-  7. 负例：把 `setpriv` 从 PATH 移除（或改名临时目录）后触发 host 启动。
-- 期望：2/3/4 两个 UID 不同且 ≥ 30000；子进程 `CapEff=0`；5 返回 Permission denied；6 overlay 与权限符合；7 启动失败并报“无法建立文件隔离”，**不得**同 UID 启动。
+  6. 检查 `.dsh-home/profiles/<profile>` 是真实目录：`cordis.yml`、`cordis.patch.yml` 与 `.moss-cordis-patch.base.yml` 是对应 Principal UID 的 0600 普通文件，`.plugin-manager` 是真实目录，`node_modules`/`plugins`/`package.json` 是指向共享 profile 的符号链接；共享目录 root 所有、group/other 不可写、other 可读可进入；旧布局的 `cordis.patch.yml` 符号链接应被迁移为普通副本；
+  7. 负例：把 `setpriv` 从 PATH 移除（或改名临时目录）后触发 host 启动；
+  8. 回归：在设置页保存一次（如切换默认模型），重启 portal 后重新登录并进入工作台；确认 `cordis.patch.yml` 仍是 0600 普通文件且登录不报 `profile overlay 条目异常`（见 [ADR 0012](../../decisions/0012-principal-profile-overlay-and-home.md)）。
+- 期望：2/3/4 两个 UID 不同且 ≥ 30000；子进程 `CapEff=0`；5 返回 Permission denied；6 overlay 与权限符合；7 启动失败并报“无法建立文件隔离”，**不得**同 UID 启动；8 登录正常。
 
 ### T6 · 坏配置回滚
 

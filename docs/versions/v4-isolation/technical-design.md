@@ -12,9 +12,9 @@ MossHarness
   ├─ DshRuntimeFactory.start(sessionId)
   │    ├─ SessionRuntimeLocator → RuntimeLocation（含 osUid、私有 home/dshHome）
   │    ├─ WorkspaceFiles.provision(location)      ← adapters/filesystem
-  │    │    ├─ 711 principals/；700 Principal 子树
+  │    │    ├─ 711 principals/（2026-12-13 hotfix 后为 0755，见 v12 technical-design）；700 Principal 子树
   │    │    ├─ chown -R -h os_uid:os_uid
-  │    │    └─ profile overlay（共享只读条目 + 可写 cordis.yml）
+  │    │    └─ profile overlay（共享只读条目 + 可写 cordis.yml/cordis.patch.yml 与基线）
   │    ├─ writeSessionPatch(location)
   │    └─ DshProcessLauncher.start(..., osUid)    ← setpriv 或显式同 UID
   └─ DshRuntime(process)
@@ -56,11 +56,11 @@ void provision(RuntimeLocation location);
 ```
 
 - 实现：`adapters/filesystem/PosixWorkspaceFiles(Path storageRoot, Path sharedDshHome, boolean enforceOwnership)`
-  - 先校验 `storage.root`：不能是符号链接、owner 必须是网关 UID 或 root、group/other 不可写；从根到 `storage.root` 的每个祖先也必须属于网关/root，且 group/other 可写时必须带 sticky；`enforceOwnership` 时把 `storage.root` 置 711，防止预创建/替换攻击；
-  - 创建/修正 `principals/` 711，Principal 根及全部子树 700；创建完成后、chown 前用 `toRealPath()` 复检 Principal 根仍落在 `storage.root` 实路径下；
+  - 先校验 `storage.root`：不能是符号链接、owner 必须是网关 UID 或 root、group/other 不可写；从根到 `storage.root` 的每个祖先也必须属于网关/root，且 group/other 可写时必须带 sticky；`enforceOwnership` 时把 `storage.root` 置 711（2026-12-13 hotfix 后为 0755），防止预创建/替换攻击；
+  - 创建/修正 `principals/` 711（2026-12-13 hotfix 后为 0755），Principal 根及全部子树 700；创建完成后、chown 前用 `toRealPath()` 复检 Principal 根仍落在 `storage.root` 实路径下；
   - `chown -R -h <uid>:<uid> <principalRoot>`，失败抛 `IllegalStateException`，不启动 Runtime；
   - 重复调用幂等；v3 遗留 owner/mode 在同一路径上被修正；
-  - `.dsh-home/profiles/<name>` 是每 Principal 的 overlay：可写 `cordis.yml` 与 `.plugin-manager/`，其余条目符号链接到 `<sharedDshHome>/profiles/<name>`（后续修订见 [ADR 0012](../../decisions/0012-principal-profile-overlay-and-home.md)）；共享目录必须是普通目录、owner 为网关或 root、group/other 不可写；`npm-cache` 放在私有 `.dsh-home`，不再共享可写缓存；
+  - `.dsh-home/profiles/<name>` 是每 Principal 的 overlay：可写 `cordis.yml`、`cordis.patch.yml`（含基线）与 `.plugin-manager/`，其余条目符号链接到 `<sharedDshHome>/profiles/<name>`（后续修订见 [ADR 0012](../../decisions/0012-principal-profile-overlay-and-home.md)）；共享目录必须是普通目录、owner 为网关或 root、group/other 不可写；`npm-cache` 放在私有 `.dsh-home`，不再共享可写缓存；
   - 拒绝路径组件中的符号链接逃逸与 `..`。
   - 祖先校验与实路径复检缩小但不能消除检查与使用之间的 TOCTOU；彻底消除需要 openat 系列 API，本单元不做。
 - `OFF` 模式：仍创建 700 目录，但 owner 为当前进程 UID，跳过 chown；由 CLI 打印警告，不宣称隔离。

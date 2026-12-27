@@ -78,4 +78,10 @@ public interface SessionStore {
 
     /** 记录一次活动；只更新元数据，不触碰正文。 */
     void touch(String sessionId, Instant at);
+
+    /** 更新会话标题；空白标题归一为 null。 */
+    void updateTitle(String sessionId, String title);
+
+    /** 更新已读游标（只增不减由服务层保证）。 */
+    void updateLastReadSeq(String sessionId, long lastReadSeq);
 }

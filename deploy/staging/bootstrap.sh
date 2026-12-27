@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # First-run layout for the shared pre-release host. Creates only the user,
-# directories and nginx include the deploy expects; it does not render secrets,
-# install packages or start anything.
+# directories, shared-service units and nginx include the deploy expects; it
+# does not render secrets, install packages or start services.
 #
 # Run as root after Java 25, Node, dsh, nginx, rsync and the TLS certificate
 # are in place (see README.md).
@@ -40,11 +40,27 @@ for d in /srv/moss/staging/instances/*; do
   chown root:root "$d"
   chmod 755 "$d"
 done
+for p in /srv/moss/staging/services /etc/moss/staging/services /etc/moss/staging/previews; do
+  if [ -L "$p" ]; then
+    echo "bootstrap: refusing symlink $p" >&2
+    exit 1
+  fi
+done
+install -d -o root -g root -m 755 /srv/moss/staging/services
+install -d -o root -g root -m 755 /etc/moss/staging
+install -d -o root -g moss -m 710 /etc/moss/staging/services
 install -d -m 700 /etc/moss/staging/previews /etc/moss/tls
-install -d -m 755 /etc/nginx/conf.d/moss-previews
+install -d -m 755 /etc/nginx/conf.d/moss-previews /etc/nginx/conf.d/moss-services
 
 install -m 755 "$(dirname "$0")/preview.sh" /usr/local/sbin/moss-preview.sh
 install -m 755 "$(dirname "$0")/host-check.sh" /usr/local/sbin/moss-host-check.sh
+install -m 755 "$(dirname "$0")/services.sh" /usr/local/sbin/moss-staging-services.sh
+install -m 755 "$(dirname "$0")/project-agent-start.sh" /usr/local/sbin/moss-staging-project-agent-start
+install -m 644 "$(dirname "$0")/systemd/moss-staging-agent-network.service" \
+  /etc/systemd/system/moss-staging-agent-network.service
+install -m 644 "$(dirname "$0")/systemd/moss-staging-project-agent.service" \
+  /etc/systemd/system/moss-staging-project-agent.service
+systemctl daemon-reload
 
 # SkillMaster CLI：与生产同一个钉住版本；多个实例共用 /usr/local/bin/skmr。
 install -m 755 "$(dirname "$0")/../skmr-install.sh" /usr/local/sbin/moss-skmr-install.sh
@@ -64,6 +80,7 @@ map $http_upgrade $moss_connection_upgrade {
 }
 
 include /etc/nginx/conf.d/moss-previews/*.conf;
+include /etc/nginx/conf.d/moss-services/*.conf;
 EOF
 chmod 644 /etc/nginx/conf.d/moss-previews.conf
 

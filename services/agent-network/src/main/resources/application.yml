@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: moss-agent-network
+  main:
+    banner-mode: off
+
+server:
+  port: ${MOSS_AGENT_NETWORK_PORT:8080}
+  shutdown: immediate
+
+moss:
+  agent-network:
+    db:
+      url: ${MOSS_AGENT_NETWORK_DB_URL:}
+      username: ${MOSS_AGENT_NETWORK_DB_USER:}
+      password: ${MOSS_AGENT_NETWORK_DB_PASSWORD:}
+    gateway-id: ${MOSS_AGENT_NETWORK_GATEWAY_ID:gateway-local}
+    gateway-endpoint: ${MOSS_AGENT_NETWORK_GATEWAY_ENDPOINT:}
+    heartbeat-interval-ms: ${MOSS_AGENT_NETWORK_HEARTBEAT_INTERVAL_MS:15000}
+    heartbeat-timeout-ms: ${MOSS_AGENT_NETWORK_HEARTBEAT_TIMEOUT_MS:45000}
+    heartbeat-sweep-ms: ${MOSS_AGENT_NETWORK_HEARTBEAT_SWEEP_MS:1000}
+    command-sweep-ms: ${MOSS_AGENT_NETWORK_COMMAND_SWEEP_MS:1000}
+    command-timeout-ms: ${MOSS_AGENT_NETWORK_COMMAND_TIMEOUT_MS:30000}
+    admin-token: ${MOSS_AGENT_NETWORK_ADMIN_TOKEN:}
+    allow-anonymous-callers: ${MOSS_AGENT_NETWORK_ALLOW_ANONYMOUS_CALLERS:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      group:
+        readiness:
+          include: readinessState,agentNetwork

@@ -59,6 +59,30 @@ public final class TenancyService {
     }
 
     /**
+     * 进入指定 Session 的归属上下文；不创建/切换会话。
+     *
+     * <p>用于 Project Agent 等按 sessionId 定向运行的入口：仍重新校验
+     * Tenant/Principal/Workspace/Agent 与 Session scope、可续跑状态。
+     */
+    public TenancyContext enterSession(String tenantId, String principalId, String sessionId) {
+        return transactions.run(() -> {
+            Tenant tenant = requireTenant(tenantId);
+            PrincipalContext identity = assemblePrincipal(
+                    tenant, principals.require(tenantId, principalId));
+            Session session = sessions.find(sessionId)
+                    .orElseThrow(() -> new TenancyAccessException("Session 不存在: " + sessionId));
+            if (!session.scope().equals(scopeOf(identity))) {
+                throw new TenancyAccessException("Session 归属不匹配: " + sessionId);
+            }
+            if (!session.resumable()) {
+                throw new TenancyAccessException("Session 已结束: " + sessionId);
+            }
+            return new TenancyContext(identity.tenant(), identity.principal(),
+                    identity.workspace(), identity.agent(), session);
+        });
+    }
+
+    /**
      * 解析固定的 Principal 归属，不创建 Session。
      *
      * <p>Host 启动时用它 provision Workspace；Session 由 DSH 创建后采纳。
@@ -93,10 +117,18 @@ public final class TenancyService {
                 scope, sourceSessionId, childSessionId, Instant.now()));
     }
 
+    /** 重新读取归属链并确认 Tenant/Principal/Workspace/Agent 仍可用；非 turn 操作前调用。 */
+    public PrincipalContext requireLiveIdentity(PrincipalContext identity) {
+        return transactions.run(() -> {
+            requireLiveIdentityFields(identity);
+            return identity;
+        });
+    }
+
     /** 校验会话属于固定身份且仍可续跑；Turn 授权前调用。 */
     public Session requireAdoptedSession(PrincipalContext identity, String sessionId) {
         return transactions.run(() -> {
-            requireLiveIdentity(identity);
+            requireLiveIdentityFields(identity);
             Session session = sessions.requireResumable(sessionId);
             if (!session.scope().equals(scopeOf(identity))) {
                 throw new TenancyAccessException("Session 归属不匹配: " + sessionId);
@@ -149,7 +181,7 @@ public final class TenancyService {
     }
 
     /** 授权前重新读取归属链；停用 Principal/Workspace/Agent 或租户必须拒绝。 */
-    private void requireLiveIdentity(PrincipalContext identity) {
+    private void requireLiveIdentityFields(PrincipalContext identity) {
         Tenant tenant = requireTenant(identity.tenant().tenantId());
         Principal principal = principals.require(
                 tenant.tenantId(), identity.principal().principalId());

@@ -1,7 +1,8 @@
 # A merge to `staging` builds the candidate; it does not put it on a host.
 #
 # Build and deploy are separate decisions. This workflow answers "does this
-# merge produce a portal jar and the web runtime assets?" and uploads them;
+# merge produce the portal/Project Agent/Agent Network jars and the web runtime
+# assets?" and uploads them;
 # `staging-deploy.yml` answers "put this build on the pre-release host" and is
 # started by hand.
 name: Staging Build
@@ -13,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: staging-build-${{ github.ref }}
@@ -22,6 +24,10 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    env:
+      # setup-java writes ${env.LATTICE_PACKAGES_TOKEN} into settings.xml;
+      # the variable must be present while Maven runs, not only in setup-java.
+      LATTICE_PACKAGES_TOKEN: ${{ secrets.LATTICE_PACKAGES_TOKEN || github.token }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,21 +38,33 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: LATTICE_PACKAGES_TOKEN
 
-      - name: Package the portal
-        run: mvn -B -ntp -f core/pom.xml -pl portal -am clean package -DskipTests
+      - name: Package the portal, Project Agent and Agent Network
+        run: |
+          mvn -B -ntp -f core/pom.xml install -DskipTests
+          mvn -B -ntp -f services/portal/pom.xml clean package -DskipTests
+          mvn -B -ntp -f services/project-agent/pom.xml clean package -DskipTests
+          mvn -B -ntp -f services/agent-network/pom.xml clean package -DskipTests
 
       # A missing jar would otherwise surface as a deploy that downloads an
       # empty artifact. Fail here, where the message names the reason.
-      - name: Assert the portal jar exists
+      - name: Assert the jars exist
         run: |
           set -euo pipefail
-          jar="$(ls core/portal/target/moss-portal-*.jar 2>/dev/null | head -1 || true)"
-          if [ -z "$jar" ]; then
-            echo "::error::no portal jar at this commit (core/portal was not built)"
-            exit 1
-          fi
-          echo "portal jar: $jar"
+          portal="$(ls services/portal/target/moss-portal-*.jar 2>/dev/null | head -1 || true)"
+          project_agent="$(ls services/project-agent/target/moss-project-agent-*.jar 2>/dev/null | head -1 || true)"
+          agent_network="$(ls services/agent-network/target/moss-agent-network-*.jar 2>/dev/null | head -1 || true)"
+          missing=0
+          [ -n "$portal" ] || { echo "::error::no portal jar at this commit (services/portal was not built)"; missing=1; }
+          [ -n "$project_agent" ] || { echo "::error::no project-agent jar at this commit (services/project-agent was not built)"; missing=1; }
+          [ -n "$agent_network" ] || { echo "::error::no agent-network jar at this commit (services/agent-network was not built)"; missing=1; }
+          [ "$missing" = 0 ] || exit 1
+          echo "portal jar: $portal"
+          echo "project-agent jar: $project_agent"
+          echo "agent-network jar: $agent_network"
 
       - name: Pack the web runtime assets
         run: tar -czf web-src.tar.gz -C web src
@@ -77,7 +95,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: moss-portal-jar
-          path: core/portal/target/moss-portal-*.jar
+          path: services/portal/target/moss-portal-*.jar
           if-no-files-found: error
           # A re-run of this job reuses the run id; without this the second
           # attempt fails on the name the first one left behind.
@@ -88,5 +106,21 @@ jobs:
         with:
           name: moss-web-src
           path: web-src.tar.gz
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Upload the Project Agent jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-project-agent-jar
+          path: services/project-agent/target/moss-project-agent-*.jar
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Upload the Agent Network jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-agent-network-jar
+          path: services/agent-network/target/moss-agent-network-*.jar
           if-no-files-found: error
           overwrite: true

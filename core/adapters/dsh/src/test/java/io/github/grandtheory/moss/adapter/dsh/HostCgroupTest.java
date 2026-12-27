@@ -93,6 +93,20 @@ class HostCgroupTest {
     }
 
     @Test
+    void acceptsHighEqualToMaxAndWritesBothLimits() throws IOException {
+        Path root = fakeCgroupRoot();
+        HostCgroup cgroup = HostCgroup.fromEnvironment(env(root.toString(), "4G", "4G", "256M"));
+
+        Path lease = cgroup.acquire(30003);
+        Path host = lease.getParent();
+
+        assertThat(Files.readString(host.resolve("memory.high")))
+                .isEqualTo(Long.toString(4L * 1024 * 1024 * 1024));
+        assertThat(Files.readString(host.resolve("memory.max")))
+                .isEqualTo(Long.toString(4L * 1024 * 1024 * 1024));
+    }
+
+    @Test
     void doesNotAppendMemoryControllerTwice() throws IOException {
         Path root = fakeCgroupRoot();
         Files.writeString(root.resolve("cgroup.subtree_control"), "memory\n");

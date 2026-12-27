@@ -13,7 +13,7 @@ v3 只做到「网关路由不串」：DSH 子进程仍继承网关的 UID，A �
 
 ### 做
 
-1. **目录与权限**：按归属链 provision `<storage.root>/tenants/<t>/principals/`（711）与每个 Principal 子树（700，owner=`os_uid`），覆盖 `workspace/`、`sessions/`、`storages/`、`tmp/`、`.dsh-home/`、`home/`；重复 provision 幂等，并修正 v3 遗留的 owner/mode。
+1. **目录与权限**：按归属链 provision `<storage.root>/tenants/<t>/principals/`（711；2026-12-13 hotfix 后为 0755）与每个 Principal 子树（700，owner=`os_uid`），覆盖 `workspace/`、`sessions/`、`storages/`、`tmp/`、`.dsh-home/`、`home/`；重复 provision 幂等，并修正 v3 遗留的 owner/mode。
 2. **执行身份**：DSH Runtime 启动时切换到该 Principal 的 `os_uid`，不得继承网关 UID，不得以 root 运行；启动失败必须 fail-closed。
 3. **私有运行环境**：子进程的 `HOME`、`TMPDIR`、`DSH_HOME` 指向该 Principal 的 700 目录；共享的只读 profile 单独链接，npm 缓存私有。用户可以把自己的密钥写进 `workspace/.env`（本人可见可编辑）；平台/共享密钥只通过进程环境注入，不写进 workspace 或 DSH_HOME。
 4. **隔离开关**：默认要求隔离；只有显式关闭时才允许同 UID 运行，并在启动时明确警告「本次没有文件隔离」。
@@ -50,8 +50,8 @@ v3 只做到「网关路由不串」：DSH 子进程仍继承网关的 UID，A �
 
 | # | 验收标准 | 怎么判定 |
 |---|---|---|
-| A1 | provision 后 `principals/` 为 711，每个 Principal 根及 `workspace/ sessions/ storages/ tmp/ .dsh-home/ home/` 为 700，owner 等于该 Principal 的 `os_uid`；重复执行不改结果，并能修正 v3 遗留的 owner/mode | Linux 上以具备 `CAP_CHOWN` 的身份跑 provision 测试，逐项 `stat`；重复两次结果一致 |
-| A2 | 以 `uid_A` 运行的进程可以读写 A 的子树，但对 B 的子树读、写、列目录都得到 `EACCES`；`principals/` 不可列目录但可按已知路径穿越 | 在同一 Linux 环境分别以 `uid_A`/`uid_B` 运行探测脚本，断言返回码与 errno |
+| A1 | provision 后 `principals/` 为 711（2026-12-13 hotfix 后为 0755），每个 Principal 根及 `workspace/ sessions/ storages/ tmp/ .dsh-home/ home/` 为 700，owner 等于该 Principal 的 `os_uid`；重复执行不改结果，并能修正 v3 遗留的 owner/mode | Linux 上以具备 `CAP_CHOWN` 的身份跑 provision 测试，逐项 `stat`；重复两次结果一致 |
+| A2 | 以 `uid_A` 运行的进程可以读写 A 的子树，但对 B 的子树读、写、列目录都得到 `EACCES`；`principals/` 在 711 验收时不可列目录但可按已知路径穿越（2026-12-13 hotfix 后为 0755，可列目录名，Principal 根仍 0700 不可读列） | 在同一 Linux 环境分别以 `uid_A`/`uid_B` 运行探测脚本，断言返回码与 errno |
 | A3 | DSH Runtime 以该 Principal 的 `os_uid` 运行，不是网关 UID，也不是 root；启动失败（无法切 UID）时拒绝启动 | Runtime 内执行 `id -u` 与 `stat` 写文件，断言 UID；无权限场景断言启动失败 |
 | A4 | 子进程 `HOME`、`TMPDIR`、`DSH_HOME` 都指向该 Principal 的 700 目录；除共享只读 profile 与受控 npm 缓存外，不暴露其他可写目录 | 捕获子进程环境与目录 owner/mode；跨 Principal 写共享目录应失败 |
 | A5 | 无法 chown/chmod（非 root、UID 不存在、NFS `root_squash`）时 fail-closed，给出可操作错误，不留下“看似成功但无隔离”的目录 | 注入失败的文件系统操作与权限不足场景，断言启动失败且无放行 |

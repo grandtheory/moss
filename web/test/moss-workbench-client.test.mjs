@@ -378,8 +378,8 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
     fake.mounted[0].descriptors.map(descriptor => descriptor.method).sort(),
     ['createLocalSession', 'createTask', 'discardTaskSession', 'getPreferences',
       'getPromptDefaults', 'getResultPack', 'getSessionProject', 'getTask', 'getWorkbench',
-      'linkSessionBranch', 'linkTaskSession', 'listConfirmations', 'resolveAttention',
-      'savePreferences', 'updateTask'])
+      'linkSessionBranch', 'linkTaskSession', 'listConfirmations', 'markSessionRead',
+      'renameLocalSession', 'resolveAttention', 'savePreferences', 'updateTask'])
 
   const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
   assert.ok(workspace)

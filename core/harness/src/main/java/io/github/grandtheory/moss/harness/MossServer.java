@@ -91,6 +91,12 @@ public final class MossServer implements AutoCloseable {
         return tenancy.enter(tenantId, provider, externalId, displayName);
     }
 
+    /** 重新校验固定身份归属链仍激活（停用 Principal/Workspace/Agent/Tenant 后拒绝）。 */
+    public PrincipalContext requireLiveIdentity(PrincipalContext identity) {
+        requireOpen();
+        return tenancy.requireLiveIdentity(identity);
+    }
+
     /** 启动 Host 前解析固定身份；不创建 Session。 */
     public PrincipalContext resolve(String tenantId, String provider,
                                     String externalId, String displayName) {
@@ -181,6 +187,26 @@ public final class MossServer implements AutoCloseable {
         enterFlight();
         try {
             return gateway.submit(tenantId, provider, externalId, displayName, text);
+        } finally {
+            exitFlight();
+        }
+    }
+
+    /** 按 sessionId 定向提交一轮；{@code onAccepted} 在 DSH 内核受理 prompt 后回调。 */
+    public TurnResult submitSession(String tenantId, String principalId, String sessionId,
+                                    String text, java.util.function.Consumer<TurnEvent> events,
+                                    Runnable onAccepted) {
+        return submitSession(tenantId, principalId, sessionId, text, events, onAccepted, null);
+    }
+
+    public TurnResult submitSession(String tenantId, String principalId, String sessionId,
+                                    String text, java.util.function.Consumer<TurnEvent> events,
+                                    Runnable onAccepted,
+                                    java.util.function.BooleanSupplier cancelled) {
+        enterFlight();
+        try {
+            return gateway.submitSession(
+                    tenantId, principalId, sessionId, text, events, onAccepted, cancelled);
         } finally {
             exitFlight();
         }

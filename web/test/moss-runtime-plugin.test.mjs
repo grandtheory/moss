@@ -396,8 +396,8 @@ test('registers the mossWorkbench Remote namespace', async () => {
     contributions[0].invocations.map(invocation => invocation.method).sort(),
     ['createLocalSession', 'createTask', 'discardTaskSession', 'getPreferences',
       'getPromptDefaults', 'getResultPack', 'getSessionProject', 'getTask', 'getWorkbench',
-      'linkSessionBranch', 'linkTaskSession', 'listConfirmations', 'resolveAttention',
-      'savePreferences', 'updateTask'])
+      'linkSessionBranch', 'linkTaskSession', 'listConfirmations', 'markSessionRead',
+      'renameLocalSession', 'resolveAttention', 'savePreferences', 'updateTask'])
   assert.ok(contributions[0].invocations.every(invocation =>
     invocation.service === 'mossWorkbench'
     && invocation.namespace === 'mossWorkbench'

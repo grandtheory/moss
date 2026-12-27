@@ -19,8 +19,14 @@ Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # services, the rest shared by the portal subtree. Empty MOSS_HOST_CGROUP_ROOT
 # disables the limits (local dev/staging); when it is set, all three memory
 # limits are required.
+# HIGH=MAX (and MemoryHigh=MemoryMax below) is deliberate: a soft high below
+# max is a throttle band where unreclaimable anon (swap capped) stalls the
+# whole cgroup, Host included (see ADR 0037's 2026-12-26 revision). Over the
+# hard limit the kernel OOM-kills by badness (usually the largest task; the
+# Host can be picked too and is relaunched on the next visit). host-check.sh
+# enforces the equalities.
 Environment=MOSS_HOST_CGROUP_ROOT=/sys/fs/cgroup/system.slice/moss-portal.service
-Environment=MOSS_HOST_MEMORY_HIGH=3G
+Environment=MOSS_HOST_MEMORY_HIGH=4G
 Environment=MOSS_HOST_MEMORY_MAX=4G
 Environment=MOSS_HOST_MEMORY_SWAP_MAX=256M
 
@@ -39,9 +45,12 @@ ProtectControlGroups=false
 # OOMPolicy=continue: an OOM-killed child (e.g. a runaway agent tool) must not
 # stop the whole portal; HostManager relaunches the Host on the next visit to
 # / or /portal/enter. The whole-unit limits are the backstop shared by the
-# portal, all Hosts and their children.
+# portal, all Hosts and their children; MemoryHigh=MemoryMax removes the
+# unit-level soft-throttle band too. If the unit hits the hard limit, the
+# kernel OOM-kills one process anywhere in the unit (the portal itself is
+# restarted by Restart=on-failure).
 OOMPolicy=continue
-MemoryHigh=5.5G
+MemoryHigh=6.5G
 MemoryMax=6.5G
 MemorySwapMax=512M
 

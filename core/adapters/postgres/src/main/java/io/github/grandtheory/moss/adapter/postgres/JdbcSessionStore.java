@@ -21,7 +21,7 @@ public final class JdbcSessionStore implements SessionStore {
     private static final String COLUMNS = """
             session_id, tenant_id, principal_id, workspace_id, agent_id,
             status, last_active_at, role, task_id, parent_session_id, subagent_label,
-            node_id, title
+            node_id, title, last_read_seq
             """;
 
     private final JdbcConnections connections;
@@ -118,9 +118,10 @@ public final class JdbcSessionStore implements SessionStore {
                     INSERT INTO sessions (
                         session_id, tenant_id, principal_id, workspace_id, agent_id,
                         status, created_at, last_active_at, ended_at,
-                        role, task_id, parent_session_id, subagent_label, node_id, title)
+                        role, task_id, parent_session_id, subagent_label, node_id,
+                        title, last_read_seq)
                     VALUES (?, ?, ?, ?, ?, ?, now(), ?, ?,
-                            ?, ?, ?, ?, ?, ?)
+                            ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (session_id) DO UPDATE SET
                         status = EXCLUDED.status,
                         last_active_at = EXCLUDED.last_active_at,
@@ -149,6 +150,7 @@ public final class JdbcSessionStore implements SessionStore {
                 statement.setString(12, session.subagentLabel());
                 statement.setString(13, session.nodeId());
                 statement.setString(14, session.title());
+                statement.setLong(15, session.lastReadSeq());
                 statement.executeUpdate();
                 return null;
             }
@@ -270,6 +272,32 @@ public final class JdbcSessionStore implements SessionStore {
         });
     }
 
+    @Override
+    public void updateTitle(String sessionId, String title) {
+        connections.with(connection -> {
+            try (var statement = connection.prepareStatement(
+                    "UPDATE sessions SET title = ? WHERE session_id = ?")) {
+                statement.setString(1, title == null || title.isBlank() ? null : title);
+                statement.setString(2, sessionId);
+                statement.executeUpdate();
+                return null;
+            }
+        });
+    }
+
+    @Override
+    public void updateLastReadSeq(String sessionId, long lastReadSeq) {
+        connections.with(connection -> {
+            try (var statement = connection.prepareStatement(
+                    "UPDATE sessions SET last_read_seq = GREATEST(last_read_seq, ?) WHERE session_id = ?")) {
+                statement.setLong(1, lastReadSeq);
+                statement.setString(2, sessionId);
+                statement.executeUpdate();
+                return null;
+            }
+        });
+    }
+
     private static void insert(Connection connection, String sessionId, SessionScope scope,
                                Instant at) throws SQLException {
         try (var statement = connection.prepareStatement("""
@@ -340,6 +368,7 @@ public final class JdbcSessionStore implements SessionStore {
                 rows.getString("parent_session_id"),
                 rows.getString("subagent_label"),
                 rows.getString("node_id"),
-                rows.getString("title"));
+                rows.getString("title"),
+                rows.getLong("last_read_seq"));
     }
 }
