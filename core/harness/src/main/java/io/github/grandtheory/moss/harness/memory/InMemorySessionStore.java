@@ -117,7 +117,7 @@ public final class InMemorySessionStore implements SessionStore {
                     session.sessionId(), session.scope(), session.status(),
                     session.lastActiveAt(), session.role(), session.taskId(),
                     session.parentSessionId(), session.subagentLabel(), session.nodeId(),
-                    existing.title(), existing.lastReadSeq()));
+                    existing.title(), existing.lastReadSeq(), existing.archivedAt()));
             return;
         }
         sessions.put(session.sessionId(), session);
@@ -154,5 +154,10 @@ public final class InMemorySessionStore implements SessionStore {
     public synchronized void updateLastReadSeq(String sessionId, long lastReadSeq) {
         sessions.computeIfPresent(sessionId, (id, session) ->
                 session.withLastReadSeq(Math.max(session.lastReadSeq(), lastReadSeq)));
+    }
+
+    @Override
+    public synchronized void updateArchivedAt(String sessionId, Instant archivedAt) {
+        sessions.computeIfPresent(sessionId, (id, session) -> session.withArchivedAt(archivedAt));
     }
 }

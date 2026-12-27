@@ -105,7 +105,8 @@ public final class SessionService {
         if (taskId == null || parentSessionId == null) {
             throw new IllegalArgumentException("Worker 必须同时有 taskId 与 parentSessionId");
         }
-        validateWorker(scope, taskId, parentSessionId);
+        Task task = validateWorker(scope, taskId, parentSessionId);
+        String nodeId = task == null ? Session.DEFAULT_NODE : task.nodeId();
         return sessions.find(sessionId).map(existing -> {
             if (!existing.scope().equals(scope)) {
                 throw new TenancyAccessException("Session 归属不匹配: " + sessionId);
@@ -120,6 +121,10 @@ public final class SessionService {
                     && !existing.parentSessionId().equals(parentSessionId)) {
                 throw new TenancyAccessException("Worker 的 parent 不一致: " + sessionId);
             }
+            if (!existing.nodeId().equals(nodeId)) {
+                throw new NodeException(NodeException.SESSION_NODE_MISMATCH,
+                        "Session 的 nodeId 与项目节点不一致: " + sessionId);
+            }
             if (existing.status() == SessionStatus.DORMANT || !existing.resumable()) {
                 sessions.revive(sessionId, at);
             }
@@ -131,7 +136,7 @@ public final class SessionService {
             return sessions.find(sessionId).orElse(worker);
         }).orElseGet(() -> {
             Session worker = new Session(sessionId, scope, SessionStatus.ACTIVE, at,
-                    SessionRole.WORKER, taskId, parentSessionId, subagentLabel);
+                    SessionRole.WORKER, taskId, parentSessionId, subagentLabel, nodeId);
             sessions.adoptWorker(worker);
             return sessions.find(sessionId).orElse(worker);
         });
@@ -235,13 +240,14 @@ public final class SessionService {
         return adoptWorker(scope, childSessionId, source.taskId(), main.sessionId(), null, at);
     }
 
-    private void validateWorker(SessionScope scope, String taskId, String parentSessionId) {
+    private Task validateWorker(SessionScope scope, String taskId, String parentSessionId) {
+        Task found = null;
         if (tasks != null) {
-            Task task = tasks.find(taskId)
+            found = tasks.find(taskId)
                     .orElseThrow(() -> new TenancyAccessException("Task 不存在: " + taskId));
-            if (!task.tenantId().equals(scope.tenantId())
-                    || !task.principalId().equals(scope.principalId())
-                    || !task.workspaceId().equals(scope.workspaceId())) {
+            if (!found.tenantId().equals(scope.tenantId())
+                    || !found.principalId().equals(scope.principalId())
+                    || !found.workspaceId().equals(scope.workspaceId())) {
                 throw new TenancyAccessException("Task 不属于该 Session: " + taskId);
             }
         }
@@ -254,6 +260,7 @@ public final class SessionService {
                 || !parent.scope().principalId().equals(scope.principalId())) {
             throw new TenancyAccessException("Worker 的 parent 必须是同一 Principal 的未结束 MAIN");
         }
+        return found;
     }
 
     private Session adoptNewRoot(SessionScope scope, String sessionId, Instant at) {

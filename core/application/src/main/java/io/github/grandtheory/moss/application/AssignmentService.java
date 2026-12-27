@@ -26,14 +26,22 @@ public final class AssignmentService {
     private final AttentionStore attention;
     private final Clock clock;
     private final IdGenerator ids;
+    private final NodeRegistryService nodeRegistry;
 
     public AssignmentService(AssignmentStore assignments, SessionStore sessions,
                              AttentionStore attention, Clock clock, IdGenerator ids) {
+        this(assignments, sessions, attention, clock, ids, null);
+    }
+
+    public AssignmentService(AssignmentStore assignments, SessionStore sessions,
+                             AttentionStore attention, Clock clock, IdGenerator ids,
+                             NodeRegistryService nodeRegistry) {
         this.assignments = assignments;
         this.sessions = sessions;
         this.attention = attention;
         this.clock = clock;
         this.ids = ids;
+        this.nodeRegistry = nodeRegistry;
     }
 
     public record CreateResult(Assignment assignment, boolean created) {
@@ -45,10 +53,6 @@ public final class AssignmentService {
                                String briefMessageId, String nodeId) {
         String resolvedNode = nodeId == null || nodeId.isBlank()
                 ? Assignment.DEFAULT_NODE : nodeId;
-        if (!Assignment.DEFAULT_NODE.equals(resolvedNode)) {
-            throw new AssignmentException(AssignmentException.INVALID,
-                    "v37 只支持内置 server 节点: " + resolvedNode);
-        }
         Session dispatcher = sessions.find(dispatcherSessionId)
                 .orElseThrow(() -> new AssignmentException(AssignmentException.SESSION_NOT_FOUND,
                         "dispatcher session 不存在: " + dispatcherSessionId));
@@ -69,6 +73,26 @@ public final class AssignmentService {
             throw new AssignmentException(AssignmentException.INVALID,
                     "dispatcher 与 target 不能是同一 Session");
         }
+        if (!resolvedNode.equals(target.nodeId())) {
+            throw new AssignmentException(AssignmentException.NODE_MISMATCH,
+                    "Assignment nodeId 与目标 Session 绑定节点不一致");
+        }
+        if (!Assignment.DEFAULT_NODE.equals(resolvedNode)) {
+            if (nodeRegistry == null) {
+                throw new AssignmentException(AssignmentException.NODE_NOT_FOUND,
+                        "节点未注册: " + resolvedNode);
+            }
+            try {
+                nodeRegistry.requireUsable(tenantId, principalId, resolvedNode);
+            } catch (NodeException nodeFailure) {
+                String code = switch (nodeFailure.code()) {
+                    case NodeException.NOT_FOUND -> AssignmentException.NODE_NOT_FOUND;
+                    case NodeException.ACCESS_DENIED -> AssignmentException.ACCESS_DENIED;
+                    default -> AssignmentException.NODE_UNAVAILABLE;
+                };
+                throw new AssignmentException(code, nodeFailure.getMessage());
+            }
+        }
         Instant now = clock.now();
         Assignment candidate = new Assignment(
                 ids.next("asg_"), tenantId, principalId, workspaceId, resolvedNode,
@@ -86,6 +110,11 @@ public final class AssignmentService {
     public Optional<Assignment> find(String tenantId, String principalId, String assignmentId) {
         return assignments.find(assignmentId)
                 .filter(a -> a.tenantId().equals(tenantId) && a.principalId().equals(principalId));
+    }
+
+    /** 节点 probe 对账使用：只按 assignmentId 定位，仍由调用方校验 nodeId。 */
+    public Optional<Assignment> findById(String assignmentId) {
+        return assignments.find(assignmentId);
     }
 
     public Optional<Assignment> findByRequestId(String tenantId, String principalId,
@@ -114,9 +143,9 @@ public final class AssignmentService {
         Assignment assignment = require(tenantId, principalId, assignmentId);
         String resolvedNode = nodeId == null || nodeId.isBlank()
                 ? assignment.nodeId() : nodeId;
-        if (!Assignment.DEFAULT_NODE.equals(resolvedNode)) {
-            throw new AssignmentException(AssignmentException.INVALID,
-                    "v37 只支持内置 server 节点: " + resolvedNode);
+        if (!resolvedNode.equals(assignment.nodeId())) {
+            throw new AssignmentException(AssignmentException.NODE_MISMATCH,
+                    "delivery nodeId 与 Assignment 绑定节点不一致");
         }
         Instant now = clock.now();
         AssignmentDelivery existing = assignments.findDelivery(assignmentId, 1).orElse(null);
@@ -189,6 +218,20 @@ public final class AssignmentService {
         }
         cancel(tenantId, principalId, assignmentId, failureCode);
         return result;
+    }
+
+    /** Probe 对账：只给已派发未 ack 的 delivery 写 reconciled 事实，不重发。 */
+    public AssignmentDelivery reconcileDelivery(String tenantId, String principalId,
+                                                String assignmentId) {
+        require(tenantId, principalId, assignmentId);
+        AssignmentDelivery existing = assignments.findDelivery(assignmentId, 1).orElse(null);
+        if (existing == null || existing.dispatchedAt() == null || existing.ackedAt() != null
+                || existing.reconciledAt() != null || existing.failedAt() != null) {
+            return existing;
+        }
+        AssignmentDelivery reconciled = existing.reconcile(clock.now());
+        assignments.updateDelivery(reconciled);
+        return reconciled;
     }
 
     public AssignmentReport appendReport(String tenantId, String principalId,

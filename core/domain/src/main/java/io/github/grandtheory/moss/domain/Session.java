@@ -19,7 +19,8 @@ public record Session(
         String subagentLabel,
         String nodeId,
         String title,
-        long lastReadSeq) {
+        long lastReadSeq,
+        Instant archivedAt) {
 
     public static final String DEFAULT_NODE = "server";
 
@@ -60,12 +61,20 @@ public record Session(
         }
     }
 
+    /** 兼容旧调用（v48 之前）：默认未归档。 */
+    public Session(String sessionId, SessionScope scope, SessionStatus status, Instant lastActiveAt,
+                   SessionRole role, String taskId, String parentSessionId, String subagentLabel,
+                   String nodeId, String title, long lastReadSeq) {
+        this(sessionId, scope, status, lastActiveAt, role, taskId, parentSessionId,
+                subagentLabel, nodeId, title, lastReadSeq, null);
+    }
+
     /** 兼容旧调用（v44 之前）：默认无标题、已读游标为 0。 */
     public Session(String sessionId, SessionScope scope, SessionStatus status, Instant lastActiveAt,
                    SessionRole role, String taskId, String parentSessionId, String subagentLabel,
                    String nodeId) {
         this(sessionId, scope, status, lastActiveAt, role, taskId, parentSessionId,
-                subagentLabel, nodeId, null, 0L);
+                subagentLabel, nodeId, null, 0L, null);
     }
 
     /**
@@ -76,14 +85,14 @@ public record Session(
      */
     public Session(String sessionId, SessionScope scope, SessionStatus status, Instant lastActiveAt) {
         this(sessionId, scope, status, lastActiveAt, SessionRole.WORKER, null, null, null,
-                DEFAULT_NODE, null, 0L);
+                DEFAULT_NODE, null, 0L, null);
     }
 
     /** 兼容 v37 之前的 8 参调用：默认绑定内置 server 节点。 */
     public Session(String sessionId, SessionScope scope, SessionStatus status, Instant lastActiveAt,
                    SessionRole role, String taskId, String parentSessionId, String subagentLabel) {
         this(sessionId, scope, status, lastActiveAt, role, taskId, parentSessionId,
-                subagentLabel, DEFAULT_NODE, null, 0L);
+                subagentLabel, DEFAULT_NODE, null, 0L, null);
     }
 
     /** 未结束的会话可以续跑。 */
@@ -93,27 +102,37 @@ public record Session(
 
     public Session withStatus(SessionStatus next, Instant at) {
         return new Session(sessionId, scope, next, at, role, taskId, parentSessionId,
-                subagentLabel, nodeId, title, lastReadSeq);
+                subagentLabel, nodeId, title, lastReadSeq, archivedAt);
     }
 
     public Session withTitle(String nextTitle) {
         return new Session(sessionId, scope, status, lastActiveAt, role, taskId,
-                parentSessionId, subagentLabel, nodeId, nextTitle, lastReadSeq);
+                parentSessionId, subagentLabel, nodeId, nextTitle, lastReadSeq, archivedAt);
+    }
+
+    public Session withLastActiveAt(Instant at) {
+        return new Session(sessionId, scope, status, at, role, taskId, parentSessionId,
+                subagentLabel, nodeId, title, lastReadSeq, archivedAt);
     }
 
     public Session withLastReadSeq(long nextLastReadSeq) {
         return new Session(sessionId, scope, status, lastActiveAt, role, taskId,
-                parentSessionId, subagentLabel, nodeId, title, nextLastReadSeq);
+                parentSessionId, subagentLabel, nodeId, title, nextLastReadSeq, archivedAt);
+    }
+
+    public Session withArchivedAt(Instant nextArchivedAt) {
+        return new Session(sessionId, scope, status, lastActiveAt, role, taskId,
+                parentSessionId, subagentLabel, nodeId, title, lastReadSeq, nextArchivedAt);
     }
 
     public Session asMain() {
         return new Session(sessionId, scope, status, lastActiveAt,
-                SessionRole.MAIN, null, null, null, nodeId, title, lastReadSeq);
+                SessionRole.MAIN, null, null, null, nodeId, title, lastReadSeq, archivedAt);
     }
 
     public Session asWorker(String taskId, String parentSessionId, String subagentLabel) {
         return new Session(sessionId, scope, status, lastActiveAt,
                 SessionRole.WORKER, taskId, parentSessionId, subagentLabel, nodeId,
-                title, lastReadSeq);
+                title, lastReadSeq, archivedAt);
     }
 }
