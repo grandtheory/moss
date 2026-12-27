@@ -6,6 +6,7 @@ public enum SessionEventType {
     SESSION_ENDED,
     TURN_STARTED,
     TURN_ENDED,
+    SESSION_READ,
     SPAWN_PROPOSED,
     SPAWN_APPROVED,
     SPAWN_REJECTED,

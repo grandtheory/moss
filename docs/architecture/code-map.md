@@ -466,3 +466,12 @@ domain / application / adapters / harness
 3. 这段逻辑是不是“永远成立”的模型约束？是 → 放 `domain`。
 4. 这段代码需要 JDBC/进程/HTTP 类型吗？需要 → 端口定义在 `application`，实现放 `adapters`。
 5. 这段代码在组装依赖吗？是 → 放 `harness`。
+## v48 本地节点代码落点
+
+- `core/domain`、`core/application`：Node/Confirmation/MainWakeup、`LocalSessionService`、`LocalFileService`、`ProjectDirRules`、`Session.archivedAt`。
+- `core/adapters/postgres`：`JdbcNode*`/`JdbcConfirmation*`/`JdbcMainWakeup*`、`V15__nodes.sql`、`V16__session_title_not_blank.sql`。
+- `core/harness`：`NodeConnectionHub` 命名帧流、`MossAssembly`、`MossWebControl` 本地会话路由。
+- `services/portal`：`node/NodeGateway*`；`web/NodeApiController`、`LocalSessionApiController`、`LocalFileApiController`。
+- `node-agent/`：`moss node`、`dsh-host.mjs`、`dsh-rpc.mjs`（单 mux）、`file-rpc.mjs`、账本/outbox、Bridge。
+- `web/src/moss-local-session-client/`：单前端 adapter、节点栏与不可用状态页；`web/src/moss-workbench-client/`：节点设置/新建项目/确认卡片/本地会话管理。
+- 旧 v38 iframe/embed/独立 origin/前端资源隧道方案不在本仓。

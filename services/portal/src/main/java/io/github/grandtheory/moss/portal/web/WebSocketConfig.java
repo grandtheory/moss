@@ -13,8 +13,9 @@ import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
 
 import io.github.grandtheory.moss.portal.config.MossPortalProperties;
+import io.github.grandtheory.moss.portal.node.NodeGatewayHandler;
 
-/** DSH 的 `/api/remote.mux` 直接挂在 Moss 根路径下。 */
+/** DSH 的 `/api/remote.mux`（服务器 Host）与节点出站 `/node-gateway` 挂在 Portal 根路径下。 */
 @Configuration
 @EnableWebSocket
 public class WebSocketConfig implements WebSocketConfigurer {
@@ -24,11 +25,14 @@ public class WebSocketConfig implements WebSocketConfigurer {
     private static final int MESSAGE_BUFFER = 1_048_576;
 
     private final MossWebSocketHandler handler;
+    private final NodeGatewayHandler nodeGateway;
     private final MossPortalProperties properties;
 
     public WebSocketConfig(
-            MossWebSocketHandler handler, MossPortalProperties properties) {
+            MossWebSocketHandler handler, NodeGatewayHandler nodeGateway,
+            MossPortalProperties properties) {
         this.handler = handler;
+        this.nodeGateway = nodeGateway;
         this.properties = properties;
     }
 
@@ -37,6 +41,9 @@ public class WebSocketConfig implements WebSocketConfigurer {
         registry.addHandler(handler, "/api/remote.mux")
                 .addInterceptors(new MossHandshakeInterceptor())
                 .setAllowedOrigins(properties.baseUrl());
+        // 节点网关以配对码/token 鉴权，不使用浏览器 Origin。
+        registry.addHandler(nodeGateway, "/node-gateway")
+                .setAllowedOriginPatterns("*");
     }
 
     /**

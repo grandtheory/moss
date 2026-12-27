@@ -39,7 +39,7 @@ const ROLE_TIMEOUT_MS = 2000
 
 /** 只有主会话可用的管理与全局读工具。 */
 const MAIN_ONLY = Object.freeze([
-  'task_create', 'task_update', 'session_spawn', 'task_list', 'task_get',
+  'task_create', 'task_update', 'session_spawn', 'node_list', 'task_list', 'task_get',
   'session_overview', 'session_detail', 'session_dispatch', 'session_continue', 'session_stop',
   'attention_list', 'attention_answer', 'attention_decide',
   'create_goal', 'get_goal', 'update_goal',
@@ -86,6 +86,8 @@ const OPTIONAL_REMOVED = new Set([
   'create_goal', 'get_goal', 'update_goal', 'present', 'wait_agent',
   // subagent preset 不挂 workflow / plugin-manager；它们在 REMOVED 里。
   'workflow', 'plugin_manager',
+  // node_list 由 moss-task-tools 注册；旧 profile 没有它时不能让 applied 永远为 false。
+  'node_list',
 ])
 
 const MAIN_DENY = Object.freeze([...WORKER_ONLY, ...REMOVED])

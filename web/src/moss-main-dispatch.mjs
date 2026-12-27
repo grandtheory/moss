@@ -69,6 +69,30 @@ function codePointSlice(value, limit) {
   return Array.from(String(value ?? '')).slice(0, limit).join('')
 }
 
+function localDispatchFailure(context, nodeError) {
+  const name = typeof context.nodeName === 'string' && context.nodeName !== ''
+    ? context.nodeName : '本地节点'
+  if (nodeError === 'E_NODE_TIMEOUT' || nodeError === 'E_NODE_DISPATCH_TIMEOUT') {
+    return `节点「${name}」响应超时，任务可能已派发，请稍后在会话中确认。`
+  }
+  if (nodeError === 'E_NODE_HOST_NOT_READY') {
+    return `节点「${name}」的本地 DSH 尚未就绪，任务未派发，请稍后重试。`
+  }
+  switch (nodeError === 'E_NODE_OFFLINE' || nodeError === 'E_NODE_UNAVAILABLE'
+    ? 'offline' : context.nodeStatus) {
+    case 'offline':
+      return `节点「${name}」当前离线，任务未派发。请确认 moss node 正在运行后重试。`
+    case 'incompatible':
+      return `节点「${name}」版本不兼容，任务未派发。请先升级 moss node 后重试。`
+    case 'revoked':
+      return `节点「${name}」已撤销，任务未派发。`
+    case 'unknown':
+      return '暂时无法确认节点状态，请稍后重试。'
+    default:
+      return context.nodeError || `节点「${name}」当前不可用，任务未派发。`
+  }
+}
+
 function endpoint() {
   const base = process.env[CONTROL_URL_ENV]
   const token = process.env[CONTROL_TOKEN_ENV]
@@ -126,8 +150,10 @@ async function request(method, path, body, signal) {
     }
     if (!response.ok) {
       const code = parsed && typeof parsed.error === 'string' ? parsed.error : 'E_CONTROL'
-      const failure = new MossDispatchError(
-        code, `Moss Control ${method} ${path} 失败: ${response.status}`)
+      const detail = parsed && typeof parsed.message === 'string' && parsed.message !== ''
+        ? parsed.message
+        : `Moss Control ${method} ${path} 失败: ${response.status}`
+      const failure = new MossDispatchError(code, detail)
       failure.statusCode = response.status
       throw failure
     }
@@ -225,39 +251,34 @@ function normalizeTargets(rawTargets, busyPolicy) {
       fail('E_BAD_ARGS', `targets[${index}].kind 必须是 create_project、new_session 或 continue_session`)
     }
     if (kind === 'create_project') {
-      const ref = requireText(raw.ref, `targets[${index}].ref`, REF_MAX)
-      if (refs.has(ref)) {
-        fail('E_BAD_ARGS', `targets[${index}].ref 重复: ${ref}`)
+      if (raw.instructions !== undefined || raw.brief !== undefined) {
+        fail('E_BAD_ARGS',
+          `targets[${index}]：create_project 不接受 instructions/brief；项目提示词在创建后到项目详情编辑`)
       }
-      refs.add(ref)
       const title = requireText(raw.title, `targets[${index}].title`, TITLE_MAX)
       const description = optionalText(
         raw.description, `targets[${index}].description`, DESCRIPTION_MAX)
-      const instructions = optionalText(
-        raw.instructions, `targets[${index}].instructions`, INSTRUCTIONS_MAX)
+      const node = optionalText(
+        raw.node ?? raw.nodeId, `targets[${index}].node`, 100)
       return {
         index,
         kind,
-        ref,
         title,
         ...description === undefined ? {} : { description },
-        ...instructions === undefined ? {} : { instructions },
+        ...node === undefined ? {} : { node },
       }
     }
     if (kind === 'new_session') {
-      const hasRef = raw.taskRef !== undefined && raw.taskRef !== null && raw.taskRef !== ''
-      const hasId = raw.taskId !== undefined && raw.taskId !== null && raw.taskId !== ''
-      if (hasRef === hasId) {
-        fail('E_BAD_ARGS', `targets[${index}] 必须且只能填写 taskRef 或 taskId 之一`)
+      if (raw.taskRef !== undefined) {
+        fail('E_BAD_ARGS',
+          `targets[${index}]：new_session 必须填写现有 taskId；taskRef 已不再支持`)
       }
       const label = requireText(raw.label, `targets[${index}].label`, LABEL_MAX)
       const brief = requireText(raw.brief, `targets[${index}].brief`, BRIEF_MAX)
       return {
         index,
         kind,
-        ...(hasRef
-          ? { taskRef: requireText(raw.taskRef, `targets[${index}].taskRef`, REF_MAX) }
-          : { taskId: requireText(raw.taskId, `targets[${index}].taskId`) }),
+        taskId: requireText(raw.taskId, `targets[${index}].taskId`),
         label,
         brief,
       }
@@ -282,13 +303,6 @@ function normalizeTargets(rawTargets, busyPolicy) {
       busyPolicy: ownPolicy ?? busyPolicy,
     }
   })
-  for (const target of normalized) {
-    if (target.kind === 'new_session' && target.taskRef !== undefined
-        && !refs.has(target.taskRef)) {
-      fail('E_BAD_ARGS',
-        `targets[${target.index}].taskRef 引用了不存在的 create_project: ${target.taskRef}`)
-    }
-  }
   return normalized
 }
 
@@ -441,6 +455,11 @@ function dispatchTool(ctx, plans) {
           fail('E_SESSION_ENDED',
             `目标[${target.index}]（continue_session）：目标会话已结束`)
         }
+        if (context.nodeId !== undefined && context.nodeId !== null
+            && context.nodeId !== 'server' && context.canDispatch === false) {
+          fail('E_NODE_UNAVAILABLE',
+            `目标[${target.index}]（continue_session）：${localDispatchFailure(context)}`)
+        }
         if (context.running === true) {
           warnings.push({
             index: target.index,
@@ -458,6 +477,39 @@ function dispatchTool(ctx, plans) {
     const expiresAt = new Date(now + PLAN_TTL_MS).toISOString()
     const expiresAtMillis = now + PLAN_TTL_MS
     const batchId = `db_${randomUUID()}`
+    const confirmationTargets = targets.filter(target =>
+      target.kind === 'create_project' || target.kind === 'new_session')
+    const proposals = []
+    for (const target of confirmationTargets) {
+      const targetPayload = target.kind === 'create_project'
+        ? {
+            title: target.title,
+            ...target.description === undefined ? {} : { description: target.description },
+            ...target.node === undefined ? {} : { nodeId: target.node },
+          }
+        : { taskId: target.taskId, label: target.label, brief: target.brief }
+      try {
+        const proposal = await request('POST', '/moss/web/confirmations', {
+          mainSessionId: actor,
+          kind: target.kind,
+          target: targetPayload,
+          planId,
+          batchId,
+          targetIndex: target.index,
+        }, signal)
+        proposals.push(proposal)
+      } catch (error) {
+        if (error instanceof MossDispatchError) {
+          const failure = new MossDispatchError(
+            error.code,
+            `目标[${target.index}]（${target.kind}）：${error.message}`)
+          failure.statusCode = error.statusCode
+          throw failure
+        }
+        throw error
+      }
+    }
+    const requiresConfirmation = confirmationTargets.length > 0
     const proposalBytes = Buffer.byteLength(JSON.stringify({
       planId,
       batchId,
@@ -466,6 +518,7 @@ function dispatchTool(ctx, plans) {
       concurrency,
       warnings,
       expiresAt,
+      ...requiresConfirmation ? { proposals } : {},
     }), 'utf8')
     if (proposalBytes > EVENT_PAYLOAD_MAX_BYTES) {
       fail('E_BAD_ARGS',
@@ -481,6 +534,8 @@ function dispatchTool(ctx, plans) {
       createdAt: now,
       expiresAt: expiresAtMillis,
       status: 'OPEN',
+      requiresConfirmation,
+      proposals,
     })
     try {
       await writeEvent(ctx, actor, 'DISPATCH_PROPOSED',
@@ -492,6 +547,7 @@ function dispatchTool(ctx, plans) {
           concurrency,
           warnings,
           expiresAt,
+          ...requiresConfirmation ? { proposals } : {},
         }, { signal })
     } catch (error) {
       plans.delete(planId)
@@ -500,6 +556,9 @@ function dispatchTool(ctx, plans) {
     return {
       planId,
       expiresAt,
+      ...requiresConfirmation
+        ? { requiresConfirmation: true, proposals }
+        : {},
       targets,
       warnings,
       limits: {
@@ -765,17 +824,50 @@ function dispatchTool(ctx, plans) {
           label: context.label,
         })
       }
-      const controller = typeof ctx.get === 'function'
-        ? ctx.get('sessionController') : ctx.sessionController
-      if (controller === undefined || typeof controller.prompt !== 'function') {
-        fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能接续项目会话')
-      }
       const requestId = randomUUID()
       const messageId = messageIdFor('msg')
       const text = legacyAssignmentText(target.reason, target.message)
       const assignmentTitle = codePointSlice(
         typeof context.label === 'string' && context.label !== ''
           ? context.label : `接续 ${target.sessionId}`, 200)
+      if (context.nodeId !== undefined && context.nodeId !== null
+          && context.nodeId !== 'server') {
+        if (context.canDispatch === false) {
+          fail('E_NODE_UNAVAILABLE', localDispatchFailure(context))
+        }
+        const result = await request('POST', '/moss/web/assignments/local-dispatch', {
+          actorSessionId: actor,
+          targetSessionId: target.sessionId,
+          requestId,
+          messageId,
+          mode: 'continue',
+          title: assignmentTitle,
+          brief: target.message,
+          envelope: {
+            schema: 'moss.agent.v1',
+            kind: 'ASSIGNMENT',
+            parts: [{ type: 'text', text }],
+          },
+        }, signal)
+        return fill({
+          index: target.index,
+          kind: target.kind,
+          status: result?.accepted === true ? 'SENT' : (result?.nodeError === 'E_NODE_TIMEOUT' || result?.nodeError === 'E_NODE_DISPATCH_TIMEOUT' ? 'DISPATCHING' : 'FAILED'),
+          taskId: context.taskId ?? target.taskId,
+          sessionId: target.sessionId,
+          label: context.label,
+          requestId,
+          nodeId: context.nodeId,
+          accepted: result?.accepted === true,
+          ...(result?.accepted === true ? {} : { nodeError: localDispatchFailure(context, result?.nodeError) }),
+          queued: context.running === true && busyPolicy === 'queue',
+        })
+      }
+      const controller = typeof ctx.get === 'function'
+        ? ctx.get('sessionController') : ctx.sessionController
+      if (controller === undefined || typeof controller.prompt !== 'function') {
+        fail('E_NO_SESSION_CONTROLLER', 'Host 没有 stock sessionController，不能接续项目会话')
+      }
       const { assignmentId, created: assignmentCreated } = await beginAssignment({
         request: (method, path, body, requestSignal) =>
           request(method, path, body, requestSignal),
@@ -931,6 +1023,11 @@ function dispatchTool(ctx, plans) {
     if (plan.status !== 'OPEN') {
       fail('E_DISPATCH_PLAN_USED', '派发方案已执行或正在执行')
     }
+    if (plan.requiresConfirmation === true
+        || plan.targets.some(target => target.kind !== 'continue_session')) {
+      fail('E_CONFIRMATION_REQUIRED',
+        '包含新建项目或新建会话的派发方案必须由用户在确认卡片中确认；请按卡片确认后由执行器处理。')
+    }
     plan.status = 'EXECUTING'
     const results = new Array(plan.targets.length)
     const refMap = new Map()
@@ -967,7 +1064,7 @@ function dispatchTool(ctx, plans) {
 
   return {
     name: 'session_dispatch',
-    description: `主会话方案级派发：action:"plan" 先校验并生成调度方案（不创建、不发送），把方案给用户确认；用户确认后才 action:"execute" 按 planId 整批创建项目、启动项目会话或接续已有会话。目标最多 ${MAX_TARGETS} 个，并发 1–${MAX_CONCURRENCY}，忙碌目标按 busyPolicy skip/queue。单条强关联接续仍用 session_continue。`,
+    description: `主会话方案级派发：action:"plan" 先校验并生成方案（不创建、不发送）。create_project 与 new_session 目标会生成服务端确认卡片，由用户在卡片确认并修改名称/描述/运行节点/所属项目/任务内容；模型不要对含这类目标的方案调用 execute（会返回 E_CONFIRMATION_REQUIRED）。只有纯 continue_session/纯接续方案在用户明确确认后才 action:"execute" 按 planId 整批执行。create_project 不接受 brief/instructions，本地项目目录由系统按项目名称自动生成，不展示/不填写目录。目标最多 ${MAX_TARGETS} 个，并发 1–${MAX_CONCURRENCY}，忙碌目标按 busyPolicy skip/queue。单条强关联接续仍用 session_continue。`,
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -993,17 +1090,15 @@ function dispatchTool(ctx, plans) {
                 type: 'string',
                 enum: ['create_project', 'new_session', 'continue_session'],
               },
-              ref: {
+              title: { type: 'string', description: 'create_project 必填：项目名称' },
+              description: { type: 'string', description: 'create_project 可选：项目描述（≤8000 字符）' },
+              node: {
                 type: 'string',
-                description: `create_project 的引用名（1–${REF_MAX} 字），供 new_session.taskRef 使用`,
+                description: 'create_project 可选运行节点（节点 id 或名称；缺省按默认节点偏好/服务器）',
               },
-              title: { type: 'string' },
-              description: { type: 'string' },
-              instructions: { type: 'string' },
-              taskId: { type: 'string' },
-              taskRef: { type: 'string' },
-              label: { type: 'string' },
-              brief: { type: 'string' },
+              taskId: { type: 'string', description: 'new_session / continue_session 必填：现有项目 id' },
+              label: { type: 'string', description: 'new_session 可选：会话标题' },
+              brief: { type: 'string', description: 'new_session / continue_session 必填：本次任务内容（≤4000 字）；create_project 不接受 brief' },
               sessionId: { type: 'string' },
               reason: { type: 'string' },
               basis: { type: 'string', enum: ['EXPLICIT', 'STRONG'] },
