@@ -1,7 +1,8 @@
 -- v38: 本地节点入网、Moss 主目录相对项目目录、确认方案与主会话唤醒。
 -- 依赖 v37 V13（tasks/sessions.node_id、assignments/reports/session_events 归因）。
+-- 兼容预发库里由旧 v38 试运行留下、但 Flyway 历史尚未登记的同一套结构。
 
-CREATE TABLE nodes (
+CREATE TABLE IF NOT EXISTS nodes (
     node_id          TEXT PRIMARY KEY CHECK (node_id <> ''),
     node_name        TEXT NOT NULL CHECK (node_name <> ''),
     node_token_hash  TEXT NOT NULL UNIQUE CHECK (node_token_hash <> ''),
@@ -15,7 +16,7 @@ CREATE TABLE nodes (
     revoked_at       TIMESTAMPTZ
 );
 
-CREATE TABLE node_bindings (
+CREATE TABLE IF NOT EXISTS node_bindings (
     node_id      TEXT PRIMARY KEY REFERENCES nodes (node_id),
     tenant_id    TEXT NOT NULL,
     principal_id TEXT NOT NULL,
@@ -24,10 +25,10 @@ CREATE TABLE node_bindings (
     FOREIGN KEY (tenant_id, principal_id, workspace_id)
         REFERENCES workspaces (tenant_id, principal_id, workspace_id)
 );
-CREATE INDEX node_bindings_principal_idx
+CREATE INDEX IF NOT EXISTS node_bindings_principal_idx
     ON node_bindings (tenant_id, principal_id, bound_at DESC);
 
-CREATE TABLE node_pairing_codes (
+CREATE TABLE IF NOT EXISTS node_pairing_codes (
     pairing_id   TEXT PRIMARY KEY,
     tenant_id    TEXT NOT NULL,
     principal_id TEXT NOT NULL,
@@ -40,10 +41,10 @@ CREATE TABLE node_pairing_codes (
     FOREIGN KEY (tenant_id, principal_id, workspace_id)
         REFERENCES workspaces (tenant_id, principal_id, workspace_id)
 );
-CREATE INDEX node_pairing_codes_principal_idx
+CREATE INDEX IF NOT EXISTS node_pairing_codes_principal_idx
     ON node_pairing_codes (tenant_id, principal_id, created_at DESC);
 
-CREATE TABLE principal_node_preferences (
+CREATE TABLE IF NOT EXISTS principal_node_preferences (
     tenant_id       TEXT NOT NULL,
     principal_id    TEXT NOT NULL,
     default_node_id TEXT NOT NULL CHECK (default_node_id <> ''),
@@ -53,15 +54,24 @@ CREATE TABLE principal_node_preferences (
 );
 
 ALTER TABLE tasks
-    ADD COLUMN project_dir TEXT;
-ALTER TABLE tasks
-    ADD CONSTRAINT tasks_project_dir_check CHECK (
-        (node_id = 'server' AND project_dir IS NULL)
-        OR (node_id <> 'server' AND project_dir IS NOT NULL
-            AND project_dir <> '' AND project_dir NOT LIKE '/%')
-    );
+    ADD COLUMN IF NOT EXISTS project_dir TEXT;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'tasks_project_dir_check'
+          AND conrelid = 'tasks'::regclass
+    ) THEN
+        ALTER TABLE tasks
+            ADD CONSTRAINT tasks_project_dir_check CHECK (
+                (node_id = 'server' AND project_dir IS NULL)
+                OR (node_id <> 'server' AND project_dir IS NOT NULL
+                    AND project_dir <> '' AND project_dir NOT LIKE '/%')
+            );
+    END IF;
+END $$;
 
-CREATE TABLE confirmation_proposals (
+CREATE TABLE IF NOT EXISTS confirmation_proposals (
     proposal_id         TEXT PRIMARY KEY,
     plan_id             TEXT,
     batch_id            TEXT,
@@ -86,12 +96,12 @@ CREATE TABLE confirmation_proposals (
     result              JSONB,
     UNIQUE (plan_id, target_index)
 );
-CREATE INDEX confirmation_proposals_session_idx
+CREATE INDEX IF NOT EXISTS confirmation_proposals_session_idx
     ON confirmation_proposals (tenant_id, principal_id, main_session_id, status, created_at);
-CREATE INDEX confirmation_proposals_lease_idx
+CREATE INDEX IF NOT EXISTS confirmation_proposals_lease_idx
     ON confirmation_proposals (status, lease_until);
 
-CREATE TABLE main_wakeups (
+CREATE TABLE IF NOT EXISTS main_wakeups (
     wakeup_id       TEXT PRIMARY KEY,
     tenant_id       TEXT NOT NULL,
     principal_id    TEXT NOT NULL,
@@ -108,5 +118,5 @@ CREATE TABLE main_wakeups (
     delivered_at    TIMESTAMPTZ,
     UNIQUE (assignment_id, report_id)
 );
-CREATE INDEX main_wakeups_pending_idx
+CREATE INDEX IF NOT EXISTS main_wakeups_pending_idx
     ON main_wakeups (tenant_id, principal_id, main_session_id, status, created_at);
