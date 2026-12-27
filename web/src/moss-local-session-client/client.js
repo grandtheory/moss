@@ -297,6 +297,38 @@ window.__ModuleLoader__.load({
         return 'E_NODE_UNKNOWN'
       }
 
+      function adoptActiveFromStream(sessionId) {
+        if (!isLocalSession(sessionId)) return
+        const session = sessionOf(sessionId)
+        if (!session || session.archived === true || session.nodeStatus !== 'online') return
+        if (active?.sessionId === sessionId && store.getSnapshot().activeSessionId === sessionId) return
+        active = { sessionId, taskId: session.taskId, projectDir: session.projectDir, nodeId: session.nodeId }
+        store.update({
+          activeSessionId: sessionId, mode: 'conversation', stateError: null,
+          projectDir: session.projectDir,
+        })
+        if (typeof document !== 'undefined') {
+          document.documentElement.setAttribute('data-moss-local-session', sessionId)
+        }
+      }
+
+      function openFilesTab(sessionId) {
+        if (filesTabOpenedFor === sessionId) return
+        filesTabOpenedFor = sessionId
+        let tries = 0
+        const attempt = () => {
+          if (disposed) return
+          try {
+            ctx.sidebarRight?.openTabIn?.(sessionId, 'files')
+            if (typeof ctx.sidebarRight?.tabsIn !== 'function') return
+            const tabs = ctx.sidebarRight.tabsIn(sessionId) || []
+            if (tabs.some(tab => tab && tab.kind === 'files')) return
+          } catch { /* sidebar not ready yet */ }
+          if (++tries < 30) setTimeout(attempt, 80)
+        }
+        attempt()
+      }
+
       function showState(sessionId, code) {
         const session = sessionOf(sessionId)
         active = { sessionId, taskId: session?.taskId ?? active?.taskId, projectDir: session?.projectDir ?? active?.projectDir ?? null, nodeId: session?.nodeId ?? active?.nodeId ?? null }
@@ -345,10 +377,7 @@ window.__ModuleLoader__.load({
             store.update({ mode: 'conversation' })
             if (ctx.layout && typeof ctx.layout.selectPanel === 'function') ctx.layout.selectPanel(null)
             try { ctx.uiWorkspace.openSession(sessionId) } catch { /* ignore */ }
-            if (filesTabOpenedFor !== sessionId) {
-              filesTabOpenedFor = sessionId
-              try { ctx.sidebarRight?.openTabIn?.(sessionId, 'files') } catch { /* ignore */ }
-            }
+            openFilesTab(sessionId)
             return
           }
           await new Promise(resolve => setTimeout(resolve, 80))
@@ -471,6 +500,7 @@ window.__ModuleLoader__.load({
         follow(orig, request, signal) {
           const sid = request?.address?.sessionId
           if (!isLocalSession(sid)) return orig.call(sessionNs, request, signal)
+          adoptActiveFromStream(sid)
           const stream = createLocalStream(
             `/portal/api/local-sessions/${encodeURIComponent(sid)}/stream`,
             { method: 'follow', request }, signal)
@@ -750,7 +780,7 @@ window.__ModuleLoader__.load({
 .mw-local-session-state-title{font-size:15px;font-weight:500;color:var(--dsw-alias-label-primary)}
 .mw-local-session-state-detail{font-size:13px;color:var(--dsw-alias-label-secondary);line-height:20px}
 .mw-local-session-actions{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;justify-content:center}
-html[data-moss-local-session] [data-files-path]{display:none!important}
+html[data-moss-local-session] [data-files-path="true"]{display:none!important}
 html[data-moss-local-session] [data-files-page]::after{content:'只能查看项目目录内的文件；不会同步到 Moss。';display:block;padding:8px 12px;font-size:12px;color:var(--dsw-alias-label-secondary);border-top:0.5px solid var(--dsw-alias-border-l3)}
 .mw-local-files-meta{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 `,

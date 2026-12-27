@@ -31,3 +31,10 @@ test('local session client injects remote session and workspaceFiles namespaces'
   assert.ok(module.inject.includes('remote.session'))
   assert.ok(module.inject.includes('remote.workspaceFiles'))
 })
+
+test('local file tree css hides only the path header, not every file entry', () => {
+  const { meta } = loadClient()
+  const css = meta().stylesheets['moss-local-session.css'].text()
+  assert.ok(css.includes('html[data-moss-local-session] [data-files-path="true"]{display:none!important}'))
+  assert.ok(!/(^|[^"])html\[data-moss-local-session\] \[data-files-path\]\{display:none/.test(css))
+})
