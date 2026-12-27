@@ -41,8 +41,60 @@ jobs:
           server-id: github
           server-username: GITHUB_ACTOR
           server-password: LATTICE_PACKAGES_TOKEN
-      - name: Build and test
+      - name: Check service and core layout
+        run: |
+          set -euo pipefail
+          test ! -d core/portal
+          test ! -d core/project-agent
+          if grep -q '<module>portal</module>' core/pom.xml; then
+            echo '::error::core/pom.xml must not include the portal module' >&2
+            exit 1
+          fi
+          moss_src="services/project-agent/src/main/java/io/github/grandtheory/moss"
+          for dir in domain application adapter adapters harness; do
+            if [ -d "$moss_src/$dir" ]; then
+              echo "::error::copied core source in services/project-agent: $dir" >&2
+              exit 1
+            fi
+          done
+          if [ -d services/project-agent/src/main/resources ]; then
+            echo '::error::core resources must come from core artifacts, not services/project-agent/src/main/resources' >&2
+            exit 1
+          fi
+      - name: Build and test core
         run: mvn -B -ntp -f core/pom.xml verify
+      - name: Install core artifacts for services
+        run: mvn -B -ntp -f core/pom.xml install -DskipTests
+      - name: Build and test portal service
+        run: mvn -B -ntp -f services/portal/pom.xml verify
+      - name: Assert portal tests executed
+        run: |
+          python3 - <<'PY'
+          import glob
+          import sys
+          import xml.etree.ElementTree as ET
+
+          reports = glob.glob("services/portal/target/surefire-reports/TEST-*.xml")
+          if not reports:
+              sys.exit("portal surefire reports missing")
+          tests = failures = errors = skipped = 0
+          seen = set()
+          for path in reports:
+              root = ET.parse(path).getroot()
+              name = root.get("name", "")
+              seen.add(name)
+              tests += int(root.get("tests", "0"))
+              failures += int(root.get("failures", "0"))
+              errors += int(root.get("errors", "0"))
+              skipped += int(root.get("skipped", "0"))
+          if tests <= 0 or failures or errors or skipped:
+              sys.exit(
+                  f"portal tests incomplete: tests={tests} failures={failures} "
+                  f"errors={errors} skipped={skipped}")
+          if "io.github.grandtheory.moss.portal.PortalArchitectureTest" not in seen:
+              sys.exit("portal architecture test did not execute")
+          print(f"portal tests executed: {tests}")
+          PY
       - name: Build and test project-agent service
         run: mvn -B -ntp -f services/project-agent/pom.xml verify
       - name: Build and test agent-network service

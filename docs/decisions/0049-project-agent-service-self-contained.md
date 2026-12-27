@@ -1,6 +1,6 @@
 # 0049 · Project Agent 自包含迁入 services 并通过已发布 Lattice SDK 接入网络协议
 
-- **状态**：已接受（2026-12-27，所有者确认范围与开放问题后实现落地）
+- **状态**：已接受（2026-12-27，所有者确认范围与开放问题后实现落地）；其中决策 1/2（复制 core 源码、零 core Maven 坐标）与决策 6 的重复源码清理部分由 [ADR 0050](0050-core-shared-kernel-and-two-services.md) 取代（2026-12-27，v46 PR #91 返工），其余决定继续有效
 - **日期**：2026-12-27
 - **相关**：[ADR 0047](0047-project-agent-instance-boundary.md) · [v44 需求](../versions/v44-project-agent/prd.md) · [v44 技术设计](../versions/v44-project-agent/technical-design.md) · [v46 需求](../versions/v46-project-agent-sdk/prd.md) · [v46 技术设计](../versions/v46-project-agent-sdk/technical-design.md)
 

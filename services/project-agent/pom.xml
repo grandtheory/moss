@@ -17,12 +17,13 @@
   <packaging>jar</packaging>
 
   <name>Moss Project Agent</name>
-  <description>Self-contained Project Agent: L0/L1 profile, L2 catalog, L3 operations, event replay and Lattice SDK gateway</description>
+  <description>Local Project Agent service: L0/L1 profile, L2 catalog, L3 operations, event replay and Lattice SDK gateway</description>
 
   <properties>
     <java.version>25</java.version>
     <archunit.version>1.5.1</archunit.version>
     <testcontainers.version>1.21.4</testcontainers.version>
+    <moss.version>0.1.0-SNAPSHOT</moss.version>
     <lattice-sdk.version>1.2.0</lattice-sdk.version>
   </properties>
 
@@ -34,6 +35,22 @@
   </repositories>
 
   <dependencies>
+    <dependency>
+      <groupId>io.github.grandtheory</groupId>
+      <artifactId>moss-harness</artifactId>
+      <version>${moss.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.grandtheory</groupId>
+      <artifactId>moss-application</artifactId>
+      <version>${moss.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.grandtheory</groupId>
+      <artifactId>moss-domain</artifactId>
+      <version>${moss.version}</version>
+    </dependency>
+
     <dependency>
       <groupId>cn.grandtheory</groupId>
       <artifactId>lattice-sdk</artifactId>
@@ -106,19 +123,6 @@
   </dependencies>
 
   <build>
-    <resources>
-      <resource>
-        <directory>src/main/resources</directory>
-      </resource>
-      <!-- v40/v46：DSH 插件源码单一来源在 web/src；打包进资源供 SDK/CLI 路径安装。 -->
-      <resource>
-        <directory>${project.basedir}/../../web/src</directory>
-        <targetPath>dsh</targetPath>
-        <includes>
-          <include>moss-model-router.mjs</include>
-        </includes>
-      </resource>
-    </resources>
     <plugins>
       <plugin>
         <groupId>org.springframework.boot</groupId>

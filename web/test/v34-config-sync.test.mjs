@@ -12,7 +12,7 @@ function read(path) {
 }
 
 test('v34 new tools are present in the portal default allowlist', () => {
-  const yml = read('core/portal/src/main/resources/application.yml')
+  const yml = read('services/portal/src/main/resources/application.yml')
   const line = yml.split('\n').find(entry => entry.includes('tool-guard-allow:'))
   assert.ok(line, 'tool-guard-allow missing')
   for (const tool of NEW_TOOLS) {

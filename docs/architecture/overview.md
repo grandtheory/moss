@@ -67,7 +67,7 @@ MossServer / MossHarness（harness 宿主）
 ```
 
 - **Web 入口（v9/v10）不走这条链**：`moss web` 启动一个 Principal 的 stock DSH Host，Turn 由 DSH 执行，Moss 通过 `agent/pre-step` 授权、通过 DSH 事件与 `web_turns` 审计；`TurnGateway` 仍是飞书/CLI 的执行入口。见 [v9 技术设计](../versions/v9-moss-web-entry/technical-design.md) 与 [ADR 0008](../decisions/0008-dsh-web-host.md)。
-- **v10 门户（M1 已实现）**：`core/portal`（Spring Boot）是浏览器入口，做 Grand Theory OIDC client、Moss 会话、`sub → Principal`、Host 管理器与到 Host 的 HTTP/WebSocket/SSE 反代；Host 仍是 DSH Web Host 子进程。BFF 与 Control/Host 管理器在同一个 JVM，DSH token 只在服务端。见 [v10 技术设计](../versions/v10-moss-portal/technical-design.md) 与 [ADR 0009](../decisions/0009-moss-portal-bff.md)。
+- **v10 门户（M1 已实现；v46 起入口在 `services/portal`）**：`services/portal`（Spring Boot）是浏览器入口，做 Grand Theory OIDC client、Moss 会话、`sub → Principal`、Host 管理器与到 Host 的 HTTP/WebSocket/SSE 反代；Host 仍是 DSH Web Host 子进程。BFF 与 Control/Host 管理器在同一个 JVM，DSH token 只在服务端。见 [v10 技术设计](../versions/v10-moss-portal/technical-design.md) 与 [ADR 0009](../decisions/0009-moss-portal-bff.md)。
 - **v14 个人工作台（已实现，本地验证）**：每个 HumanPrincipal 一个 MainSession；Task（界面称「项目」）是归类单位；ResultPack / Attention 落 PG，Web 界面扩展现有 DSH Web。Worker 有两个创建入口：MainSession 的 `session_spawn`（DSH 原生审批）和用户从项目行直接创建（v15 起，无需审批，审计 `WORKER_CREATED` actor=HUMAN）。见 [v14 技术设计](../versions/v14-personal-workbench/technical-design.md)、[v15 技术设计](../versions/v15-human-worker-session/technical-design.md) 与 [ADR 0016](../decisions/0016-personal-workbench-runtime.md)、[ADR 0017](../decisions/0017-dsh-web-product-surface.md)、[ADR 0018](../decisions/0018-v14-audit-corrections.md)、[ADR 0020](../decisions/0020-human-created-project-worker.md)。
 - **v20 会话树（已合并，2026-12-12）**：所有持久项目会话（`session_spawn` 与人创建）统一为 DSH 根会话，走同一个 stock `sessionController.create`；主会话是特殊根会话。只有子代理（Subagent）才是 DSH 子代理会话。见 [ADR 0026](../decisions/0026-persistent-sessions-as-roots.md) 与 [v20 技术设计](../versions/v20-session-subagents/technical-design.md)。
 - **v27 主会话调度台（已实现，本地验证）**：Task 收敛为名称/描述/项目提示词；MAIN 通过 `session_overview` / `session_continue` / `session_stop` 管理项目会话，项目会话的唤醒仍走 stock `sessionController.prompt`，停止走 stock `sessionController.cancel`；`subagent_message` 只给子代理。会话摘要由 Task / Session / ResultPack / `TURN_ENDED` 派生，不建表。见 [ADR 0029](../decisions/0029-light-projects-and-session-continuation.md) 与 [v27 技术设计](../versions/v27-main-dispatch/technical-design.md)。
@@ -187,11 +187,12 @@ DSH tools/pre-execute / guards / DSH self-consent
 core/domain/       pure model
 core/application/  use cases + ports
 core/adapters/
-  dsh/             DSH runtime
-  postgres/        JDBC persistence
-core/harness/      宿主/一次性 CLI + contract tests
-core/portal/       v10 Web 入口（Spring Boot）：OIDC client、BFF、Host 管理器
-services/project-agent/  v46 Project Agent 独立实例入口（Spring Boot 可执行 jar）：自包含搬入的 domain/application/adapters/harness main 源码 + Project Agent 配置/业务/事件/SDK 适配/回环健康端点；经已发布 Lattice Java SDK 1.2.0 的 `LatticeNode` 出站入网
+  dsh/             DSH runtime + DSH plugins/model router resources
+  filesystem/      POSIX workspace files
+  postgres/        JDBC persistence + Flyway migrations (V1..V14)
+core/harness/      共享组装/宿主库 + contract tests + logback/tool-catalog resources
+services/portal/   v10 Web 入口（Spring Boot 可执行 jar）：OIDC client、BFF、Host 管理器；依赖同版本 core 制品
+services/project-agent/  v46 本地 Project Agent 独立实例入口（Spring Boot 可执行 jar）：Project Agent 配置/业务/事件/回环健康端点 + Lattice 适配层；依赖同版本 core 制品与 lattice-sdk 1.2.0，经 `LatticeNode` 出站入网
 services/agent-network/  v42 旧独立网络服务目录（保留历史/回滚资产；Agent Network 生产服务已迁 Lattice 仓库）
 ```
 
@@ -200,15 +201,14 @@ services/agent-network/  v42 旧独立网络服务目录（保留历史/回滚�
 ```text
 core/domain ← core/application ← core/adapters
                     ↑
-                core/harness（组装所有层）
-                    ↑
-                core/portal（Web 入口，只依赖外层组装）
-services/project-agent（独立 Maven 工程，自包含搬入源码与 Project Agent，零 core 坐标；
-                        通过 cn.grandtheory:lattice-sdk 的 LatticeNode 接入网络协议，不依赖 portal/core）
+                core/harness（组装/共享库；不提供可部署入口）
+                    ↑ 依赖同版本 core 制品（moss-harness/moss-application/moss-adapter-*）
+        ┌───────────┴────────────┐
+services/portal          services/project-agent（+ cn.grandtheory:lattice-sdk 1.2.0 的 LatticeNode）
 services/agent-network（独立 Maven 工程，不依赖 core；网络协议实现与 SDK 在独立 Lattice 仓库）
 ```
 
-由 ArchUnit 在 core `harness`/`portal` 与 `services/project-agent` 中守门。`portal`/`projectagent` 不被 core domain/application/adapters 反向依赖；`services/project-agent` 的内层（搬入的 domain/application/adapters/harness）不得依赖 `projectagent` 或 `cn.grandtheory.lattice.sdk`，`projectagent` 不依赖 `portal` 且不含自研 Gateway 协议实现；旧 `core/project-agent` 已删除（v46）。v44 对外边界仍见 [ADR 0047](../decisions/0047-project-agent-instance-boundary.md)，v46 目录/依赖/入网 SDK 决定见 [ADR 0049](../decisions/0049-project-agent-service-self-contained.md)。core 与 service 中的搬入源码暂时重复（core 保留给 portal，后续删除另立单元）。
+由 ArchUnit 在 core `harness`、`services/portal` 与 `services/project-agent` 中守门：`core` 不依赖任何 `services/*`；portal 不依赖 project-agent，project-agent 不依赖 portal；`projectagent` 不依赖 core 内层实现细节之外的业务（通过 core 制品使用 `MossAssembly` 等）且不含自研 Gateway 协议实现；CI 另检查不存在 `core/portal`、`core/project-agent` 或 service 内 core 源码/资源副本。v44 对外边界仍见 [ADR 0047](../decisions/0047-project-agent-instance-boundary.md)，v46 目录/依赖/入网 SDK 决定见 [ADR 0050](../decisions/0050-core-shared-kernel-and-two-services.md)（取代 ADR 0049 的复制/零 core 坐标部分，SDK/契约部分继续有效）。
 
 ## 6. 非目标
 
