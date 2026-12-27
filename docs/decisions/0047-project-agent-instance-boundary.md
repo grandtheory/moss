@@ -1,6 +1,6 @@
 # 0047 · Project Agent 是 core 外层的实例侧适配器，复用内核共享面而非另建协议/存储
 
-- **状态**：已接受（2026-12-26，所有者确认 C3 后实现落地）
+- **状态**：已接受（2026-12-26，所有者确认 C3 后实现落地）；决策 1 中 Project Agent 的模块位置（`core/project-agent` 与 core reactor 归属）部分已先后由 [ADR 0049](0049-project-agent-service-self-contained.md) 与 [ADR 0050](0050-core-shared-kernel-and-two-services.md) 取代（当前为 `services/project-agent` 并依赖同版本 core 制品）；`sourceRef`、事件先持久化与业务语义归属等继续有效
 - **日期**：2026-12-26
 - **相关**：[ADR 0042](0042-agent-network-topology-model.md) · [ADR 0044](0044-network-routing-vs-endpoint-authorization.md) · [ADR 0045](0045-gateway-contract-and-async-command-semantics.md) · [ADR 0046](0046-agent-discovery-protocol.md) · [v44 需求](../versions/v44-project-agent/prd.md) · [v44 出站契约](../versions/v44-project-agent/outbound-api-contract.md) · [v44 技术设计](../versions/v44-project-agent/technical-design.md)
 

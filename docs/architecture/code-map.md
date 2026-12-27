@@ -13,16 +13,19 @@
 | `harness` | 怎么把真实适配器装成可运行系统 | 所有层 | composition root、CLI、契约测试 |
 
 ```text
-domain（是什么）
+core/domain（是什么）
    ↑
-application（框架行为 + 端口）
+core/application（框架行为 + 端口）
    ↑
-adapters（可替换实现）
+core/adapters（可替换实现）
    ↑
-harness（组装）      portal（Web 入口，v10）      project-agent（Project Agent 实例入口，v44）
+core/harness（组装/共享库）
+   ↑ 依赖同版本 core 制品
+services/portal（Web 入口，v10）        services/project-agent（v46，+ Lattice SDK 1.2.0）
+services/agent-network（旧网络服务目录，不依赖 core）
 ```
 
-依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`portal`/`project-agent` 是外层入口，和 `harness` 并列，复用 `harness`/core 组装结果（`project-agent` 不依赖 `portal` 与 network service），不被任何内层依赖。`project-agent` 用 `ProjectAgentArchitectureTest` 与既有 `ArchitectureTest`/`PortalArchitectureTest` 共同守门。
+依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`core` 只保留共享库模块（domain/application/adapters/harness），不包含可部署入口；`core/portal` 已于 v46 整体迁出为 `services/portal`。两个服务都通过独立 POM 依赖同一版本的 core Maven 制品（`moss-harness`/`moss-application`/`moss-adapter-*`/`moss-domain`），构建时先把 core 安装到本地 Maven 仓库；最终各服务的可执行 jar 把 core jar 内嵌在 `BOOT-INF/lib/`，不需要单独部署 core。`services/project-agent` 另依赖 `cn.grandtheory:lattice-sdk:1.2.0` 的 `LatticeNode`，不依赖 portal 或 network service，也不含 core 源码/资源副本。core 内由 `ArchitectureTest` 守门，portal 内由 `PortalArchitectureTest`、project-agent 内由 `ProjectAgentArchitectureTest` 守门；详见 [ADR 0050](../decisions/0050-core-shared-kernel-and-two-services.md)。
 
 ## 2. 当前文件与规划
 
@@ -198,9 +201,10 @@ db/migration/V10__task_description.sql  tasks.description + goal/acceptance 回�
 db/migration/V11__session_dormant.sql   sessions.status CHECK 扩到 DORMANT
 db/migration/V12__android_notifications.sql  notification_pairings/devices/events/deliveries
 db/migration/V13__assignments.sql  assignments 账本 + delivery/report 事实 + node_id 与事件归因列
+db/migration/V14__session_title_and_read.sql  sessions.title + last_read_seq 非负 CHECK
 ```
 
-### 当前已实现（v10 门户）
+### 当前已实现（v10 门户共享业务模块，仍在 `core`）
 
 ```text
 application/audit/
@@ -219,28 +223,46 @@ harness/
   DshWebHostSettings.java
   HostEnvironment.java         子进程环境白名单与脱敏
   memory/InMemoryPortalEventStore.java
-
-portal/                        v10 Web 入口（Spring Boot，一个 JVM）
-  MossPortalApplication.java
-  config/                      moss.portal.* 配置、MossAssembly 生命周期
-  security/                    OAuth2 client、PKCE、token 校验、会话/刷新/登出
-  host/                        HostManager、HostRuntime、ProxyTarget、HostLauncher、DshHostLauncher、DshCookieJar
-  web/                         PortalController（含 host-status）、ProxyController/Service、WS 桥；PortalOpenController、NotificationApiController、NotificationDeviceController、NotificationExceptionHandler、PortalNotificationDelivery（v35）
-  templates/portal/            Thymeleaf 页面与 fragments
-  static/portal.css            设计源 token
 ```
 
-project-agent/                 v44 Project Agent 实例入口（Maven `moss-project-agent`，可执行 jar，一个 JVM）
-  ProjectAgentMain.java        解析 `--agent-*`/`--health-port` + MossConfig 并启动实例
-  ProjectAgentRuntime.java     装配 MossAssembly、Attention 策略/TODO、事件发布、SessionTurnRunner、GatewayClient、HealthServer；启动恢复与优雅关闭
-  config/                      ProjectAgentConfig、SourceRefPolicy（sourceRef 可见性与默认只读集合）
-  catalog/                     ProjectOperationCatalog（14 个 descriptor）、CatalogResponder（L2 catalog.response）
-  ops/                         ProjectAgentOperations（project/session/todo 与事件订阅）、CommandDispatcher、CommandErrors
-  turns/                       SessionTurnRunner（ActiveTurn 投影/取消/产物扫描）、MossTurnExecutor、SessionRecovery
-  events/                      EventRecorder、EventPublisher（存储顺序发送/hold-release/重放/ack）、EventProjector
-  gateway/                     GatewayClient（hello/heartbeat/重连/epoch/catalog/command/订阅）、JdkWebSocketTransport、GatewayTransport/Sender/Outbound
-  health/                      HealthServer（127.0.0.1 `/healthz`）
-  api/                         ApiViews、CursorCodec、OperationOutcome/OperationException/ErrorCodes、DeterministicIds、JsonSupport
+### 当前已实现（`services/portal`，v46 自 `core/portal` 迁出）
+
+```text
+services/portal/               v10 Web 入口（Spring Boot 可执行 jar，一个 JVM；依赖同版本 core 制品）
+  pom.xml                      独立 POM（Spring Boot parent 4.1.1），依赖 moss-harness/moss-application
+  src/main/java/io/github/grandtheory/moss/portal/
+    MossPortalApplication.java
+    config/                    moss.portal.* 配置、MossAssembly 生命周期
+    security/                  OAuth2 client、PKCE、token 校验、会话/刷新/登出
+    host/                      HostManager、HostRuntime、ProxyTarget、HostLauncher、DshHostLauncher、DshCookieJar
+    web/                       PortalController（含 host-status）、ProxyController/Service、WS 桥；PortalOpenController、NotificationApiController、NotificationDeviceController、NotificationExceptionHandler、PortalNotificationDelivery（v35）
+  src/main/resources/
+    application.yml            配置键不变
+    templates/portal/          Thymeleaf 页面与 fragments
+    static/  templates 资源     静态资源/图标/manifest；行为与 v10 一致
+```
+
+门户相关的共享业务模块仍在 core：`application/audit`（PortalEvent/PortalAuditService）、`application/port/PortalEventStore`、`adapters/postgres/JdbcPortalEventStore`（V6）、`harness/DshWebHost`、`harness/HostEnvironment` 等；`services/portal` 只封装 Web/OIDC/Host/代理/页面/通知入口。
+
+### 当前已实现（`services/project-agent`，v46）
+
+```text
+services/project-agent/       v46 本地 Project Agent 独立实例入口（Maven `moss-project-agent`，Spring Boot 可执行 jar，独立 POM，一个 JVM）
+  pom.xml                      Spring Boot parent 4.1.1；依赖同版本 core 制品（moss-harness/moss-application/moss-domain）+ cn.grandtheory:lattice-sdk:1.2.0
+  src/main/java/.../projectagent/
+    ProjectAgentMain.java      解析 `--agent-*`/`--health-port` + MossConfig 并启动实例
+    ProjectAgentRuntime.java   装配 core 的 MossAssembly、Attention 策略/TODO、事件发布、SessionTurnRunner、LatticeNode（SDK）、HealthServer；启动恢复与优雅关闭
+    config/                    ProjectAgentConfig、SourceRefPolicy（sourceRef 可见性与默认只读集合）
+    catalog/                   ProjectOperationCatalog（14 个 descriptor）、CatalogResponder（实现 SDK CatalogHandler）
+    ops/                       ProjectAgentOperations（project/session/todo 与事件订阅）、CommandDispatcher（实现 SDK CommandHandler/beforeAck）、CommandErrors
+    turns/                     SessionTurnRunner（ActiveTurn 投影/取消/产物扫描）、MossTurnExecutor、SessionRecovery
+    events/                    EventRecorder、EventPublisher（实现 SDK EventReplayHandler；存储顺序/hold-release/重放经 LatticeNode.publish 统一发布）、EventProjector
+    gateway/                   ProjectAgentProfile（构造 SDK AgentProfile/hello 字段）；旧自研 GatewayClient/JdkWebSocketTransport 已删除
+    health/                    HealthServer（读取 LatticeNode 状态，127.0.0.1 `/healthz`）
+    api/                       ApiViews、CursorCodec、OperationOutcome/OperationException/ErrorCodes、DeterministicIds、JsonSupport
+```
+
+`services/project-agent` 不再包含 core `domain`/`application`/`adapter`/`harness` 源码或 `src/main/resources` 副本：迁移 SQL 来自 `moss-adapter-postgres` jar、DSH 插件和 `moss-model-router.mjs` 来自 `moss-adapter-dsh` jar、`logback.xml`/`tool-catalog.json` 来自 `moss-harness` jar。若 Spring Boot 嵌套 jar 读取需要，可在打包插件对相关依赖使用 `<requiresUnpack>`（不复制资源回服务）。
 
 ### 规划中（尚未实现）
 
