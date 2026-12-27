@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -29,12 +30,19 @@ jobs:
       - name: Test nginx rendering
         run: bash deploy/online/test-render-nginx.sh
       - uses: actions/setup-java@v4
+        env:
+          LATTICE_PACKAGES_TOKEN: ${{ secrets.LATTICE_PACKAGES_TOKEN || github.token }}
         with:
           distribution: temurin
           java-version: "25"
           cache: maven
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: LATTICE_PACKAGES_TOKEN
       - name: Build and test
         run: mvn -B -ntp -f core/pom.xml verify
+      - name: Build and test project-agent service
+        run: mvn -B -ntp -f services/project-agent/pom.xml verify
       - name: Build and test agent-network service
         run: mvn -B -ntp -f services/agent-network/pom.xml verify
       - name: Assert PostgreSQL tests executed
@@ -73,6 +81,29 @@ jobs:
                   f"PostgreSQL tests missing/skipped: missing={sorted(missing)} "
                   f"tests={tests} skipped={skipped}")
           print(f"PostgreSQL tests executed: {tests}")
+          PY
+      - name: Assert project-agent PostgreSQL tests executed
+        run: |
+          python3 - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          path = ("services/project-agent/target/surefire-reports/"
+                  "TEST-io.github.grandtheory.moss.projectagent."
+                  "ProjectAgentPostgresPersistenceTest.xml")
+          try:
+              root = ET.parse(path).getroot()
+          except (OSError, ET.ParseError) as failure:
+              sys.exit(f"project-agent PostgreSQL test report missing: {failure}")
+          tests = int(root.get("tests", "0"))
+          skipped = int(root.get("skipped", "0"))
+          failures = int(root.get("failures", "0"))
+          errors = int(root.get("errors", "0"))
+          if tests < 2 or skipped or failures or errors:
+              sys.exit(
+                  f"project-agent PostgreSQL tests incomplete: tests={tests} "
+                  f"skipped={skipped} failures={failures} errors={errors}")
+          print(f"project-agent PostgreSQL tests executed: {tests}")
           PY
       - name: Prepare isolation probe classpath
         run: >

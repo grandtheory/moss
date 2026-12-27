@@ -33,7 +33,6 @@
     <module>adapters</module>
     <module>harness</module>
     <module>portal</module>
-    <module>project-agent</module>
   </modules>
 
   <properties>

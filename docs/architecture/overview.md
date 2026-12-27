@@ -184,27 +184,31 @@ DSH tools/pre-execute / guards / DSH self-consent
 ## 5. 模块边界
 
 ```text
-domain/            pure model
-application/       use cases + ports
-adapters/
+core/domain/       pure model
+core/application/  use cases + ports
+core/adapters/
   dsh/             DSH runtime
   postgres/        JDBC persistence
-harness/           宿主/一次性 CLI + contract tests
-portal/            v10 Web 入口（Spring Boot）：OIDC client、BFF、Host 管理器
-project-agent/     v44 Project Agent 实例入口（可执行 jar）：出站 WSS Gateway、L0/L1 配置、L2 catalog、L3 operation/事件、启动恢复、可选回环健康端点
+core/harness/      宿主/一次性 CLI + contract tests
+core/portal/       v10 Web 入口（Spring Boot）：OIDC client、BFF、Host 管理器
+services/project-agent/  v46 Project Agent 独立实例入口（Spring Boot 可执行 jar）：自包含搬入的 domain/application/adapters/harness main 源码 + Project Agent 配置/业务/事件/SDK 适配/回环健康端点；经已发布 Lattice Java SDK 1.2.0 的 `LatticeNode` 出站入网
+services/agent-network/  v42 旧独立网络服务目录（保留历史/回滚资产；Agent Network 生产服务已迁 Lattice 仓库）
 ```
 
 依赖方向：
 
 ```text
-domain ← application ← adapters
-              ↑
-          harness（组装所有层）
-              ↑
-          portal（Web 入口，只依赖外层组装）   project-agent（v44 实例入口，通过 harness 复用内核，不依赖 portal/network service）
+core/domain ← core/application ← core/adapters
+                    ↑
+                core/harness（组装所有层）
+                    ↑
+                core/portal（Web 入口，只依赖外层组装）
+services/project-agent（独立 Maven 工程，自包含搬入源码与 Project Agent，零 core 坐标；
+                        通过 cn.grandtheory:lattice-sdk 的 LatticeNode 接入网络协议，不依赖 portal/core）
+services/agent-network（独立 Maven 工程，不依赖 core；网络协议实现与 SDK 在独立 Lattice 仓库）
 ```
 
-由 ArchUnit 在 `harness`、`portal` 与 `project-agent` 中守门。`portal`/`project-agent` 不被 domain/application/adapters 反向依赖；`project-agent` 不依赖 `portal`（可直接使用 core adapters 的公开异常/端口）；`services/agent-network` 是独立 Maven 工程，不依赖 `core`。v44 边界决定见 [ADR 0047](../decisions/0047-project-agent-instance-boundary.md)。
+由 ArchUnit 在 core `harness`/`portal` 与 `services/project-agent` 中守门。`portal`/`projectagent` 不被 core domain/application/adapters 反向依赖；`services/project-agent` 的内层（搬入的 domain/application/adapters/harness）不得依赖 `projectagent` 或 `cn.grandtheory.lattice.sdk`，`projectagent` 不依赖 `portal` 且不含自研 Gateway 协议实现；旧 `core/project-agent` 已删除（v46）。v44 对外边界仍见 [ADR 0047](../decisions/0047-project-agent-instance-boundary.md)，v46 目录/依赖/入网 SDK 决定见 [ADR 0049](../decisions/0049-project-agent-service-self-contained.md)。core 与 service 中的搬入源码暂时重复（core 保留给 portal，后续删除另立单元）。
 
 ## 6. 非目标
 

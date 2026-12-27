@@ -1,8 +1,10 @@
 # Moss · Agent 协作架构重构 · 工作清单
 
-> 状态：草案（2026-12-25；2026-12-26 补交付指针）。第 0 步设计进行中；**版本划分已确认：v41–v45 架构优先；v38 Draft 保留、v39 暂停；原 v41 M4 后移 v46+**。
+> 状态：草案（2026-12-25；2026-12-26 补交付指针）。第 0 步设计进行中；**版本划分已确认：v41–v45 架构优先；v38 Draft 保留、v39 暂停；原 v41 M4 后移 v47+**。
 >
-> 已交付事实（2026-12-26）：v42 Agent Network 独立服务（ADR 0042–0045）、v43 Agent 发现协议 L0–L2（PR #83 / `f1ccd1a`，ADR 0046）、v44 Project Agent 真实实例（[PRD](../../versions/v44-project-agent/prd.md) / [契约](../../versions/v44-project-agent/outbound-api-contract.md) / [技术设计](../../versions/v44-project-agent/technical-design.md) / [ADR 0047](../../decisions/0047-project-agent-instance-boundary.md)）。v44 预发共享服务部署与本地/staging 同时入网验证通过（38/38；PR #86–#88，#88 已合入 `main`）。Main Agent 建模/统一 UI 聚合与跨 Principal 授权仍未实现，保留在后续版本队列。
+> 已交付事实（2026-12-26）：v42 Agent Network 独立服务（ADR 0042–0045；生产网络服务与 SDK 已迁独立 Lattice 仓库）、v43 Agent 发现协议 L0–L2（PR #83 / `f1ccd1a`，ADR 0046）、v44 Project Agent 真实实例（[PRD](../../versions/v44-project-agent/prd.md) / [契约](../../versions/v44-project-agent/outbound-api-contract.md) / [技术设计](../../versions/v44-project-agent/technical-design.md) / [ADR 0047](../../decisions/0047-project-agent-instance-boundary.md)）。v44 预发共享服务部署与本地/staging 同时入网验证通过（38/38；PR #86–#88，#88 已合入 `main`）。Main Agent 建模/统一 UI 聚合与跨 Principal 授权仍未实现，保留在后续版本队列。
+>
+> 进行中（2026-12-27）：v46 Project Agent 已迁入 `services/project-agent/` 自包含并改用已发布 Lattice SDK 1.2.0 的 `LatticeNode`（[PRD](../../versions/v46-project-agent-sdk/prd.md) / [ADR 0049](../../decisions/0049-project-agent-service-self-contained.md)，实现完成，待 PR/CI/合并）。
 >
 > 唯一事实源：v42 起薄网络模型以 [ADR 0042–0045](../../decisions/0042-agent-network-topology-model.md) 与 [v42 拓扑模型图](agent-network-topology-v42.html) 为准；早期调研与背景见 [Agent 网络调研与技术架构](agent-network-architecture.html)
 > 调研文档：[Agent 网络、能力暴露与权限协作调研](../research/agent-network-collaboration.md)
@@ -41,11 +43,12 @@
 | **v41** | Agent 网络地基（P1a） | 实例契约、Grant + 委托令牌、Directory 与可见性、Project Agent operation catalog、message/command/ack/event、Fake Adapter + 契约测试、独立服务边界/部署形态锁定；不接真实 DSH、不改 UI |
 | **v42** | Agent Network 独立服务与实例接入（P1b） | 新目录 `services/agent-network` 独立 Agent Network Service 进程（自有 PG schema/Flyway）、AgentInstance 唯一拓扑节点、Agent Gateway WSS（v1 契约）、每实例凭据、心跳/epoch/fencing、异步命令/聚合回复/事件回放、传输审计；网络层不做 owner/Grant/Delegation/审批；参考实例 Adapter 在独立模块/进程；不切 UI |
 | **v43** | Agent 发现协议（L0–L2，已实现并上线） | L0 可见实例列表、L1 实例资料（description/instructions）、L2 `/help` 与 `catalog.request/response`、`?capability=` 过滤；见 [v43 技术设计](../../versions/v43-agent-discovery/technical-design.md) / ADR 0046。原 P1c Main Agent/统一 UI 聚合留待后续 |
-| **v44** | Project Agent 真实实例（已实现并通过预发验证，待生产发布） | `core/project-agent`：出站 WSS Gateway、L0/L1 配置、L2 catalog、L3 14 个 project/session/todo operation、DSH 执行/取消/事件续传、重启恢复、`sourceRef` 最小策略；[v44 文档](../../versions/v44-project-agent/prd.md) / ADR 0047。原 v44「跨 Principal 授权与共享（P2a）」后移为后续版本 |
+| **v44** | Project Agent 真实实例（已实现并通过预发验证，待生产发布） | 原 `core/project-agent`（v46 已迁出）：出站 WSS Gateway、L0/L1 配置、L2 catalog、L3 14 个 project/session/todo operation、DSH 执行/取消/事件续传、重启恢复、`sourceRef` 最小策略；[v44 文档](../../versions/v44-project-agent/prd.md) / ADR 0047。原 v44「跨 Principal 授权与共享（P2a）」后移为后续版本 |
 | **v45** | 外部协议适配（P2b） | A2A Agent Card/Task、MCP、ACP 边界适配、外部 Agent 身份/信任/健康 |
-| **v46+** | 多节点调度与可靠性（原 M3/M4） | 基于新会话模型重排队列、槽位、并行调度、故障恢复；v39 暂停、原 v41 M4 后移 |
+| **v46** | Project Agent 独立服务化与 Lattice SDK 接入（实现完成，待 PR/合并） | `services/project-agent` 自包含搬入 core main 源码与资源、独立 POM/零 core 坐标、删除自研 GatewayClient、经 GitHub Packages `cn.grandtheory:lattice-sdk:1.2.0` 的 `LatticeNode` 入网；v43/v44 对外契约不变；[v46 文档](../../versions/v46-project-agent-sdk/prd.md) / ADR 0049 |
+| **v47+** | 多节点调度与可靠性（原 M3/M4） | 基于新会话模型重排队列、槽位、并行调度、故障恢复；v39 暂停、原 v41 M4 后移 |
 
-依赖：**v41 → v42 → v43 → v44/v45；v46+ 在 v43 后**。v38 保持 Draft（PR #78 已解决与 v44 的 V14 冲突，节点迁移顺延为 `V15__nodes.sql`）；v42 核心服务与 Gateway 契约已落地，v43 发现协议与 v44 Project Agent 已实现并通过预发验证；Main Agent/统一 UI 聚合、跨 Principal 授权与真实 DSH 可选探针留待后续，不复用 iframe/本地 JSONL 真相假设。
+依赖：**v41 → v42 → v43 → v44/v45；v46 在 v44 后；v47+ 在 v43 后**。v38 保持 Draft（PR #78 已解决与 v44 的 V14 冲突，节点迁移顺延为 `V15__nodes.sql`）；v42 核心服务与 Gateway 契约已落地，v43 发现协议与 v44 Project Agent 已实现并通过预发验证；Main Agent/统一 UI 聚合、跨 Principal 授权与真实 DSH 可选探针留待后续，不复用 iframe/本地 JSONL 真相假设。
 
 ## 工作清单
 
@@ -97,7 +100,7 @@
 
 ### v44 · Project Agent 真实实例（已实现；跨 Principal 授权后移）
 
-- [x] `core/project-agent` 可执行实例：出站 WSS Gateway、hello/心跳/epoch/重连、L0/L1 配置、L2 14 op catalog
+- [x] `core/project-agent` 可执行实例：出站 WSS Gateway、hello/心跳/epoch/重连、L0/L1 配置、L2 14 op catalog（v46 已迁到 `services/project-agent`）
 - [x] L3 14 个 operation 与 DSH 执行/取消/事件流/重启恢复，复用 Task/Session/Attention/SessionEvent
 - [x] `sourceRef` 最小策略、领域测试、本地真实 Agent Network E2E、ADR 0047
 - [x] 预发共享服务部署与本地/staging 同时入网验证（38/38，PR #86–#88）
@@ -105,6 +108,17 @@
 - [ ] 原 P2a：跨 Principal Grant/委托/共享与撤销审计（后移为后续版本；目标侧实现、网络层保持薄边界，见 ADR 0044）
 
 **完成判据（v44 Project Agent）**：真实实例可被发现、help、调用 project/session/todo 并驱动 DSH、断线可重放；证据见 [v44 测试方案](../../versions/v44-project-agent/test-plan.md) §4。
+
+### v46 · Project Agent 独立服务化与 Lattice SDK 接入（实现完成，待 PR/合并）
+
+- [x] `services/project-agent/` 自包含迁入：搬入 core domain/application/adapters/harness main 源码与资源，独立 POM 零 core 坐标，删除 `core/project-agent`
+- [x] 删除自研 GatewayClient/Transport/Sender/Outbound/JdkWebSocketTransport，改用已发布 `cn.grandtheory:lattice-sdk:1.2.0` 的 `LatticeNode`（GitHub Packages）
+- [x] 保留 v43/v44 对外契约与业务语义；CatalogResponder/CommandDispatcher/EventPublisher/HealthServer/Runtime 适配 SDK 1.2
+- [x] 测试、架构守卫、ADR 0049、架构文档与 CI/staging-build 更新
+- [ ] PR、CI 全绿、循环审计收口与合并（进行中）
+- [ ] `.dev-sop/profile.md` 验证命令由所有者补充 `services/project-agent`（agent 只提议）
+
+**完成判据（v46 Project Agent）**：`services/project-agent` 可独立构建/测试且零 core 坐标；真实 WSS 与 SDK 假传输测试通过；对外契约零回归；证据见 [v46 测试方案](../../versions/v46-project-agent-sdk/test-plan.md)。
 
 ### v45 · 外部协议适配（P2b，按需）
 
@@ -129,7 +143,7 @@
 | 8 | 连接拓扑 | B-ready 协议 + 首版 A 部署（每实例 WSS + 实例凭据；node token 只注册/心跳） |
 | 9 | 数据边界 | read-through；控制面不持久化本地内容；元数据缓存；离线 last known |
 | 10 | 交付语义 | at-least-once + 幂等；durable inbox/outbox；snapshot/cursor；epoch/fencing；超时 UNKNOWN 不自动重试 |
-| 11 | 版本划分 | v41–v45 架构优先；原 v41 M4 后移 v46+；v38 Draft 保留；v39 暂停 |
+| 11 | 版本划分 | v41–v45 架构优先；v46 为 Project Agent 独立服务化；原 v41 M4 后移 v47+；v38 Draft 保留；v39 暂停 |
 | 12 | 部署形态 | Agent Network 按独立可部署服务设计；v41 锁定边界/契约，v42 独立进程 + WSS；不拥有业务真相/内容/DSH/UI/Tool Guard；`core` 仍是唯一内核 |
 | 13 | 仓库形态 | 先保持现有目录不动；`services/agent-network` 独立目录/部署，上线验证后再迁移主目录（`core/portal` → `services/portal`、根聚合构建、CI/deploy）；不拆 repo |
 
@@ -143,7 +157,7 @@
 
 ## 不在本工作清单内
 
-- 持久化队列/槽位/调度器（v46+，v39 暂停）；
+- 持久化队列/槽位/调度器（v47+，v39 暂停）；
 - 跨节点自动改派/离线排队；
 - 外部 A2A/MCP/ACP 完整实现；
 - DSH 内核 fork/patch；

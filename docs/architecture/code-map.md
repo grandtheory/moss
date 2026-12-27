@@ -13,16 +13,19 @@
 | `harness` | 怎么把真实适配器装成可运行系统 | 所有层 | composition root、CLI、契约测试 |
 
 ```text
-domain（是什么）
+core/domain（是什么）
    ↑
-application（框架行为 + 端口）
+core/application（框架行为 + 端口）
    ↑
-adapters（可替换实现）
+core/adapters（可替换实现）
    ↑
-harness（组装）      portal（Web 入口，v10）      project-agent（Project Agent 实例入口，v44）
+core/harness（组装）      core/portal（Web 入口，v10）
+
+services/project-agent（独立 Maven 工程，v46；自包含 domain/application/adapters/harness 副本，
+                        零 core 坐标，经 cn.grandtheory:lattice-sdk 的 LatticeNode 接入网络协议）
 ```
 
-依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`portal`/`project-agent` 是外层入口，和 `harness` 并列，复用 `harness`/core 组装结果（`project-agent` 不依赖 `portal` 与 network service），不被任何内层依赖。`project-agent` 用 `ProjectAgentArchitectureTest` 与既有 `ArchitectureTest`/`PortalArchitectureTest` 共同守门。
+依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`core/portal` 是 core 外层入口，和 `core/harness` 并列，复用 core 组装结果。`services/project-agent` 不是 core 反应堆模块：它自带搬入的 core main 源码副本与独立 POM，不依赖 `portal`、`core` 或 network service；core 内由 `ArchitectureTest`/`PortalArchitectureTest` 守门，service 内由 `ProjectAgentArchitectureTest` 守门（含内层不依赖 `projectagent` 与 Lattice SDK、legacy Gateway 类已删除）。旧 core 内 Project Agent 模块已删除（v46，ADR 0049）；core 与 service 的搬入源码暂时重复，core 保留给 portal，后续清理另立单元。
 
 ## 2. 当前文件与规划
 
@@ -230,16 +233,18 @@ portal/                        v10 Web 入口（Spring Boot，一个 JVM）
   static/portal.css            设计源 token
 ```
 
-project-agent/                 v44 Project Agent 实例入口（Maven `moss-project-agent`，可执行 jar，一个 JVM）
+services/project-agent/        v46 Project Agent 独立实例入口（Maven `moss-project-agent`，Spring Boot 可执行 jar，独立 POM，零 core 坐标，一个 JVM）
+  src/main/java/.../moss/      搬入的 core main 源码（domain、application、adapter.{dsh,filesystem,postgres}、harness；与 core 暂时重复）
+  src/main/resources/          搬入的 `db/migration/*.sql`、`dsh/moss-tool-guard.mjs`、`logback.xml`、`tool-catalog.json`；`web/src/moss-model-router.mjs` 由 POM 资源映射到 `dsh/`
   ProjectAgentMain.java        解析 `--agent-*`/`--health-port` + MossConfig 并启动实例
-  ProjectAgentRuntime.java     装配 MossAssembly、Attention 策略/TODO、事件发布、SessionTurnRunner、GatewayClient、HealthServer；启动恢复与优雅关闭
+  ProjectAgentRuntime.java     装配搬入的 MossAssembly、Attention 策略/TODO、事件发布、SessionTurnRunner、LatticeNode（SDK）、HealthServer；启动恢复与优雅关闭
   config/                      ProjectAgentConfig、SourceRefPolicy（sourceRef 可见性与默认只读集合）
-  catalog/                     ProjectOperationCatalog（14 个 descriptor）、CatalogResponder（L2 catalog.response）
-  ops/                         ProjectAgentOperations（project/session/todo 与事件订阅）、CommandDispatcher、CommandErrors
+  catalog/                     ProjectOperationCatalog（14 个 descriptor）、CatalogResponder（实现 SDK CatalogHandler）
+  ops/                         ProjectAgentOperations（project/session/todo 与事件订阅）、CommandDispatcher（实现 SDK CommandHandler/beforeAck）、CommandErrors
   turns/                       SessionTurnRunner（ActiveTurn 投影/取消/产物扫描）、MossTurnExecutor、SessionRecovery
-  events/                      EventRecorder、EventPublisher（存储顺序发送/hold-release/重放/ack）、EventProjector
-  gateway/                     GatewayClient（hello/heartbeat/重连/epoch/catalog/command/订阅）、JdkWebSocketTransport、GatewayTransport/Sender/Outbound
-  health/                      HealthServer（127.0.0.1 `/healthz`）
+  events/                      EventRecorder、EventPublisher（实现 SDK EventReplayHandler；存储顺序/hold-release/重放经 LatticeNode.publish 统一发布）、EventProjector
+  gateway/                     ProjectAgentProfile（构造 SDK AgentProfile/hello 字段）；旧自研 GatewayClient/JdkWebSocketTransport 已删除
+  health/                      HealthServer（读取 LatticeNode 状态，127.0.0.1 `/healthz`）
   api/                         ApiViews、CursorCodec、OperationOutcome/OperationException/ErrorCodes、DeterministicIds、JsonSupport
 
 ### 规划中（尚未实现）
