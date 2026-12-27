@@ -18,6 +18,7 @@ on:
 permissions:
   contents: read
   actions: read
+  packages: read
 
 concurrency:
   group: online-build-${{ github.ref }}
@@ -29,6 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SHA: ${{ github.sha }}
+      # setup-java writes ${env.LATTICE_PACKAGES_TOKEN} into settings.xml;
+      # the variable must be present while Maven runs, not only in setup-java.
+      LATTICE_PACKAGES_TOKEN: ${{ secrets.LATTICE_PACKAGES_TOKEN || github.token }}
     steps:
       # A skipped job looks green in the UI; fail visibly instead.
       - name: Refuse a non-main dispatch
@@ -48,6 +52,9 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: LATTICE_PACKAGES_TOKEN
 
       # The artifact is only a release candidate once this exact commit passed
       # CI. Waiting here keeps the SHA association unambiguous (unlike a
@@ -86,14 +93,16 @@ jobs:
           fi
 
       - name: Package the portal
-        run: mvn -B -ntp -f core/pom.xml -pl portal -am clean package -DskipTests
+        run: |
+          mvn -B -ntp -f core/pom.xml install -DskipTests
+          mvn -B -ntp -f services/portal/pom.xml clean package -DskipTests
 
       - name: Assert the portal jar exists
         run: |
           set -euo pipefail
-          jar="$(ls core/portal/target/moss-portal-*.jar 2>/dev/null | head -1 || true)"
+          jar="$(ls services/portal/target/moss-portal-*.jar 2>/dev/null | head -1 || true)"
           if [ -z "$jar" ]; then
-            echo "::error::no portal jar at this commit (core/portal was not built)"
+            echo "::error::no portal jar at this commit (services/portal was not built)"
             exit 1
           fi
           echo "portal jar: $jar"
@@ -151,7 +160,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: moss-online-jar
-          path: core/portal/target/moss-portal-*.jar
+          path: services/portal/target/moss-portal-*.jar
           if-no-files-found: error
           overwrite: true
 

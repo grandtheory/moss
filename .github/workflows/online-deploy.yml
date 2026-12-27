@@ -241,6 +241,11 @@ jobs:
           ANDROID_PACKAGE_NAME: ${{ vars.PROD_ANDROID_PACKAGE_NAME }}
           ANDROID_SHA256_FINGERPRINTS: ${{ vars.PROD_ANDROID_SHA256_FINGERPRINTS }}
           HOST_MAX_ACTIVE: ${{ vars.PROD_HOST_MAX_ACTIVE }}
+          LOCAL_AGENT_ENABLED: ${{ vars.PROD_LOCAL_AGENT_ENABLED }}
+          LATTICE_HTTP_URL: ${{ vars.PROD_LATTICE_HTTP_URL }}
+          LATTICE_GATEWAY_URL: ${{ vars.PROD_LATTICE_GATEWAY_URL }}
+          LATTICE_CALLER_TOKEN: ${{ secrets.PROD_LATTICE_CALLER_TOKEN }}
+          LATTICE_ADMIN_TOKEN: ${{ secrets.PROD_LATTICE_ADMIN_TOKEN }}
         run: |
           set -euo pipefail
           BASE_URL="${BASE_URL:-https://moss.grandtheory.cn}"
@@ -340,6 +345,11 @@ jobs:
              [ -z "${SESSION_ABSOLUTE:-}" ] || line MOSS_PORTAL_SESSION_ABSOLUTE "$SESSION_ABSOLUTE"
              [ -z "${ANDROID_PACKAGE_NAME:-}" ] || line MOSS_PORTAL_ANDROID_PACKAGE_NAME "$ANDROID_PACKAGE_NAME"
              [ -z "${ANDROID_SHA256_FINGERPRINTS:-}" ] || line MOSS_PORTAL_ANDROID_SHA256_FINGERPRINTS "$ANDROID_SHA256_FINGERPRINTS"
+             [ -z "${LOCAL_AGENT_ENABLED:-}" ] || line MOSS_PORTAL_LOCAL_AGENT_ENABLED "$LOCAL_AGENT_ENABLED"
+             [ -z "${LATTICE_HTTP_URL:-}" ] || line MOSS_LATTICE_HTTP_URL "$LATTICE_HTTP_URL"
+             [ -z "${LATTICE_GATEWAY_URL:-}" ] || line MOSS_LATTICE_GATEWAY_URL "$LATTICE_GATEWAY_URL"
+             [ -z "${LATTICE_CALLER_TOKEN:-}" ] || line MOSS_LATTICE_CALLER_TOKEN "$LATTICE_CALLER_TOKEN"
+             [ -z "${LATTICE_ADMIN_TOKEN:-}" ] || line MOSS_LATTICE_ADMIN_TOKEN "$LATTICE_ADMIN_TOKEN"
            } > deploy/portal.env)
           chmod 600 deploy/portal.env
           if [ -f dist/egress/mihomo ]; then
