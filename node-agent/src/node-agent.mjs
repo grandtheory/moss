@@ -27,6 +27,16 @@ function truncateCodePoints(value, max) {
   return cps.slice(0, max - 1).join('') + '…';
 }
 
+function requestedSessionId(request) {
+  if (!request || typeof request !== 'object') return null;
+  if (request.sessionId != null) return String(request.sessionId);
+  const address = request.address;
+  if (address && typeof address === 'object' && address.sessionId != null) {
+    return String(address.sessionId);
+  }
+  return null;
+}
+
 export class NodeAgent {
   constructor(options = {}) {
     this.options = options;
@@ -415,7 +425,7 @@ export class NodeAgent {
       return;
     }
     if (method !== 'modelCatalog') {
-      if (!request || request.sessionId !== sessionId) {
+      if (!request || requestedSessionId(request) !== sessionId) {
         fail('local-session/invalid-request', '会话标识不一致');
         return;
       }
