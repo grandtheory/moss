@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy, destroy, list, cleanup, deploy-services or services-status"
+        description: "deploy, destroy, list, cleanup, deploy-services, services-status or logs"
         required: true
         default: deploy
         type: choice
@@ -28,6 +28,7 @@ on:
           - cleanup
           - deploy-services
           - services-status
+          - logs
       instance:
         description: "Instance slug; defaults to the fixed 'preview' instance (stable URL and OIDC redirect)"
         required: false
@@ -81,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$ACTION" in
-            deploy|destroy|list|cleanup|deploy-services|services-status) ;;
+            deploy|destroy|list|cleanup|deploy-services|services-status|logs) ;;
             *) echo "::error::unknown action '$ACTION'" >&2; exit 1 ;;
           esac
           case "$SERVICES_INPUT" in
@@ -765,6 +766,19 @@ jobs:
             echo "- commit: \`$SHA\`"
             echo "- url: $PUBLIC_URL"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Show preview unit logs
+        if: env.ACTION == 'logs'
+        run: |
+          set -uo pipefail
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "
+            echo '--- preview units ---'
+            systemctl list-units --all --plain --no-legend 'moss-preview-*' || true
+            echo '--- journal ---'
+            journalctl --no-pager -u 'moss-preview-${INSTANCE}-*' -n 500 || true
+            echo '--- instance dir ---'
+            ls -la '$INSTANCE_DIR' 2>/dev/null || true
+          "
 
       - name: Print preview unit logs on deploy failure
         if: failure() && env.ACTION == 'deploy'
