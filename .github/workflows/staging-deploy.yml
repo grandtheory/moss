@@ -771,13 +771,15 @@ jobs:
         if: env.ACTION == 'logs'
         run: |
           set -uo pipefail
+          id="${INSTANCE_INPUT:-preview}"
+          dir="/srv/moss/staging/instances/$id"
           ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "
             echo '--- preview units ---'
             systemctl list-units --all --plain --no-legend 'moss-preview-*' || true
             echo '--- journal ---'
-            journalctl --no-pager -u 'moss-preview-${INSTANCE}-*' -n 500 || true
+            journalctl --no-pager -u 'moss-preview-$id-*' -n 500 || true
             echo '--- instance dir ---'
-            ls -la '$INSTANCE_DIR' 2>/dev/null || true
+            ls -la '$dir' 2>/dev/null || true
           "
 
       - name: Print preview unit logs on deploy failure
