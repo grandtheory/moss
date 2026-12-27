@@ -782,6 +782,63 @@ jobs:
             ls -la '$dir' 2>/dev/null || true
           "
 
+      - name: Show staging database state
+        if: env.ACTION == 'logs'
+        run: |
+          set -euo pipefail
+          id="${INSTANCE_INPUT:-preview}"
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "ID='$id' bash -s" <<'REMOTE'
+          set -euo pipefail
+          root="/srv/moss/staging/instances/$ID"
+          envfile="$(ls -1t /etc/moss/staging/previews/$ID-*.env 2>/dev/null | head -1 || true)"
+          [ -n "$envfile" ] || { echo "no instance env file"; exit 0; }
+          set -a
+          . "$envfile"
+          set +a
+          echo "db url: $MOSS_DB_URL"
+          jarfile="$(ls -1t "$root"/app-*.jar 2>/dev/null | head -1 || true)"
+          [ -n "$jarfile" ] || { echo "no app jar"; exit 0; }
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir -p "$tmp/extract"
+          if command -v unzip >/dev/null 2>&1; then
+            unzip -j -o "$jarfile" 'BOOT-INF/lib/postgresql-*.jar' -d "$tmp/extract" >/dev/null
+          else
+            (cd "$tmp/extract" && jar xf "$jarfile" 'BOOT-INF/lib/postgresql-*.jar')
+            mv "$tmp/extract/BOOT-INF/lib/postgresql-"*.jar "$tmp/extract/" 2>/dev/null || true
+          fi
+          pgjar="$(find "$tmp/extract" -name 'postgresql-*.jar' | head -1)"
+          [ -n "$pgjar" ] || { echo "postgresql driver not found"; exit 0; }
+          cat > "$tmp/Query.java" <<'JAVA'
+          import java.sql.*;
+          public class Query {
+            public static void main(String[] args) throws Exception {
+              try (Connection c = DriverManager.getConnection(System.getenv("MOSS_DB_URL"), System.getenv("MOSS_DB_USER"), System.getenv("MOSS_DB_PASSWORD"))) {
+                run(c, "select installed_rank, version, description, type, success from flyway_schema_history order by installed_rank");
+                run(c, "select table_name, string_agg(column_name, ',' order by ordinal_position) from information_schema.columns where table_schema='public' and table_name in ('nodes','node_bindings','node_pairing_codes','principal_node_preferences','confirmation_proposals','main_wakeups') group by table_name order by 1");
+                run(c, "select table_name, column_name from information_schema.columns where table_schema='public' and ((table_name='tasks' and column_name='project_dir') or (table_name='sessions' and column_name in ('title','last_read_seq','archived_at'))) order by 1,2");
+                run(c, "select conrelid::regclass::text || ':' || conname from pg_constraint where conrelid in (to_regclass('tasks'), to_regclass('sessions')) order by 1");
+              }
+            }
+            static void run(Connection c, String sql) throws Exception {
+              System.out.println("SQL> " + sql);
+              try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
+                ResultSetMetaData m = r.getMetaData();
+                while (r.next()) {
+                  StringBuilder b = new StringBuilder();
+                  for (int i = 1; i <= m.getColumnCount(); i++) {
+                    if (i > 1) b.append(" | ");
+                    b.append(r.getString(i));
+                  }
+                  System.out.println(b);
+                }
+              }
+            }
+          }
+          JAVA
+          /usr/bin/java -cp "$pgjar" "$tmp/Query.java"
+          REMOTE
+
       - name: Print preview unit logs on deploy failure
         if: failure() && env.ACTION == 'deploy'
         run: |
