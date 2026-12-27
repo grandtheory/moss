@@ -245,3 +245,6 @@ services/agent-network（独立 Maven 工程，不依赖 core；网络协议实�
 - Tool Guard 可以 allow / deny / ask；
 - 账本能回答「谁在哪个 Session 对哪个工具做了什么」；
 - 不接飞书也能完成以上验证。
+## v48 本地节点与单前端本地会话
+
+Portal 复用 stock DSH Web 前端，由 `moss-local-session-client` 仅拦截本地 sessionId 并经 `/portal/api/local-sessions/**`、`/portal/api/local-files/**` 路由；Portal 经 `/node-gateway` 出站 WSS 连接 NodeAgent，NodeAgent 以单条持久 `/api/remote.mux` 调本地 stock DSH。详见 [v48 技术设计](../versions/v48-local-node-single-frontend/technical-design.md) 与 [ADR 0052](../decisions/0052-local-node-single-frontend.md)。

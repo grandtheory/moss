@@ -84,4 +84,9 @@ public interface SessionStore {
 
     /** 更新已读游标（只增不减由服务层保证）。 */
     void updateLastReadSeq(String sessionId, long lastReadSeq);
+
+    /** 更新本地会话归档时间；null 表示取消归档。 */
+    default void updateArchivedAt(String sessionId, Instant archivedAt) {
+        throw new UnsupportedOperationException("archive not supported");
+    }
 }

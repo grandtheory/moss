@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import io.github.grandtheory.moss.adapter.dsh.DshSettings;
@@ -27,8 +28,10 @@ public record MossPortalProperties(
         @DefaultValue Dsh dsh,
         @DefaultValue Db db,
         @DefaultValue Android android,
-        @DefaultValue ToolGuard toolGuard) {
+        @DefaultValue ToolGuard toolGuard,
+        @DefaultValue Nodes nodes) {
 
+    @ConstructorBinding
     public MossPortalProperties {
         host = host == null
                 ? new Host(null, null, null, null, null, null, 0, null, null, null, null, 5, 2)
@@ -39,6 +42,16 @@ public record MossPortalProperties(
         android = android == null ? new Android(null, List.of()) : android;
         toolGuard = toolGuard == null
                 ? new ToolGuard(false, false, null, null) : toolGuard;
+        nodes = nodes == null ? new Nodes(1_048_576) : nodes;
+    }
+
+    /** 兼容 v48 之前的 13 参构造（测试/旧配置）；nodes 使用默认。 */
+    public MossPortalProperties(String tenantId, String tenantName, String allowedSub,
+                                String requiredRole, String audience, String baseUrl,
+                                Duration sessionAbsolute, Host host, Storage storage, Dsh dsh,
+                                Db db, Android android, ToolGuard toolGuard) {
+        this(tenantId, tenantName, allowedSub, requiredRole, audience, baseUrl, sessionAbsolute,
+                host, storage, dsh, db, android, toolGuard, new Nodes(1_048_576));
     }
 
     /**
@@ -190,6 +203,17 @@ public record MossPortalProperties(
         public Android {
             sha256Fingerprints = sha256Fingerprints == null
                     ? List.of() : List.copyOf(sha256Fingerprints);
+        }
+    }
+
+    /** 节点出站网关帧上限（v48；不再提供隔离 origin 与本地前端资源缓存）。 */
+    public record Nodes(
+            @DefaultValue("1048576") int maxFrameBytes) {
+
+        public Nodes {
+            if (maxFrameBytes <= 0) {
+                maxFrameBytes = 1_048_576;
+            }
         }
     }
 

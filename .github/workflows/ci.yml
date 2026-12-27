@@ -29,6 +29,9 @@ jobs:
         run: python3 scripts/next_number.py
       - name: Test web plugins
         run: node --test web/test/*.test.mjs
+
+      - name: Test node agent
+        run: node --test node-agent/test/*.test.mjs
       - name: Test egress config rendering
         run: bash deploy/egress/test-render.sh
       - name: Test nginx rendering

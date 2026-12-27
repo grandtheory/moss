@@ -43,10 +43,15 @@ public final class DshHostLauncher implements HostLauncher {
                 assembly.resultPackService(), assembly.workbenchEventService(),
                 assembly.sessionService(), assembly.attentionPolicyService(),
                 assembly.promptPreferencesService(), assembly.notificationService(),
-                assembly.assignmentService());
+                assembly.assignmentService(), assembly.nodeRegistryService(),
+                assembly.nodePreferenceService(), assembly.nodeDirectoryService(),
+                assembly.confirmationService(), assembly.nodeAssignmentService(),
+                assembly.mainWakeupService(), assembly.localFileService(),
+                assembly.nodePolicy());
         try {
             control.start();
             control.bind(identity, location.workspaceRoot());
+            assembly.nodeAssignmentService().setLocalTurnListener(control::acceptLocalTurnEnded);
             if (guardEnabled && !properties.host().toolGuardAllow().isEmpty()) {
                 assembly.grantWebTools(
                         identity.tenant().tenantId(),

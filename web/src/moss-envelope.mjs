@@ -96,6 +96,7 @@ export function assignmentEnvelope({
     metadata: {
       assignmentId,
       requestId,
+      messageId,
       fromSessionId,
       toSessionId,
       nodeId,
