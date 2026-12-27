@@ -185,6 +185,8 @@ class MossAuthenticationSuccessHandlerTest {
         return new MossPortalProperties(
                 "t_default", "Default", null, "moss", "moss",
                 "http://localhost:8080", Duration.ofDays(7),
-                null, null, null, null, null, null);
+                null, null, null, null, null, null,
+                null
+            );
     }
 }

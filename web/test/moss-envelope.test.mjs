@@ -31,6 +31,7 @@ test('assignment envelope carries trusted routing metadata and a readable part',
   assert.deepEqual(envelope.metadata, {
     assignmentId: 'asg_1',
     requestId: 'req_1',
+    messageId: 'msg_1',
     fromSessionId: 's_main',
     toSessionId: 's_worker',
     nodeId: 'server',

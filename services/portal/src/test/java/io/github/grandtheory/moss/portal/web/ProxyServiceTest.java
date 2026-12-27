@@ -251,6 +251,8 @@ class ProxyServiceTest {
                 new MossPortalProperties.Db(null, null, null, 10),
                 new MossPortalProperties.Android(null, List.of()),
                 new MossPortalProperties.ToolGuard(
-                        false, false, Duration.ofMinutes(5), null));
+                        false, false, Duration.ofMinutes(5), null),
+                null
+            );
     }
 }

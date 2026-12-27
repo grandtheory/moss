@@ -1,0 +1,13 @@
+{
+  "name": "@moss/node-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Moss local Node Agent (outbound WSS, local DSH bridge, ledger)",
+  "bin": {
+    "moss": "./bin/moss.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

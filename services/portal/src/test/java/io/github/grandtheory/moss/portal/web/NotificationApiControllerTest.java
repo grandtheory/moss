@@ -33,7 +33,9 @@ class NotificationApiControllerTest {
                 "t_default", "Default", null, "moss", "moss",
                 "http://localhost:8080", Duration.ofDays(7),
                 null, null, null, null,
-                new MossPortalProperties.Android("   ", List.of()), null);
+                new MossPortalProperties.Android("   ", List.of()), null,
+                null
+            );
         Principal principal = new Principal(
                 "p_notify", "t_default", PrincipalKind.HUMAN, null, "Notify",
                 32100, PrincipalStatus.ACTIVE);

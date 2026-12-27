@@ -111,7 +111,9 @@ class MossSessionAbsoluteTimeoutFilterTest {
                 new MossPortalProperties.Db(null, null, null, 10),
                 new MossPortalProperties.Android(null, List.of()),
                 new MossPortalProperties.ToolGuard(
-                        false, false, Duration.ofMinutes(5), null));
+                        false, false, Duration.ofMinutes(5), null),
+                null
+            );
     }
 
     /** MockHttpSession 的创建时间不可写，用子类把时钟拨到过去。 */

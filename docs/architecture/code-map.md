@@ -202,6 +202,8 @@ db/migration/V11__session_dormant.sql   sessions.status CHECK 扩到 DORMANT
 db/migration/V12__android_notifications.sql  notification_pairings/devices/events/deliveries
 db/migration/V13__assignments.sql  assignments 账本 + delivery/report 事实 + node_id 与事件归因列
 db/migration/V14__session_title_and_read.sql  sessions.title + last_read_seq 非负 CHECK
+db/migration/V15__nodes.sql  nodes / node_bindings / node_pairing_codes / principal_node_preferences / confirmation_proposals / main_wakeups + tasks.project_dir
+db/migration/V16__session_title_not_blank.sql  sessions.title 非空白 CHECK
 ```
 
 ### 当前已实现（v10 门户共享业务模块，仍在 `core`）
@@ -235,7 +237,8 @@ services/portal/               v10 Web 入口（Spring Boot 可执行 jar，一�
     config/                    moss.portal.* 配置、MossAssembly 生命周期
     security/                  OAuth2 client、PKCE、token 校验、会话/刷新/登出
     host/                      HostManager、HostRuntime、ProxyTarget、HostLauncher、DshHostLauncher、DshCookieJar
-    web/                       PortalController（含 host-status）、ProxyController/Service、WS 桥；PortalOpenController、NotificationApiController、NotificationDeviceController、NotificationExceptionHandler、PortalNotificationDelivery（v35）
+    web/                       PortalController（含 host-status）、ProxyController/Service、WS 桥；PortalOpenController、NotificationApiController、NotificationDeviceController、NotificationExceptionHandler、PortalNotificationDelivery（v35）；NodeApiController、NodeApiExceptionHandler（v38）
+    node/                      NodeGatewayHandler/Service、NodeFrontDoorFilter/Service、NodeFrontDoorWebSocketHandler、NodeProxyTunnel、NodeOriginResolver、NodeAwareHandshakeInterceptor、NodeEmbedTicketService、NodeAssetCache（v38）
   src/main/resources/
     application.yml            配置键不变
     templates/portal/          Thymeleaf 页面与 fragments

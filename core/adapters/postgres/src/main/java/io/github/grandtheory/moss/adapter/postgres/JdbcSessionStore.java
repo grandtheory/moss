@@ -130,7 +130,8 @@ public final class JdbcSessionStore implements SessionStore {
                                 THEN COALESCE(sessions.ended_at, EXCLUDED.last_active_at)
                             ELSE NULL
                         END,
-                        node_id = EXCLUDED.node_id
+                        node_id = EXCLUDED.node_id,
+                        title = COALESCE(EXCLUDED.title, sessions.title)
                     WHERE sessions.status <> 'ENDED'
                     """)) {
                 SessionScope scope = session.scope();
@@ -163,9 +164,9 @@ public final class JdbcSessionStore implements SessionStore {
                     INSERT INTO sessions (
                         session_id, tenant_id, principal_id, workspace_id, agent_id,
                         status, created_at, last_active_at, ended_at, source,
-                        role, task_id, parent_session_id, subagent_label, node_id)
+                        role, task_id, parent_session_id, subagent_label, node_id, title)
                     VALUES (?, ?, ?, ?, ?, ?, now(), ?, NULL, 'DSH',
-                            ?, ?, ?, ?, ?)
+                            ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (session_id) DO NOTHING
                     """)) {
                 bindAdopted(statement, session);
@@ -205,15 +206,16 @@ public final class JdbcSessionStore implements SessionStore {
                     INSERT INTO sessions (
                         session_id, tenant_id, principal_id, workspace_id, agent_id,
                         status, created_at, last_active_at, ended_at, source,
-                        role, task_id, parent_session_id, subagent_label, node_id)
+                        role, task_id, parent_session_id, subagent_label, node_id, title)
                     VALUES (?, ?, ?, ?, ?, ?, now(), ?, NULL, 'DSH',
-                            ?, ?, ?, ?, ?)
+                            ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (session_id) DO UPDATE SET
                         role = EXCLUDED.role,
                         task_id = EXCLUDED.task_id,
                         parent_session_id = EXCLUDED.parent_session_id,
                         subagent_label = EXCLUDED.subagent_label,
-                        node_id = EXCLUDED.node_id
+                        node_id = EXCLUDED.node_id,
+                        title = COALESCE(EXCLUDED.title, sessions.title)
                     """ + (keepLinkedWorker ? " WHERE sessions.task_id IS NULL" : ""))) {
                 bindAdopted(statement, session);
                 statement.executeUpdate();
@@ -237,6 +239,7 @@ public final class JdbcSessionStore implements SessionStore {
         statement.setString(10, session.parentSessionId());
         statement.setString(11, session.subagentLabel());
         statement.setString(12, session.nodeId());
+        statement.setString(13, session.title());
     }
 
     @Override

@@ -25,7 +25,9 @@ class ProxyControllerErrorRedirectTest {
         MossPortalProperties properties = new MossPortalProperties(
                 "t_default", "Default", null, "moss", "moss",
                 "http://localhost:8080", java.time.Duration.ofDays(7),
-                null, null, null, null, null, null);
+                null, null, null, null, null, null,
+                null
+            );
         ProxyController controller = new ProxyController(proxy, properties);
         PrincipalContext identity = mock(PrincipalContext.class);
         Principal principal = mock(Principal.class);

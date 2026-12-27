@@ -206,7 +206,6 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   for (const copy of [
     '调度方案',
     '将执行 {N} 项：',
-    '新建项目《{项目名称}》—— {描述摘要}',
     '《{项目}》/《{会话}》—— {这一轮做什么}；交付：{交付物}',
     '《{项目}》/《{会话}》—— 关联：{理由}；这一轮：{做什么}',
     '确认按这个方案执行吗？',

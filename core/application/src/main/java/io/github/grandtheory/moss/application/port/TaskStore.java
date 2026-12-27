@@ -14,5 +14,8 @@ public interface TaskStore {
 
     List<Task> list(String tenantId, String principalId, ArchivedFilter archived);
 
+    /** 节点下全部任务（含归档），用于 projectDir 占用校验。 */
+    List<Task> listByNode(String tenantId, String principalId, String nodeId);
+
     void update(Task task);
 }

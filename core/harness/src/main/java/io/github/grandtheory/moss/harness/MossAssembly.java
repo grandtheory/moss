@@ -18,6 +18,12 @@ import io.github.grandtheory.moss.adapter.filesystem.PosixTaskFiles;
 import io.github.grandtheory.moss.adapter.filesystem.PosixWorkspaceFiles;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentCatalog;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAssignmentStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcConfirmationStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcMainWakeupStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcNodeBindingStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcNodePairingStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcNodePreferenceStore;
+import io.github.grandtheory.moss.adapter.postgres.JdbcNodeStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAttentionPolicyStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAttentionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcAgentDefinitionCatalog;
@@ -40,6 +46,14 @@ import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
 import io.github.grandtheory.moss.application.AgentCatalogService;
 import io.github.grandtheory.moss.application.AttentionPolicyService;
 import io.github.grandtheory.moss.application.AssignmentService;
+import io.github.grandtheory.moss.application.ConfirmationService;
+import io.github.grandtheory.moss.application.LocalFileService;
+import io.github.grandtheory.moss.application.MainWakeupService;
+import io.github.grandtheory.moss.application.NodeAssignmentService;
+import io.github.grandtheory.moss.application.NodeDirectoryService;
+import io.github.grandtheory.moss.application.NodePolicy;
+import io.github.grandtheory.moss.application.NodePreferenceService;
+import io.github.grandtheory.moss.application.NodeRegistryService;
 import io.github.grandtheory.moss.application.AttentionService;
 import io.github.grandtheory.moss.application.audit.PortalAuditService;
 import io.github.grandtheory.moss.application.AgentDefaults;
@@ -61,6 +75,12 @@ import io.github.grandtheory.moss.application.TurnService;
 import io.github.grandtheory.moss.application.WorkspaceService;
 import io.github.grandtheory.moss.application.port.AgentCatalog;
 import io.github.grandtheory.moss.application.port.AttentionPolicyStore;
+import io.github.grandtheory.moss.application.port.ConfirmationStore;
+import io.github.grandtheory.moss.application.port.MainWakeupStore;
+import io.github.grandtheory.moss.application.port.NodeBindingStore;
+import io.github.grandtheory.moss.application.port.NodePairingStore;
+import io.github.grandtheory.moss.application.port.NodePreferenceStore;
+import io.github.grandtheory.moss.application.port.NodeStore;
 import io.github.grandtheory.moss.application.port.AttentionStore;
 import io.github.grandtheory.moss.application.port.AgentDefinitionCatalog;
 import io.github.grandtheory.moss.application.port.Clock;
@@ -97,6 +117,12 @@ import io.github.grandtheory.moss.domain.Tenant;
 import io.github.grandtheory.moss.domain.TenantStatus;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentCatalog;
 import io.github.grandtheory.moss.harness.memory.InMemoryAssignmentStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryConfirmationStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryMainWakeupStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryNodeBindingStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryNodePairingStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryNodePreferenceStore;
+import io.github.grandtheory.moss.harness.memory.InMemoryNodeStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryAttentionPolicyStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryAttentionStore;
 import io.github.grandtheory.moss.harness.memory.InMemoryAgentDefinitionCatalog;
@@ -139,6 +165,15 @@ public final class MossAssembly implements AutoCloseable {
     private final NotificationService notificationService;
     private final AttentionService attentionService;
     private final AssignmentService assignmentService;
+    private final NodeConnectionHub nodeConnections;
+    private final NodeRegistryService nodeRegistryService;
+    private final NodePreferenceService nodePreferenceService;
+    private final NodeDirectoryService nodeDirectoryService;
+    private final ConfirmationService confirmationService;
+    private final LocalFileService localFileService;
+    private final MainWakeupService mainWakeupService;
+    private final NodeAssignmentService nodeAssignmentService;
+    private final NodePolicy nodePolicy;
     private final AttentionPolicyService attentionPolicyService;
     private final ResultPackService resultPackService;
     private final WorkbenchEventService workbenchEventService;
@@ -162,6 +197,15 @@ public final class MossAssembly implements AutoCloseable {
                          NotificationService notificationService,
                          AttentionService attentionService,
                          AssignmentService assignmentService,
+                         NodeConnectionHub nodeConnections,
+                         NodeRegistryService nodeRegistryService,
+                         NodePreferenceService nodePreferenceService,
+                         NodeDirectoryService nodeDirectoryService,
+                         ConfirmationService confirmationService,
+                         LocalFileService localFileService,
+                         MainWakeupService mainWakeupService,
+                         NodeAssignmentService nodeAssignmentService,
+                         NodePolicy nodePolicy,
                          AttentionPolicyService attentionPolicyService,
                          ResultPackService resultPackService,
                          WorkbenchEventService workbenchEventService,
@@ -181,6 +225,15 @@ public final class MossAssembly implements AutoCloseable {
         this.notificationService = notificationService;
         this.attentionService = attentionService;
         this.assignmentService = assignmentService;
+        this.nodeConnections = nodeConnections;
+        this.nodeRegistryService = nodeRegistryService;
+        this.nodePreferenceService = nodePreferenceService;
+        this.nodeDirectoryService = nodeDirectoryService;
+        this.confirmationService = confirmationService;
+        this.localFileService = localFileService;
+        this.mainWakeupService = mainWakeupService;
+        this.nodeAssignmentService = nodeAssignmentService;
+        this.nodePolicy = nodePolicy;
         this.attentionPolicyService = attentionPolicyService;
         this.resultPackService = resultPackService;
         this.workbenchEventService = workbenchEventService;
@@ -213,6 +266,12 @@ public final class MossAssembly implements AutoCloseable {
             NotificationStore notificationStore;
             AttentionStore attentionStore;
             AssignmentStore assignmentStore;
+            NodeStore nodeStore;
+            NodeBindingStore nodeBindingStore;
+            NodePairingStore nodePairingStore;
+            NodePreferenceStore nodePreferenceStore;
+            ConfirmationStore confirmationStore;
+            MainWakeupStore mainWakeupStore;
             AttentionPolicyStore attentionPolicyStore;
             ResultPackStore resultPackStore;
             SessionEventStore sessionEventStore;
@@ -235,6 +294,12 @@ public final class MossAssembly implements AutoCloseable {
                 notificationStore = new JdbcNotificationStore(connections);
                 attentionStore = new JdbcAttentionStore(connections);
                 assignmentStore = new JdbcAssignmentStore(connections);
+                nodeStore = new JdbcNodeStore(connections);
+                nodeBindingStore = new JdbcNodeBindingStore(connections);
+                nodePairingStore = new JdbcNodePairingStore(connections);
+                nodePreferenceStore = new JdbcNodePreferenceStore(connections);
+                confirmationStore = new JdbcConfirmationStore(connections);
+                mainWakeupStore = new JdbcMainWakeupStore(connections);
                 attentionPolicyStore = new JdbcAttentionPolicyStore(connections);
                 resultPackStore = new JdbcResultPackStore(connections);
                 sessionEventStore = new JdbcSessionEventStore(connections);
@@ -255,6 +320,12 @@ public final class MossAssembly implements AutoCloseable {
                 notificationStore = new InMemoryNotificationStore();
                 attentionStore = new InMemoryAttentionStore();
                 assignmentStore = new InMemoryAssignmentStore(sessionStore);
+                nodeStore = new InMemoryNodeStore();
+                nodeBindingStore = new InMemoryNodeBindingStore();
+                nodePairingStore = new InMemoryNodePairingStore();
+                nodePreferenceStore = new InMemoryNodePreferenceStore();
+                confirmationStore = new InMemoryConfirmationStore();
+                mainWakeupStore = new InMemoryMainWakeupStore();
                 attentionPolicyStore = new InMemoryAttentionPolicyStore();
                 resultPackStore = new InMemoryResultPackStore();
                 sessionEventStore = new InMemorySessionEventStore();
@@ -288,14 +359,38 @@ public final class MossAssembly implements AutoCloseable {
             AttentionService attentionService = new AttentionService(
                     attentionStore, attentionPolicyService, sessionEventStore,
                     taskStore, sessionStore, ids, Clock.system(), transactions);
+            NodePolicy nodePolicy = NodePolicy.defaults();
+            NodeConnectionHub nodeConnections = new NodeConnectionHub();
+            NodeRegistryService nodeRegistryService = new NodeRegistryService(
+                    nodeStore, nodeBindingStore, nodePairingStore, nodeConnections,
+                    Clock.system(), ids, nodePolicy, portalAudit);
+            NodePreferenceService nodePreferenceService = new NodePreferenceService(
+                    nodePreferenceStore, nodeRegistryService, Clock.system());
+            NodeDirectoryService nodeDirectoryService = new NodeDirectoryService(
+                    nodeRegistryService, nodeConnections, ids, nodePolicy, Clock.system());
+            ConfirmationService confirmationService = new ConfirmationService(
+                    confirmationStore, new JacksonConfirmationCodec(), taskStore, sessionStore,
+                    nodeRegistryService, nodePreferenceService, ids, Clock.system(), nodePolicy,
+                    portalAudit);
             AssignmentService assignmentService = new AssignmentService(
-                    assignmentStore, sessionStore, attentionStore, Clock.system(), ids);
+                    assignmentStore, sessionStore, attentionStore, Clock.system(), ids,
+                    nodeRegistryService);
             assignmentService.reconcile();
             ResultPackService resultPackService = new ResultPackService(
                     resultPackStore, ids, Clock.system());
             NotificationService notificationService = new NotificationService(
                     notificationStore, resultPackService, deliveryPort, ids, Clock.system());
             WorkbenchEventService workbenchEventService = new WorkbenchEventService(sessionEventStore);
+            MainWakeupService mainWakeupService = new MainWakeupService(
+                    mainWakeupStore, ids, Clock.system());
+            LocalFileService localFileService = new LocalFileService(
+                    sessionStore, taskStore, nodeRegistryService, nodeConnections, ids,
+                    Clock.system(), nodePolicy, portalAudit);
+            NodeAssignmentService nodeAssignmentService = new NodeAssignmentService(
+                    assignmentService, sessionService, sessionStore, taskStore,
+                    nodeRegistryService, nodeConnections, nodeDirectoryService,
+                    workbenchEventService, mainWakeupService, ids, Clock.system(),
+                    nodePolicy, portalAudit);
             TenancyService tenancy = new TenancyService(
                     tenantStore, principalService, workspaceService, agentService, sessionService,
                     transactions);
@@ -354,7 +449,10 @@ public final class MossAssembly implements AutoCloseable {
             return new MossAssembly(
                     config, server, registry, reaper, definitionStore, sessionService,
                     taskService, promptPreferencesService, notificationService,
-                    attentionService, assignmentService, attentionPolicyService,
+                    attentionService, assignmentService, nodeConnections,
+                    nodeRegistryService, nodePreferenceService, nodeDirectoryService,
+                    confirmationService, localFileService, mainWakeupService,
+                    nodeAssignmentService, nodePolicy, attentionPolicyService,
                     resultPackService, workbenchEventService,
                     openedDatabase, toolGuardService, turnLedger, toolPermissions, webTurns,
                     portalAudit, workspaceFiles, launcher);
@@ -364,6 +462,42 @@ public final class MossAssembly implements AutoCloseable {
             }
             throw failure;
         }
+    }
+
+    public NodePolicy nodePolicy() {
+        return nodePolicy;
+    }
+
+    public NodeConnectionHub nodeConnections() {
+        return nodeConnections;
+    }
+
+    public NodeRegistryService nodeRegistryService() {
+        return nodeRegistryService;
+    }
+
+    public NodePreferenceService nodePreferenceService() {
+        return nodePreferenceService;
+    }
+
+    public NodeDirectoryService nodeDirectoryService() {
+        return nodeDirectoryService;
+    }
+
+    public ConfirmationService confirmationService() {
+        return confirmationService;
+    }
+
+    public LocalFileService localFileService() {
+        return localFileService;
+    }
+
+    public MainWakeupService mainWakeupService() {
+        return mainWakeupService;
+    }
+
+    public NodeAssignmentService nodeAssignmentService() {
+        return nodeAssignmentService;
     }
 
     public MossServer server() {

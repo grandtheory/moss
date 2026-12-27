@@ -101,6 +101,11 @@ public record Session(
                 parentSessionId, subagentLabel, nodeId, nextTitle, lastReadSeq);
     }
 
+    public Session withLastActiveAt(Instant at) {
+        return new Session(sessionId, scope, status, at, role, taskId, parentSessionId,
+                subagentLabel, nodeId, title, lastReadSeq);
+    }
+
     public Session withLastReadSeq(long nextLastReadSeq) {
         return new Session(sessionId, scope, status, lastActiveAt, role, taskId,
                 parentSessionId, subagentLabel, nodeId, title, nextLastReadSeq);

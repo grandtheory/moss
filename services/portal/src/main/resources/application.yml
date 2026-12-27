@@ -81,6 +81,10 @@ moss:
       user: ${MOSS_DB_USER:}
       password: ${MOSS_DB_PASSWORD:}
       pool-size: ${MOSS_DB_POOL_SIZE:10}
+    nodes:
+      node-origin-template: ${MOSS_PORTAL_NODE_ORIGIN_TEMPLATE:https://node-{nodeKey}.{baseHost}}
+      max-frame-bytes: ${MOSS_PORTAL_NODE_MAX_FRAME_BYTES:1048576}
+      asset-cache-max-bytes: ${MOSS_PORTAL_NODE_ASSET_CACHE_MAX_BYTES:67108864}
     tool-guard:
       enabled: ${MOSS_PORTAL_TOOL_GUARD:off}
       approvals-enabled: false
