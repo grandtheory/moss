@@ -207,7 +207,7 @@ public final class LocalSessionService {
         }
         LocalRef ref = authorize(tenantId, principalId, sessionId);
         requireOnline(ref);
-        if (!sessionId.equals(String.valueOf(request == null ? null : request.get("sessionId")))) {
+        if (!sessionId.equals(requestedSessionId(request))) {
             throw new NodeException("local-session/invalid-request", "会话标识不一致");
         }
         String streamId = ids.next("lstr_");
@@ -236,7 +236,7 @@ public final class LocalSessionService {
         LocalRef ref = authorize(tenantId, principalId, sessionId);
         requireOnline(ref);
         if (!"modelCatalog".equals(method)) {
-            if (request == null || !sessionId.equals(String.valueOf(request.get("sessionId")))) {
+            if (request == null || !sessionId.equals(requestedSessionId(request))) {
                 throw new NodeException("local-session/invalid-request", "会话标识不一致");
             }
         }
@@ -330,6 +330,18 @@ public final class LocalSessionService {
                 SessionEventType.SESSION_ENDED, "{\"reason\":\"local-deleted\"}", clock.now(),
                 null, SessionEventSource.HUMAN, null));
         record(ref, PortalEventType.NODE_SESSION_ROUTED, "delete");
+    }
+
+    /** DSH 会话请求有的用顶层 sessionId，follow/page 等用 address.sessionId。 */
+    private static String requestedSessionId(Map<String, Object> request) {
+        if (request == null) return null;
+        Object direct = request.get("sessionId");
+        if (direct != null) return String.valueOf(direct);
+        Object address = request.get("address");
+        if (address instanceof Map<?, ?> map && map.get("sessionId") != null) {
+            return String.valueOf(map.get("sessionId"));
+        }
+        return null;
     }
 
     private static Map<String, Object> dshError(String code, String message) {
