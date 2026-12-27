@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v47 · 本地 Agent 项目融入工作台 · 界面设计稿</title>
+<style>
+  :root{
+    --page-bg:#0c0c0e;
+    --bg-base:rgb(21,21,23);
+    --sidebar-fill:rgb(27,27,28);
+    --elevated:rgb(67,69,74);
+    --hover:rgba(255,255,255,.08);
+    --card:rgba(255,255,255,.035);
+    --card-hover:rgba(255,255,255,.06);
+    --border-l2:rgba(255,255,255,.12);
+    --border-l3:rgba(255,255,255,.16);
+    --label-primary:rgb(249,250,251);
+    --label-secondary:rgb(207,211,214);
+    --label-tertiary:rgb(173,178,184);
+    --label-caption:rgb(129,133,140);
+    --warn:#f59e0b;
+    --business:#7aaaff;
+    --success:#22c55e;
+    --error:#f87171;
+    --status-online:#79ad91;
+    --status-online-bg:rgba(121,173,145,.13);
+    --status-offline:#7c8580;
+    --status-offline-bg:rgba(124,133,128,.13);
+    --status-unknown:#7c8580;
+    --status-unknown-bg:rgba(124,133,128,.13);
+    --md:12px;
+    --sm:8px;
+    --lg:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--page-bg);
+    color:var(--label-primary);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    padding:32px 32px 60px;
+  }
+  button{font-family:inherit}
+  .doc{max-width:1280px;margin:0 auto}
+  .doc-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:20px}
+  .doc-title{margin:0;font-size:22px;font-weight:600;letter-spacing:.2px}
+  .doc-sub{margin-top:6px;font-size:13px;line-height:20px;color:var(--label-caption);max-width:82ch}
+  .doc-tags{display:flex;gap:8px;flex-wrap:wrap}
+  .tag{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--border-l2);border-radius:7px;font-size:12px;color:var(--label-tertiary);background:rgba(255,255,255,.03)}
+  .tag i{width:6px;height:6px;border-radius:50%;background:var(--business);display:block}
+  .tag.green i{background:var(--status-online)}
+  .tag.warn i{background:var(--warn)}
+
+  .controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;padding:10px 12px;border:1px solid var(--border-l2);border-radius:12px;background:rgba(255,255,255,.025)}
+  .control-label{font-size:11px;letter-spacing:.4px;color:var(--label-caption);margin-right:2px}
+  .scenario{appearance:none;border:1px solid var(--border-l2);background:rgba(255,255,255,.03);color:var(--label-secondary);font-size:12px;line-height:18px;height:28px;padding:0 9px;border-radius:7px;cursor:pointer;white-space:nowrap}
+  .scenario:hover{background:var(--hover);color:var(--label-primary)}
+  .scenario.is-active{border-color:rgba(122,170,255,.55);background:rgba(122,170,255,.14);color:#dbe8ff}
+  .narrow-toggle{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12px;color:var(--label-tertiary);cursor:pointer;user-select:none;white-space:nowrap}
+  .narrow-toggle input{accent-color:var(--business)}
+
+  .app{width:100%;max-width:1180px;height:760px;display:grid;grid-template-columns:280px 1fr;background:var(--bg-base);border:1px solid rgba(255,255,255,.1);border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.45);transition:width .18s ease}
+  .app.narrow{width:390px;max-width:100%;height:780px;grid-template-columns:1fr;border-radius:26px}
+  .app.narrow .sb{display:none}
+
+  /* Sidebar */
+  .sb{background:var(--sidebar-fill);padding:6px 8px;display:flex;flex-direction:column;border-right:1px solid rgba(255,255,255,.06);overflow:hidden;min-width:0}
+  .sb-brand{height:60px;display:flex;align-items:center;gap:7px;padding:0 6px;flex:none}
+  .brand-mark{width:24px;height:24px;display:grid;place-items:center;color:var(--label-primary)}
+  .brand-name{font-size:18px;font-weight:600;letter-spacing:.1px}
+  .sb-collapse{margin-left:auto;width:28px;height:28px;display:grid;place-items:center;color:var(--label-tertiary)}
+  .sb-main{padding:0 0 7px;flex:none}
+  .mw-main-session{position:relative;width:100%;height:38px;border:0.5px solid var(--border-l3);border-radius:var(--md);background:var(--elevated);color:var(--label-primary);font-size:14px;font-weight:500;display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .mw-main-session:hover{background:var(--hover)}
+  .mw-main-session-light{position:absolute;top:6px;right:8px;width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.25)}
+  .sb-panels{display:flex;flex-direction:column;gap:2px;flex:none}
+  .panel-row{height:32px;width:100%;display:flex;align-items:center;gap:8px;padding:0 8px;border:0;border-radius:var(--md);background:transparent;color:var(--label-secondary);font-size:14px;text-align:left;cursor:pointer;position:relative}
+  .panel-row:hover{background:var(--hover)}
+  .panel-row:focus-visible{outline:2px solid var(--business);outline-offset:-2px}
+  .panel-row .p-ico{width:16px;height:16px;display:grid;place-items:center;color:var(--label-tertiary);flex:none}
+  .panel-trailing{margin-left:auto;font-size:11px;color:var(--label-tertiary)}
+  .sb-projects{flex:1;min-height:0;overflow:auto;padding:10px 0 8px;border-top:1px solid rgba(255,255,255,.06);margin-top:8px;scrollbar-width:thin}
+  .sb-projects::-webkit-scrollbar{width:4px}
+  .sb-projects::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:2px}
+  .sb-projects-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 8px 5px;color:var(--label-tertiary);font-size:12px;font-weight:500}
+  .sb-head-actions{display:flex;align-items:center;gap:5px;color:var(--label-tertiary);font-size:12px}
+  .sb-proj{appearance:none;border:0;background:transparent;width:100%;min-width:0;height:32px;display:flex;align-items:center;gap:7px;padding:0 8px;border-radius:var(--md);color:var(--label-primary);font-size:14px;line-height:20px;text-align:left;cursor:pointer}
+  .sb-proj:hover{background:var(--hover)}
+  .sb-proj.selected{background:var(--hover)}
+  .sb-proj:focus-visible{outline:2px solid var(--business);outline-offset:-2px}
+  .sb-proj .proj-icon{width:16px;height:16px;display:grid;place-items:center;flex:none;color:var(--label-tertiary)}
+  .sb-proj .proj-icon svg{width:16px;height:16px;display:block}
+  .sb-proj .proj-icon.server{color:var(--status-online)}
+  .sb-proj .proj-icon.connected{color:var(--status-online)}
+  .sb-proj .proj-icon.offline,.sb-proj .proj-icon.unavailable{color:var(--status-offline)}
+  .sb-proj .proj-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sb-proj .proj-actions{flex:none;color:var(--label-caption);font-size:11.5px;letter-spacing:1px;opacity:0}
+  .sb-proj:hover .proj-actions{opacity:1}
+  .sb-proj .proj-tag{flex:none;font-size:10.5px;color:var(--label-caption)}
+  .sb-proj.placeholder{color:var(--label-tertiary);font-size:13px}
+  .sb-local-session{appearance:none;border:0;background:transparent;width:100%;min-width:0;height:32px;display:flex;align-items:center;gap:6px;padding:0 8px 0 31px;border-radius:var(--md);color:var(--label-secondary);font-size:13.5px;line-height:20px;text-align:left;cursor:pointer}
+  .sb-local-session:hover{background:var(--hover);color:var(--label-primary)}
+  .sb-local-session.selected{background:var(--hover);color:var(--label-primary)}
+  .sb-local-session:focus-visible{outline:2px solid var(--business);outline-offset:-2px}
+  .sb-local-session .s-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .s-dot{width:6px;height:6px;border-radius:50%;flex:none;background:transparent}
+  .s-dot.running{background:var(--business);animation:breathe 2s ease-in-out infinite}
+  .s-dot.ended{background:#7c8580}
+  @keyframes breathe{0%,100%{box-shadow:0 0 0 2px rgba(122,170,255,.18);opacity:.65}50%{box-shadow:0 0 0 5px rgba(122,170,255,.08);opacity:1}}
+  @media (prefers-reduced-motion:reduce){.s-dot.running{animation:none}}
+  .sb-hint{padding:6px 10px;font-size:12px;line-height:18px;color:var(--label-tertiary)}
+  .sb-hint.error{display:flex;align-items:center;gap:6px;color:#d9a2a2;flex-wrap:wrap}
+  .sb-inline-btn{appearance:none;border:0;background:transparent;color:var(--label-secondary);font-size:12px;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:2px}
+  .sb-inline-btn:hover{color:var(--label-primary)}
+  .sb-foot{margin-top:auto;flex:none;display:flex;align-items:center;gap:8px;padding:8px 4px 2px;color:var(--label-tertiary);font-size:12px;border-top:1px solid rgba(255,255,255,.06)}
+  .avatar{width:24px;height:24px;border-radius:50%;background:rgb(53,54,56);display:grid;place-items:center;color:var(--label-secondary);font-size:11px;font-weight:600}
+
+  /* Main */
+  .main{min-width:0;display:flex;flex-direction:column;background:var(--bg-base);overflow:hidden}
+  .context-bar{height:36px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 16px;border-bottom:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.02);font-size:13px;color:var(--label-secondary);white-space:nowrap;min-width:0}
+  .context-left{display:flex;align-items:center;gap:7px;min-width:0}
+  .ctx-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--status-offline)}
+  .ctx-dot.connected{background:var(--status-online)}
+  .ctx-dot.offline,.ctx-dot.unavailable{background:var(--status-offline)}
+  .ctx-name{font-weight:500;color:var(--label-primary);overflow:hidden;text-overflow:ellipsis}
+  .ctx-sep{color:var(--label-caption)}
+  .ctx-state{color:var(--status-offline)}
+  .ctx-state.connected{color:var(--status-online)}
+  .ctx-state.offline,.ctx-state.unavailable{color:var(--status-offline)}
+  .mw-page{flex:1;min-height:0;overflow:auto;padding:28px 36px 40px;color:var(--label-primary);scrollbar-width:thin}
+  .mw-page::-webkit-scrollbar{width:5px}
+  .mw-page::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:3px}
+  .mw-page-inner{max-width:920px}
+  .project-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:6px}
+  .project-title-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+  .project-title{margin:0;font-size:20px;line-height:28px;font-weight:650;letter-spacing:-.01em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .project-actions{display:flex;align-items:center;gap:8px;flex:none}
+  .project-meta{margin-top:4px;font-size:12.5px;line-height:19px;color:var(--label-caption)}
+  .project-desc{margin:10px 0 0;font-size:13.5px;line-height:21px;color:var(--label-secondary);overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+  .mw-button{appearance:none;height:30px;padding:0 12px;border:1px solid var(--border-l2);border-radius:8px;background:rgba(255,255,255,.04);color:var(--label-primary);font-size:13px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+  .mw-button:hover{background:var(--hover)}
+  .mw-button:focus-visible{outline:2px solid var(--business);outline-offset:1px}
+  .mw-button:disabled{opacity:.55;cursor:default}
+  .mw-button-ghost{border-color:transparent;background:transparent;color:var(--label-secondary);padding:0 8px}
+  .mw-button-ghost:hover{color:var(--label-primary);background:var(--hover)}
+  .pill{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:6px;background:rgba(255,255,255,.06);color:var(--label-tertiary);font-size:11px;line-height:18px;white-space:nowrap;flex:none}
+  .pill.readonly{background:rgba(255,255,255,.05);color:var(--label-tertiary)}
+  .pill.success{background:rgba(34,197,94,.14);color:#86efac}
+  .pill.warn{background:rgba(245,158,11,.15);color:#fbbf24}
+  .pill.business{background:rgba(122,170,255,.15);color:#cfe0ff}
+
+  .agent-info{margin:16px 0 4px;padding:12px 14px;border:1px solid var(--border-l2);border-radius:var(--lg);background:var(--card)}
+  .agent-info-label{font-size:12px;line-height:18px;font-weight:500;color:var(--label-tertiary);margin-bottom:6px}
+  .agent-status-line{display:flex;align-items:center;gap:7px;font-size:13px;line-height:20px;color:var(--label-secondary);flex-wrap:wrap}
+  .agent-status-line .name{color:var(--label-primary);font-weight:500}
+  .agent-state{font-size:13px}
+  .agent-state.connected{color:var(--status-online)}
+  .agent-state.offline,.agent-state.unavailable{color:var(--status-offline)}
+  .agent-info-meta{margin-top:5px;font-size:12px;line-height:18px;color:var(--label-tertiary);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+
+  .section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:22px 0 10px;flex-wrap:wrap}
+  .section-title{margin:0;font-size:12.5px;font-weight:600;color:var(--label-tertiary);letter-spacing:.02em}
+  .segmented{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border-l2);border-radius:8px;background:var(--bg-base);width:fit-content}
+  .segmented button{appearance:none;border:0;border-radius:6px;background:transparent;color:var(--label-secondary);font-size:12.5px;line-height:18px;padding:4px 10px;cursor:pointer}
+  .segmented button:hover{background:var(--hover);color:var(--label-primary)}
+  .segmented button.is-active{background:var(--business);color:#fff;font-weight:500}
+
+  .mw-card{width:100%;border:1px solid var(--border-l2);border-radius:var(--lg);background:var(--card);padding:13px 15px;display:block;text-align:left;color:var(--label-primary);margin-bottom:10px;transition:background .14s ease,border-color .14s ease}
+  button.mw-card{appearance:none;font:inherit;cursor:pointer}
+  button.mw-card:hover{background:var(--card-hover);border-color:rgba(255,255,255,.2)}
+  button.mw-card:focus-visible{outline:2px solid var(--business);outline-offset:2px}
+  .card-top{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+  .card-title{font-size:14px;line-height:21px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--label-primary)}
+  .card-title.two-line{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .card-desc{margin-top:4px;font-size:13px;line-height:20px;color:var(--label-secondary);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+  .card-preview{margin-top:5px;font-size:12.5px;line-height:19px;color:var(--label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card-preview.empty{color:var(--label-caption)}
+  .card-meta{margin-top:7px;font-size:11.5px;line-height:17px;color:var(--label-caption);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .status{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:18px;white-space:nowrap;flex:none}
+  .status .dot{width:6px;height:6px;border-radius:50%;display:block;flex:none;background:#8b9096}
+  .status.running{color:#9cc0ff}.status.running .dot{background:var(--business);animation:breathe 2s ease-in-out infinite}
+  .status.offline{color:var(--label-tertiary)}
+  .mw-empty{padding:24px 0;color:var(--label-tertiary);font-size:13px;line-height:20px}
+  .mw-empty strong{display:block;color:var(--label-secondary);font-size:14px;font-weight:500;margin-bottom:5px}
+  .mw-error{display:flex;flex-direction:column;align-items:flex-start;gap:9px}
+  .mw-banner{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border:1px solid var(--border-l2);border-radius:10px;background:rgba(255,255,255,.03);font-size:12.5px;line-height:19px;color:var(--label-secondary);margin:12px 0}
+  .mw-banner.warn{border-color:rgba(192,154,94,.35);background:rgba(192,154,94,.08);color:#ecd4ae}
+
+  .result-card{border:1px solid var(--border-l2);border-radius:var(--lg);background:var(--card);padding:13px 15px;margin-bottom:14px}
+  .result-line{display:flex;align-items:center;gap:8px;margin-bottom:7px;font-size:12px;color:var(--label-tertiary)}
+  .result-text{margin:0;font-size:13px;line-height:21px;color:var(--label-secondary);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+
+  .session-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+  .session-title-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+  .session-title{margin:0;font-size:20px;line-height:28px;font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .session-meta{margin-top:5px;font-size:12.5px;line-height:19px;color:var(--label-caption);display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .link-btn{appearance:none;border:0;background:transparent;padding:0;color:var(--label-secondary);font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+  .link-btn:hover{color:var(--label-primary)}
+
+  .stream-pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--label-tertiary);white-space:nowrap}
+  .stream-pill i{width:6px;height:6px;border-radius:50%;background:var(--status-online);display:block}
+  .stream-pill.connecting i{background:var(--business);animation:breathe 1.8s ease-in-out infinite}
+  .stream-pill.disconnected i{background:#c09a5e}
+  .stream-pill.error i{background:var(--error)}
+  .events-card{border:1px solid var(--border-l2);border-radius:var(--lg);background:var(--card);overflow:hidden}
+  .event-row{display:grid;grid-template-columns:68px 10px 1fr;gap:9px;align-items:flex-start;padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.07);font-size:12.5px;line-height:19px}
+  .event-row:last-child{border-bottom:0}
+  .event-time{color:var(--label-caption);font-size:11.5px;line-height:19px;white-space:nowrap;padding-top:1px}
+  .event-dot{width:6px;height:6px;border-radius:50%;background:var(--business);margin-top:7px}
+  .event-dot.done{background:var(--status-online)}
+  .event-dot.tool{background:#a78bfa}
+  .event-dot.todo{background:#c09a5e}
+  .event-main{min-width:0}
+  .event-type{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--label-secondary);margin-right:6px}
+  .event-text{color:var(--label-primary);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
+  .event-empty{padding:18px 14px;color:var(--label-tertiary);font-size:12.5px}
+
+  .proto-toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--label-primary);color:var(--bg-base);font-size:12px;line-height:18px;padding:6px 12px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .16s ease;z-index:20;white-space:nowrap}
+  .proto-toast.show{opacity:1}
+  .doc-note{margin-top:14px;font-size:12px;line-height:19px;color:var(--label-caption)}
+  .doc-note b{color:var(--label-tertiary);font-weight:500}
+
+  @media (max-width:767px){
+    body{padding:18px 12px 38px}
+    .app{grid-template-columns:1fr;height:auto;min-height:660px;border-radius:14px}
+    .app .sb{display:none}
+    .mw-page{padding:20px 14px 28px}
+    .project-head,.session-head{gap:10px;flex-wrap:wrap}
+    .session-title,.project-title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+    .event-row{grid-template-columns:52px 8px 1fr;gap:8px;padding:10px 11px}
+    .mw-button,.mw-card{min-height:40px}
+    .narrow-toggle{margin-left:0}
+  }
+  .app.narrow .mw-page{padding:20px 14px 28px}
+  .app.narrow .mw-page-inner{max-width:none}
+  .app.narrow .session-title,.app.narrow .project-title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .app.narrow .event-row{grid-template-columns:48px 8px 1fr;gap:7px;padding:10px 10px}
+  .app.narrow .mw-button,.app.narrow .mw-card{min-height:40px}
+</style>
+</head>
+<body>
+<div class="doc">
+  <header class="doc-head">
+    <div>
+      <h1 class="doc-title">v47 · 本地 Agent 项目融入工作台</h1>
+      <p class="doc-sub">高保真交互稿 v3 · 本地 Agent 的项目直接列进现有「项目」列表（v38 方式）· 点击后只读查看项目 / 会话 / 待办 / 事件流 · 无独立「本地 Agent」按钮或面板</p>
+    </div>
+    <div class="doc-tags">
+      <span class="tag green"><i></i>只读</span>
+      <span class="tag"><i></i>无登记 / 绑定 / 凭据</span>
+      <span class="tag warn"><i></i>仅当前账号可见</span>
+      <span class="tag"><i></i>沿用 v38 状态视觉</span>
+    </div>
+  </header>
+
+  <section class="controls" aria-label="原型场景切换">
+    <span class="control-label">场景</span>
+    <button class="scenario is-active" data-scenario="project">工作台·本地项目</button>
+    <button class="scenario" data-scenario="todos-all">项目·待办全部</button>
+    <button class="scenario" data-scenario="session">本地会话·事件流</button>
+    <button class="scenario" data-scenario="events-disconnected">事件流断开</button>
+    <button class="scenario" data-scenario="events-error">事件流失败</button>
+    <button class="scenario" data-scenario="project-loading">项目·加载</button>
+    <button class="scenario" data-scenario="project-error">项目·失败</button>
+    <button class="scenario" data-scenario="project-offline">Agent 离线·占位行</button>
+    <button class="scenario" data-scenario="sidebar-loading">侧栏·本地加载</button>
+    <button class="scenario" data-scenario="sidebar-error">侧栏·本地失败</button>
+    <button class="scenario" data-scenario="forbidden">不可用/非本账号</button>
+    <label class="narrow-toggle"><input type="checkbox" id="narrowToggle"> 窄屏预览</label>
+  </section>
+
+  <div class="app" id="app" aria-label="Moss 工作台原型"></div>
+  <div class="doc-note"><b>交互：</b>点侧栏「个人笔记」等本地项目打开只读详情并展开会话；点会话行看事件流；点离线 Agent 占位行看离线状态（离线不显示旧项目/会话）；点「项目：个人笔记」返回项目详情；点「主会话」/服务器项目保持现有 Moss 界面。顶部场景按钮直接切各状态。</div>
+</div>
+<div class="proto-toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var agents = {
+    home: { id: 'home', name: '家里的开发机', status: 'connected', desc: '用来处理本地代码与文档的 Project Agent。' },
+    mac: { id: 'mac', name: '书房 Mac mini', status: 'offline', desc: '本地项目与会议记录。' }
+  };
+
+  var serverProjects = [
+    { id: 'srv-1', title: '官网改版' },
+    { id: 'srv-2', title: '旧站点迁移' }
+  ];
+
+  var localProjects = [
+    { id: 'notes', agentId: 'home', title: '个人笔记', desc: '用来记录本周计划与会议纪要。', archived: false, updated: '2026-12-27 09:10', created: '2026-12-20 10:00' },
+    { id: 'meeting', agentId: 'home', title: '会议纪要', desc: '整理每周例会记录与待办。', archived: false, updated: '2026-12-26 17:40', created: '2026-12-18 15:20' }
+  ];
+
+  var sessionsByProject = {
+    notes: [
+      { id: 's1', title: '整理本周笔记', role: 'WORKER', projectId: 'notes', projectTitle: '个人笔记', status: 'ENDED', running: false, lastActive: '2026-12-27 09:14', lastTurn: { status: 'FINISHED', preview: '已整理 5 条笔记。' } },
+      { id: 's2', title: '补全会议纪要', role: 'WORKER', projectId: 'notes', projectTitle: '个人笔记', status: 'ACTIVE', running: true, lastActive: '2026-12-27 09:20', lastTurn: { status: 'STOPPED', preview: '已定位到需要补充的会议结论。' } }
+    ],
+    meeting: []
+  };
+
+  var todosByProject = {
+    notes: [
+      { id: 't1', title: '确认发布范围', body: '请确认是否包含 staging。', state: 'OPEN', created: '2026-12-27 09:14', projectTitle: '个人笔记', sessionTitle: '整理本周笔记' },
+      { id: 't2', title: '补充首页截图', body: '把改版后的首页截图发到会话。', state: 'OPEN', created: '2026-12-27 08:55', projectTitle: '个人笔记', sessionTitle: '补全会议纪要' },
+      { id: 't3', title: '整理旧链接清单', body: '', state: 'RESOLVED', created: '2026-12-26 18:20', projectTitle: '个人笔记', sessionTitle: '整理本周笔记' }
+    ],
+    meeting: []
+  };
+
+  var eventsBySession = {
+    s1: [
+      { time: '09:12', type: 'message.appended', dot: '', label: '消息', text: '整理一下本周的笔记。' },
+      { time: '09:12', type: 'turn.started', dot: '', label: '开始处理', text: '' },
+      { time: '09:13', type: 'tool.called', dot: 'tool', label: '调用工具', text: '读取文件' },
+      { time: '09:13', type: 'tool.result', dot: 'tool', label: '工具结果', text: '读取文件 · 完成' },
+      { time: '09:14', type: 'turn.ended', dot: 'done', label: '处理完成', text: '完成 · 已整理 5 条笔记。' },
+      { time: '09:14', type: 'artifact.created', dot: 'done', label: '生成文件', text: 'notes/weekly-summary.md' }
+    ],
+    s2: [
+      { time: '09:18', type: 'message.appended', dot: '', label: '消息', text: '补全会议纪要的结论。' },
+      { time: '09:18', type: 'turn.started', dot: '', label: '开始处理', text: '' },
+      { time: '09:20', type: 'tool.called', dot: 'tool', label: '调用工具', text: '搜索文件' }
+    ]
+  };
+
+  var state = {
+    view: 'project',
+    selectedType: 'local-project',
+    selectedProjectId: 'notes',
+    selectedAgentId: null,
+    selectedSessionId: null,
+    expandedProjectId: 'notes',
+    projectState: 'normal',
+    todoFilter: 'OPEN',
+    eventsState: 'live',
+    sidebarLocalState: 'normal',
+    refreshing: false,
+    narrow: false
+  };
+
+  var app = document.getElementById('app');
+  var toast = document.getElementById('toast');
+  var toastTimer = null;
+  var laptopBase = '<path d="M5 7a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3 19h18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>';
+  var laptopSlash = laptopBase + '<path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
+  var laptopQuestion = laptopBase + '<path d="M10.2 10.5a1.8 1.8 0 1 1 2.8 1.5c-.6.4-1 .8-1 1.5m0 1.4v.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
+  var folderPath = '<path d="M6 4h4l2 2h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>';
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function showToast(text) {
+    toast.textContent = text;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 1600);
+  }
+
+  function statusClass(status) {
+    return status === 'connected' ? 'connected' : status === 'offline' ? 'offline' : 'unavailable';
+  }
+
+  function statusLabel(status) {
+    return status === 'connected' ? '已连接' : status === 'offline' ? '离线' : '不可用';
+  }
+
+  function agentOf(project) {
+    return agents[project.agentId] || { name: '本地 Agent', status: 'unavailable' };
+  }
+
+  function projectById(id) {
+    return localProjects.filter(function (p) { return p.id === id; })[0] || null;
+  }
+
+  function sessionById(id) {
+    var found = null;
+    Object.keys(sessionsByProject).forEach(function (pid) {
+      sessionsByProject[pid].forEach(function (s) { if (s.id === id) found = s; });
+    });
+    return found;
+  }
+
+  function deviceSvg(status, size) {
+    var cls = statusClass(status);
+    var inner = cls === 'connected' ? laptopBase : cls === 'offline' ? laptopSlash : laptopQuestion;
+    return '<svg width="' + (size || 16) + '" height="' + (size || 16) + '" viewBox="0 0 24 24" aria-hidden="true">' + inner + '</svg>';
+  }
+
+  function nodeDot(status) {
+    return '<span class="ctx-dot ' + statusClass(status) + '"></span>';
+  }
+
+  function contextBar(agent) {
+    var cls = statusClass(agent.status);
+    return '<div class="context-bar"><span class="context-left">' + nodeDot(agent.status) +
+      '<span class="ctx-name">' + esc(agent.name) + '</span><span class="ctx-sep">·</span>' +
+      '<span class="ctx-state ' + cls + '">' + statusLabel(agent.status) + '</span></span>' +
+      '<span class="pill readonly">只读</span></div>';
+  }
+
+  function renderSidebar() {
+    var projectsHtml = '';
+    serverProjects.forEach(function (p) {
+      projectsHtml += '<button class="sb-proj" type="button" data-action="server-project" data-id="' + esc(p.id) + '" title="服务器项目：' + esc(p.title) + ' · 在线">' +
+        '<span class="proj-icon server"><svg viewBox="0 0 24 24" aria-hidden="true">' + folderPath + '</svg></span>' +
+        '<span class="proj-title">' + esc(p.title) + '</span>' +
+        '<span class="proj-actions" aria-hidden="true">+ ▤ ⋯</span></button>';
+    });
+
+    var localState = state.sidebarLocalState;
+    if (localState === 'loading') {
+      projectsHtml += '<div class="sb-hint">正在读取本地 Agent 项目…</div>';
+    } else if (localState === 'error') {
+      projectsHtml += '<div class="sb-hint error"><span>无法读取本地 Agent 项目。</span><button class="sb-inline-btn" type="button" data-action="retry-sidebar">重试</button></div>';
+    } else if (localState === 'empty') {
+      // no local rows
+    } else {
+      localProjects.forEach(function (p) {
+        var agent = agentOf(p);
+        if (agent.status !== 'connected') return;
+        var selected = state.selectedType === 'local-project' && state.selectedProjectId === p.id;
+        var expanded = state.expandedProjectId === p.id;
+        var cls = statusClass(agent.status);
+        var title = '本地 Agent：' + agent.name + ' · ' + statusLabel(agent.status) + ' · 项目：' + p.title;
+        projectsHtml += '<button class="sb-proj' + (selected ? ' selected' : '') + '" type="button" data-action="local-project" data-id="' + esc(p.id) + '" title="' + esc(title) + '" aria-label="' + esc(title) + '" aria-expanded="' + expanded + '">' +
+          '<span class="proj-icon ' + cls + '">' + deviceSvg(agent.status, 16) + '</span>' +
+          '<span class="proj-title">' + esc(p.title) + '</span>' +
+          (p.archived ? '<span class="proj-tag">已归档</span>' : '') + '</button>';
+        if (selected && expanded) {
+          var sessions = sessionsByProject[p.id] || [];
+          if (sessions.length === 0) {
+            projectsHtml += '<div class="sb-hint">还没有会话。</div>';
+          } else {
+            sessions.forEach(function (s) {
+              var sel = state.selectedType === 'local-session' && state.selectedSessionId === s.id;
+              var dotCls = s.running ? 'running' : s.status === 'ENDED' ? 'ended' : '';
+              projectsHtml += '<button class="sb-local-session' + (sel ? ' selected' : '') + '" type="button" data-action="local-session" data-id="' + esc(s.id) + '">' +
+                '<span class="s-title">' + esc(s.title || '未命名会话') + '</span>' +
+                '<span class="s-dot ' + dotCls + '"></span></button>';
+            });
+          }
+        }
+      });
+      // Offline/unavailable agents only show a placeholder row (no project/session data stored server-side)
+      Object.keys(agents).forEach(function (aid) {
+        var agent = agents[aid];
+        if (agent.status === 'connected') return;
+        var sel = state.selectedType === 'placeholder' && state.selectedAgentId === aid;
+        var label = agent.name + ' · ' + statusLabel(agent.status);
+        var title2 = '本地 Agent：' + agent.name + ' · ' + statusLabel(agent.status);
+        projectsHtml += '<button class="sb-proj placeholder' + (sel ? ' selected' : '') + '" type="button" data-action="offline-placeholder" data-id="' + esc(aid) + '" title="' + esc(title2) + '" aria-label="' + esc(title2) + '">' +
+          '<span class="proj-icon ' + statusClass(agent.status) + '">' + deviceSvg(agent.status, 16) + '</span>' +
+          '<span class="proj-title">' + esc(label) + '</span></button>';
+      });
+    }
+
+    return '<aside class="sb">' +
+      '<div class="sb-brand"><span class="brand-mark"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 19V7.5L12 14l8-6.5V19" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 19V5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="20" cy="5" r="1.6" fill="currentColor"/></svg></span><span class="brand-name">Moss</span><span class="sb-collapse" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>' +
+      '<div class="sb-main"><button class="mw-main-session" type="button" data-action="main-session">主会话<span class="mw-main-session-light" aria-hidden="true"></span></button></div>' +
+      '<div class="sb-panels">' +
+        '<button class="panel-row" type="button" data-action="other-panel"><span class="p-ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="3" y="3" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.25"/><path d="M5.5 7l1.6 1.6L10.5 5.3" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>待处理</span><span class="panel-trailing">2</span></button>' +
+        '<button class="panel-row" type="button" data-action="other-panel"><span class="p-ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 2.6l1.15 3.25L12.4 7l-3.25 1.15L8 11.4 6.85 8.15 3.6 7l3.25-1.15z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/></svg></span><span>SkillMaster</span></button>' +
+      '</div>' +
+      '<div class="sb-projects">' +
+        '<div class="sb-projects-head"><span>项目</span><span class="sb-head-actions"><span title="新建项目">+</span><span title="视图选项">☰</span></span></div>' +
+        projectsHtml +
+      '</div>' +
+      '<div class="sb-foot"><span class="avatar">林</span><span>林知远</span></div>' +
+    '</aside>';
+  }
+
+  function errorBlock(text, retryAction) {
+    return '<div class="mw-empty mw-error"><span>' + esc(text) + '</span>' +
+      (retryAction === false ? '' : '<button class="mw-button" type="button" data-action="' + (retryAction || 'retry') + '">重试</button>') +
+      '</div>';
+  }
+
+  function roleLabel(role) { return role === 'MAIN' ? '主会话' : '项目会话'; }
+
+  function sessionStatusHtml(s) {
+    if (s.running) return '<span class="status running"><i class="dot"></i>进行中</span>';
+    if (s.status === 'ENDED') return '<span class="status offline"><i class="dot"></i>已结束</span>';
+    return '';
+  }
+
+  function todoStateLabel(value) {
+    return value === 'OPEN' ? '待处理' : value === 'RESOLVED' ? '已完成' : value === 'EXPIRED' ? '已过期' : '已取消';
+  }
+
+  function todoStateClass(value) {
+    return value === 'OPEN' ? 'warn' : value === 'RESOLVED' ? 'success' : '';
+  }
+
+  function resultStatusLabel(value) {
+    return value === 'FINISHED' ? '完成' : value === 'STOPPED' ? '已停止'
+      : value === 'FAILED' ? '失败' : value === 'ABORTED' ? '已中止' : value === 'INTERRUPTED' ? '已中断' : value;
+  }
+
+  function sessionRow(s) {
+    var preview = s.lastTurn && s.lastTurn.preview ? s.lastTurn.preview : '';
+    return '<button class="mw-card" type="button" data-action="open-session" data-id="' + esc(s.id) + '">' +
+      '<div class="card-top"><span class="card-title">' + esc(s.title || '未命名会话') + '</span>' +
+      '<span class="pill">' + roleLabel(s.role) + '</span>' + sessionStatusHtml(s) + '</div>' +
+      '<div class="card-preview' + (preview ? '' : ' empty') + '">' + (preview ? '最后处理：' + esc(preview) : '还没有处理记录。') + '</div>' +
+      '<div class="card-meta">最近活动 ' + esc(s.lastActive) + '</div>' +
+    '</button>';
+  }
+
+  function renderProjectDetail() {
+    var project = projectById(state.selectedProjectId) || projectById('notes');
+    var agent = agentOf(project);
+    var offline = state.projectState === 'offline' || agent.status === 'offline';
+    var stateCls = statusClass(offline ? 'offline' : agent.status);
+
+    if (state.projectState === 'loading') {
+      return '<div class="mw-page"><div class="mw-page-inner"><h1 class="project-title">本地项目</h1>' +
+        '<div class="mw-empty">正在读取项目…</div></div></div>';
+    }
+    if (state.projectState === 'error') {
+      return '<div class="mw-page"><div class="mw-page-inner"><h1 class="project-title">本地项目</h1>' +
+        errorBlock('无法读取项目。', 'retry-project') + '</div></div>';
+    }
+    if (state.projectState === 'forbidden') {
+      return '<div class="mw-page"><div class="mw-page-inner"><div class="mw-empty mw-error"><strong style="display:block;color:var(--label-secondary);font-size:15px;font-weight:500;margin-bottom:6px">这个本地 Agent 不可用或不属于当前账号。</strong><span>请返回列表刷新后重试。</span></div></div></div>';
+    }
+
+    var head = '<div class="project-head"><div style="min-width:0">' +
+      '<div class="project-title-line"><h1 class="project-title">' + esc(project.title) + '</h1>' +
+      (project.archived ? '<span class="pill">已归档</span>' : '') + '</div>' +
+      '<div class="project-meta">更新于 ' + esc(project.updated) + '</div>' +
+    '</div><div class="project-actions"><span class="pill readonly">只读</span>' +
+      '<button class="mw-button" type="button" data-action="refresh"' + (state.refreshing ? ' disabled' : '') + '>' + (state.refreshing ? '正在刷新…' : '刷新') + '</button></div></div>';
+
+    var desc = '<p class="project-desc">' + esc(project.desc || '暂无说明') + '</p>';
+    var agentInfo = '<div class="agent-info"><div class="agent-info-label">本地 Agent</div>' +
+      '<div class="agent-status-line">' + nodeDot(offline ? 'offline' : agent.status) +
+      '<span class="name">' + esc(agent.name) + '</span><span class="ctx-sep">·</span>' +
+      '<span class="agent-state ' + stateCls + '">' + statusLabel(offline ? 'offline' : agent.status) + '</span></div>' +
+      '<div class="agent-info-meta"><span>能力：项目 · 会话 · 待办</span></div></div>';
+
+    if (offline) {
+      return '<div class="mw-page"><div class="mw-page-inner">' + head + desc + agentInfo +
+        '<div class="mw-banner warn">本地 Agent 当前离线，暂时无法读取项目和会话。</div></div></div>';
+    }
+
+    var sessions = sessionsByProject[project.id] || [];
+    var sessionBlock = '<div class="section-head"><h2 class="section-title">会话</h2></div>' +
+      (sessions.length ? sessions.map(sessionRow).join('') : '<div class="mw-empty">这个项目还没有会话。</div>');
+
+    var todos = (todosByProject[project.id] || []).filter(function (t) {
+      return state.todoFilter === 'all' || t.state === 'OPEN';
+    });
+    var segmented = '<div class="segmented" role="group" aria-label="待办筛选">' +
+      '<button type="button" class="' + (state.todoFilter === 'OPEN' ? 'is-active' : '') + '" data-action="todo-filter" data-filter="OPEN">待处理</button>' +
+      '<button type="button" class="' + (state.todoFilter === 'all' ? 'is-active' : '') + '" data-action="todo-filter" data-filter="all">全部</button></div>';
+    var todoBlock = '<div class="section-head"><h2 class="section-title">待办</h2>' + segmented + '</div>' +
+      (todos.length ? todos.map(function (t) {
+        var ctx = [t.projectTitle, t.sessionTitle].filter(Boolean).join(' / ');
+        return '<div class="mw-card"><div class="card-top"><span class="card-title two-line">' + esc(t.title) + '</span>' +
+          '<span class="pill ' + todoStateClass(t.state) + '">' + todoStateLabel(t.state) + '</span></div>' +
+          (t.body ? '<div class="card-desc">' + esc(t.body) + '</div>' : '') +
+          '<div class="card-meta">创建于 ' + esc(t.created) + (ctx ? ' · ' + esc(ctx) : '') + '</div></div>';
+      }).join('') : '<div class="mw-empty">' + (state.todoFilter === 'OPEN' ? '没有待处理事项。' : '还没有待办。') + '</div>');
+
+    return '<div class="mw-page"><div class="mw-page-inner">' + head + desc + agentInfo + sessionBlock + todoBlock + '</div></div>';
+  }
+
+  function renderOfflinePlaceholder() {
+    var agent = agents[state.selectedAgentId || 'mac'] || agents.mac;
+    var cls = statusClass(agent.status);
+    return '<div class="mw-page"><div class="mw-page-inner">' +
+      '<h1 class="project-title">本地项目</h1>' +
+      '<div class="agent-info" style="margin-top:14px"><div class="agent-info-label">本地 Agent</div>' +
+      '<div class="agent-status-line">' + nodeDot(agent.status) + '<span class="name">' + esc(agent.name) + '</span><span class="ctx-sep">·</span><span class="agent-state ' + cls + '">' + statusLabel(agent.status) + '</span></div>' +
+      '<div class="agent-info-meta"></div></div>' +
+      '<div class="mw-banner warn">' + (agent.status === 'offline' ? '本地 Agent 当前离线，暂时无法读取项目和会话。' : '本地 Agent 暂时不可用，请稍后重试。') + '</div></div></div>';
+  }
+
+  function renderSessionDetail() {
+    var session = sessionById(state.selectedSessionId) || sessionById('s1');
+    var project = projectById(session.projectId);
+    var agent = agentOf(project);
+    var head = '<div class="session-head"><div style="min-width:0">' +
+      '<div class="session-title-line"><h1 class="session-title">' + esc(session.title || '未命名会话') + '</h1>' +
+      '<span class="pill">' + roleLabel(session.role) + '</span>' + sessionStatusHtml(session) + '</div>' +
+      '<div class="session-meta"><button class="link-btn" type="button" data-action="project-link" data-id="' + esc(project.id) + '">项目：' + esc(project.title) + '</button>' +
+      '<span>·</span><span>最近活动 ' + esc(session.lastActive) + '</span></div></div>' +
+      '<div class="project-actions"><button class="mw-button" type="button" data-action="refresh"' + (state.refreshing ? ' disabled' : '') + '>' + (state.refreshing ? '正在刷新…' : '刷新') + '</button></div></div>';
+
+    var result;
+    if (session.lastTurn) {
+      result = '<div class="result-card"><div class="result-line"><span class="pill ' + (session.lastTurn.status === 'FINISHED' ? 'success' : '') + '">' + resultStatusLabel(session.lastTurn.status) + '</span></div>' +
+        '<p class="result-text">' + esc(session.lastTurn.preview || '本轮没有文本结果。') + '</p></div>';
+    } else {
+      result = '<div class="result-card"><p class="result-text" style="color:var(--label-tertiary)">还没有处理记录。</p></div>';
+    }
+
+    var streamStatus = '<span class="stream-pill' + (state.eventsState === 'disconnected' ? ' disconnected' : state.eventsState === 'error' ? ' error' : '') + '"><i></i>' +
+      (state.eventsState === 'disconnected' ? '连接已断开，正在重试…' : state.eventsState === 'error' ? '事件流暂不可用。' : '实时') + '</span>';
+    var eventsHtml = '';
+    if (state.eventsState === 'error') {
+      eventsHtml = '<div class="event-empty"><div class="mw-error"><span>事件流暂不可用。</span><button class="mw-button" type="button" data-action="retry-events">重试</button></div></div>';
+    } else {
+      var list = eventsBySession[session.id] || [];
+      eventsHtml = list.length ? list.map(function (ev) {
+        return '<div class="event-row"><div class="event-time">' + esc(ev.time) + '</div>' +
+          '<div class="event-dot ' + ev.dot + '"></div>' +
+          '<div class="event-main"><span class="event-type">' + esc(ev.label) + '</span>' +
+          (ev.text ? '<span class="event-text">' + esc(ev.text) + '</span>' : '') + '</div></div>';
+      }).join('') : '<div class="event-empty">还没有事件。</div>';
+    }
+    var eventBlock = '<div class="section-head"><h2 class="section-title">事件</h2>' + streamStatus + '</div>' +
+      '<div class="events-card">' + eventsHtml + '</div>';
+    if (state.eventsState === 'disconnected') {
+      eventBlock = '<div class="mw-banner warn">事件流连接已断开，正在自动重试；已显示的事件仍可查看。</div>' + eventBlock;
+    }
+    return contextBar(agent) + '<div class="mw-page"><div class="mw-page-inner">' + head +
+      '<div class="section-head"><h2 class="section-title">最近结果</h2></div>' + result + eventBlock + '</div></div>';
+  }
+
+  function renderMainChat() {
+    return '<div class="mw-page"><div class="mw-page-inner"><h1 class="project-title">主会话</h1>' +
+      '<div class="mw-empty">现有主会话 / 服务器项目界面保持不变。</div></div></div>';
+  }
+
+  function mainHtml() {
+    if (state.view === 'session') return renderSessionDetail();
+    if (state.view === 'main') return renderMainChat();
+    if (state.projectState === 'offlinePlaceholder') return renderOfflinePlaceholder();
+    return renderProjectDetail();
+  }
+
+  function currentScenario() {
+    if (state.view === 'session') return state.eventsState === 'disconnected' ? 'events-disconnected' : state.eventsState === 'error' ? 'events-error' : 'session';
+    if (state.view === 'main') return '';
+    if (state.projectState === 'offlinePlaceholder') return 'sidebar-placeholder';
+    if (state.projectState === 'offline') return 'project-offline';
+    if (state.projectState === 'loading') return 'project-loading';
+    if (state.projectState === 'error') return 'project-error';
+    if (state.projectState === 'forbidden') return 'forbidden';
+    if (state.sidebarLocalState === 'loading') return 'sidebar-loading';
+    if (state.sidebarLocalState === 'error') return 'sidebar-error';
+    if (state.todoFilter === 'all') return 'todos-all';
+    return 'project';
+  }
+
+  function resetBase() {
+    state.view = 'project';
+    state.selectedType = 'local-project';
+    state.selectedProjectId = 'notes';
+    state.selectedAgentId = null;
+    state.selectedSessionId = null;
+    state.expandedProjectId = 'notes';
+    state.projectState = 'normal';
+    state.todoFilter = 'OPEN';
+    state.eventsState = 'live';
+    state.sidebarLocalState = 'normal';
+    state.refreshing = false;
+  }
+
+  var scenarioHandlers = {
+    'project': function () { resetBase(); },
+    'todos-all': function () { resetBase(); state.todoFilter = 'all'; },
+    'session': function () { resetBase(); state.view = 'session'; state.selectedType = 'local-session'; state.selectedSessionId = 's1'; },
+    'events-disconnected': function () { resetBase(); state.view = 'session'; state.selectedType = 'local-session'; state.selectedSessionId = 's1'; state.eventsState = 'disconnected'; },
+    'events-error': function () { resetBase(); state.view = 'session'; state.selectedType = 'local-session'; state.selectedSessionId = 's1'; state.eventsState = 'error'; },
+    'project-loading': function () { resetBase(); state.projectState = 'loading'; },
+    'project-error': function () { resetBase(); state.projectState = 'error'; },
+    'project-offline': function () { resetBase(); state.selectedType = 'placeholder'; state.selectedAgentId = 'mac'; state.selectedProjectId = null; state.expandedProjectId = null; state.projectState = 'offlinePlaceholder'; },
+    'sidebar-loading': function () { resetBase(); state.sidebarLocalState = 'loading'; },
+    'sidebar-error': function () { resetBase(); state.sidebarLocalState = 'error'; },
+    'forbidden': function () { resetBase(); state.projectState = 'forbidden'; }
+  };
+
+  document.querySelectorAll('.scenario').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var fn = scenarioHandlers[btn.dataset.scenario];
+      if (fn) { fn(); render(); }
+    });
+  });
+
+  document.getElementById('narrowToggle').addEventListener('change', function (e) {
+    state.narrow = e.target.checked;
+    render();
+  });
+
+  app.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-action]');
+    if (!el) return;
+    var action = el.dataset.action;
+    if (action === 'other-panel') { showToast('本原型只演示本地 Agent 项目融入后的界面'); return; }
+    if (action === 'server-project') { showToast('服务器项目保持现有界面与操作'); return; }
+    if (action === 'main-session') {
+      state.view = 'main';
+      state.selectedType = null;
+      state.selectedProjectId = null;
+      state.expandedProjectId = null;
+      render();
+    } else if (action === 'local-project') {
+      var p = projectById(el.dataset.id);
+      if (!p) return;
+      var agent = agentOf(p);
+      var wasSelected = state.selectedType === 'local-project' && state.selectedProjectId === p.id;
+      state.selectedType = 'local-project';
+      state.selectedProjectId = p.id;
+      state.selectedSessionId = null;
+      state.view = 'project';
+      state.sidebarLocalState = state.sidebarLocalState === 'empty' ? 'normal' : state.sidebarLocalState;
+      if (wasSelected) {
+        state.expandedProjectId = state.expandedProjectId === p.id ? null : p.id;
+      } else {
+        state.expandedProjectId = p.id;
+      }
+      state.projectState = agent.status === 'offline' ? 'offline' : agent.status === 'unavailable' ? 'offline' : 'normal';
+      render();
+    } else if (action === 'offline-placeholder') {
+      state.selectedType = 'placeholder';
+      state.selectedAgentId = el.dataset.id || 'mac';
+      state.selectedProjectId = null;
+      state.expandedProjectId = null;
+      state.view = 'project';
+      state.projectState = 'offlinePlaceholder';
+      render();
+    } else if (action === 'local-session') {
+      var s = sessionById(el.dataset.id);
+      if (!s) return;
+      state.view = 'session';
+      state.selectedType = 'local-session';
+      state.selectedSessionId = s.id;
+      state.selectedProjectId = s.projectId;
+      state.expandedProjectId = s.projectId;
+      state.projectState = 'normal';
+      state.eventsState = 'live';
+      render();
+    } else if (action === 'open-session') {
+      var s2 = sessionById(el.dataset.id);
+      if (!s2) return;
+      state.view = 'session';
+      state.selectedType = 'local-session';
+      state.selectedSessionId = s2.id;
+      state.eventsState = 'live';
+      render();
+    } else if (action === 'project-link') {
+      var pid = el.dataset.id;
+      state.view = 'project';
+      state.selectedType = 'local-project';
+      state.selectedProjectId = pid;
+      state.selectedSessionId = null;
+      state.expandedProjectId = pid;
+      state.projectState = 'normal';
+      render();
+    } else if (action === 'todo-filter') {
+      state.todoFilter = el.dataset.filter;
+      render();
+    } else if (action === 'refresh') {
+      state.refreshing = true;
+      render();
+      setTimeout(function () {
+        state.refreshing = false;
+        if (state.projectState === 'loading') state.projectState = 'normal';
+        if (state.projectState === 'error') state.projectState = 'normal';
+        if (state.sidebarLocalState === 'error' || state.sidebarLocalState === 'loading') state.sidebarLocalState = 'normal';
+        render();
+      }, 600);
+    } else if (action === 'retry-sidebar') {
+      state.sidebarLocalState = 'normal';
+      render();
+    } else if (action === 'retry-project') {
+      state.projectState = 'normal';
+      render();
+    } else if (action === 'retry-events') {
+      state.eventsState = 'live';
+      render();
+    }
+  });
+
+  function render() {
+    app.classList.toggle('narrow', state.narrow);
+    app.innerHTML = renderSidebar() + '<main class="main">' + mainHtml() + '</main>';
+    document.querySelectorAll('.scenario').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.dataset.scenario === currentScenario());
+    });
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>

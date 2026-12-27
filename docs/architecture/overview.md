@@ -67,7 +67,7 @@ MossServer / MossHarness（harness 宿主）
 ```
 
 - **Web 入口（v9/v10）不走这条链**：`moss web` 启动一个 Principal 的 stock DSH Host，Turn 由 DSH 执行，Moss 通过 `agent/pre-step` 授权、通过 DSH 事件与 `web_turns` 审计；`TurnGateway` 仍是飞书/CLI 的执行入口。见 [v9 技术设计](../versions/v9-moss-web-entry/technical-design.md) 与 [ADR 0008](../decisions/0008-dsh-web-host.md)。
-- **v10 门户（M1 已实现；v46 起入口在 `services/portal`）**：`services/portal`（Spring Boot）是浏览器入口，做 Grand Theory OIDC client、Moss 会话、`sub → Principal`、Host 管理器与到 Host 的 HTTP/WebSocket/SSE 反代；Host 仍是 DSH Web Host 子进程。BFF 与 Control/Host 管理器在同一个 JVM，DSH token 只在服务端。见 [v10 技术设计](../versions/v10-moss-portal/technical-design.md) 与 [ADR 0009](../decisions/0009-moss-portal-bff.md)。
+- **v10 门户（M1 已实现；v46 起入口在 `services/portal`）**：`services/portal`（Spring Boot）是浏览器入口，做 Grand Theory OIDC client、Moss 会话、`sub → Principal`、Host 管理器与到 Host 的 HTTP/WebSocket/SSE 反代；Host 仍是 DSH Web Host 子进程。BFF 与 Control/Host 管理器在同一个 JVM，DSH token 只在服务端。v47 起同一入口新增只读本地 Agent BFF/SSE 代理：以每 Principal 的 Main Agent（`main@<principalId>`，`moss.main-agent`）Lattice 节点身份按 `PEER` 有效边只读调用本地 Project Agent，不写本地项目/会话/待办元数据到 Moss PG、不做项目/会话缓存（仅复用既有 `portal_events` 写本地 Agent 审计，不新增迁移）；见 [ADR 0051](../decisions/0051-portal-main-agent-nodes-and-local-project-agent-readonly.md) 与 [v47 技术设计](../versions/v47-portal-agent-onboarding/technical-design.md)。见 [v10 技术设计](../versions/v10-moss-portal/technical-design.md) 与 [ADR 0009](../decisions/0009-moss-portal-bff.md)。
 - **v14 个人工作台（已实现，本地验证）**：每个 HumanPrincipal 一个 MainSession；Task（界面称「项目」）是归类单位；ResultPack / Attention 落 PG，Web 界面扩展现有 DSH Web。Worker 有两个创建入口：MainSession 的 `session_spawn`（DSH 原生审批）和用户从项目行直接创建（v15 起，无需审批，审计 `WORKER_CREATED` actor=HUMAN）。见 [v14 技术设计](../versions/v14-personal-workbench/technical-design.md)、[v15 技术设计](../versions/v15-human-worker-session/technical-design.md) 与 [ADR 0016](../decisions/0016-personal-workbench-runtime.md)、[ADR 0017](../decisions/0017-dsh-web-product-surface.md)、[ADR 0018](../decisions/0018-v14-audit-corrections.md)、[ADR 0020](../decisions/0020-human-created-project-worker.md)。
 - **v20 会话树（已合并，2026-12-12）**：所有持久项目会话（`session_spawn` 与人创建）统一为 DSH 根会话，走同一个 stock `sessionController.create`；主会话是特殊根会话。只有子代理（Subagent）才是 DSH 子代理会话。见 [ADR 0026](../decisions/0026-persistent-sessions-as-roots.md) 与 [v20 技术设计](../versions/v20-session-subagents/technical-design.md)。
 - **v27 主会话调度台（已实现，本地验证）**：Task 收敛为名称/描述/项目提示词；MAIN 通过 `session_overview` / `session_continue` / `session_stop` 管理项目会话，项目会话的唤醒仍走 stock `sessionController.prompt`，停止走 stock `sessionController.cancel`；`subagent_message` 只给子代理。会话摘要由 Task / Session / ResultPack / `TURN_ENDED` 派生，不建表。见 [ADR 0029](../decisions/0029-light-projects-and-session-continuation.md) 与 [v27 技术设计](../versions/v27-main-dispatch/technical-design.md)。
@@ -191,7 +191,7 @@ core/adapters/
   filesystem/      POSIX workspace files
   postgres/        JDBC persistence + Flyway migrations (V1..V14)
 core/harness/      共享组装/宿主库 + contract tests + logback/tool-catalog resources
-services/portal/   v10 Web 入口（Spring Boot 可执行 jar）：OIDC client、BFF、Host 管理器；依赖同版本 core 制品
+services/portal/   v10 Web 入口（Spring Boot 可执行 jar）：OIDC client、BFF、Host 管理器、v47 本地 Agent 只读 BFF/SSE 代理（localagent）；依赖同版本 core 制品与 lattice-sdk 1.2.0（LatticeNode/LatticeClient）
 services/project-agent/  v46 本地 Project Agent 独立实例入口（Spring Boot 可执行 jar）：Project Agent 配置/业务/事件/回环健康端点 + Lattice 适配层；依赖同版本 core 制品与 lattice-sdk 1.2.0，经 `LatticeNode` 出站入网
 services/agent-network/  v42 旧独立网络服务目录（保留历史/回滚资产；Agent Network 生产服务已迁 Lattice 仓库）
 ```
@@ -204,11 +204,11 @@ core/domain ← core/application ← core/adapters
                 core/harness（组装/共享库；不提供可部署入口）
                     ↑ 依赖同版本 core 制品（moss-harness/moss-application/moss-adapter-*）
         ┌───────────┴────────────┐
-services/portal          services/project-agent（+ cn.grandtheory:lattice-sdk 1.2.0 的 LatticeNode）
+services/portal（+ cn.grandtheory:lattice-sdk 1.2.0：LatticeNode/LatticeClient）   services/project-agent（+ cn.grandtheory:lattice-sdk 1.2.0 的 LatticeNode）
 services/agent-network（独立 Maven 工程，不依赖 core；网络协议实现与 SDK 在独立 Lattice 仓库）
 ```
 
-由 ArchUnit 与独立 Maven 工程/CI 布局-POM 检查共同守门：core 的 `ArchitectureTest` 守无循环与 domain/application/adapters 依赖方向；`services/portal` 的 `PortalArchitectureTest` 守内核内层不反向依赖 portal；`services/project-agent` 的 `ProjectAgentArchitectureTest` 守内层与 portal 不依赖 `projectagent`、内层不依赖 Lattice SDK、legacy Gateway 已删除；`core` 不依赖任何 `services/*`、两服务互不依赖、`core/portal`/`core/project-agent` 与 service 内 core 源码/资源副本不存在由独立 POM/classpath 与 CI 布局/POM 检查约束。v44 对外边界仍见 [ADR 0047](../decisions/0047-project-agent-instance-boundary.md)（其模块位置部分由 ADR 0049/0050 取代），v46 目录/依赖/入网 SDK 决定见 [ADR 0050](../decisions/0050-core-shared-kernel-and-two-services.md)（取代 ADR 0049 的复制/零 core 坐标部分，SDK/契约部分继续有效）。
+由 ArchUnit 与独立 Maven 工程/CI 布局-POM 检查共同守门：core 的 `ArchitectureTest` 守无循环与 domain/application/adapters 依赖方向；`services/portal` 的 `PortalArchitectureTest` 守内核内层不反向依赖 portal；`services/project-agent` 的 `ProjectAgentArchitectureTest` 守内层与 portal 不依赖 `projectagent`、内层不依赖 Lattice SDK、legacy Gateway 已删除；`core` 不依赖任何 `services/*`、两服务互不依赖、`core/portal`/`core/project-agent` 与 service 内 core 源码/资源副本不存在由独立 POM/classpath 与 CI 布局/POM 检查约束。v44 对外边界仍见 [ADR 0047](../decisions/0047-project-agent-instance-boundary.md)（其模块位置部分由 ADR 0049/0050 取代），v46 目录/依赖/入网 SDK 决定见 [ADR 0050](../decisions/0050-core-shared-kernel-and-two-services.md)（取代 ADR 0049 的复制/零 core 坐标部分，SDK/契约部分继续有效）；v47 Portal 接入 Lattice 与本地 Project Agent 只读边界见 [ADR 0051](../decisions/0051-portal-main-agent-nodes-and-local-project-agent-readonly.md)（`core` 仅追加 3 个 `PortalEventType` 枚举值，无迁移；`services/portal` 的 localagent 包是 SDK 适配/代理层，`core` 仍不依赖 SDK 或任何 `services/*`）。
 
 ## 6. 非目标
 

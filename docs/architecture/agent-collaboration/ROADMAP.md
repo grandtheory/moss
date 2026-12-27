@@ -4,7 +4,9 @@
 >
 > 已交付事实（2026-12-26）：v42 Agent Network 独立服务（ADR 0042–0045；生产网络服务与 SDK 已迁独立 Lattice 仓库）、v43 Agent 发现协议 L0–L2（PR #83 / `f1ccd1a`，ADR 0046）、v44 Project Agent 真实实例（[PRD](../../versions/v44-project-agent/prd.md) / [契约](../../versions/v44-project-agent/outbound-api-contract.md) / [技术设计](../../versions/v44-project-agent/technical-design.md) / [ADR 0047](../../decisions/0047-project-agent-instance-boundary.md)）。v44 预发共享服务部署与本地/staging 同时入网验证通过（38/38；PR #86–#88，#88 已合入 `main`）。Main Agent 建模/统一 UI 聚合与跨 Principal 授权仍未实现，保留在后续版本队列。
 >
-> 进行中（2026-12-27）：v46 按所有者架构讨论返工为 `core` 共享内核 + `services/portal` + `services/project-agent`（Project Agent 依赖同版本 core 制品 + 已发布 Lattice SDK 1.2.0 的 `LatticeNode`，去除 core 源码/资源副本）；[PRD](../../versions/v46-project-agent-sdk/prd.md) / [ADR 0050](../../decisions/0050-core-shared-kernel-and-two-services.md)，实现与本地验证完成、2 轮循环审计无 blocker/high（PR #91 待合并）。
+> 进行中（2026-12-27）：v46 按所有者架构讨论返工为 `core` 共享内核 + `services/portal` + `services/project-agent`（Project Agent 依赖同版本 core 制品 + 已发布 Lattice SDK 1.2.0 的 `LatticeNode`，去除 core 源码/资源副本）；[PRD](../../versions/v46-project-agent-sdk/prd.md) / [ADR 0050](../../decisions/0050-core-shared-kernel-and-two-services.md)，实现与本地验证完成、2 轮循环审计无 blocker/high，PR #91 已合并（main `f0088df`）。
+>
+> 进行中（2026-12-27）：v47 Portal 接入 Lattice 与本地 Project Agent（只读、严格 read-through）：每 Principal 一个 Main Agent Lattice 节点（`main@<principalId>`、`moss.main-agent`）、PEER 有效边自动发现（不做交互/绑定 UI）、Portal 管理员确保实例/轮换内存凭据、5 个只读 op + SSE 代理与生命周期复检、工作台项目列表 v38 式融合（无独立本地 Agent 入口/缓存）；[v47 需求](../../versions/v47-portal-agent-onboarding/prd.md) / [界面](../../versions/v47-portal-agent-onboarding/interface.md) / [技术设计](../../versions/v47-portal-agent-onboarding/technical-design.md) / [ADR 0051](../../decisions/0051-portal-main-agent-nodes-and-local-project-agent-readonly.md)。
 >
 > 唯一事实源：v42 起薄网络模型以 [ADR 0042–0045](../../decisions/0042-agent-network-topology-model.md) 与 [v42 拓扑模型图](agent-network-topology-v42.html) 为准；早期调研与背景见 [Agent 网络调研与技术架构](agent-network-architecture.html)
 > 调研文档：[Agent 网络、能力暴露与权限协作调研](../research/agent-network-collaboration.md)
@@ -45,10 +47,11 @@
 | **v43** | Agent 发现协议（L0–L2，已实现并上线） | L0 可见实例列表、L1 实例资料（description/instructions）、L2 `/help` 与 `catalog.request/response`、`?capability=` 过滤；见 [v43 技术设计](../../versions/v43-agent-discovery/technical-design.md) / ADR 0046。原 P1c Main Agent/统一 UI 聚合留待后续 |
 | **v44** | Project Agent 真实实例（已实现并通过预发验证，待生产发布） | 原 `core/project-agent`（v46 已迁出）：出站 WSS Gateway、L0/L1 配置、L2 catalog、L3 14 个 project/session/todo operation、DSH 执行/取消/事件续传、重启恢复、`sourceRef` 最小策略；[v44 文档](../../versions/v44-project-agent/prd.md) / ADR 0047。原 v44「跨 Principal 授权与共享（P2a）」后移为后续版本 |
 | **v45** | 外部协议适配（P2b） | A2A Agent Card/Task、MCP、ACP 边界适配、外部 Agent 身份/信任/健康 |
-| **v46** | core 共享内核 + services 双服务归位与 Lattice SDK 接入（PR #91 返工中） | `core` 只留 `domain/application/adapters/harness`；`core/portal` → `services/portal`（独立 Spring Boot POM，行为/产物/部署名不变）；`services/project-agent` 去除 core 源码/资源副本，依赖同版本 core 制品 + `cn.grandtheory:lattice-sdk:1.2.0` 的 `LatticeNode` 入网；v43/v44 对外契约不变；[v46 文档](../../versions/v46-project-agent-sdk/prd.md) / ADR 0050 |
+| **v46** | core 共享内核 + services 双服务归位与 Lattice SDK 接入（PR #91 已合并） | `core` 只留 `domain/application/adapters/harness`；`core/portal` → `services/portal`（独立 Spring Boot POM，行为/产物/部署名不变）；`services/project-agent` 去除 core 源码/资源副本，依赖同版本 core 制品 + `cn.grandtheory:lattice-sdk:1.2.0` 的 `LatticeNode` 入网；v43/v44 对外契约不变；[v46 文档](../../versions/v46-project-agent-sdk/prd.md) / ADR 0050 |
+| **v47** | Portal 接入 Lattice 与本地 Project Agent 只读视图（实现中） | 每 Principal Main Agent 节点（`moss.main-agent`）、PEER 有效边、只读 5 op + SSE 代理、工作台 v38 式项目列表融合、严格 read-through 不缓存；[v47 文档](../../versions/v47-portal-agent-onboarding/technical-design.md) / ADR 0051 |
 | **v47+** | 多节点调度与可靠性（原 M3/M4） | 基于新会话模型重排队列、槽位、并行调度、故障恢复；v39 暂停、原 v41 M4 后移 |
 
-依赖：**v41 → v42 → v43 → v44/v45；v46 在 v44 后；v47+ 在 v43 后**。v38 保持 Draft（PR #78 已解决与 v44 的 V14 冲突，节点迁移顺延为 `V15__nodes.sql`）；v42 核心服务与 Gateway 契约已落地，v43 发现协议与 v44 Project Agent 已实现并通过预发验证；Main Agent/统一 UI 聚合、跨 Principal 授权与真实 DSH 可选探针留待后续，不复用 iframe/本地 JSONL 真相假设。
+依赖：**v41 → v42 → v43 → v44/v45；v46 在 v44 后；v47 在 v46 后；v47+ 在 v43 后**。v38 保持 Draft（PR #78 已解决与 v44 的 V14 冲突，节点迁移顺延为 `V15__nodes.sql`）；v42 核心服务与 Gateway 契约已落地，v43 发现协议与 v44 Project Agent 已实现并通过预发验证；Main Agent/统一 UI 聚合、跨 Principal 授权与真实 DSH 可选探针留待后续，不复用 iframe/本地 JSONL 真相假设。
 
 ## 工作清单
 
@@ -109,17 +112,27 @@
 
 **完成判据（v44 Project Agent）**：真实实例可被发现、help、调用 project/session/todo 并驱动 DSH、断线可重放；证据见 [v44 测试方案](../../versions/v44-project-agent/test-plan.md) §4。
 
-### v46 · core 共享内核 + services 双服务归位与 Lattice SDK 接入（PR #91 返工中）
+### v46 · core 共享内核 + services 双服务归位与 Lattice SDK 接入（PR #91 已合并）
 
 - [x] `core` 回归唯一共享内核：只保留 `domain`/`application`/`adapters/{dsh,filesystem,postgres}`/`harness`，移除 `core/portal`，不包含可部署入口
 - [x] `core/portal` 整体迁出为 `services/portal`（独立 Spring Boot POM，artifactId/主类/行为/部署名不变；core 制品依赖）
 - [x] `services/project-agent` 删除 core 源码/资源副本，改为依赖同版本 core 制品 + `cn.grandtheory:lattice-sdk:1.2.0`（GitHub Packages），保留 Project Agent 适配层与测试；删除自研 GatewayClient/Transport/Sender/Outbound/JdkWebSocketTransport
 - [x] 保留 v43/v44 对外契约与业务语义；CatalogResponder/CommandDispatcher/EventPublisher/HealthServer/Runtime 适配 SDK 1.2
 - [x] 测试、架构守卫、ADR 0050（取代 ADR 0049 复制/零 core 坐标部分）、架构文档与 CI/online-build/staging-build 路径更新
-- [ ] PR #91 返工、CI 全绿、循环审计收口与合并（进行中）
+- [x] PR #91 返工、CI 全绿、循环审计收口与合并（main `f0088df`）
 - [ ] `.dev-sop/profile.md`/`audit.md` 验证命令由所有者补充 `core`/`services/portal`/`services/project-agent`（agent 只提议）
 
 **完成判据（v46）**：`core` 只含共享内核且服务内无 core 源码/资源副本；`services/portal` 与 `services/project-agent` 以独立 POM 依赖同版本 core 制品构建并可执行 jar 内嵌；Portal 零回归；Project Agent 89 tests + SDK/契约/E2E 62/0 通过；证据见 [v46 测试方案](../../versions/v46-project-agent-sdk/test-plan.md)。
+
+### v47 · Portal 接入 Lattice 与本地 Project Agent（只读，实现中）
+
+- [x] 决策/界面/技术设计/测试方案与 ADR 0051；`core` 仅追加 3 个 `PortalEventType` 枚举值（C3 已允）
+- [x] Portal 后端：`LocalAgentProperties` 默认关闭、管理员确保 Main Agent 实例/内存凭据、按 Principal 节点管理与冷却、PEER 有效边过滤与目标校验、5 个只读 op 白名单/解包/错误映射、BFF 投影严格 read-through、SSE 代理/复检/事件白名单、审计与安全入口
+- [x] 工作台前端：项目列表融合本地项目与离线/不可用占位行、只读项目详情（能力/会话/待办/分页/刷新）、只读会话详情（36px 上下文栏/最近结果/事件流重连与关闭）、v38 风格样式；本地 Agent 数据不写 PG/进程缓存
+- [ ] 生产/预发私有配置接入与真实 Lattice + PostgreSQL + Project Agent 本地 E2E（T1/T2/T3/T4）；C4 审计、PR 与 CI 收口（进行中）
+- [ ] `.dev-sop/profile.md`/`audit.md` 验证命令与共享面约束由所有者按需更新（agent 只提议）
+
+**完成判据（v47）**：默认关闭不影响既有工作台；启用后每 Principal 只读看到自己 Main Agent 有效边对应本地 Agent 的项目/会话/待办/事件；写操作与跨 Principal 请求在 Portal 拒绝；离线/不可用时侧栏只保留占位行且不展示旧数据；证据见 [v47 测试方案](../../versions/v47-portal-agent-onboarding/test-plan.md)。
 
 ### v45 · 外部协议适配（P2b，按需）
 

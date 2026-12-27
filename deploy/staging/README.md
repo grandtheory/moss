@@ -92,6 +92,9 @@ v44 共享预发服务另需以下变量/密钥（都填在 `staging` environmen
 | `STAGING_PROJECT_AGENT_PROVIDER` | variable | 否 | provider，默认 `deepseek` |
 | `STAGING_PROJECT_AGENT_MODEL` | variable | 否 | model，默认 `deepseek-flash` |
 | `STAGING_PROJECT_AGENT_DB_URL` / `STAGING_PROJECT_AGENT_DB_USER` / secret `STAGING_PROJECT_AGENT_DB_PASSWORD` | variable/secret | 否 | 不设则全部回退到 `STAGING_DB_URL` / `STAGING_DB_USER` / `STAGING_DB_PASSWORD` |
+| `STAGING_LOCAL_AGENT_ENABLED` | variable | 否 | v47 本地 Agent 只读集成开关，默认关闭；渲染进 `instance.env` 的 `MOSS_PORTAL_LOCAL_AGENT_ENABLED` |
+| `STAGING_LATTICE_HTTP_URL` / `STAGING_LATTICE_GATEWAY_URL` | variable | 否 | v47 Lattice 控制面 HTTP/WS 地址；仅从私有配置填，占位 `https://<lattice-host>` / `wss://<lattice-host>/ws/agent-gateway`，不写进仓库 |
+| `STAGING_LATTICE_CALLER_TOKEN` / `STAGING_LATTICE_ADMIN_TOKEN` | secret | 否 | v47 Portal 调 Lattice 的 caller token 与管理面 Token；仅放 `staging` Environment secret/主机 `instance.env`；启用时缺任一即 fail-closed 禁用 |
 
 共享服务沿用 `STAGING_BASE_DOMAIN`、`STAGING_HTTPS_PORT`（默认 443）、`STAGING_TLS_CERT` / `STAGING_TLS_KEY`，以及 `STAGING_MODEL_API_KEY`、`STAGING_DEEPSEEK_API_KEY`。共享服务不依赖 preview 的 OIDC、`STAGING_ALLOWED_SUB` 或 `STAGING_DSH_PROFILE`。
 

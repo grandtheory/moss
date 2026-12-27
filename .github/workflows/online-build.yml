@@ -18,6 +18,7 @@ on:
 permissions:
   contents: read
   actions: read
+  packages: read
 
 concurrency:
   group: online-build-${{ github.ref }}
@@ -29,6 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SHA: ${{ github.sha }}
+      # setup-java writes ${env.LATTICE_PACKAGES_TOKEN} into settings.xml;
+      # the variable must be present while Maven runs, not only in setup-java.
+      LATTICE_PACKAGES_TOKEN: ${{ secrets.LATTICE_PACKAGES_TOKEN || github.token }}
     steps:
       # A skipped job looks green in the UI; fail visibly instead.
       - name: Refuse a non-main dispatch
@@ -48,6 +52,9 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: LATTICE_PACKAGES_TOKEN
 
       # The artifact is only a release candidate once this exact commit passed
       # CI. Waiting here keeps the SHA association unambiguous (unlike a

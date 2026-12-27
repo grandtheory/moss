@@ -21,11 +21,11 @@ core/adapters（可替换实现）
    ↑
 core/harness（组装/共享库）
    ↑ 依赖同版本 core 制品
-services/portal（Web 入口，v10）        services/project-agent（v46，+ Lattice SDK 1.2.0）
+services/portal（Web 入口，v10；v47 + Lattice SDK 1.2.0）        services/project-agent（v46，+ Lattice SDK 1.2.0）
 services/agent-network（旧网络服务目录，不依赖 core）
 ```
 
-依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`core` 只保留共享库模块（domain/application/adapters/harness），不包含可部署入口；`core/portal` 已于 v46 整体迁出为 `services/portal`。两个服务都通过独立 POM 依赖同一版本的 core Maven 制品（`moss-harness`/`moss-application`/`moss-adapter-*`/`moss-domain`），构建时先把 core 安装到本地 Maven 仓库；最终各服务的可执行 jar 把 core jar 内嵌在 `BOOT-INF/lib/`，不需要单独部署 core。`services/project-agent` 另依赖 `cn.grandtheory:lattice-sdk:1.2.0` 的 `LatticeNode`，不依赖 portal 或 network service，也不含 core 源码/资源副本。core 内由 `ArchitectureTest` 守门，portal 内由 `PortalArchitectureTest`、project-agent 内由 `ProjectAgentArchitectureTest` 守门；详见 [ADR 0050](../decisions/0050-core-shared-kernel-and-two-services.md)。
+依赖箭头指向内层；`application` 不知道 `adapters` 的存在。`core` 只保留共享库模块（domain/application/adapters/harness），不包含可部署入口；`core/portal` 已于 v46 整体迁出为 `services/portal`。两个服务都通过独立 POM 依赖同一版本的 core Maven 制品（`moss-harness`/`moss-application`/`moss-adapter-*`/`moss-domain`），构建时先把 core 安装到本地 Maven 仓库；最终各服务的可执行 jar 把 core jar 内嵌在 `BOOT-INF/lib/`，不需要单独部署 core。`services/project-agent` 另依赖 `cn.grandtheory:lattice-sdk:1.2.0` 的 `LatticeNode`，不依赖 portal 或 network service，也不含 core 源码/资源副本；`services/portal` 自 v47 起也在 `localagent` 包内依赖 `lattice-sdk:1.2.0`（`LatticeNode` 出站节点 + `LatticeClient` 只读 caller），不依赖 project-agent 或 network service，`core` 仍不依赖 SDK。core 内由 `ArchitectureTest` 守门，portal 内由 `PortalArchitectureTest`、project-agent 内由 `ProjectAgentArchitectureTest` 守门；详见 [ADR 0050](../decisions/0050-core-shared-kernel-and-two-services.md)。
 
 ## 2. 当前文件与规划
 
@@ -228,16 +228,17 @@ harness/
 ### 当前已实现（`services/portal`，v46 自 `core/portal` 迁出）
 
 ```text
-services/portal/               v10 Web 入口（Spring Boot 可执行 jar，一个 JVM；依赖同版本 core 制品）
-  pom.xml                      独立 POM（Spring Boot parent 4.1.1），依赖 moss-harness/moss-application
+services/portal/               v10 Web 入口（Spring Boot 可执行 jar，一个 JVM；依赖同版本 core 制品 + lattice-sdk 1.2.0）
+  pom.xml                      独立 POM（Spring Boot parent 4.1.1），依赖 moss-harness/moss-application + cn.grandtheory:lattice-sdk:1.2.0（GitHub Packages id github）
   src/main/java/io/github/grandtheory/moss/portal/
     MossPortalApplication.java
-    config/                    moss.portal.* 配置、MossAssembly 生命周期
-    security/                  OAuth2 client、PKCE、token 校验、会话/刷新/登出
+    config/                    moss.portal.* 配置、MossAssembly 生命周期；LocalAgentProperties（moss.portal.local-agent，默认关闭/凭据不入仓）
+    security/                  OAuth2 client、PKCE、token 校验、会话/刷新/登出；MossAuthenticationEntryPoint（本地 Agent BFF 401 JSON）
     host/                      HostManager、HostRuntime、ProxyTarget、HostLauncher、DshHostLauncher、DshCookieJar
+    localagent/                v47 本地 Agent 只读集成：MainAgentNodeManager（每 Principal main@<id> 节点/管理员确保与凭据轮换，仅内存）、LocalAgentAuthorizer（PEER 有效边/状态/目标过滤）、ReadOnlyOperationService（5 op 白名单/调用/解包/审计，写拒绝）、LocalAgentService（BFF 投影，严格 read-through 不缓存）、LocalAgentSseService/LocalAgentEventNormalizer（SSE 代理/复检/字段白名单）、LocalAgentApiController/ExceptionHandler、LocalAgentAudit、SdkLocalAgentCaller/SdkMainAgentNode*；LocalAgentRuntimeConfig 装配
     web/                       PortalController（含 host-status）、ProxyController/Service、WS 桥；PortalOpenController、NotificationApiController、NotificationDeviceController、NotificationExceptionHandler、PortalNotificationDelivery（v35）
   src/main/resources/
-    application.yml            配置键不变
+    application.yml            moss.portal.* 既有配置键不变；v47 增加 moss.portal.local-agent.*（默认关闭/空占位）
     templates/portal/          Thymeleaf 页面与 fragments
     static/  templates 资源     静态资源/图标/manifest；行为与 v10 一致
 ```
@@ -380,7 +381,7 @@ web/src/moss-session-tools.mjs MAIN 的 session_overview / session_detail / sess
 web/src/moss-skillmaster.mjs  固定事实层 SkillMaster 守则（官方五条，第二句补加载）；pre-step 给 DSH skill catalog 提醒补通道边界；Session 沙箱写权限；把 Principal key 写到 skillmaster/api.key 供 skmr wrapper
 web/src/moss-skillmaster-cards/  按 bash 命令渲染 skmr search / invoke 卡片（client-capable package）
 web/src/moss-skillmaster-panel/  侧栏 SkillMaster 控制台 iframe（client-capable package）
-web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区 / v34 侧栏「全部 / 活跃 N」切换与活跃列表 / v35 通知深链打开 / v37 聊天流信封 ASSIGNMENT·REPORT block 展示（折叠、复制、产物预览；client-capable package）
+web/src/moss-workbench-client/  项目树 / 待处理界面 / 设置“偏好”分区 / v34 侧栏「全部 / 活跃 N」切换与活跃列表 / v35 通知深链打开 / v37 聊天流信封 ASSIGNMENT·REPORT block 展示（折叠、复制、产物预览）/ v47 本地 Project Agent 项目融合与只读项目/会话详情、SSE 事件（client-capable package）
 web/src/moss-notifications-client/ v35 设置“通知”分区、配对/测试/解绑与 standalone presence 上报（client-capable package）
 web/test/                     插件的 node:test 契约测试（假 Control）
 ```

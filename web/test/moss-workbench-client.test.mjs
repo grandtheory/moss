@@ -399,7 +399,9 @@ test('mounts the Remote and registers the workbench surfaces', async () => {
     .filter(entry => entry.options.name === 'main')
     .map(entry => entry.options.key)
     .sort()
-  assert.deepEqual(mainKeys, ['moss-attention', 'moss-task-detail'])
+  assert.deepEqual(mainKeys, [
+    'moss-attention', 'moss-local-project', 'moss-local-session', 'moss-task-detail',
+  ])
   assert.ok(fake.registrations.some(entry =>
     entry.options.name === 'sidebar.panellist' && entry.options.id === 'moss-attention'))
   assert.ok(fake.registrations.some(entry =>

@@ -23,7 +23,15 @@
     <java.version>25</java.version>
     <archunit.version>1.5.1</archunit.version>
     <moss.version>0.1.0-SNAPSHOT</moss.version>
+    <lattice-sdk.version>1.2.0</lattice-sdk.version>
   </properties>
+
+  <repositories>
+    <repository>
+      <id>github</id>
+      <url>https://maven.pkg.github.com/grandtheory/lattice</url>
+    </repository>
+  </repositories>
 
   <dependencies>
     <dependency>
@@ -35,6 +43,11 @@
       <groupId>io.github.grandtheory</groupId>
       <artifactId>moss-application</artifactId>
       <version>${moss.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>cn.grandtheory</groupId>
+      <artifactId>lattice-sdk</artifactId>
+      <version>${lattice-sdk.version}</version>
     </dependency>
 
     <dependency>

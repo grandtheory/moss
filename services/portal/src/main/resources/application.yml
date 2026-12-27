@@ -86,3 +86,18 @@ moss:
       approvals-enabled: false
       approval-timeout: 5m
       tenant-approver: ${MOSS_PORTAL_TOOL_GUARD_APPROVER:}
+    local-agent:
+      enabled: ${MOSS_PORTAL_LOCAL_AGENT_ENABLED:false}
+      lattice:
+        http-url: ${MOSS_LATTICE_HTTP_URL:}
+        gateway-url: ${MOSS_LATTICE_GATEWAY_URL:}
+        caller-token: ${MOSS_LATTICE_CALLER_TOKEN:}
+        admin-token: ${MOSS_LATTICE_ADMIN_TOKEN:}
+      connect-timeout: ${MOSS_PORTAL_LOCAL_AGENT_CONNECT_TIMEOUT:5s}
+      request-timeout: ${MOSS_PORTAL_LOCAL_AGENT_REQUEST_TIMEOUT:10s}
+      node-idle: ${MOSS_PORTAL_LOCAL_AGENT_NODE_IDLE:15m}
+      node-reap-interval: ${MOSS_PORTAL_LOCAL_AGENT_NODE_REAP:1m}
+      stream:
+        revalidate-interval: ${MOSS_PORTAL_LOCAL_AGENT_STREAM_REVALIDATE:15s}
+        heartbeat-interval: ${MOSS_PORTAL_LOCAL_AGENT_STREAM_HEARTBEAT:15s}
+        timeout: ${MOSS_PORTAL_LOCAL_AGENT_STREAM_TIMEOUT:30m}
