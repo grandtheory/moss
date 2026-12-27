@@ -183,6 +183,13 @@ export class NodeAgent {
   onConnected() {
     this.connected = true;
     this.flushOutbox();
+    if (this.bridge && this.hostReady()) {
+      void this.bridge.submitCommand({
+        commandId: `snapshot_${randomUUID()}`,
+        type: 'session.snapshot',
+        payload: {},
+      }, { waitResult: false }).catch(() => {});
+    }
   }
 
   flushOutbox() {
@@ -220,6 +227,40 @@ export class NodeAgent {
     const messageId = event.messageId || command?.messageId;
     const sessionId = event.sessionId || command?.sessionId;
     const nodeId = this.nodeId || this.credentials?.nodeId;
+    if (type === 'session.meta') {
+      if (typeof sessionId !== 'string' || sessionId === '') return;
+      const frame = { type: 'session.meta', nodeId, sessionId };
+      if (typeof event.title === 'string') frame.title = event.title;
+      if (typeof event.running === 'boolean') frame.running = event.running;
+      if (typeof event.pendingInteraction === 'boolean') {
+        frame.pendingInteraction = event.pendingInteraction;
+      }
+      if (typeof event.lastActiveAt === 'string') frame.lastActiveAt = event.lastActiveAt;
+      this.emitEvent(frame);
+      return;
+    }
+    if (type === 'session.turn') {
+      if (typeof sessionId !== 'string' || sessionId === '') return;
+      const frame = {
+        type: 'session.turn',
+        nodeId,
+        sessionId,
+        phase: event.phase === 'end' ? 'end' : 'start',
+        turn: event.turn ?? 1,
+        seq: event.seq ?? 0,
+        time: event.time || new Date().toISOString(),
+      };
+      if (typeof event.reasonKind === 'string') frame.reasonKind = event.reasonKind;
+      if (typeof event.errorCode === 'string') frame.errorCode = event.errorCode;
+      if (typeof event.errorMessage === 'string') {
+        frame.errorMessage = truncateCodePoints(event.errorMessage, 1000);
+      }
+      if (typeof event.summary === 'string') {
+        frame.summary = truncateCodePoints(event.summary, 4000);
+      }
+      this.emitEvent(frame);
+      return;
+    }
     if (type === 'turn/start' || type === 'assignment.started') {
       if (command) this.ledger.markStarted(command.commandId);
       this.emitEvent({
@@ -307,6 +348,9 @@ export class NodeAgent {
         return;
       case 'session.ensure':
         await this.handleSessionEnsure(frame);
+        return;
+      case 'session.rename':
+        await this.handleSessionRename(frame);
         return;
       case 'project.validate':
         await this.handleProjectValidate(frame);
@@ -516,6 +560,70 @@ export class NodeAgent {
       this.send({
         type: 'session.ensure.result', requestId, ok: false,
         errorCode: code, code, message: err?.message || '本地会话创建失败',
+      });
+    }
+  }
+
+  async handleSessionRename(frame) {
+    const requestId = frame.requestId;
+    const sessionId = typeof frame.sessionId === 'string' ? frame.sessionId : '';
+    const title = typeof frame.title === 'string' ? frame.title.trim() : '';
+    if (sessionId === '' || title === '') {
+      this.send({
+        type: 'session.rename.result',
+        requestId,
+        ok: false,
+        errorCode: 'E_SESSION_TITLE_INVALID',
+        code: 'E_SESSION_TITLE_INVALID',
+        message: '会话标题不能为空',
+      });
+      return;
+    }
+    try {
+      if (!this.hostReady()) {
+        this.send({
+          type: 'session.rename.result',
+          requestId,
+          ok: false,
+          errorCode: 'E_NODE_HOST_NOT_READY',
+          code: 'E_NODE_HOST_NOT_READY',
+          message: '本地 Host 尚未就绪',
+        });
+        return;
+      }
+      const result = await this.bridge.submitCommand({
+        commandId: `rename_${requestId}`,
+        type: 'session.rename',
+        payload: { sessionId, title },
+      }, { timeoutMs: 15_000, waitResult: true });
+      if (result && result.ok) {
+        this.send({
+          type: 'session.rename.result',
+          requestId,
+          ok: true,
+          title: typeof result.title === 'string' && result.title !== '' ? result.title : title,
+        });
+      } else {
+        const code = result?.code || result?.errorCode || 'E_SESSION_RENAME_FAILED';
+        this.send({
+          type: 'session.rename.result',
+          requestId,
+          ok: false,
+          errorCode: code,
+          code,
+          message: result?.message || '会话重命名失败',
+        });
+      }
+    } catch (err) {
+      const code = err?.code === 'E_BRIDGE_TIMEOUT'
+        ? 'E_SESSION_RENAME_TIMEOUT' : 'E_SESSION_RENAME_FAILED';
+      this.send({
+        type: 'session.rename.result',
+        requestId,
+        ok: false,
+        errorCode: code,
+        code,
+        message: err?.message || '会话重命名失败',
       });
     }
   }

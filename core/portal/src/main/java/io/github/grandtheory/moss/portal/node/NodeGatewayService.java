@@ -295,7 +295,8 @@ public class NodeGatewayService {
     private static boolean isEventType(String type) {
         return switch (type) {
             case "assignment.accepted", "assignment.rejected", "assignment.started",
-                    "turn.event", "assignment.report", "probe.result" -> true;
+                    "turn.event", "assignment.report", "probe.result",
+                    "session.meta", "session.turn" -> true;
             default -> false;
         };
     }
@@ -361,6 +362,11 @@ public class NodeGatewayService {
                 registry.touchHeartbeat(connection.nodeId);
             } catch (RuntimeException ignored) {
                 // 节点已删除/撤销等场景不阻塞连接清理。
+            }
+            try {
+                assignments.clearNodeRuntime(connection.nodeId);
+            } catch (RuntimeException ignored) {
+                // 清理运行态失败不阻塞连接清理。
             }
         }
     }

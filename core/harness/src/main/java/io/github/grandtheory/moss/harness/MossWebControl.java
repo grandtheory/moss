@@ -622,6 +622,24 @@ public final class MossWebControl implements AutoCloseable {
                 stopSession(exchange, sessionId);
                 return;
             }
+            if (path.startsWith("/moss/web/session/") && path.endsWith("/read")) {
+                String sessionId = pathId(path, "/read");
+                if (sessionId == null) {
+                    error(exchange, 404, "E_SESSION_NOT_FOUND");
+                    return;
+                }
+                sessionRead(exchange, sessionId);
+                return;
+            }
+            if (path.startsWith("/moss/web/session/") && path.endsWith("/title")) {
+                String sessionId = pathId(path, "/title");
+                if (sessionId == null) {
+                    error(exchange, 404, "E_SESSION_NOT_FOUND");
+                    return;
+                }
+                sessionTitle(exchange, sessionId);
+                return;
+            }
             switch (path) {
                 case "/moss/web/runtime/ready" -> runtimeReady(exchange);
                 case "/moss/web/runtime/stopped" -> runtimeStopped(exchange);
@@ -1679,7 +1697,8 @@ public final class MossWebControl implements AutoCloseable {
         boolean running = sessionRunning(session.sessionId());
         ResultPack pack = results.findBySession(session.sessionId()).orElse(null);
         boolean hasOpenQuestions = pack != null && hasItems(pack.openQuestions());
-        boolean hasOpenAttention = openAttentionSessions.contains(session.sessionId());
+        boolean hasOpenAttention = openAttentionSessions.contains(session.sessionId())
+                || localPending(session.sessionId());
         ObjectNode lastTurn = lastTurnView(session.sessionId());
         boolean lastTurnCompleted = lastTurn != null
                 && "COMPLETED".equals(lastTurn.path("status").asText(""));
@@ -1901,9 +1920,12 @@ public final class MossWebControl implements AutoCloseable {
                 <= PromptPreferences.MAX_PROMPT_LENGTH;
     }
 
-    /** Tool Guard 关闭时没有在途台账，任何会话都不算在跑。 */
+    /** Tool Guard 关闭时服务端没有在途台账；本地会话由节点上报的运行态决定。 */
     private boolean sessionRunning(String sessionId) {
-        return turnLedger != null && turnLedger.current(sessionId).isPresent();
+        if (turnLedger != null && turnLedger.current(sessionId).isPresent()) {
+            return true;
+        }
+        return nodeAssignments != null && nodeAssignments.localSessionRunning(sessionId);
     }
 
     private boolean hasRunningSession(String taskId) {
@@ -3129,6 +3151,10 @@ public final class MossWebControl implements AutoCloseable {
      * 没有可扫描文件时返回 null：自动派生不覆盖 Worker 通过 result_submit 声明的产物。
      */
     private String artifactsJson(Task task) {
+        if (!Assignment.DEFAULT_NODE.equals(task.nodeId())) {
+            // 本地项目的文件在节点上，Portal 工作区里没有对应目录，不能误扫到服务端文件。
+            return null;
+        }
         Path root = workspaceRoot.get();
         if (root == null) {
             return null;
@@ -3284,6 +3310,77 @@ public final class MossWebControl implements AutoCloseable {
         }
     }
 
+    private void sessionRead(HttpExchange exchange, String sessionId) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "POST");
+        Session target = sessions.find(sessionId).orElse(null);
+        if (target == null || !target.scope().equals(currentScope())
+                || Assignment.DEFAULT_NODE.equals(target.nodeId())) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return;
+        }
+        events.append(new SessionEvent(0, "evt_read_" + UUID.randomUUID(),
+                target.scope().tenantId(), target.scope().principalId(), target.taskId(),
+                target.sessionId(), SessionEventType.SESSION_READ, "{}", Instant.now(),
+                null, SessionEventSource.HUMAN, null));
+        json(exchange, 200, JsonNodeFactory.instance.objectNode().put("ok", true));
+    }
+
+    private void sessionTitle(HttpExchange exchange, String sessionId) throws IOException {
+        requireWorkbench();
+        requireMethod(exchange, "POST");
+        if (nodeAssignments == null) {
+            error(exchange, 503, "E_UNAVAILABLE");
+            return;
+        }
+        Session target = sessions.find(sessionId).orElse(null);
+        if (target == null || !target.scope().equals(currentScope())
+                || Assignment.DEFAULT_NODE.equals(target.nodeId())) {
+            error(exchange, 404, "E_SESSION_NOT_FOUND");
+            return;
+        }
+        JsonNode request = body(exchange);
+        Session updated = nodeAssignments.renameLocalSession(target,
+                optionalText(request, "title"));
+        json(exchange, 200, sessionView(updated));
+    }
+
+    /** 节点上报的本地人类轮次结束后，复用服务端会话的结果/通知派生。 */
+    public void acceptLocalTurnEnded(Session session, String eventId, String turn,
+                                     String reasonKind, String errorCode, String errorMessage,
+                                     String lastAssistantMessage) {
+        if (session == null || session.taskId() == null || events == null) {
+            return;
+        }
+        ObjectNode payload = mapper.createObjectNode();
+        payload.put("turn", turn);
+        ObjectNode reason = payload.putObject("reason");
+        reason.put("kind", reasonKind == null || reasonKind.isBlank() ? "completed" : reasonKind);
+        if (errorCode != null || errorMessage != null) {
+            ObjectNode errorNode = reason.putObject("error");
+            if (errorCode != null) {
+                errorNode.put("code", errorCode);
+            }
+            if (errorMessage != null) {
+                errorNode.put("message", errorMessage);
+            }
+        }
+        if (lastAssistantMessage != null) {
+            payload.put("lastAssistantMessage", lastAssistantMessage);
+        }
+        try {
+            deriveWorkerOutcome(SessionEventType.TURN_ENDED, session.sessionId(), payload);
+        } catch (RuntimeException failure) {
+            log.warn("moss web local turn outcome failed: session={}", session.sessionId(), failure);
+        }
+        try {
+            notifyTurnCompletion(identity(), session.sessionId(), eventId,
+                    SessionEventType.TURN_ENDED, payload);
+        } catch (RuntimeException failure) {
+            log.warn("moss web local turn notify failed: session={}", session.sessionId(), failure);
+        }
+    }
+
     private ObjectNode sessionView(Session session) {
         ObjectNode node = JsonNodeFactory.instance.objectNode();
         node.put("sessionId", session.sessionId());
@@ -3293,8 +3390,16 @@ public final class MossWebControl implements AutoCloseable {
         node.put("subagentLabel", session.subagentLabel());
         node.put("status", session.status().name());
         node.put("nodeId", session.nodeId());
+        if (session.title() == null) {
+            node.putNull("title");
+        } else {
+            node.put("title", session.title());
+        }
         node.put("resumable", session.resumable());
         node.put("dormant", session.status() == SessionStatus.DORMANT);
+        node.put("running", sessionRunning(session.sessionId()));
+        node.put("pendingInteraction", localPending(session.sessionId()));
+        node.put("completionUnread", localCompletionUnread(session));
         node.put("lastActiveAt", session.lastActiveAt().toString());
         ObjectNode lastTurn = lastTurnView(session.sessionId());
         if (lastTurn == null) {
@@ -3304,6 +3409,30 @@ public final class MossWebControl implements AutoCloseable {
         }
         node.set("latestAssignment", latestAssignmentView(session.sessionId()));
         return node;
+    }
+
+    private boolean localPending(String sessionId) {
+        return nodeAssignments != null && nodeAssignments.localSessionPending(sessionId);
+    }
+
+    /** 仅本地会话由 Portal 计算完成未读；服务端会话继续由 DSH sessionStatus 决定。 */
+    private boolean localCompletionUnread(Session session) {
+        if (nodeAssignments == null || events == null
+                || Assignment.DEFAULT_NODE.equals(session.nodeId())) {
+            return false;
+        }
+        Optional<SessionEvent> ended = events.latestOfType(
+                session.sessionId(), SessionEventType.TURN_ENDED);
+        if (ended.isEmpty()) {
+            return false;
+        }
+        ObjectNode lastTurn = lastTurnView(ended.get());
+        if (lastTurn == null || !"COMPLETED".equals(lastTurn.path("status").asText(""))) {
+            return false;
+        }
+        Optional<SessionEvent> read = events.latestOfType(
+                session.sessionId(), SessionEventType.SESSION_READ);
+        return read.isEmpty() || read.get().seq() < ended.get().seq();
     }
 
     /** 由最近一次 TURN_ENDED 派生最近一轮终态；没有事件时返回 null。 */

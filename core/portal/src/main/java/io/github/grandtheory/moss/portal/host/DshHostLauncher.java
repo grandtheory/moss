@@ -51,6 +51,7 @@ public final class DshHostLauncher implements HostLauncher {
         try {
             control.start();
             control.bind(identity, location.workspaceRoot());
+            assembly.nodeAssignmentService().setLocalTurnListener(control::acceptLocalTurnEnded);
             if (guardEnabled && !properties.host().toolGuardAllow().isEmpty()) {
                 assembly.grantWebTools(
                         identity.tenant().tenantId(),

@@ -2,6 +2,7 @@ package io.github.grandtheory.moss.application;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,6 +13,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import io.github.grandtheory.moss.application.audit.PortalAuditService;
 import io.github.grandtheory.moss.application.audit.PortalEventType;
@@ -40,7 +44,19 @@ import io.github.grandtheory.moss.domain.Workspace;
 /** 本地节点派发、事件/Report 接入、probe 对账与本地会话创建。 */
 public final class NodeAssignmentService {
 
+    private static final Logger log = LoggerFactory.getLogger(NodeAssignmentService.class);
     private static final long LEASE_SECONDS = 300;
+    private static final int LOCAL_TITLE_MAX_CODE_POINTS = 200;
+    private static final int LOCAL_MESSAGE_MAX_CODE_POINTS = 4000;
+
+    private record LocalRuntime(String nodeId, boolean running, boolean pendingInteraction) {
+    }
+
+    @FunctionalInterface
+    public interface LocalTurnListener {
+        void onTurnEnded(Session session, String eventId, String turn, String reasonKind,
+                         String errorCode, String errorMessage, String lastAssistantMessage);
+    }
 
     private final AssignmentService assignments;
     private final SessionService sessionService;
@@ -57,6 +73,8 @@ public final class NodeAssignmentService {
     private final PortalAuditService audit;
     private final Map<String, CompletableFuture<Map<String, Object>>> acceptedWaiters =
             new ConcurrentHashMap<>();
+    private final Map<String, LocalRuntime> localRuntime = new ConcurrentHashMap<>();
+    private volatile LocalTurnListener localTurnListener;
 
     public NodeAssignmentService(AssignmentService assignments, SessionService sessionService,
                                  SessionStore sessions, TaskStore tasks,
@@ -77,6 +95,67 @@ public final class NodeAssignmentService {
         this.clock = clock;
         this.policy = policy == null ? NodePolicy.defaults() : policy;
         this.audit = audit;
+    }
+
+    public void setLocalTurnListener(LocalTurnListener listener) {
+        this.localTurnListener = listener;
+    }
+
+    public boolean localSessionRunning(String sessionId) {
+        LocalRuntime runtime = localRuntime.get(sessionId);
+        return runtime != null && runtime.running();
+    }
+
+    public boolean localSessionPending(String sessionId) {
+        LocalRuntime runtime = localRuntime.get(sessionId);
+        return runtime != null && runtime.pendingInteraction();
+    }
+
+    /** 节点断开后清除该节点上报的本地会话运行/待处理状态。 */
+    public void clearNodeRuntime(String nodeId) {
+        if (nodeId == null) {
+            return;
+        }
+        localRuntime.entrySet().removeIf(entry -> nodeId.equals(entry.getValue().nodeId()));
+    }
+
+    /** 本地会话重命名：经节点 Bridge 调用 DSH session/rename 并更新 Portal 标题。 */
+    public Session renameLocalSession(Session session, String title) {
+        if (session == null || Assignment.DEFAULT_NODE.equals(session.nodeId())) {
+            throw new NodeException(NodeException.NOT_FOUND, "本地会话不存在");
+        }
+        String normalized = title == null ? "" : title.trim();
+        if (normalized.isEmpty()) {
+            throw new NodeException(NodeException.SESSION_TITLE_INVALID, "会话标题不能为空");
+        }
+        if (normalized.codePointCount(0, normalized.length()) > LOCAL_TITLE_MAX_CODE_POINTS) {
+            throw new NodeException(NodeException.SESSION_TITLE_INVALID, "会话标题过长");
+        }
+        registry.requireUsable(session.scope().tenantId(), session.scope().principalId(),
+                session.nodeId());
+        Map<String, Object> frame = new LinkedHashMap<>();
+        frame.put("type", "session.rename");
+        frame.put("requestId", ids.next("req_"));
+        frame.put("nodeId", session.nodeId());
+        frame.put("sessionId", session.sessionId());
+        frame.put("title", normalized);
+        try {
+            Map<String, Object> result = connections.request(session.nodeId(), frame,
+                    policy.commandTimeout());
+            if (Boolean.FALSE.equals(result.get("ok"))) {
+                throw new NodeException(text(result, "errorCode") == null
+                        ? NodeException.SESSION_TITLE_INVALID : text(result, "errorCode"),
+                        text(result, "message") == null ? "会话重命名失败" : text(result, "message"));
+            }
+            String updated = text(result, "title");
+            String nextTitle = updated == null ? normalized : updated;
+            Session next = session.withTitle(truncateText(nextTitle, LOCAL_TITLE_MAX_CODE_POINTS));
+            sessions.save(next);
+            return next;
+        } catch (NodeCommandException failure) {
+            throw new NodeException(NodeException.UNAVAILABLE,
+                    failure.getMessage() == null ? "节点暂时不可用" : failure.getMessage());
+        }
     }
 
     public record LocalDispatchResult(Assignment assignment, AssignmentDelivery delivery,
@@ -390,10 +469,201 @@ public final class NodeAssignmentService {
                 handleProbe(nodeId, frame);
                 return EventResult.ignored();
             }
+            case "session.meta" -> {
+                return handleSessionMeta(nodeId, frame, eventId);
+            }
+            case "session.turn" -> {
+                return handleSessionTurn(nodeId, frame, eventId);
+            }
             default -> {
                 return EventResult.ignored();
             }
         }
+    }
+
+    private EventResult handleSessionMeta(String nodeId, Map<String, Object> frame,
+                                          String eventId) {
+        if (eventId == null) {
+            return EventResult.ignored();
+        }
+        String sessionId = text(frame, "sessionId");
+        Session session = localSessionForNode(nodeId, frame, sessionId);
+        if (session == null) {
+            return EventResult.ignored();
+        }
+        Instant at = parseInstant(frame.get("lastActiveAt"));
+        Session next = session;
+        Object rawTitle = frame.get("title");
+        if (rawTitle instanceof String raw && !raw.isBlank()) {
+            String title = truncateText(raw.trim(), LOCAL_TITLE_MAX_CODE_POINTS);
+            if (!title.equals(session.title())) {
+                next = next.withTitle(title);
+            }
+        }
+        if (at != null && at.isAfter(next.lastActiveAt())) {
+            next = next.withLastActiveAt(at);
+        }
+        if (!next.equals(session)) {
+            sessions.save(next);
+        }
+        Boolean running = booleanValue(frame.get("running"));
+        Boolean pending = booleanValue(frame.get("pendingInteraction"));
+        updateRuntime(nodeId, sessionId, running, pending);
+        return new EventResult(true, eventId);
+    }
+
+    private EventResult handleSessionTurn(String nodeId, Map<String, Object> frame,
+                                          String eventId) {
+        if (eventId == null) {
+            return EventResult.ignored();
+        }
+        String sessionId = text(frame, "sessionId");
+        Session session = localSessionForNode(nodeId, frame, sessionId);
+        if (session == null) {
+            return EventResult.ignored();
+        }
+        String phase = text(frame, "phase");
+        if (!"start".equals(phase) && !"end".equals(phase)) {
+            return EventResult.ignored();
+        }
+        boolean end = "end".equals(phase);
+        Instant at = parseInstant(frame.get("time"));
+        if (at == null) {
+            at = clock.now();
+        }
+        if (at.isAfter(session.lastActiveAt())) {
+            session = session.withLastActiveAt(at);
+            sessions.save(session);
+        }
+        updateRuntime(nodeId, sessionId, !end, end ? Boolean.FALSE : null);
+        String turnValue = text(frame, "turn");
+        String turnJson;
+        try {
+            turnJson = String.valueOf(Integer.parseInt(
+                    turnValue == null ? "1" : turnValue.trim()));
+        } catch (NumberFormatException notNumber) {
+            turnJson = jsonString(turnValue == null ? "1" : turnValue);
+        }
+        String payload;
+        if (end) {
+            String reasonKind = text(frame, "reasonKind");
+            if (reasonKind == null) {
+                reasonKind = "completed";
+            }
+            String errorCode = text(frame, "errorCode");
+            String errorMessage = text(frame, "errorMessage");
+            String summary = text(frame, "summary");
+            StringBuilder reason = new StringBuilder("{\"kind\":").append(jsonString(reasonKind));
+            if (errorCode != null || errorMessage != null) {
+                reason.append(",\"error\":{");
+                boolean first = true;
+                if (errorCode != null) {
+                    reason.append("\"code\":").append(jsonString(errorCode));
+                    first = false;
+                }
+                if (errorMessage != null) {
+                    if (!first) {
+                        reason.append(',');
+                    }
+                    reason.append("\"message\":")
+                            .append(jsonString(truncateText(errorMessage,
+                                    LOCAL_MESSAGE_MAX_CODE_POINTS)));
+                }
+                reason.append('}');
+            }
+            reason.append('}');
+            payload = "{\"turn\":" + turnJson
+                    + ",\"reason\":" + reason
+                    + ",\"reasonKind\":" + jsonString(reasonKind)
+                    + ",\"nodeId\":" + jsonString(nodeId);
+            if (summary != null) {
+                payload += ",\"lastAssistantMessage\":"
+                        + jsonString(truncateText(summary, LOCAL_MESSAGE_MAX_CODE_POINTS));
+            }
+            payload += "}";
+        } else {
+            payload = "{\"turn\":" + turnJson
+                    + ",\"nodeId\":" + jsonString(nodeId) + "}";
+        }
+        String sessionEventId = "evt_node_" + nodeId + "_" + eventId;
+        events.append(new SessionEvent(0, sessionEventId,
+                session.scope().tenantId(), session.scope().principalId(), session.taskId(),
+                session.sessionId(), end ? SessionEventType.TURN_ENDED : SessionEventType.TURN_STARTED,
+                payload, at, null, SessionEventSource.HUMAN, null));
+        if (end) {
+            Session current = session;
+            LocalTurnListener listener = localTurnListener;
+            if (listener != null) {
+                try {
+                    listener.onTurnEnded(current, sessionEventId, turnValue == null ? "1" : turnValue,
+                            text(frame, "reasonKind") == null ? "completed" : text(frame, "reasonKind"),
+                            text(frame, "errorCode"), text(frame, "errorMessage"),
+                            text(frame, "summary"));
+                } catch (RuntimeException failure) {
+                    log.warn("local turn outcome listener failed session={}: {}",
+                            sessionId, failure.getMessage());
+                }
+            }
+        }
+        return new EventResult(true, eventId);
+    }
+
+    private Session localSessionForNode(String nodeId, Map<String, Object> frame,
+                                        String sessionId) {
+        if (sessionId == null || nodeId == null) {
+            return null;
+        }
+        Session session = sessions.find(sessionId).orElse(null);
+        if (session == null || Assignment.DEFAULT_NODE.equals(session.nodeId())
+                || !nodeId.equals(session.nodeId())) {
+            return null;
+        }
+        String tenantId = text(frame, "tenantId");
+        String principalId = text(frame, "principalId");
+        if (tenantId != null && !tenantId.equals(session.scope().tenantId())) {
+            return null;
+        }
+        if (principalId != null && !principalId.equals(session.scope().principalId())) {
+            return null;
+        }
+        return session;
+    }
+
+    private void updateRuntime(String nodeId, String sessionId, Boolean running,
+                               Boolean pendingInteraction) {
+        localRuntime.compute(sessionId, (id, current) -> {
+            boolean nextRunning = running != null ? running : current != null && current.running();
+            boolean nextPending = pendingInteraction != null
+                    ? pendingInteraction : current != null && current.pendingInteraction();
+            return new LocalRuntime(nodeId, nextRunning, nextPending);
+        });
+    }
+
+    private static Boolean booleanValue(Object value) {
+        return value instanceof Boolean bool ? bool : null;
+    }
+
+    private static Instant parseInstant(Object value) {
+        if (value instanceof Number number) {
+            long millis = number.longValue();
+            return millis > 0 ? Instant.ofEpochMilli(millis) : null;
+        }
+        if (value instanceof String raw && !raw.isBlank()) {
+            try {
+                return Instant.parse(raw.trim());
+            } catch (DateTimeParseException invalid) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static String truncateText(String value, int maxCodePoints) {
+        if (value == null || value.codePointCount(0, value.length()) <= maxCodePoints) {
+            return value;
+        }
+        int end = value.offsetByCodePoints(0, maxCodePoints - 1);
+        return value.substring(0, end) + "…";
     }
 
     private EventResult handleTurnEvent(String nodeId, Map<String, Object> frame,

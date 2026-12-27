@@ -23,6 +23,7 @@ public final class NodeException extends RuntimeException {
     public static final String DIR_CREATE_FAILED = "E_PROJECT_DIR_CREATE_FAILED";
     public static final String DIR_CONFLICT = "E_PROJECT_DIR_CONFLICT";
     public static final String SESSION_NODE_MISMATCH = "E_SESSION_NODE_MISMATCH";
+    public static final String SESSION_TITLE_INVALID = "E_SESSION_TITLE_INVALID";
 
     private final String code;
     private final String field;

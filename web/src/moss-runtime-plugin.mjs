@@ -108,6 +108,8 @@ export const workbenchDescriptors = Object.freeze([
   method('linkSessionBranch', 'LinkSessionBranchRequest'),
   method('resolveAttention', 'ResolveAttentionRequest'),
   method('getResultPack', 'GetResultPackRequest'),
+  method('markSessionRead', 'MarkSessionReadRequest'),
+  method('renameLocalSession', 'RenameLocalSessionRequest'),
   method('getPreferences'),
   method('savePreferences', 'SavePreferencesRequest'),
   method('getPromptDefaults'),
@@ -229,6 +231,17 @@ function createWorkbenchService(ctx) {
         'POST',
         `/moss/web/tasks/${encodeURIComponent(String(request.taskId))}/local-sessions`,
         request?.sessionId === undefined ? {} : { sessionId: request.sessionId })
+    },
+    async markSessionRead(request) {
+      return controlRequest(
+        'POST',
+        `/moss/web/session/${encodeURIComponent(String(request.sessionId))}/read`, {})
+    },
+    async renameLocalSession(request) {
+      return controlRequest(
+        'POST',
+        `/moss/web/session/${encodeURIComponent(String(request.sessionId))}/title`,
+        { title: request.title })
     },
     async updateTask(request) {
       const body = {}

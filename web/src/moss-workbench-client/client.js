@@ -769,7 +769,7 @@ window.__ModuleLoader__.load({
      * DSH 的 running 只覆盖具体 agent；父会话 turn 结束但子代理未结束时，
      * 父会话仍处于运行中，不能先显示成已结束。
      */
-    function sessionRunningIds(statuses, sessions) {
+    function sessionRunningIds(statuses, sessions, tasks) {
       const byId = sessions?.byId ?? {}
       const running = new Set()
       for (const [sessionId, status] of statuses ?? []) {
@@ -777,6 +777,11 @@ window.__ModuleLoader__.load({
       }
       for (const [sessionId, summary] of Object.entries(byId)) {
         if (summary?.running === true) running.add(sessionId)
+      }
+      for (const task of tasks ?? []) {
+        for (const session of task.sessions ?? []) {
+          if (session?.running === true) running.add(session.sessionId)
+        }
       }
       // 只沿 DSH 子代理谱系回流：side 会话与普通 fork 也会带 parentId，但不是子代理。
       for (const sessionId of [...running]) {
@@ -832,6 +837,8 @@ window.__ModuleLoader__.load({
       method('linkSessionBranch', 'LinkSessionBranchRequest'),
       method('resolveAttention', 'ResolveAttentionRequest'),
       method('getResultPack', 'GetResultPackRequest'),
+      method('markSessionRead', 'MarkSessionReadRequest'),
+      method('renameLocalSession', 'RenameLocalSessionRequest'),
       method('getPreferences'),
       method('savePreferences', 'SavePreferencesRequest'),
       method('getPromptDefaults'),
@@ -852,6 +859,7 @@ window.__ModuleLoader__.load({
       createError: null,
       internalActivity: 0,
       activeLocalSession: null,
+      localRename: null,
     })
 
     function createStore() {
@@ -951,9 +959,12 @@ window.__ModuleLoader__.load({
     /** 用户新建的会话在 DSH 自动命名前，标题只是任务目录名；显示成“新会话”。 */
     function sessionLabel(session, task, sessions) {
       if (session.subagentLabel) return session.subagentLabel
+      const taskId = task?.taskId
       const display = sessions.byId?.[session.sessionId]?.displayTitle
-      if (!display || display === task.taskId) return '新会话'
-      return display
+      if (display && display !== taskId) return display
+      const localTitle = typeof session.title === 'string' ? session.title.trim() : ''
+      if (localTitle && localTitle !== taskId) return localTitle
+      return '新会话'
     }
 
     function statusDotState({ needs, running, done }) {
@@ -982,13 +993,99 @@ window.__ModuleLoader__.load({
         state === 'needs' ? 'warning' : state === 'running' ? 'ongoing' : 'done')
     }
 
+    function localRenameErrorText(error) {
+      const code = error instanceof Error ? error.message : String(error)
+      switch (code) {
+        case 'E_SESSION_TITLE_INVALID': return '会话标题不能为空或过长。'
+        case 'E_NODE_HOST_NOT_READY': return '本地 Host 尚未就绪，请稍后重试。'
+        case 'E_NODE_OFFLINE': return '节点离线，暂时无法重命名。'
+        case 'E_NODE_INCOMPATIBLE': return '节点版本不兼容，暂时无法重命名。'
+        case 'E_NODE_REVOKED': return '节点已撤销，无法重命名。'
+        case 'E_SESSION_RENAME_TIMEOUT': return '节点响应超时，请重试。'
+        default: return '重命名失败，请重试。'
+      }
+    }
+
+    function LocalRenameDialog(props) {
+      const { request, actions } = props
+      const [title, setTitle] = useState(request.currentTitle ?? '')
+      const [saving, setSaving] = useState(false)
+      const [error, setError] = useState(null)
+      const trimmed = title.trim()
+      const tooLong = [...trimmed].length > 200
+      const canSubmit = trimmed !== '' && !tooLong && !saving
+      async function submit() {
+        if (!canSubmit) return
+        setSaving(true)
+        setError(null)
+        try {
+          await actions.renameLocalSession(request.sessionId, trimmed)
+          actions.closeLocalRename()
+        } catch (failure) {
+          setError(localRenameErrorText(failure))
+        } finally {
+          setSaving(false)
+        }
+      }
+      return h(Modal, {
+        open: true,
+        onClose: () => { if (!saving) actions.closeLocalRename() },
+        title: '重命名会话',
+        closeLabel: '关闭',
+        className: 'mw-task-dialog',
+        footer: [
+          h(Button, {
+            key: 'cancel',
+            variant: 'outline',
+            onClick: () => actions.closeLocalRename(),
+            disabled: saving,
+          }, '取消'),
+          h(Button, {
+            key: 'save',
+            variant: 'primary',
+            onClick: () => { void submit() },
+            disabled: !canSubmit,
+          }, saving ? '保存中…' : '保存'),
+        ],
+      }, h('div', { className: 'mw-dialog-body' }, [
+        h('div', { key: 'title', className: 'mw-field' }, [
+          h('label', { key: 'label', className: 'mw-field-label', htmlFor: 'mw-rename-title' },
+            '会话标题'),
+          h('input', {
+            key: 'input',
+            id: 'mw-rename-title',
+            className: 'mw-field-input',
+            value: title,
+            placeholder: '输入会话标题',
+            disabled: saving,
+            maxLength: 200,
+            'data-modal-autofocus': '',
+            onChange: event => setTitle(event.target.value),
+            onKeyDown: event => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                void submit()
+              }
+            },
+          }),
+          tooLong
+            ? h('div', { key: 'long', className: 'mw-field-hint' }, '会话标题最多 200 个字符。')
+            : null,
+        ]),
+        error === null
+          ? null
+          : h('div', { key: 'error', className: 'mw-dialog-error', role: 'alert' }, error),
+      ]))
+    }
+
     function WorkbenchSidebar(props) {
       const { workbench, actions } = props
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const sessions = props.useSessions(state => state)
       const statuses = props.useSessionStatus(state => state)
       const runningSessions = useMemo(
-        () => sessionRunningIds(statuses, sessions), [statuses, sessions])
+        () => sessionRunningIds(statuses, sessions, snapshot.tasks),
+        [statuses, sessions, snapshot.tasks])
       const runningSessionsRef = useRef(runningSessions)
       runningSessionsRef.current = runningSessions
       const panelInfo = props.usePanelInfo(info => info)
@@ -1217,8 +1314,13 @@ window.__ModuleLoader__.load({
         for (const [sessionId, status] of statuses) {
           if (status?.pendingInteraction !== undefined) set.add(sessionId)
         }
+        for (const task of snapshot.tasks) {
+          for (const session of task.sessions ?? []) {
+            if (session?.pendingInteraction === true) set.add(session.sessionId)
+          }
+        }
         return set
-      }, [snapshot.attention, statuses])
+      }, [snapshot.attention, snapshot.tasks, statuses])
 
       const needsTasks = useMemo(() => {
         const set = new Set()
@@ -1256,7 +1358,8 @@ window.__ModuleLoader__.load({
             let state = null
             if (needsSessions.has(sessionId)) state = 'needs'
             else if (runningSessions.has(sessionId)) state = 'running'
-            else if (status?.completionUnread === true && !seenDone.has(sessionId)) state = 'done'
+            else if ((status?.completionUnread === true || session.completionUnread === true)
+                && !seenDone.has(sessionId)) state = 'done'
             if (state === null) continue
             entries.push({ task, session, state })
           }
@@ -1304,13 +1407,16 @@ window.__ModuleLoader__.load({
         setContentHits([])
       }
 
-      function renderDot(sessionId) {
+      function renderDot(session) {
+        const sessionId = session?.sessionId
         const status = statuses.get(sessionId)
         return statusDot({
           needs: needsSessions.has(sessionId),
           running: runningSessions.has(sessionId),
-          done: status?.completionUnread === true && !seenDone.has(sessionId),
-          focused: focusedSession === sessionId,
+          done: (status?.completionUnread === true || session?.completionUnread === true)
+            && !seenDone.has(sessionId),
+          focused: focusedSession === sessionId
+            || snapshot.activeLocalSession?.sessionId === sessionId,
         })
       }
 
@@ -1321,10 +1427,13 @@ window.__ModuleLoader__.load({
         if (menus === undefined || typeof menus.open !== 'function') return
         // DSH 自动命名前 displayTitle 可能就是 Task id；与左栏一致地回退到「新会话」。
         const rawTitle = sessions.byId?.[session.sessionId]?.displayTitle
+        const localTitle = typeof session.title === 'string' ? session.title.trim() : ''
         const displayTitle = typeof rawTitle === 'string' && rawTitle !== ''
             && rawTitle !== task?.taskId
           ? rawTitle
-          : (task === null ? '新会话' : sessionLabel(session, task, sessions))
+          : (localTitle && localTitle !== task?.taskId
+            ? localTitle
+            : (task === null ? '新会话' : sessionLabel(session, task, sessions)))
         menus.open(
           { kind: 'session', value: { sessionId: session.sessionId, displayTitle } },
           point)
@@ -1826,7 +1935,7 @@ window.__ModuleLoader__.load({
           }, [
             h('span', { key: 'title', className: 'mw-title' }, labelOf(entry)),
             h('span', { key: 'task', className: 'mw-flat-task' }, task.title),
-            h('span', { key: 'dot', className: 'mw-dot' }, renderDot(session.sessionId)),
+            h('span', { key: 'dot', className: 'mw-dot' }, renderDot(session)),
           ]))
         }
         rows.push(h(TaskCreateDialog, {
@@ -1960,7 +2069,7 @@ window.__ModuleLoader__.load({
             onKeyDown: menuKeyHandler(session, task),
           }, [
             h('span', { key: 'title', className: 'mw-title' }, sessionLabel(session, task, sessions)),
-            h('span', { key: 'dot', className: 'mw-dot' }, renderDot(session.sessionId)),
+            h('span', { key: 'dot', className: 'mw-dot' }, renderDot(session)),
           ]))
         }
       }
@@ -2079,6 +2188,11 @@ window.__ModuleLoader__.load({
             ? null
             : h('div', { key: 'error', className: 'mw-dialog-error' }, archiveDialog.error),
         ])),
+        snapshot.localRename === null ? null : h(LocalRenameDialog, {
+          key: `rename-${snapshot.localRename.sessionId}`,
+          request: snapshot.localRename,
+          actions,
+        }),
       ])
     }
 
@@ -2715,7 +2829,8 @@ window.__ModuleLoader__.load({
       const sessions = props.useSessions(state => state)
       const statuses = props.useSessionStatus(state => state)
       const runningSessions = useMemo(
-        () => sessionRunningIds(statuses, sessions), [statuses, sessions])
+        () => sessionRunningIds(statuses, sessions, snapshot.tasks),
+        [statuses, sessions, snapshot.tasks])
       const useWorkspaces = props.useWorkspaces ?? (selector => selector({}))
       const workspaces = useWorkspaces(state => state)
       const pinnedSessionIds = useMemo(
@@ -2902,6 +3017,11 @@ window.__ModuleLoader__.load({
           .filter(sessionId => sessionId))
       for (const [sessionId, status] of statuses) {
         if (status?.pendingInteraction !== undefined) needsSessions.add(sessionId)
+      }
+      for (const task of snapshot.tasks) {
+        for (const session of task.sessions ?? []) {
+          if (session?.pendingInteraction === true) needsSessions.add(session.sessionId)
+        }
       }
       const seenDone = new Set(snapshot.seenDone)
 
@@ -3232,7 +3352,8 @@ window.__ModuleLoader__.load({
                     h('span', { key: 'dot' }, statusDot({
                       needs: needsSessions.has(session.sessionId),
                       running: runningSessions.has(session.sessionId),
-                      done: status?.completionUnread === true
+                      done: (status?.completionUnread === true
+                          || session.completionUnread === true)
                         && !seenDone.has(session.sessionId),
                       focused: false,
                     })),
@@ -3551,7 +3672,8 @@ window.__ModuleLoader__.load({
       const sessions = props.useSessions(state => state)
       const statuses = props.useSessionStatus(state => state)
       const runningSessions = useMemo(
-        () => sessionRunningIds(statuses, sessions), [statuses, sessions])
+        () => sessionRunningIds(statuses, sessions, snapshot.tasks),
+        [statuses, sessions, snapshot.tasks])
       const panelInfo = props.usePanelInfo(info => info)
       const mainSessionId = snapshot.mainSessionId
       const hasMain = mainSessionId !== null && mainSessionId !== undefined
@@ -5281,6 +5403,7 @@ window.__ModuleLoader__.load({
                 taskTitle: parent.title ?? '', nodeId: parent.nodeId,
               },
             })
+            void actions.markSessionRead(sessionId)
             ctx.layout.selectPanel(null)
             ctx.layout.selectPanel(LOCAL_SESSION_PANEL)
             return
@@ -5499,6 +5622,63 @@ window.__ModuleLoader__.load({
           }))
           await refresh()
         },
+        markSessionRead(sessionId) {
+          if (typeof remote.markSessionRead !== 'function') return Promise.resolve()
+          return Promise.resolve().then(() =>
+            remote.markSessionRead({ sessionId })).catch(() => {})
+        },
+        requestLocalRename(sessionId, currentTitle) {
+          store.update({
+            localRename: { sessionId, currentTitle: currentTitle ?? '', error: null },
+          })
+        },
+        closeLocalRename() {
+          store.update({ localRename: null })
+        },
+        async renameLocalSession(sessionId, title) {
+          if (typeof remote.renameLocalSession !== 'function') {
+            throw new Error('E_SESSION_RENAME_FAILED')
+          }
+          const updated = resultValue(await remote.renameLocalSession({ sessionId, title }))
+          await refresh()
+          return updated
+        },
+      }
+
+      if (ctx.contextMenus && typeof ctx.contextMenus.register === 'function') {
+        ctx.effect(() => ctx.contextMenus.register({
+          id: 'moss.localSession',
+          target: 'session',
+          order: 90,
+          resolve: target => {
+            const sessionId = target?.sessionId
+            if (typeof sessionId !== 'string' || sessionId === '') return []
+            const snapshot = store.getSnapshot()
+            const task = snapshot.tasks.find(item =>
+              (item.sessions ?? []).some(session => session.sessionId === sessionId))
+            if (task === undefined || !isLocalTask(task)) return []
+            const session = (task.sessions ?? []).find(item => item.sessionId === sessionId)
+            if (session === undefined) return []
+            const items = [{
+              id: 'moss-local-rename',
+              label: '重命名',
+              run: () => {
+                actions.requestLocalRename(sessionId,
+                  sessionLabel(session, task, {}))
+              },
+            }]
+            if (session.completionUnread === true) {
+              items.push({
+                id: 'moss-local-read',
+                label: '标为已读',
+                run: () => {
+                  void actions.markSessionRead(sessionId).then(() => refresh())
+                },
+              })
+            }
+            return items
+          },
+        }), 'moss-workbench: local session menu')
       }
 
       const injected = {

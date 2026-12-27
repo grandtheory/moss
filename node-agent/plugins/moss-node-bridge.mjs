@@ -82,6 +82,7 @@ export function apply(ctx) {
   }
   const pending = new Map(); // sessionId -> 排队中的 Assignment binding（FIFO）
   const activeByTurn = new Map(); // `${sessionId}:${turn}` -> binding
+  const humanTurns = new Set(); // 无 Assignment 归属的人类轮次 `${sessionId}:${turn}`
   const lastAssistant = new Map();
   const abortByCommand = new Map();
   let stopped = false;
@@ -122,6 +123,42 @@ export function apply(ctx) {
       ctx.logger?.warn?.(`moss-node-bridge: result post failed: ${error?.message}`);
     }
   };
+
+  const eventTime = (event) => (
+    typeof event?.time === 'number' ? new Date(event.time).toISOString() : new Date().toISOString()
+  );
+
+  const postMeta = (sessionId, fields) => postEvent({
+    type: 'session.meta',
+    sessionId,
+    lastActiveAt: new Date().toISOString(),
+    ...fields,
+  });
+
+  async function syncAllSessions() {
+    const ctrl = controller();
+    if (!ctrl || typeof ctrl.list !== 'function') return;
+    try {
+      const raw = await ctrl.list();
+      const items = Array.isArray(raw) ? raw : (Array.isArray(raw?.items) ? raw.items : []);
+      for (const item of items.slice(0, 200)) {
+        if (!item || typeof item.sessionId !== 'string' || item.sessionId === '') continue;
+        const title = item.projections?.values?.title ?? item.title;
+        const meta = { running: item.running === true };
+        if (typeof title === 'string' && title.trim() !== '') meta.title = title;
+        if (typeof item.updatedAt === 'number') {
+          meta.lastActiveAt = new Date(item.updatedAt).toISOString();
+        }
+        await postEvent({
+          type: 'session.meta',
+          sessionId: item.sessionId,
+          ...meta,
+        });
+      }
+    } catch (error) {
+      ctx.logger?.warn?.(`moss-node-bridge: session snapshot failed: ${error?.message}`);
+    }
+  }
 
   const workspaceRegistry = () => (typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : ctx.workspaceRegistry);
   const controller = () => (typeof ctx.get === 'function' ? ctx.get('sessionController') : ctx.sessionController);
@@ -217,6 +254,7 @@ export function apply(ctx) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     }
+    await syncAllSessions();
     while (!stopped) {
       try {
         const command = await bridgeFetch('/bridge/commands/next?waitMs=25000', {
@@ -252,6 +290,45 @@ export function apply(ctx) {
           }
           continue;
         }
+        if (command.type === 'session.snapshot') {
+          await syncAllSessions();
+          await postResult(command.commandId, { ok: true });
+          continue;
+        }
+        if (command.type === 'session.rename') {
+          const payload = command.payload || {};
+          const title = typeof payload.title === 'string' ? payload.title.trim() : '';
+          try {
+            const ctrl = controller();
+            if (!ctrl || typeof ctrl.rename !== 'function') {
+              throw Object.assign(new Error('sessionController.rename 不可用'), {
+                code: 'E_SESSION_RENAME_FAILED',
+              });
+            }
+            if (title === '') {
+              throw Object.assign(new Error('会话标题不能为空'), {
+                code: 'E_SESSION_TITLE_INVALID',
+              });
+            }
+            const renamed = await ctrl.rename({ sessionId: payload.sessionId, title });
+            const normalized = typeof renamed?.title === 'string' && renamed.title.trim() !== ''
+              ? renamed.title.trim() : title;
+            await postResult(command.commandId, { ok: true, title: normalized });
+            await postEvent({
+              type: 'session.meta',
+              sessionId: payload.sessionId,
+              title: normalized,
+              lastActiveAt: new Date().toISOString(),
+            });
+          } catch (error) {
+            await postResult(command.commandId, {
+              ok: false,
+              code: error?.code || 'E_SESSION_RENAME_FAILED',
+              message: error?.message || '会话重命名失败',
+            });
+          }
+          continue;
+        }
       } catch (error) {
         if (stopped) break;
         ctx.logger?.warn?.(`moss-node-bridge: poll failed: ${error?.message}`);
@@ -272,6 +349,26 @@ export function apply(ctx) {
 
   ctx.on('session/event', async (session, event) => {
     if (!session || !event) return;
+    if (event.type === 'session/title') {
+      const title = typeof event.data?.title === 'string' ? event.data.title.trim() : '';
+      if (title !== '') {
+        await postEvent({
+          type: 'session.meta',
+          sessionId: session.id,
+          title,
+          lastActiveAt: eventTime(event),
+        });
+      }
+      return;
+    }
+    if (event.type === 'approval/asked' || event.type === 'user-questions/request') {
+      await postMeta(session.id, { pendingInteraction: true });
+      return;
+    }
+    if (event.type === 'approval/decided') {
+      await postMeta(session.id, { pendingInteraction: false });
+      return;
+    }
     if (event.type === 'assistant/message') {
       const text = assistantText(event.data?.message);
       if (text !== undefined) lastAssistant.set(session.id, text);
@@ -280,40 +377,82 @@ export function apply(ctx) {
     if (event.type !== 'turn/start' && event.type !== 'turn/end') return;
     const turn = event.data?.turn ?? 1;
     const turnKey = `${session.id}:${turn}`;
-    const time = typeof event.time === 'number' ? new Date(event.time).toISOString() : new Date().toISOString();
+    const time = eventTime(event);
+    const turnSeq = event.seq ?? event.data?.seq ?? 0;
     if (event.type === 'turn/start') {
       const queue = pending.get(session.id) || [];
       const binding = queue.shift();
       if (queue.length === 0) pending.delete(session.id);
-      if (!binding) return; // 人类手动发起的轮次不归属任何 Assignment
+      await postMeta(session.id, { running: true, lastActiveAt: time });
+      if (!binding) {
+        // 人类手动发起的轮次不归属任何 Assignment，但仍同步本地轮次与状态。
+        humanTurns.add(turnKey);
+        await postEvent({
+          type: 'session.turn',
+          sessionId: session.id,
+          phase: 'start',
+          turn,
+          seq: turnSeq,
+          time,
+        });
+        return;
+      }
       activeByTurn.set(turnKey, binding);
       await postEvent({
         type: 'turn/start',
         ...binding,
         sessionId: session.id,
         turn,
-        seq: event.seq ?? event.data?.seq ?? 0,
+        seq: turnSeq,
         time,
       });
       return;
     }
     const binding = activeByTurn.get(turnKey);
-    if (!binding) return; // 未知/人类轮次不产生 Assignment 事件
-    activeByTurn.delete(turnKey);
     const reasonKind = event.data?.reason?.kind ?? event.data?.reasonKind
       ?? (event.data?.status === 'aborted' ? 'aborted' : 'completed');
-    const summary = lastAssistant.get(session.id) ?? '';
+    const reasonError = event.data?.reason?.error;
+    const errorCode = typeof reasonError?.code === 'string' && reasonError.code.trim() !== ''
+      ? reasonError.code.trim() : undefined;
+    const errorMessage = typeof reasonError?.message === 'string' && reasonError.message.trim() !== ''
+      ? reasonError.message.trim() : undefined;
+    if (binding) {
+      activeByTurn.delete(turnKey);
+      await postMeta(session.id, { running: false, pendingInteraction: false, lastActiveAt: time });
+      const summary = lastAssistant.get(session.id) ?? '';
+      lastAssistant.delete(session.id);
+      await postEvent({
+        type: 'turn/end',
+        ...binding,
+        sessionId: session.id,
+        turn,
+        seq: turnSeq,
+        time,
+        reasonKind,
+        summary,
+        artifactRefs: [],
+      });
+      return;
+    }
+    if (!humanTurns.has(turnKey)) {
+      await postMeta(session.id, { running: false, pendingInteraction: false, lastActiveAt: time });
+      return;
+    }
+    humanTurns.delete(turnKey);
+    const summary = lastAssistant.get(session.id);
     lastAssistant.delete(session.id);
+    await postMeta(session.id, { running: false, pendingInteraction: false, lastActiveAt: time });
     await postEvent({
-      type: 'turn/end',
-      ...binding,
+      type: 'session.turn',
       sessionId: session.id,
+      phase: 'end',
       turn,
-      seq: event.seq ?? event.data?.seq ?? 0,
+      seq: turnSeq,
       time,
       reasonKind,
-      summary,
-      artifactRefs: [],
+      ...(errorCode === undefined ? {} : { errorCode }),
+      ...(errorMessage === undefined ? {} : { errorMessage }),
+      ...(summary === undefined ? {} : { summary }),
     });
   });
 
