@@ -732,7 +732,7 @@ window.__ModuleLoader__.load({
       }, 'moss-local-session-client: cleanup')
     }
 
-    exports.inject = ['slots', 'remote', 'sessions', 'uiWorkspace', 'layout', 'sidebarRight']
+    exports.inject = ['slots', 'remote', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace', 'layout', 'sidebarRight']
     return module.exports
   },
   meta: () => ({
