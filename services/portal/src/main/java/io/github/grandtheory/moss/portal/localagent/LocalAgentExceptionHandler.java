@@ -3,6 +3,8 @@ package io.github.grandtheory.moss.portal.localagent;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import jakarta.servlet.http.HttpServletResponse;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -42,7 +44,17 @@ public class LocalAgentExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Map<String, Object>> unexpected(Exception failure) {
+    public ResponseEntity<Map<String, Object>> unexpected(Exception failure,
+                                                          HttpServletResponse response) {
+        // SSE 连接在异步派发阶段断开时响应已是 text/event-stream/已提交，
+        // 不能再写入 JSON 错误体（否则 Spring 会记录 HttpMessageNotWritableException）。
+        String contentType = response.getContentType();
+        if (response.isCommitted()
+                || (contentType != null
+                    && contentType.toLowerCase(java.util.Locale.ROOT)
+                        .startsWith(MediaType.TEXT_EVENT_STREAM_VALUE))) {
+            return null;
+        }
         return handle(new LocalAgentException(
                 LocalAgentErrorCode.INTERNAL, "本地 Agent 内部错误"));
     }

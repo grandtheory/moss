@@ -315,13 +315,19 @@ class LocalAgentReadOnlyFlowTest {
                 .isEqualTo("E_LOCAL_AGENT_OFFLINE");
 
         ResponseEntity<Map<String, Object>> unexpected = handler.unexpected(
-                new IllegalStateException("secret-internal-detail"));
+                new IllegalStateException("secret-internal-detail"),
+                new org.springframework.mock.web.MockHttpServletResponse());
         assertThat(unexpected.getStatusCode().value()).isEqualTo(500);
         Map<?, ?> unexpectedError = (Map<?, ?>) unexpected.getBody().get("error");
         assertThat(unexpectedError.get("code")).isEqualTo("E_LOCAL_AGENT_INTERNAL");
         assertThat(unexpectedError.get("message")).isEqualTo("本地 Agent 内部错误");
         assertThat(unexpectedError.get("retryable")).isEqualTo(false);
         assertThat(unexpected.getBody().toString()).doesNotContain("secret-internal-detail");
+
+        org.springframework.mock.web.MockHttpServletResponse sse =
+                new org.springframework.mock.web.MockHttpServletResponse();
+        sse.setContentType("text/event-stream;charset=UTF-8");
+        assertThat(handler.unexpected(new IllegalStateException("sse-closed"), sse)).isNull();
 
         assertThatThrownBy(() -> controller.sessions(
                 LocalAgentTestSupport.user("p_alice"), "local-agent-alice", "t_1", null, 0))
