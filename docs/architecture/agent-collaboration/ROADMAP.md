@@ -4,7 +4,7 @@
 >
 > 已交付事实（2026-12-26）：v42 Agent Network 独立服务（ADR 0042–0045；生产网络服务与 SDK 已迁独立 Lattice 仓库）、v43 Agent 发现协议 L0–L2（PR #83 / `f1ccd1a`，ADR 0046）、v44 Project Agent 真实实例（[PRD](../../versions/v44-project-agent/prd.md) / [契约](../../versions/v44-project-agent/outbound-api-contract.md) / [技术设计](../../versions/v44-project-agent/technical-design.md) / [ADR 0047](../../decisions/0047-project-agent-instance-boundary.md)）。v44 预发共享服务部署与本地/staging 同时入网验证通过（38/38；PR #86–#88，#88 已合入 `main`）。Main Agent 建模/统一 UI 聚合与跨 Principal 授权仍未实现，保留在后续版本队列。
 >
-> 进行中（2026-12-27）：v46 按所有者架构讨论返工为 `core` 共享内核 + `services/portal` + `services/project-agent`（Project Agent 依赖同版本 core 制品 + 已发布 Lattice SDK 1.2.0 的 `LatticeNode`，去除 core 源码/资源副本）；[PRD](../../versions/v46-project-agent-sdk/prd.md) / [ADR 0050](../../decisions/0050-core-shared-kernel-and-two-services.md)，实现与验证进行中（PR #91 返工）。
+> 进行中（2026-12-27）：v46 按所有者架构讨论返工为 `core` 共享内核 + `services/portal` + `services/project-agent`（Project Agent 依赖同版本 core 制品 + 已发布 Lattice SDK 1.2.0 的 `LatticeNode`，去除 core 源码/资源副本）；[PRD](../../versions/v46-project-agent-sdk/prd.md) / [ADR 0050](../../decisions/0050-core-shared-kernel-and-two-services.md)，实现与本地验证完成、2 轮循环审计无 blocker/high（PR #91 待合并）。
 >
 > 唯一事实源：v42 起薄网络模型以 [ADR 0042–0045](../../decisions/0042-agent-network-topology-model.md) 与 [v42 拓扑模型图](agent-network-topology-v42.html) 为准；早期调研与背景见 [Agent 网络调研与技术架构](agent-network-architecture.html)
 > 调研文档：[Agent 网络、能力暴露与权限协作调研](../research/agent-network-collaboration.md)

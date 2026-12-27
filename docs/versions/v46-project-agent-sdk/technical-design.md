@@ -68,7 +68,7 @@ services/                        可独立部署的服务
 - 文档与守卫：
   - 新增 `docs/decisions/0050-core-shared-kernel-and-two-services.md`，记录 core 唯一共享内核 + services/portal + services/project-agent、无源码复制、构建消费方式；标记 ADR 0049 中“搬入并复制 core 源码、零 core Maven 坐标、service POM 资源映射、core 暂留重复”由 0050 取代，其余（SDK 1.2、对外契约、兼容性差异、凭据原则）继续有效；`docs/decisions/0049-*.md` 状态补“部分被 0050 取代”。
   - 更新 `docs/architecture/overview.md` §5、`docs/architecture/code-map.md` 目录与依赖图、`docs/architecture/agent-collaboration/ROADMAP.md`、`README.md` Layout、`docs/README.md`（如需）与 `services/project-agent/README.md`；`scripts/check_docs.py` 已扫描 `services/`，无需改逻辑。
-  - `.dev-sop/profile.md`/`audit.md` 仅提议（由所有者更新）：命令表/第 6 关增加 `mvn -B -ntp -f core/pom.xml verify`、`mvn -B -ntp -f services/portal/pom.xml verify`、`mvn -B -ntp -f services/project-agent/pom.xml verify`；说明先 `core install` 再构建服务；并更新 `audit.md` 中“本仓目前只有 core”的过时说明。
+  - `.dev-sop/profile.md`/`audit.md` 仅提议（由所有者更新）：命令表与 `audit.md` 第 6 关增加 `mvn -B -ntp -f core/pom.xml verify`、`mvn -B -ntp -f core/pom.xml install -DskipTests`、`mvn -B -ntp -f services/portal/pom.xml verify`、`mvn -B -ntp -f services/project-agent/pom.xml verify`，说明先安装 core 再构建服务；环境说明补充 GitHub Packages `read:packages` 凭据仅 project-agent 使用；并更新 `audit.md` 中“本仓目前只有 core”的过时说明。
   - `ProjectAgentArchitectureTest` 保留现有规则（内层不依赖 `projectagent`/Lattice SDK、legacy Gateway 已删、project-agent 不依赖 portal）；新增 CI 布局/POM 检查：`test ! -d core/portal`、`test ! -d core/project-agent`、`services/project-agent/src/main/java/io/github/grandtheory/moss/{domain,application,adapter,harness}` 不存在、`services/project-agent/src/main/resources` 不存在，core 各 POM 不含 `services/` 或 `moss-portal`/`moss-project-agent`/`moss-agent-network`，portal 与 project-agent POM 互不依赖；`PortalArchitectureTest` 保留“内核不反向依赖 portal”。
 
 ### 组件职责与旧→新映射（Project Agent）
@@ -265,7 +265,7 @@ public HealthServer(String agentId, int port, BooleanSupplier storesOk,
 - `.github/workflows/staging-build.yml`：job 级 `LATTICE_PACKAGES_TOKEN` 保留；构建顺序 `core/pom.xml install -DskipTests` → `services/portal/pom.xml clean package -DskipTests` → `services/project-agent/pom.xml clean package -DskipTests` → `services/agent-network/pom.xml clean package -DskipTests`；jar 断言/上传路径更新 portal/project-agent/agent-network，artifact 名不变；skmr/web 步骤不变。
 - `online-deploy.yml`、`staging-deploy.yml`、`deploy/online/**`、`deploy/staging/**`：本版不改部署目录/unit/启动脚本；只确认其消费的 artifact 名/文件名为 `moss-portal-*.jar`、`moss-project-agent-*.jar`（不变）。预发仍有 project-agent 部署配置（历史验证），是否停用另立部署清理单元。
 - 本地开发说明：`services/project-agent/README.md` 与 `services/portal/README.md`（新增简短说明）记录构建顺序（先 core install 再服务 verify）与 GitHub Packages 仅用于 `lattice-sdk`；不写真实 token。
-- 文档与状态：新增 ADR 0050；ADR 0049 标注被 0050 取代的部分；更新 `docs/architecture/overview.md`、`docs/architecture/code-map.md`、`docs/architecture/agent-collaboration/ROADMAP.md`、`README.md` Layout、`docs/README.md`（如需）、v46 PRD/TDD/test-plan；`scripts/check_docs.py` 保持通过；`.dev-sop/profile.md`/`audit.md` 仅提议由所有者更新（补 core/portal/project-agent 验证命令）。
+- 文档与状态：新增 ADR 0050；ADR 0049 标注被 0050 取代的部分；更新 `docs/architecture/overview.md`、`docs/architecture/code-map.md`、`docs/architecture/agent-collaboration/ROADMAP.md`、`README.md` Layout、`docs/README.md`（如需）、v46 PRD/TDD/test-plan；`scripts/check_docs.py` 保持通过；`.dev-sop/profile.md`/`audit.md` 仅提议由所有者更新（补 `core`/`services/portal`/`services/project-agent` 验证命令）。
 
 ## 分期
 

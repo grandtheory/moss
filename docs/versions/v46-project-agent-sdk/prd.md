@@ -1,6 +1,6 @@
 # v46 · core 共享内核与 services 双服务归位（含 Lattice SDK 1.2.0）· 需求
 
-> 状态：**2026-12-27 第 1 关范围与第 3/4 关设计/测试方案已确认；本地实现与验证通过，循环审计与 PR #91 CI 收口中**。前版方案（把 core main 源码复制进 `services/project-agent` 以实现零 core 依赖）未合并、由本版替代：`core` 回归唯一共享内核，`services/` 只保留可部署的两个服务（服务端 portal 与本地 project-agent），Project Agent 继续使用已发布的 Lattice SDK 1.2.0 承接入网协议并保持 v43/v44 对外契约不变。架构背景：[v44 Project Agent](../v44-project-agent/prd.md) · [v44 技术设计](../v44-project-agent/technical-design.md) · [ADR 0047](../../decisions/0047-project-agent-instance-boundary.md) · [ADR 0049](../../decisions/0049-project-agent-service-self-contained.md)（部分被本版 ADR 0050 取代） · [repository policy](../../repository-policy.md)。
+> 状态：**2026-12-27 第 1 关范围与第 3/4 关设计/测试方案已确认；实现与本地验证完成，2 轮循环审计无 blocker/high，PR #91 待最终 CI 与所有者合并**。前版方案（把 core main 源码复制进 `services/project-agent` 以实现零 core 依赖）未合并、由本版替代：`core` 回归唯一共享内核，`services/` 只保留可部署的两个服务（服务端 portal 与本地 project-agent），Project Agent 继续使用已发布的 Lattice SDK 1.2.0 承接入网协议并保持 v43/v44 对外契约不变。架构背景：[v44 Project Agent](../v44-project-agent/prd.md) · [v44 技术设计](../v44-project-agent/technical-design.md) · [ADR 0047](../../decisions/0047-project-agent-instance-boundary.md) · [ADR 0049](../../decisions/0049-project-agent-service-self-contained.md)（部分被本版 ADR 0050 取代） · [repository policy](../../repository-policy.md)。
 
 ## 用户与场景
 
@@ -38,7 +38,7 @@
    - `online-build.yml`、`staging-build.yml`、相关 `deploy/` 脚本更新 `portal` 构建源路径（`core/portal` → `services/portal`）与 project-agent 路径；jar 断言/上传/部署目录/unit 名保持兼容。
    - 新增 ADR 0050，记录“core 为唯一共享内核发布制品 + services 只放 portal/project-agent 两个可部署服务”，并显式取代 ADR 0049 中“复制 core 源码进 services、零 core Maven 坐标、core 暂留重复”的部分；ADR 0049 其余内容（Lattice SDK 1.2、对外契约零变更、兼容性差异接受）继续有效。
    - 更新 `docs/versions/v46-project-agent-sdk/{prd,technical-design,test-plan}.md`、`docs/architecture/overview.md`、`docs/architecture/code-map.md`、`docs/architecture/agent-collaboration/ROADMAP.md`、`docs/README.md`（如需）、`README.md` Layout 与相关注释。
-   - 提议更新 `.dev-sop/profile.md` 的验证命令（`services/portal`、`services/project-agent`、core 共享模块；`.dev-sop/` 仅所有者可改，本单元只提议）。
+   - 提议更新 `.dev-sop/profile.md` 与 `.dev-sop/audit.md` 的验证命令与过时说明（`services/portal`、`services/project-agent`、core 共享模块；`.dev-sop/` 仅所有者可改，本单元只提议）。
 
 5. **外部契约与运行语义零回归**
    - Portal：同一域名/路由/OIDC 登录/Cookie/会话/反代/通知 API/`/portal/host-status`/启动页/静态资源/健康端点行为不变；Moss PG Schema/迁移不变。
