@@ -766,6 +766,19 @@ jobs:
             echo "- url: $PUBLIC_URL"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Print preview unit logs on deploy failure
+        if: failure() && env.ACTION == 'deploy'
+        run: |
+          set -uo pipefail
+          ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" "
+            echo '--- preview units ---'
+            systemctl list-units --all --plain --no-legend 'moss-preview-*' || true
+            echo '--- journal ---'
+            journalctl --no-pager --since '20 minutes ago' -u 'moss-preview-${INSTANCE}-*' -n 500 || true
+            echo '--- instance dir ---'
+            ls -la '$INSTANCE_DIR' 2>/dev/null || true
+          " || true
+
       - name: Upload the shared service files
         if: env.ACTION == 'deploy-services'
         run: |
