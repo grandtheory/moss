@@ -201,9 +201,10 @@ db/migration/V10__task_description.sql  tasks.description + goal/acceptance 回�
 db/migration/V11__session_dormant.sql   sessions.status CHECK 扩到 DORMANT
 db/migration/V12__android_notifications.sql  notification_pairings/devices/events/deliveries
 db/migration/V13__assignments.sql  assignments 账本 + delivery/report 事实 + node_id 与事件归因列
+db/migration/V14__session_title_and_read.sql  sessions.title + last_read_seq 非负 CHECK
 ```
 
-### 当前已实现（v10 门户 → `services/portal`，v46 迁出）
+### 当前已实现（v10 门户共享业务模块，仍在 `core`）
 
 ```text
 application/audit/
@@ -222,6 +223,7 @@ harness/
   DshWebHostSettings.java
   HostEnvironment.java         子进程环境白名单与脱敏
   memory/InMemoryPortalEventStore.java
+```
 
 ### 当前已实现（`services/portal`，v46 自 `core/portal` 迁出）
 

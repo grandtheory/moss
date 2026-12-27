@@ -21,7 +21,7 @@
 
 - 前置：干净工作区（`git status --short` 只含本单元预期文件，无 `target/`）；C3 已确认 Q1/Q2。
 - 步骤：
-  1. `test ! -d core/portal && test ! -d core/project-agent`；`services/project-agent/src/main/java/io/github/grandtheory/moss/` 下不存在 `domain`、`application`、`adapter`（含 `adapters`）、`harness` 目录及对应类/资源文件；`services/project-agent/src/main/resources` 无 `db/migration/*.sql`、`dsh/moss-tool-guard.mjs`、`dsh/moss-model-router.mjs`、`logback.xml`、`tool-catalog.json` 副本（目录不存在或为空）。
+  1. `test ! -d core/portal && test ! -d core/project-agent`；`services/project-agent/src/main/java/io/github/grandtheory/moss/` 下不存在 `domain`、`application`、`adapter`（含 `adapters`）、`harness` 目录及对应类/资源文件；`services/project-agent/src/main/resources` 不存在（不得创建；core 资源由 core 制品提供）。
   2. 检查 `core/pom.xml` `<modules>` 精确为 `domain`、`application`、`adapters`、`harness`（不含 `portal`/`project-agent`）；检查 `core/domain`、`core/application`、`core/adapters/{dsh,filesystem,postgres}`、`core/harness` POM 不含 `services` 路径或 `moss-portal`/`moss-project-agent` 依赖。
   3. 检查唯一来源：`core/adapters/postgres/src/main/resources/db/migration/V1..V14` 存在；`core/adapters/dsh/src/main/resources/dsh/moss-tool-guard.mjs` 存在且 `core/adapters/dsh/pom.xml` 从 `../../../web/src/moss-model-router.mjs` 映射 `dsh/moss-model-router.mjs`；`core/harness/src/main/resources/{logback.xml,tool-catalog.json}` 存在。
   4. 运行 `mvn -B -ntp -f core/pom.xml verify`：domain/application/adapters/harness 测试全绿（含 `ArchitectureTest`，core 不依赖外层/ProcessBuilder 等既有规则；含 PostgreSQL Testcontainers 用例），BUILD SUCCESS。
@@ -45,7 +45,7 @@
 - 前置：T2 已安装 core 制品；Portal 源/测试/资源已从 `core/portal` 整体迁到 `services/portal`。
 - 步骤：
   1. 检查 `test ! -d core/portal`、`test -d services/portal`；`git diff --find-renames`/`git status` 确认源码、测试、`templates/portal/**`、`static/**`、`application.yml` 内容未改（仅路径移动与 POM 重写）；包名/主类仍为 `io.github.grandtheory.moss.portal.MossPortalApplication`。
-  2. 运行 `mvn -B -ntp -f services/portal/pom.xml verify`：原 Portal 测试全量随迁并通过（`PortalArchitectureTest`、`config/*`、`host/*`、`security/*`、`web/*` 共 24 个测试类）；解析 surefire 报告断言 tests>0、failures/errors/skipped=0（CI 同步断言）。
+  2. 运行 `mvn -B -ntp -f services/portal/pom.xml verify`：原 Portal 测试全量随迁并通过（`PortalArchitectureTest`、`config/*`、`host/*`、`security/*`、`web/*` 共 23 个测试类）；解析 surefire 报告断言 tests>0、failures/errors/skipped=0（CI 同步断言）。
   3. 检查 `spring-boot-maven-plugin` 打包产物 `moss-portal-0.1.0-SNAPSHOT.jar`，`jar tf` 主类/模板/静态资源/`application.yml` 存在；无参 `java -jar ...` 可启动到配置/端口阶段（不修改环境），确认入口与配置键不变；若本地有安全配置可走既有 Portal 启动脚本（只读检查脚本仍引用 jar 文件名）。
   4. 检查 `.github/workflows/online-build.yml` 构建/断言/上传路径为 `services/portal/target/moss-portal-*.jar` 且先 `core/pom.xml install -DskipTests`；`.github/workflows/staging-build.yml` 同样更新并保留 artifact 名 `moss-portal-jar`。
   5. 检查 `deploy/online/**`、`deploy/staging/**`、`online-deploy.yml`、`staging-deploy.yml` 未因本版改变目标目录、`moss-portal.service`、启动脚本或 jar 文件名约定。
@@ -81,7 +81,7 @@
   1. 检查 `ci.yml`：core verify → core install `-DskipTests` → `services/portal` verify（含 surefire 断言）→ `services/project-agent` verify → `services/agent-network` verify；保留 core/Project Agent PostgreSQL 断言与 isolation probe（`core/pom.xml -pl harness -am ...`）；job 级 `LATTICE_PACKAGES_TOKEN`（`secrets.LATTICE_PACKAGES_TOKEN || github.token`）保留用于 project-agent 解析 SDK；权限 `contents: read`、`packages: read`；步骤中无打印 token。
   2. 检查 `online-build.yml`：`core/pom.xml install -DskipTests` + `services/portal/pom.xml clean package -DskipTests`；断言/上传路径 `services/portal/target/moss-portal-*.jar`；artifact 名 `moss-online-jar` 不变；无新增 packages 凭据需求。
   3. 检查 `staging-build.yml`：先 core install，再 portal/project-agent/agent-network 三个服务构建；jar 断言/上传路径更新；artifact 名不变；保留 GitHub Packages 凭据仅用于 project-agent。
-  4. 检查 deploy 脚本/工作流无旧路径 `core/portal` 现行引用、无本版拓扑变更；`grep -R "core/portal" .github deploy scripts README.md docs/architecture services` 仅命中历史/迁移说明。
+  4. 检查 deploy 脚本/工作流无旧路径 `core/portal` 现行引用、无本版拓扑变更；`grep -R "core/portal" .github deploy scripts README.md docs/architecture services` 只命中 CI 布局守卫与迁移/历史说明（不把旧路径当现行位置）。
   5. 本地镜像验证（不依赖 GitHub Actions）：按 online/staging 同样命令执行 core install + portal/package + project-agent/package + agent-network/package（跳过测试或带测试），确认产物存在、jar 名/sha 可记录；`python3 scripts/check_docs.py`、ADR 编号、web/egress/nginx render 既有本地检查通过。
   6. 推送后等待 PR #91 CI 绿：验证 `verify` job 各步（含 PG 断言、portal 断言、isolation probe）全部通过；检查日志/PR/仓库无 token（`git diff` 与工作区、证据文件均不含 `ghp_`/`LATTICE_PACKAGES_TOKEN` 值等；仅记录秘密变量名）。
 - 期望：四条工作流路径与顺序正确；本地同构构建通过；CI 全绿；凭据零泄漏。
@@ -93,13 +93,13 @@
   1. 检查 `docs/decisions/0050-core-shared-kernel-and-two-services.md` 存在且状态/编号正确；`python3 scripts/next_number.py` 结果（ADR 0050 已存在时返回冲突 1/下一个 0051；实施后以实际工具语义记录：占用 0049/0050 后下一个为 0051）；ADR 0049 状态/正文注明复制/零 core/暂留重复部分被 0050 取代、SDK 1.2/契约/兼容差异继续有效；ADR 0047 相关指针/状态一致。
   2. 对照检查 `docs/versions/v46-project-agent-sdk/{prd,technical-design,test-plan}.md`、`docs/architecture/overview.md`、`docs/architecture/code-map.md`、`docs/architecture/agent-collaboration/ROADMAP.md`、`README.md`、`docs/README.md`、`services/project-agent/README.md`、`services/portal/README.md`（新增）：目录树、依赖关系、构建命令、当前状态与仓库一致；无把旧“core 源码搬入/零 core 坐标”写成现行事实；历史版本段保留历史口径；`.dev-sop` 提议在 PR 中列出（`core verify/install` + portal/project-agent verify 命令）。
   3. 运行 `python3 scripts/check_docs.py` 退出 0；`git status` 无 `target/`/生成物/密钥/token；检查文档链接/路径（含 `docs/README.md` 权威说明）。
-  4. 检查架构守卫：`ArchitectureTest`（core）、`PortalArchitectureTest`（portal 移到 services/portal 后仍断言内核不依赖 portal、无循环）、`ProjectAgentArchitectureTest`（project-agent 不依赖 portal、内层不依赖 SDK、legacy gateway 不存在）、CI 布局断言均通过。
+  4. 检查架构守卫：`ArchitectureTest`（core）、`PortalArchitectureTest`（portal 移到 services/portal 后仍断言内核不依赖 portal、无循环）、`ProjectAgentArchitectureTest`（project-agent 不依赖 portal、内层不依赖 SDK、legacy gateway 不存在）、CI 布局与 POM 依赖检查均通过。
   5. 提交前检查 PR 五节（改了什么/关卡清单/证据/没做什么/已知问题）与 `.dev-sop` 提议内容齐全。
 - 期望：ADR/文档/架构守卫与实现一致；链接/编号/布局检查通过；`.dev-sop` 仅提议。
 
 ### T7 · 行为零回归与数据不变（A7）
 
-- 前置：T1–T4 执行完成；可比较提交前基线（`65a48000` 前一版实现）与工作区。
+- 前置：T1–T4 执行完成；可比较提交前基线（`65a4800` 前一版实现）与工作区。
 - 步骤：
   1. 比对数据库迁移：`git diff` 检查 `core/adapters/postgres/src/main/resources/db/migration/V1..V14` 文件内容/哈希完全不变（相对迁移前基线）；Moss PG 与 Project Agent PG schema/数据不变。
   2. 检查业务语义：`git diff -M -- core/domain core/application core/adapters core/harness services/portal` 无业务逻辑修改（仅 `git mv`/路径与 POM/资源归属）；`services/project-agent` 的 `projectagent` 源码与既有测试无逻辑修改（仅 POM/删除副本/必要时 `<requiresUnpack>` 打包配置）；若为资源加载/打包做极小源码调整须评审确认无行为变化并记录。
@@ -146,7 +146,7 @@
 - **SDK 1.2 兼容性差异（已接受，详见技术设计表）**：gateway URL 回环判定与路径归一对齐 SDK（仅 `localhost`/四段 `127.*`/`::1` 可 `ws://`，空/`/` 路径归一为 `/ws/agent-gateway`，使用 `ws://127.1` 或解析到回环的主机名等旧写法需改用 `wss://` 或字面回环）；非法 `deadlineAt`/畸形命令帧（含非对象 `headers`）由 SDK 前置返回 `error E_VALIDATION` 不 ack；关闭窗口新命令走 `resultOnly` 失败 `E_UNAVAILABLE`（无 ack/error 帧）；失败 `result` 顶层 `error` 附带 `retryable`（body 内保留完整 v44 error）；catalog 不可用响应含 `operations: []`；结果帧预算预留 1KiB headroom；`StreamEvent` 身份字符串 trim；pending 上限 10,000；4403 与 `hello` 阶段 `E_UNAUTHORIZED`/`E_NOT_FOUND`/`E_UNSUPPORTED` 也停止重连。
 - **SDK 1.2 已知边界（记录接受，需修复时在 Lattice 仓库另立版本）**：超过 `maxBufferedEvents=10_000` 时 oldest 未确认事件被 SDK pending 驱逐，本进程内不会重发，`EventPublisher.replay` 也不会以低于 `sentSeq` 的游标从 DB 补发（跨进程 DB 重放仍受 Gateway 已接受更高 seq 约束）；重连 `flushPendingEvents` 与 `publish` 存在低概率时序竞争；`flushPendingEvents` 在传输接收线程同步持 `eventLock` 发送；Gateway `event` error 帧会移除 pending，Moss 不自动重试。
 - **资源/打包验证结果**：T4 已用 packaged jar + 真实 PostgreSQL 验证 Flyway 从嵌套 `moss-adapter-postgres` jar 应用 V1..V14、DSH 插件/`moss-model-router.mjs` 在 `moss-adapter-dsh` jar、`logback.xml`/`tool-catalog.json` 在 `moss-harness` jar；本版无需 `<requiresUnpack>`。若后续 Spring Boot 升级后嵌套 jar 加载失败，可按 C3 Q4 对相关 core 依赖使用 `<requiresUnpack>`，不复制资源回 service。
-- **`.dev-sop` 更新提议（仅提议，由所有者改）**：`profile.md` 命令表与 `audit.md` 第 6 关增加 `mvn -B -ntp -f core/pom.xml verify`、`mvn -B -ntp -f core/pom.xml install -DskipTests`、`mvn -B -ntp -f services/portal/pom.xml verify`、`mvn -B -ntp -f services/project-agent/pom.xml verify`，说明先安装 core 再构建服务；环境说明补充 GitHub Packages `read:packages` 凭据仅 project-agent 使用（本地 id `github`，CI secret `LATTICE_PACKAGES_TOKEN`）。
+- **`.dev-sop` 更新提议（仅提议，由所有者改）**：`profile.md` 命令表与 `audit.md` 第 6 关增加 `mvn -B -ntp -f core/pom.xml verify`、`mvn -B -ntp -f core/pom.xml install -DskipTests`、`mvn -B -ntp -f services/portal/pom.xml verify`、`mvn -B -ntp -f services/project-agent/pom.xml verify`，说明先安装 core 再构建服务；环境说明补充 GitHub Packages `read:packages` 凭据仅 project-agent 使用（本地 id `github`，CI secret `LATTICE_PACKAGES_TOKEN`）；同时更新 `audit.md` 中“本仓目前只有 core”的过时说明。
 - 本地 T7 以 `ws://` loopback 运行；真实 `wss://` 端点需在预发/部署环境复核（配置校验接受 `wss://` 且 SDK 传输层已有真实 WS 测试，但未直接跑 wss 端到端）。
 - 预发仍有 project-agent 部署配置，是否停用属后续部署清理单元；本版不改部署拓扑。
 - 编号：v45 工作区已有未提交 ADR 0048，v46 新增 ADR 0050（0049 已在本分支占用），合并后不冲突。

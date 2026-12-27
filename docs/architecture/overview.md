@@ -208,7 +208,7 @@ services/portal          services/project-agent（+ cn.grandtheory:lattice-sdk 1
 services/agent-network（独立 Maven 工程，不依赖 core；网络协议实现与 SDK 在独立 Lattice 仓库）
 ```
 
-由 ArchUnit 在 core `harness`、`services/portal` 与 `services/project-agent` 中守门：`core` 不依赖任何 `services/*`；portal 不依赖 project-agent，project-agent 不依赖 portal；`projectagent` 不依赖 core 内层实现细节之外的业务（通过 core 制品使用 `MossAssembly` 等）且不含自研 Gateway 协议实现；CI 另检查不存在 `core/portal`、`core/project-agent` 或 service 内 core 源码/资源副本。v44 对外边界仍见 [ADR 0047](../decisions/0047-project-agent-instance-boundary.md)，v46 目录/依赖/入网 SDK 决定见 [ADR 0050](../decisions/0050-core-shared-kernel-and-two-services.md)（取代 ADR 0049 的复制/零 core 坐标部分，SDK/契约部分继续有效）。
+由 ArchUnit 与独立 Maven 工程/CI 布局-POM 检查共同守门：core 的 `ArchitectureTest` 守无循环与 domain/application/adapters 依赖方向；`services/portal` 的 `PortalArchitectureTest` 守内核内层不反向依赖 portal；`services/project-agent` 的 `ProjectAgentArchitectureTest` 守内层与 portal 不依赖 `projectagent`、内层不依赖 Lattice SDK、legacy Gateway 已删除；`core` 不依赖任何 `services/*`、两服务互不依赖、`core/portal`/`core/project-agent` 与 service 内 core 源码/资源副本不存在由独立 POM/classpath 与 CI 布局/POM 检查约束。v44 对外边界仍见 [ADR 0047](../decisions/0047-project-agent-instance-boundary.md)（其模块位置部分由 ADR 0049/0050 取代），v46 目录/依赖/入网 SDK 决定见 [ADR 0050](../decisions/0050-core-shared-kernel-and-two-services.md)（取代 ADR 0049 的复制/零 core 坐标部分，SDK/契约部分继续有效）。
 
 ## 6. 非目标
 

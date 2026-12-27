@@ -1,6 +1,6 @@
 # v46 · core 共享内核 + services 双服务（portal / project-agent）与 Lattice SDK 1.2.0 · 技术设计
 
-> 输入：[prd.md](prd.md)。本设计把前一版 PR #91 的“core 源码复制进 `services/project-agent`”返工为规范形态：`core/` 只保留共享内核（domain/application/adapters/harness），`services/portal` 与 `services/project-agent` 依赖同一版本 core 制品，Project Agent 继续使用已发布 Lattice SDK 1.2.0（`cn.grandtheory:lattice-sdk:1.2.0`，GitHub Packages）。v44 对外契约见 [outbound-api-contract.md](../v44-project-agent/outbound-api-contract.md)，旧边界见 [ADR 0047](../../decisions/0047-project-agent-instance-boundary.md)，SDK 1.2 适配与兼容性差异沿用 [ADR 0049](../../decisions/0049-project-agent-service-self-contained.md)（其复制/零 core 坐标部分由本版 [ADR 0050](../../decisions/0050-core-shared-kernel-and-two-services.md) 取代）。
+> 输入：[prd.md](prd.md)。本设计把前一版 PR #91 的“core 源码复制进 `services/project-agent`”返工为规范形态：`core/` 只保留共享内核（domain/application/adapters/harness），`services/portal` 与 `services/project-agent` 依赖同一版本 core 制品，Project Agent 继续使用已发布 Lattice SDK 1.2.0（`cn.grandtheory:lattice-sdk:1.2.0`，GitHub Packages）。v44 对外契约见 [outbound-api-contract.md](../v44-project-agent/outbound-api-contract.md)，旧边界见 [ADR 0047](../../decisions/0047-project-agent-instance-boundary.md)，SDK 1.2 适配与兼容性差异沿用 [ADR 0049](../../decisions/0049-project-agent-service-self-contained.md)（其复制/零 core 坐标与资源映射部分由本版 [ADR 0050](../../decisions/0050-core-shared-kernel-and-two-services.md) 取代）。
 
 ## 架构
 
@@ -27,7 +27,7 @@ services/                        可独立部署的服务
   - `services/portal → core` 的 `moss-harness`/`moss-application`（及其传递的 domain/adapters），不依赖 `moss-project-agent`/`services/agent-network`；
   - `services/project-agent → core` 的 `moss-harness`/`moss-application`/`moss-domain`（传递 adapters）+ `cn.grandtheory:lattice-sdk:1.2.0`，不依赖 `moss-portal`/`services/agent-network`；
   - `core` 不依赖任何 `services/*`；
-  - 由 `core/harness/.../arch/ArchitectureTest`、`services/portal/.../PortalArchitectureTest`、`services/project-agent/.../arch/ProjectAgentArchitectureTest` 守门；CI 另加布局检查（`core/portal`、`core/project-agent` 与 service 内 core 源码目录均不存在）。
+  - 由 `core/harness/.../arch/ArchitectureTest`（core 内无循环与内层方向）、`services/portal/.../PortalArchitectureTest`（内层不反向依赖 portal）、`services/project-agent/.../arch/ProjectAgentArchitectureTest`（内层不依赖 `projectagent`/Lattice SDK、`projectagent` 不依赖 portal、legacy Gateway 已删）守门；服务间依赖由独立 Maven 工程/classpath 与 CI 布局/POM 检查约束（`core` 无 `services/*` 依赖、两服务互不依赖；`core/portal`、`core/project-agent` 与 service 内 core 源码/资源目录均不存在）。
 
 ### Maven 模块与制品
 
@@ -66,10 +66,10 @@ services/                        可独立部署的服务
   - `services/project-agent/README.md` 更新构建步骤（先 `mvn -f core/pom.xml install -DskipTests` 或一次安装，再 service verify）；不再描述“core 源码搬入/零 core 坐标”。
   - 本地开发者也可先运行 `mvn -B -ntp -f core/pom.xml install`（含测试），再运行服务 verify；CI 与打包流程使用 `-DskipTests` 的 install（core 测试另在上一步 verify）。
 - 文档与守卫：
-  - 新增 `docs/decisions/0050-core-shared-kernel-and-two-services.md`，记录 core 唯一共享内核 + services/portal + services/project-agent、无源码复制、构建消费方式；标记 ADR 0049 中“搬入 core 源码、零 core Maven 坐标、core 暂留重复”由 0050 取代，其余（SDK 1.2、对外契约、兼容性差异）继续有效；`docs/decisions/0049-*.md` 状态补“部分被 0050 取代”。
+  - 新增 `docs/decisions/0050-core-shared-kernel-and-two-services.md`，记录 core 唯一共享内核 + services/portal + services/project-agent、无源码复制、构建消费方式；标记 ADR 0049 中“搬入并复制 core 源码、零 core Maven 坐标、service POM 资源映射、core 暂留重复”由 0050 取代，其余（SDK 1.2、对外契约、兼容性差异、凭据原则）继续有效；`docs/decisions/0049-*.md` 状态补“部分被 0050 取代”。
   - 更新 `docs/architecture/overview.md` §5、`docs/architecture/code-map.md` 目录与依赖图、`docs/architecture/agent-collaboration/ROADMAP.md`、`README.md` Layout、`docs/README.md`（如需）与 `services/project-agent/README.md`；`scripts/check_docs.py` 已扫描 `services/`，无需改逻辑。
-  - `.dev-sop/profile.md`/`audit.md` 仅提议（由所有者更新）：命令表/第 6 关增加 `mvn -B -ntp -f core/pom.xml verify`、`mvn -B -ntp -f services/portal/pom.xml verify`、`mvn -B -ntp -f services/project-agent/pom.xml verify`；说明先 `core install` 再构建服务。
-  - `ProjectAgentArchitectureTest` 保留现有规则（内层不依赖 `projectagent`/Lattice SDK、legacy Gateway 已删、project-agent 不依赖 portal）；新增布局检查（CI shell 或脚本）：`test ! -d core/portal`、`test ! -d core/project-agent`、`services/project-agent/src/main/java/io/github/grandtheory/moss/{domain,application,adapter,harness}` 不存在、`services/project-agent/src/main/resources` 不含 core 资源副本；`PortalArchitectureTest` 保留“内核不依赖 portal”。
+  - `.dev-sop/profile.md`/`audit.md` 仅提议（由所有者更新）：命令表/第 6 关增加 `mvn -B -ntp -f core/pom.xml verify`、`mvn -B -ntp -f services/portal/pom.xml verify`、`mvn -B -ntp -f services/project-agent/pom.xml verify`；说明先 `core install` 再构建服务；并更新 `audit.md` 中“本仓目前只有 core”的过时说明。
+  - `ProjectAgentArchitectureTest` 保留现有规则（内层不依赖 `projectagent`/Lattice SDK、legacy Gateway 已删、project-agent 不依赖 portal）；新增 CI 布局/POM 检查：`test ! -d core/portal`、`test ! -d core/project-agent`、`services/project-agent/src/main/java/io/github/grandtheory/moss/{domain,application,adapter,harness}` 不存在、`services/project-agent/src/main/resources` 不存在，core 各 POM 不含 `services/` 或 `moss-portal`/`moss-project-agent`/`moss-agent-network`，portal 与 project-agent POM 互不依赖；`PortalArchitectureTest` 保留“内核不反向依赖 portal”。
 
 ### 组件职责与旧→新映射（Project Agent）
 

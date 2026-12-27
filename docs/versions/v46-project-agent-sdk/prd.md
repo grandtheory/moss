@@ -28,8 +28,8 @@
    - `online-build.yml`、`staging-build.yml` 等构建路径更新到 `services/portal`；部署目标目录、jar 文件名、systemd unit 与运行脚本的对外约定保持不变（只改内部构建路径）。
 
 3. **`services/project-agent` 去副本、保留独立部署与 SDK 适配**
-   - 只保留 `ProjectAgentMain`、`ProjectAgentRuntime`、`projectagent/**` 适配层（含 `CatalogResponder`、`Ops/CommandDispatcher`、`events/EventPublisher`、`health/HealthServer`、`config/ProjectAgentConfig`）、资源与 Project Agent 自身测试；删除复制进来的 core 源码/资源目录。
-   - `services/project-agent/pom.xml` 保持独立可执行 jar 入口（不继承 `moss-parent`），声明对**同一版本 core 发布制品**（`moss-domain`/`moss-application`/`moss-adapter-*`/`moss-harness`）与 `cn.grandtheory:lattice-sdk:1.2.0` 的依赖；产物仍为 `moss-project-agent-0.1.0-SNAPSHOT.jar`，主类仍为 `ProjectAgentMain`。
+   - 只保留 `ProjectAgentMain`、`ProjectAgentRuntime`、`projectagent/**` 适配层（含 `CatalogResponder`、`Ops/CommandDispatcher`、`events/EventPublisher`、`health/HealthServer`、`config/ProjectAgentConfig`）与 Project Agent 自身测试；删除复制进来的 core 源码/资源目录（不保留 `src/main/resources`，core 资源全部来自 core 制品）。
+   - `services/project-agent/pom.xml` 保持独立可执行 jar 入口（不继承 `moss-parent`），声明对**同一版本 core 制品**（直接依赖 `moss-harness`/`moss-application`/`moss-domain`，传递 `moss-adapter-*`）与 `cn.grandtheory:lattice-sdk:1.2.0` 的依赖；产物仍为 `moss-project-agent-0.1.0-SNAPSHOT.jar`，主类仍为 `ProjectAgentMain`。
    - 继续使用 GitHub Packages 的 `cn.grandtheory:lattice-sdk:1.2.0`（与 Lattice 仓库协议实现保持单源），保留 v46 已完成的 SDK 适配层与全部测试（含真实 SDK 假传输/真实 loopback WS/PG 持久化/E2E）；不复制/fork SDK。
    - core 模块的 classpath 资源（Flyway SQL 迁移、DSH 插件 `dsh/moss-tool-guard.mjs`、`dsh/moss-model-router.mjs`、`tool-catalog.json` 等）由 core 制品提供；若某资源目前依赖 service POM 的资源映射，迁移到其归属的 core 模块（技术设计列出）。
 
@@ -68,7 +68,7 @@
 |---|---|---|
 | `core/pom.xml`、`core/{domain,application,adapters,harness}` 构建/版本/发布配置 | **是（内核共享面）** | core 模块、两个服务、CI、后续 agents |
 | `core/portal/**` → `services/portal/**`（整体迁移、POM/依赖/测试/资源） | **是（服务端入口）** | Portal 构建、CI、online/staging 部署 |
-| `services/project-agent/**`（POM、删除 core 副本、保留适配层/测试/资源） | **是（独立可执行入口）** | 本地 Project Agent 构建/运行、CI |
+| `services/project-agent/**`（POM、删除 core 副本、保留适配层/测试；无 main 资源） | **是（独立可执行入口）** | 本地 Project Agent 构建/运行、CI |
 | `.github/workflows/ci.yml`、`online-build.yml`、`staging-build.yml`（及必要的 `staging-deploy.yml`/`deploy/**` 路径） | **是（CI/部署共享面）** | 全部构建与发布 |
 | `docs/decisions/0050-*.md`（新）、`docs/decisions/0049-*.md`（标被取代部分） | **是（决策权威）** | 后续架构与实现 |
 | `docs/versions/v46-project-agent-sdk/**`、`docs/architecture/{overview,code-map}.md`、`docs/architecture/agent-collaboration/ROADMAP.md`、`README.md`、`docs/README.md`（如需） | **是（架构/文档权威）** | 所有开发者；后续版本 |
@@ -94,7 +94,7 @@
 - **Lattice SDK 制品**：`cn.grandtheory:lattice-sdk:1.2.0` 已在 GitHub Packages（`https://maven.pkg.github.com/grandtheory/lattice`）；消费需 `read:packages`；仓库 secret `LATTICE_PACKAGES_TOKEN` 已配置（不写仓库/日志）。
 - **core 制品获取**：两个服务依赖同一版本 core Maven 制品；本版由构建流程先构建/安装 core 再构建服务（CI/online/staging/本地一致），是否额外发布到 GitHub Packages 属后续发布单元；本地/CI 凭据只经 settings/secret 注入。
 - **仓库规范**：`core` 唯一内核（`CLAUDE.md` 红线 1、`docs/repository-policy.md`）；`services` 仅可部署服务；本版不改变规范本身，只把实现归位。
-- **编号**：ADR 0049 在本分支未合并、0048 在 v45 工作区；本版新增 ADR 使用 `0050`（`python3 scripts/next_number.py` 已确认下一个编号为 0050）。
+- **编号**：ADR 0049 在本分支未合并、0048 在 v45 工作区；本版新增 ADR `0050` 已占用，占用后 `python3 scripts/next_number.py` 输出 `0051`。
 - **其他工作区**：v45 `feat/v45-main-agent-ui` 未提交（ADR 0048）、v38 PR #78 Draft、S1 PR #74 open；本版不触碰其文件。
 - **环境**：JDK 25、Maven 3.9+、Docker（Testcontainers PostgreSQL 16）、Node 24（web/render 与 E2E）；`.dev-sop` 更新由所有者完成。
 

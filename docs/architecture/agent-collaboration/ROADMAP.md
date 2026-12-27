@@ -144,7 +144,7 @@
 | 8 | 连接拓扑 | B-ready 协议 + 首版 A 部署（每实例 WSS + 实例凭据；node token 只注册/心跳） |
 | 9 | 数据边界 | read-through；控制面不持久化本地内容；元数据缓存；离线 last known |
 | 10 | 交付语义 | at-least-once + 幂等；durable inbox/outbox；snapshot/cursor；epoch/fencing；超时 UNKNOWN 不自动重试 |
-| 11 | 版本划分 | v41–v45 架构优先；v46 为 Project Agent 独立服务化；原 v41 M4 后移 v47+；v38 Draft 保留；v39 暂停 |
+| 11 | 版本划分 | v41–v45 架构优先；v46 为 Project Agent 独立服务化（已返工为 core 共享内核 + services 双服务归位）；原 v41 M4 后移 v47+；v38 Draft 保留；v39 暂停 |
 | 12 | 部署形态 | Agent Network 按独立可部署服务设计；v41 锁定边界/契约，v42 独立进程 + WSS；不拥有业务真相/内容/DSH/UI/Tool Guard；`core` 仍是唯一内核 |
 | 13 | 仓库形态 | 先保持现有目录不动；`services/agent-network` 独立目录/部署，上线验证后再迁移主目录（v46 已实施 `core/portal` → `services/portal`；是否根聚合构建另立单元）；不拆 repo |
 

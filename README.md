@@ -64,7 +64,7 @@ Requires JDK 25 and Maven 3.9+.
 mvn -B -ntp -f core/pom.xml verify
 mvn -B -ntp -f core/pom.xml install -DskipTests
 
-# Deployable services (each builds its own executable jar with core nested in BOOT-INF/lib)
+# Deployable services (portal/project-agent embed core jars in BOOT-INF/lib; agent-network is standalone)
 mvn -B -ntp -f services/portal/pom.xml verify
 mvn -B -ntp -f services/project-agent/pom.xml verify
 mvn -B -ntp -f services/agent-network/pom.xml verify

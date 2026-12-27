@@ -50,6 +50,19 @@ jobs:
             echo '::error::core/pom.xml must not include the portal module' >&2
             exit 1
           fi
+          if find core -name pom.xml -not -path '*/target/*' \
+              -exec grep -Hn -E 'moss-portal|moss-project-agent|moss-agent-network|services/' {} + | grep -q .; then
+            echo '::error::core POMs must not reference services/*' >&2
+            exit 1
+          fi
+          if grep -q -E 'moss-project-agent|moss-agent-network' services/portal/pom.xml; then
+            echo '::error::services/portal must not depend on another service' >&2
+            exit 1
+          fi
+          if grep -q -E 'moss-portal|moss-agent-network' services/project-agent/pom.xml; then
+            echo '::error::services/project-agent must not depend on another service' >&2
+            exit 1
+          fi
           moss_src="services/project-agent/src/main/java/io/github/grandtheory/moss"
           for dir in domain application adapter adapters harness; do
             if [ -d "$moss_src/$dir" ]; then
