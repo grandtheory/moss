@@ -803,8 +803,7 @@ window.__ModuleLoader__.load({
         }, h('div', { className: 'mw-local-session-bar', style: { height: '36px', margin: 0 } },
           h('div', { className: 'mw-local-session-node' },
             h('span', { className: `mw-node-dot is-${status}`, 'aria-hidden': 'true' }),
-            h('span', null, `${node.name || '本地节点'} · ${label}`)),
-          h('div', { className: 'mw-local-session-kind' }, '本地会话')))
+            h('span', null, `${node.name || '本地节点'} · ${label}`))))
       }
 
       function FilesActions() {
