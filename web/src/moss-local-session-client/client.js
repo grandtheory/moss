@@ -798,7 +798,7 @@ window.__ModuleLoader__.load({
           className: 'mw-local-node-bar-overlay',
           style: {
             position: 'absolute', top: 0, left: 0, right: 0, height: '36px',
-            zIndex: 25, pointerEvents: 'auto',
+            zIndex: 25, pointerEvents: 'none',
           },
         }, h('div', { className: 'mw-local-session-bar', style: { height: '36px', margin: 0 } },
           h('div', { className: 'mw-local-session-node' },
@@ -851,7 +851,7 @@ window.__ModuleLoader__.load({
     stylesheets: {
       'moss-local-session.css': {
         text: () => `
-.mw-local-node-bar-overlay{display:flex;align-items:center;padding:0 16px;box-sizing:border-box;border-bottom:0.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-primary)}
+.mw-local-node-bar-overlay{display:flex;align-items:center;padding:0 16px;box-sizing:border-box;border-bottom:0.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-primary);pointer-events:none}
 .mw-local-node-bar-overlay .mw-local-session-bar{flex:1;display:flex;align-items:center;justify-content:space-between;padding:0;border:0;background:transparent}
 .mw-local-session-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;height:36px;padding:0 16px;border-bottom:0.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-primary);box-sizing:border-box}
 .mw-local-session-node{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
