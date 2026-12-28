@@ -253,6 +253,7 @@ public final class LocalSessionService {
         frame.put("requestId", ids.next("req_"));
         frame.put("nodeId", ref.node().nodeId());
         frame.put("sessionId", sessionId);
+        frame.put("projectDir", ref.task().projectDir());
         frame.put("method", method);
         frame.put("params", Map.of("request", request == null ? Map.of() : request));
         Map<String, Object> response;
