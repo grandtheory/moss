@@ -570,7 +570,7 @@ export class NodeAgent {
     });
     if (frame.sessionId) {
       this.ledger.setMeta(`session:${frame.sessionId}`, '1');
-      this.ledger.setMeta(`sessionDir:${frame.sessionId}`, prepared.projectDir);
+      this.ledger.setMeta(`sessionDir:${frame.sessionId}`, frame.projectDir);
     }
     try {
       await this.bridge.submitCommand({
