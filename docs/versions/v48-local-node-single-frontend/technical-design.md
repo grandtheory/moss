@@ -168,6 +168,7 @@ ALTER TABLE sessions
 - 生成提案只写提案行，不创建 Task/Session/Assignment、不创建目录、不派发；确认请求携带一次性确认凭证（只存哈希，常量时间比较），原子 claim（PENDING→EXECUTING）防重复/并发；执行前重新校验节点在线/兼容/未撤销、项目名称/描述/任务长度与归属、目录冲突；成功写 `CONFIRMED` + 结果摘要，失败保留方案允许修改或用新方案重试。取消/过期不可执行。
 - 新建项目完成只创建 Task 并生成 `projectDir`（`NodeDirectoryService.prepareProject`）；新建会话完成在目标项目创建会话并创建/派发首个 Assignment（本地目标走在线定向派发，失败不排队、不改派服务器）。
 - 默认节点优先级：显式节点 > `principal_node_preferences.default_node_id` > `server`；偏好节点不可用时返回明确错误要求重选，不静默回退；已有 Task/Session 的 `node_id` 不因偏好变化。
+- 原生提问卡守卫（系统性避免模型误调 `ask_user_question`）：`moss-attention-hooks` 在 `tools/execute` 进入 `ask_user_question` 前查询 Control `GET /moss/web/confirmations?mainSessionId={sessionId}&status=pending`；若该主会话存在未过期 `pending` 确认方案，直接抛 `E_CONFIRMATION_PENDING`，不调用 `next()`、不弹 DSH 原生提问卡也不投递 ASK_QUESTION 待处理，错误文案要求模型直接结束本轮由确认卡片承接。Control 不可用、无 pending 或方案已过期时放行；用户确认/取消后状态离开 `pending` 自动恢复原生提问能力。提示词禁止误调作为第一层，本守卫作为运行时兜底。
 
 ### 5.4 项目目录与本地会话
 

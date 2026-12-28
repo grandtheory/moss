@@ -220,3 +220,94 @@ test('question waterfall passes through when no pending handle exists', async ()
   assert.equal(result, 'native')
   assert.equal(called, 1)
 })
+
+test('blocks ask_user_question while a pending confirmation card exists', async () => {
+  const previousFetch = globalThis.fetch
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  const calls = []
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:19090'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'test-token'
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init })
+    return {
+      ok: true,
+      async json() {
+        return {
+          proposals: [{
+            status: 'pending',
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          }],
+        }
+      },
+    }
+  }
+  try {
+    const { ctx, handlers, envelopes } = fakeContext()
+    apply(ctx)
+    let called = 0
+    await assert.rejects(
+      handlers.get('tools/execute')({
+        name: 'ask_user_question',
+        arguments: { question: '确认创建项目？' },
+        callId: 'call-confirm',
+        agent: { session: { id: 's_main' } },
+      }, async () => { called += 1; return 'native' }),
+      error => error.code === 'E_CONFIRMATION_PENDING'
+        && /ask_user_question/.test(error.message))
+    assert.equal(called, 0)
+    assert.equal(envelopes.length, 0)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url,
+      'http://127.0.0.1:19090/moss/web/confirmations?mainSessionId=s_main&status=pending')
+    assert.equal(calls[0].init.headers.Authorization, 'Bearer test-token')
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})
+
+test('ask_user_question is allowed when confirmation is absent, expired or control unavailable', async () => {
+  const previousFetch = globalThis.fetch
+  const previousUrl = process.env.MOSS_WEB_CONTROL_URL
+  const previousToken = process.env.MOSS_WEB_CONTROL_TOKEN
+  process.env.MOSS_WEB_CONTROL_URL = 'http://127.0.0.1:19090'
+  process.env.MOSS_WEB_CONTROL_TOKEN = 'test-token'
+  try {
+    for (const response of [
+      async () => ({
+        ok: true,
+        async json() {
+          return {
+            proposals: [{ status: 'pending', expiresAt: '2000-01-01T00:00:00Z' }],
+          }
+        },
+      }),
+      async () => ({ ok: true, async json() { return { proposals: [] } } }),
+      async () => { throw new Error('control unavailable') },
+    ]) {
+      globalThis.fetch = response
+      const { ctx, handlers, envelopes } = fakeContext()
+      apply(ctx)
+      let called = 0
+      const result = await handlers.get('tools/execute')({
+        name: 'ask_user_question',
+        arguments: { question: '需要补充什么信息？' },
+        callId: 'call-ask',
+        agent: { session: { id: 's_main' } },
+      }, async () => { called += 1; return 'native' })
+      assert.equal(result, 'native')
+      assert.equal(called, 1)
+      assert.equal(envelopes.length, 1)
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousUrl === undefined) delete process.env.MOSS_WEB_CONTROL_URL
+    else process.env.MOSS_WEB_CONTROL_URL = previousUrl
+    if (previousToken === undefined) delete process.env.MOSS_WEB_CONTROL_TOKEN
+    else process.env.MOSS_WEB_CONTROL_TOKEN = previousToken
+  }
+})

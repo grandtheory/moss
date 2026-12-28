@@ -18,6 +18,38 @@ const KIND = 'ASK_QUESTION'
 const TITLE_MAX = 200
 const BODY_MAX = 4000
 const PAYLOAD_MAX = 16 * 1024
+const CONTROL_URL_ENV = 'MOSS_WEB_CONTROL_URL'
+const CONTROL_TOKEN_ENV = 'MOSS_WEB_CONTROL_TOKEN'
+const CONFIRMATION_CHECK_TIMEOUT_MS = 1500
+
+async function hasPendingConfirmation(sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return false
+  const base = process.env[CONTROL_URL_ENV]
+  const token = process.env[CONTROL_TOKEN_ENV]
+  if (!base || !token || typeof fetch !== 'function') return false
+  const query = new URLSearchParams({ mainSessionId: sessionId, status: 'pending' })
+  try {
+    const response = await fetch(
+      `${base.replace(/\/+$/u, '')}/moss/web/confirmations?${query}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(CONFIRMATION_CHECK_TIMEOUT_MS),
+      })
+    if (!response.ok) return false
+    const data = await response.json().catch(() => null)
+    if (!Array.isArray(data?.proposals)) return false
+    const now = Date.now()
+    return data.proposals.some(proposal => {
+      if (proposal?.status !== 'pending') return false
+      const expiresAt = typeof proposal?.expiresAt === 'string'
+        ? Date.parse(proposal.expiresAt) : NaN
+      return !Number.isFinite(expiresAt) || expiresAt > now
+    })
+  } catch {
+    // Control 暂不可用时放行原生提问，不因守卫故障阻塞正常会话。
+    return false
+  }
+}
 
 function truncate(value, max) {
   if (typeof value !== 'string') return undefined
@@ -108,6 +140,11 @@ export function apply(ctx) {
       return next()
     }
     const sessionId = exec.agent?.session?.id
+    if (await hasPendingConfirmation(sessionId)) {
+      throw Object.assign(
+        new Error('当前会话有等待用户在确认卡片中确认的方案；不要调用 ask_user_question，请直接结束本轮回复，由用户在卡片中确认。'),
+        { code: 'E_CONFIRMATION_PENDING' })
+    }
     const question = questionText(exec.arguments)
     const interactionId = `int_q_${randomUUID()}`
     const payloadBridge = bridge()
