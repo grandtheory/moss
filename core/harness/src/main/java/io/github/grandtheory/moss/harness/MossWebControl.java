@@ -1956,6 +1956,9 @@ public final class MossWebControl implements AutoCloseable {
             ObjectNode response = taskView(task);
             ArrayNode sessionsNode = mapper.createArrayNode();
             sessions.listByTask(who.tenant().tenantId(), who.principal().principalId(), taskId)
+                    .stream()
+                    .filter(session -> Assignment.DEFAULT_NODE.equals(session.nodeId())
+                            || session.status() != SessionStatus.ENDED)
                     .forEach(session -> sessionsNode.add(sessionView(session)));
             ArrayNode resultsNode = mapper.createArrayNode();
             results.listByTask(taskId).forEach(result -> resultsNode.add(resultView(result)));
@@ -3391,6 +3394,7 @@ public final class MossWebControl implements AutoCloseable {
         node.put("subagentLabel", session.subagentLabel());
         node.put("status", session.status().name());
         node.put("nodeId", session.nodeId());
+        node.put("archived", session.archivedAt() != null);
         if (session.title() == null) {
             node.putNull("title");
         } else {

@@ -667,6 +667,35 @@ test('normalizes a fork result object before linking', async () => {
   }
 })
 
+test('a refresh requested while one is in flight runs again before resolving', async () => {
+  const { module } = loadClient()
+  const fake = fakeContext()
+  await module.apply(fake.ctx)
+  await settle()
+
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+  const original = fake.ctx.remote.mossWorkbench.getWorkbench
+  let calls = 0
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  fake.ctx.remote.mossWorkbench.getWorkbench = async () => {
+    calls += 1
+    if (calls === 1) await gate
+    return original()
+  }
+
+  const first = injected.actions.refresh()
+  const second = injected.actions.refresh()
+  release()
+  await Promise.all([first, second])
+
+  assert.equal(calls, 2, 'queued refresh must fetch again after the in-flight fetch')
+  for (const dispose of fake.effects) {
+    if (typeof dispose === 'function') await dispose()
+  }
+})
+
 test('repeated clicks create only one session', async () => {
   const { module } = loadClient()
   const fake = fakeContext()

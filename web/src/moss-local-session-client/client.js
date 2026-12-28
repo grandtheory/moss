@@ -215,6 +215,7 @@ window.__ModuleLoader__.load({
       const store = createCatalogStore()
       let catalog = { nodes: [], sessions: [] }
       const sessionMap = new Map()
+      const knownTitles = new Map()
       let refreshTimer = null
       let refreshInFlight = null
       let lastCatalogSignature = ''
@@ -245,8 +246,46 @@ window.__ModuleLoader__.load({
         const list = Array.isArray(data?.sessions) ? data.sessions : []
         catalog = { nodes, sessions: list }
         sessionMap.clear()
+        const titleChanges = []
+        const seenIds = new Set()
         for (const session of list) {
-          if (session && typeof session.sessionId === 'string') sessionMap.set(session.sessionId, session)
+          if (session && typeof session.sessionId === 'string') {
+            sessionMap.set(session.sessionId, session)
+            const id = session.sessionId
+            const title = session.displayTitle || session.title || ''
+            const previous = knownTitles.get(id)
+            if (previous !== undefined && title !== previous) {
+              titleChanges.push({ sessionId: id, title })
+            }
+            knownTitles.set(id, title)
+            seenIds.add(id)
+          }
+        }
+        for (const id of [...knownTitles.keys()]) {
+          if (!seenIds.has(id)) knownTitles.delete(id)
+        }
+        return titleChanges
+      }
+
+      async function syncLocalTitles(changes) {
+        if (!sessions || typeof sessions.handleControlFrame !== 'function') return
+        for (const change of changes) {
+          try {
+            const result = await localRpc(change.sessionId, 'projections',
+              { sessionId: change.sessionId })
+            if (!result || result.ok !== true || !result.value
+                || result.value.kind !== 'sequenced') continue
+            const values = result.value.values || {}
+            const title = typeof values.title === 'string' && values.title !== ''
+              ? values.title : change.title
+            if (!title || typeof result.value.asOfSeq !== 'number') continue
+            sessions.handleControlFrame({
+              type: 'projection',
+              sessionId: change.sessionId,
+              seq: result.value.asOfSeq,
+              changes: [{ key: 'title', val: title }],
+            })
+          } catch { /* ignore title sync failure */ }
         }
       }
 
@@ -255,7 +294,7 @@ window.__ModuleLoader__.load({
         refreshInFlight = (async () => {
           try {
             const data = await fetchJson(CATALOG_PATH)
-            updateMaps(data)
+            const titleChanges = updateMaps(data)
             const sig = JSON.stringify({ nodes: data?.nodes ?? [], sessions: data?.sessions ?? [] })
             store.update({
               loaded: true, error: null,
@@ -267,6 +306,7 @@ window.__ModuleLoader__.load({
                 try { await sessions.refresh() } catch { /* ignore */ }
               }
             }
+            if (titleChanges.length > 0) await syncLocalTitles(titleChanges)
             if (active) {
               const current = sessionOf(active.sessionId)
               if (!current) {
@@ -587,6 +627,7 @@ window.__ModuleLoader__.load({
 
       let restoreSession = () => {}
       let restoreFiles = () => {}
+      let restoreWorkspace = () => {}
 
       function wrapStreamErrors(stream, sessionId) {
         const originalNext = stream.next.bind(stream)
@@ -642,6 +683,45 @@ window.__ModuleLoader__.load({
           }
         }
         restoreFiles = wrapNamespace(filesNs, 'workspaceFiles', fileOverrides)
+      }
+
+      const workspaceSvc = ctx.uiWorkspace || (typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null)
+      if (workspaceSvc && typeof workspaceSvc === 'object') {
+        const saved = []
+        try {
+          for (const method of ['archiveSession', 'unarchiveSession']) {
+            const orig = workspaceSvc[method]
+            if (typeof orig !== 'function') continue
+            const desc = Object.getOwnPropertyDescriptor(workspaceSvc, method)
+            const wrapper = async (...args) => {
+              const sessionId = args[0]
+              if (!isLocalSession(sessionId)) return orig.apply(workspaceSvc, args)
+              await archiveSession(sessionId, method === 'archiveSession')
+            }
+            Object.defineProperty(workspaceSvc, method, {
+              configurable: true,
+              enumerable: desc?.enumerable ?? true,
+              get() { return wrapper },
+            })
+            saved.push({ method, desc })
+          }
+        } catch {
+          for (const item of saved.reverse()) {
+            try {
+              if (item.desc) Object.defineProperty(workspaceSvc, item.method, item.desc)
+              else delete workspaceSvc[item.method]
+            } catch { /* ignore */ }
+          }
+          saved.length = 0
+        }
+        restoreWorkspace = () => {
+          for (const item of saved.reverse()) {
+            try {
+              if (item.desc) Object.defineProperty(workspaceSvc, item.method, item.desc)
+              else delete workspaceSvc[item.method]
+            } catch { /* ignore */ }
+          }
+        }
       }
 
       const service = {
@@ -757,6 +837,7 @@ window.__ModuleLoader__.load({
         if (refreshTimer) clearInterval(refreshTimer)
         restoreSession()
         restoreFiles()
+        restoreWorkspace()
         if (barCleanup) { try { barCleanup() } catch { /* ignore */ } barCleanup = null }
         if (typeof document !== 'undefined') document.documentElement.removeAttribute('data-moss-local-session')
       }, 'moss-local-session-client: cleanup')
