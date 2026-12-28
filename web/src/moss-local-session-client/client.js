@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: `Module` })
 
     const React = require('react')
-    const { createElement: h, useEffect, useSyncExternalStore } = React
+    const { createElement: h, useEffect, useState, useSyncExternalStore } = React
 
     const CATALOG_PATH = '/portal/api/local-sessions/catalog'
     const STATE_PANEL = 'moss-local-session-state'
@@ -60,9 +60,14 @@ window.__ModuleLoader__.load({
       return data
     }
 
-    function createLocalStream(path, body, signal) {
+    function createLocalStream(sessionId, body, signal) {
       const controller = new AbortController()
-      const onAbort = () => controller.abort()
+      const onAbort = () => {
+        controller.abort()
+        closeSocket()
+        ended = true
+        wake()
+      }
       if (signal) {
         if (signal.aborted) controller.abort()
         else signal.addEventListener('abort', onAbort, { once: true })
@@ -72,69 +77,83 @@ window.__ModuleLoader__.load({
       let ended = false
       let failure = null
       let started = false
+      let socket = null
       const wake = () => { while (waiters.length > 0) waiters.shift()() }
       const push = item => { queue.push(item); wake() }
-      const start = async () => {
+      const closeSocket = () => {
+        const current = socket
+        socket = null
+        if (current === null) return
+        try {
+          if (current.readyState === WebSocket.OPEN || current.readyState === WebSocket.CONNECTING) {
+            current.close()
+          }
+        } catch { /* ignore */ }
+      }
+      const failConnection = () => {
+        if (ended) return
+        if (failure === null) failure = remoteError('E_NODE_CONNECTION')
+        ended = true
+        wake()
+      }
+      const start = () => {
         if (started) return
         started = true
+        if (controller.signal.aborted) { ended = true; wake(); return }
         try {
-          const response = await fetch(path, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-            signal: controller.signal,
-          })
-          if (!response.ok) {
-            let data = null
-            try { data = await response.json() } catch { data = null }
-            const code = (data && (data.error || data.code)) || 'E_NODE_CONNECTION'
-            failure = remoteError(code, (data && data.message) || undefined)
-            ended = true
-            wake()
-            return
-          }
-          const reader = response.body.getReader()
-          const decoder = new TextDecoder()
-          let buffer = ''
-          while (true) {
-            const { value, done } = await reader.read()
-            if (done) break
-            buffer += decoder.decode(value, { stream: true })
-            let index
-            while ((index = buffer.indexOf('\n')) >= 0) {
-              const line = buffer.slice(0, index).trim()
-              buffer = buffer.slice(index + 1)
-              if (!line) continue
-              let message
-              try { message = JSON.parse(line) } catch { continue }
-              if (message.type === 'frame') push(message.value)
-              else if (message.type === 'error') {
-                const err = message.error || {}
-                failure = remoteError(err.code || 'E_NODE_CONNECTION', err.message, err.details)
-                ended = true
-                wake()
-                return
-              } else if (message.type === 'end') {
-                ended = true
-                wake()
-                return
-              }
+          const scheme = typeof location !== 'undefined' && location.protocol === 'https:' ? 'wss:' : 'ws:'
+          const host = typeof location !== 'undefined' ? location.host : 'localhost'
+          const current = new WebSocket(`${scheme}//${host}/portal/api/local-sessions/stream-ws`)
+          socket = current
+          current.onopen = () => {
+            if (controller.signal.aborted || socket !== current) {
+              try { current.close() } catch { /* ignore */ }
+              return
+            }
+            try {
+              current.send(JSON.stringify({
+                sessionId,
+                method: body?.method ?? 'follow',
+                request: body?.request ?? {},
+              }))
+            } catch {
+              failConnection()
             }
           }
-        } catch (err) {
-          if (!controller.signal.aborted) {
-            failure = remoteError(err?.remoteError?.code || 'E_NODE_CONNECTION', err?.remoteError?.message)
+          current.onmessage = event => {
+            if (socket !== current) return
+            let message
+            try { message = JSON.parse(event.data) } catch { return }
+            if (message.type === 'frame') {
+              push(message.value)
+            } else if (message.type === 'error') {
+              const err = message.error || {}
+              failure = remoteError(err.code || 'E_NODE_CONNECTION', err.message, err.details)
+              ended = true
+              closeSocket()
+              wake()
+            } else if (message.type === 'end') {
+              ended = true
+              closeSocket()
+              wake()
+            }
           }
-        } finally {
-          ended = true
-          wake()
+          current.onerror = () => {
+            if (socket === current) socket = null
+            failConnection()
+          }
+          current.onclose = () => {
+            if (socket === current) socket = null
+            failConnection()
+          }
+        } catch {
+          failConnection()
         }
       }
       return {
         [Symbol.asyncIterator]() { return this },
         async next() {
-          void start()
+          start()
           while (queue.length === 0 && !ended) {
             await new Promise(resolve => waiters.push(resolve))
           }
@@ -149,7 +168,8 @@ window.__ModuleLoader__.load({
         send() {},
         end() {},
         dispose() {
-          try { controller.abort() } catch { /* ignore */ }
+          controller.abort()
+          closeSocket()
           ended = true
           wake()
           return Promise.resolve()
@@ -219,9 +239,13 @@ window.__ModuleLoader__.load({
       let refreshTimer = null
       let refreshInFlight = null
       let lastCatalogSignature = ''
+      let lastLocalWorkspaceSignature = ''
+      const workspaceListeners = new Set()
       let disposed = false
       let active = null
       let filesTabOpenedFor = null
+      let filesTabTimer = null
+      let openToken = 0
       let barCleanup = null
 
       const remote = ctx.remote || (typeof ctx.get === 'function' ? ctx.get('remote') : null)
@@ -254,7 +278,7 @@ window.__ModuleLoader__.load({
             const id = session.sessionId
             const title = session.displayTitle || session.title || ''
             const previous = knownTitles.get(id)
-            if (previous !== undefined && title !== previous) {
+            if (title !== '' && previous !== title) {
               titleChanges.push({ sessionId: id, title })
             }
             knownTitles.set(id, title)
@@ -276,13 +300,14 @@ window.__ModuleLoader__.load({
             if (!result || result.ok !== true || !result.value
                 || result.value.kind !== 'sequenced') continue
             const values = result.value.values || {}
-            const title = typeof values.title === 'string' && values.title !== ''
-              ? values.title : change.title
+            const dshTitle = typeof values.title === 'string' && values.title !== ''
+              ? values.title : null
+            const title = dshTitle ?? change.title
             if (!title || typeof result.value.asOfSeq !== 'number') continue
             sessions.handleControlFrame({
               type: 'projection',
               sessionId: change.sessionId,
-              seq: result.value.asOfSeq,
+              seq: dshTitle === null ? result.value.asOfSeq + 1 : result.value.asOfSeq,
               changes: [{ key: 'title', val: title }],
             })
           } catch { /* ignore title sync failure */ }
@@ -300,6 +325,7 @@ window.__ModuleLoader__.load({
               loaded: true, error: null,
               nodes: catalog.nodes, sessions: catalog.sessions,
             })
+            notifyLocalWorkspaceListeners()
             if (sig !== lastCatalogSignature) {
               lastCatalogSignature = sig
               if (sessions && typeof sessions.refresh === 'function') {
@@ -330,6 +356,88 @@ window.__ModuleLoader__.load({
         return refreshInFlight
       }
 
+      function localWorkspaceSignature() {
+        if (!active || !isLocalSession(active.sessionId)) return ''
+        return catalog.sessions
+          .filter(session => session && session.archived !== true)
+          .map(session => `${session.taskId}|${session.sessionId}|${session.taskTitle || ''}|${session.projectDir || ''}|${session.nodeId || ''}`)
+          .join(';')
+      }
+
+      function localWorkspaceItems() {
+        const byTask = new Map()
+        for (const session of catalog.sessions) {
+          if (!session || session.archived === true) continue
+          let item = byTask.get(session.taskId)
+          if (!item) {
+            const node = nodeOf(session.nodeId)
+            const base = node.mossHome ? String(node.mossHome).replace(/\/+$/u, '') : ''
+            const path = base && session.projectDir ? `${base}/${session.projectDir}` : (session.projectDir || '')
+            const stamp = session.lastActiveAt || new Date().toISOString()
+            item = {
+              workspaceId: `local:${session.taskId}`,
+              path,
+              title: session.taskTitle || session.projectDir || '本地项目',
+              sessionIds: [],
+              createdAt: stamp,
+              updatedAt: stamp,
+            }
+            byTask.set(session.taskId, item)
+          }
+          item.sessionIds.push(session.sessionId)
+        }
+        return [...byTask.values()]
+      }
+
+      function wrapWorkspaceSource(workspaceSource) {
+        if (!workspaceSource || typeof workspaceSource.getSnapshot !== 'function') return () => {}
+        const originalGetSnapshot = workspaceSource.getSnapshot.bind(workspaceSource)
+        const originalSubscribe = typeof workspaceSource.subscribe === 'function'
+          ? workspaceSource.subscribe.bind(workspaceSource) : null
+        let cachedSnapshot = null
+        let cachedOriginal = null
+        let cachedSignature = null
+        workspaceSource.getSnapshot = () => {
+          const original = originalGetSnapshot()
+          const signature = localWorkspaceSignature()
+          if (cachedSnapshot && cachedOriginal === original && cachedSignature === signature) {
+            return cachedSnapshot
+          }
+          const locals = signature === '' ? [] : localWorkspaceItems()
+          cachedOriginal = original
+          cachedSignature = signature
+          cachedSnapshot = locals.length > 0
+            ? { ...original, items: [...(original?.items ?? []), ...locals] }
+            : original
+          return cachedSnapshot
+        }
+        if (originalSubscribe) {
+          workspaceSource.subscribe = (listener) => {
+            workspaceListeners.add(listener)
+            const unsubscribe = originalSubscribe(listener)
+            return () => {
+              workspaceListeners.delete(listener)
+              unsubscribe()
+            }
+          }
+        }
+        return () => {
+          workspaceSource.getSnapshot = originalGetSnapshot
+          if (originalSubscribe) workspaceSource.subscribe = originalSubscribe
+          workspaceListeners.clear()
+          cachedSnapshot = null
+        }
+      }
+
+      function notifyLocalWorkspaceListeners() {
+        const signature = localWorkspaceSignature()
+        if (signature === lastLocalWorkspaceSignature) return
+        lastLocalWorkspaceSignature = signature
+        for (const listener of [...workspaceListeners]) {
+          try { listener() } catch { /* ignore */ }
+        }
+      }
+
       function statusCode(status) {
         if (status === 'offline') return 'E_NODE_OFFLINE'
         if (status === 'incompatible') return 'E_NODE_INCOMPATIBLE'
@@ -343,6 +451,9 @@ window.__ModuleLoader__.load({
         if (!session || session.archived === true || session.nodeStatus !== 'online') return
         if (active?.sessionId === sessionId && store.getSnapshot().activeSessionId === sessionId) return
         active = { sessionId, taskId: session.taskId, projectDir: session.projectDir, nodeId: session.nodeId }
+        markLocalRead(session)
+        refreshModelCatalog()
+        notifyLocalWorkspaceListeners()
         store.update({
           activeSessionId: sessionId, mode: 'conversation', stateError: null,
           projectDir: session.projectDir,
@@ -352,19 +463,42 @@ window.__ModuleLoader__.load({
         }
       }
 
+      function markLocalRead(session) {
+        if (!session || session.completionUnread !== true) return
+        void fetchJson(`/portal/api/local-sessions/${encodeURIComponent(session.sessionId)}/read`, {
+          method: 'POST', body: { seq: session.lastReadSeq ?? 0 },
+        }).then(() => refreshCatalog({ silent: true })).catch(() => {})
+      }
+
       function openFilesTab(sessionId) {
         if (filesTabOpenedFor === sessionId) return
         filesTabOpenedFor = sessionId
+        if (filesTabTimer) { clearTimeout(filesTabTimer); filesTabTimer = null }
         let tries = 0
+        const wasExpanded = typeof ctx.sidebarRight?.isExpanded === 'function'
+          ? ctx.sidebarRight.isExpanded() : false
         const attempt = () => {
-          if (disposed) return
+          filesTabTimer = null
+          if (disposed || filesTabOpenedFor !== sessionId || active?.sessionId !== sessionId) return
           try {
+            const mounted = ctx.sidebarRight?.mounted?.getSnapshot?.()
+            if (typeof mounted === 'string' && mounted !== sessionId) {
+              if (++tries < 30) filesTabTimer = setTimeout(attempt, 80)
+              return
+            }
             ctx.sidebarRight?.openTabIn?.(sessionId, 'files')
-            if (typeof ctx.sidebarRight?.tabsIn !== 'function') return
-            const tabs = ctx.sidebarRight.tabsIn(sessionId) || []
-            if (tabs.some(tab => tab && tab.kind === 'files')) return
+            if (typeof ctx.sidebarRight?.tabsIn === 'function') {
+              const tabs = ctx.sidebarRight.tabsIn(sessionId) || []
+              if (tabs.some(tab => tab && tab.kind === 'files')) {
+                if (!wasExpanded && ctx.sidebarRight.isExpanded?.()) {
+                  const activeTab = ctx.sidebarRight.active?.()
+                  if (activeTab?.id) ctx.sidebarRight.hide?.(activeTab.id)
+                }
+                return
+              }
+            } else return
           } catch { /* sidebar not ready yet */ }
-          if (++tries < 30) setTimeout(attempt, 80)
+          if (++tries < 30) filesTabTimer = setTimeout(attempt, 80)
         }
         attempt()
       }
@@ -384,8 +518,23 @@ window.__ModuleLoader__.load({
         }
       }
 
+      function refreshModelCatalog() {
+        try {
+          const resolver = typeof ctx.get === 'function'
+            ? ctx.get('modelDirectories')
+            : ctx.modelDirectories
+          const catalog = resolver?.catalog
+          if (catalog && typeof catalog.refresh === 'function') catalog.refresh()
+        } catch { /* model selection plugin absent */ }
+      }
+
       function leaveLocal() {
+        const wasActive = active !== null
+        openToken += 1
+        if (filesTabTimer) { clearTimeout(filesTabTimer); filesTabTimer = null }
         active = null
+        if (wasActive) refreshModelCatalog()
+        notifyLocalWorkspaceListeners()
         if (typeof document !== 'undefined') document.documentElement.removeAttribute('data-moss-local-session')
         if (barCleanup) { try { barCleanup() } catch { /* ignore */ } barCleanup = null }
         store.update({ activeSessionId: null, mode: 'conversation', stateError: null, projectDir: null })
@@ -393,7 +542,9 @@ window.__ModuleLoader__.load({
 
       async function openSession(sessionId, taskHint) {
         if (disposed) return
+        const token = ++openToken
         try { await refreshCatalog({ silent: true }) } catch { /* use last catalog */ }
+        if (disposed || token !== openToken) return
         const session = sessionOf(sessionId)
         if (!session) {
           active = { sessionId, taskId: taskHint?.taskId ?? null, projectDir: null, nodeId: taskHint?.nodeId ?? null }
@@ -401,6 +552,9 @@ window.__ModuleLoader__.load({
           return
         }
         active = { sessionId, taskId: session.taskId, projectDir: session.projectDir, nodeId: session.nodeId }
+        markLocalRead(session)
+        refreshModelCatalog()
+        notifyLocalWorkspaceListeners()
         store.update({ activeSessionId: sessionId, projectDir: session.projectDir, stateError: null })
         if (typeof document !== 'undefined') document.documentElement.setAttribute('data-moss-local-session', sessionId)
         if (session.nodeStatus !== 'online' || session.archived === true) {
@@ -409,9 +563,11 @@ window.__ModuleLoader__.load({
         }
         // 让 DSH SessionManager 拉取合并后的本地 summary，再打开 stock conversation。
         for (let attempt = 0; attempt < 4; attempt += 1) {
+          if (disposed || token !== openToken) return
           if (sessions && typeof sessions.refresh === 'function') {
             try { await sessions.refresh() } catch { /* ignore */ }
           }
+          if (disposed || token !== openToken) return
           const byId = sessions?.list?.getSnapshot?.()?.byId || {}
           if (byId[sessionId] !== undefined) {
             store.update({ mode: 'conversation' })
@@ -422,7 +578,7 @@ window.__ModuleLoader__.load({
           }
           await new Promise(resolve => setTimeout(resolve, 80))
         }
-        showState(sessionId, 'E_NODE_UNKNOWN')
+        if (!disposed && token === openToken) showState(sessionId, 'E_NODE_UNKNOWN')
       }
 
       async function retry() {
@@ -527,12 +683,12 @@ window.__ModuleLoader__.load({
               sessionId: session.sessionId,
               updatedAt: Number(session.updatedAt) || Date.parse(session.lastActiveAt) || Date.now(),
               running: session.running === true,
-              blank: false,
+              blank: session.blank === true,
               agentAvailable: session.nodeStatus === 'online',
               ...(cwd ? { cwd } : {}),
               projections: {
                 kind: 'cached', asOfSeq: 0,
-                values: { title: session.displayTitle || session.title || session.sessionId },
+                values: { title: session.displayTitle || session.title || '新会话' },
               },
             })
           }
@@ -540,11 +696,12 @@ window.__ModuleLoader__.load({
         },
         follow(orig, request, signal) {
           const sid = request?.address?.sessionId
-          if (!isLocalSession(sid)) return orig.call(sessionNs, request, signal)
+          if (!isLocalSession(sid)) {
+            if (active) leaveLocal()
+            return orig.call(sessionNs, request, signal)
+          }
           adoptActiveFromStream(sid)
-          const stream = createLocalStream(
-            `/portal/api/local-sessions/${encodeURIComponent(sid)}/stream`,
-            { method: 'follow', request }, signal)
+          const stream = createLocalStream(sid, { method: 'follow', request }, signal)
           return wrapStreamErrors(stream, sid)
         },
         async page(orig, request, signal) {
@@ -565,7 +722,16 @@ window.__ModuleLoader__.load({
         },
         async projections(orig, request, signal) {
           if (!isLocalSession(request?.sessionId)) return orig.call(sessionNs, request, signal)
-          return localRpc(request.sessionId, 'projections', request)
+          const result = await localRpc(request.sessionId, 'projections', request)
+          if (!result || result.ok !== true || !result.value || result.value.kind !== 'sequenced') return result
+          const values = result.value.values || {}
+          const session = sessionOf(request.sessionId)
+          const fallbackTitle = session?.title || session?.displayTitle
+          if (typeof values.title === 'string' && values.title !== '') return result
+          if (!fallbackTitle) return result
+          const title = fallbackTitle
+          if (values.title === title) return result
+          return { ...result, value: { ...result.value, values: { ...values, title } } }
         },
         async prompt(orig, request, signal) {
           if (!isLocalSession(request?.sessionId)) return orig.call(sessionNs, request, signal)
@@ -598,22 +764,19 @@ window.__ModuleLoader__.load({
           const sid = request?.sessionId
           if (!isLocalSession(sid)) return orig.call(sessionNs, request, signal)
           return wrapStreamErrors(createLocalStream(
-            `/portal/api/local-sessions/${encodeURIComponent(sid)}/stream`,
-            { method: 'observeEvent', request }, signal), sid)
+            sid, { method: 'observeEvent', request }, signal), sid)
         },
         observeProjections(orig, request, signal) {
           const sid = request?.sessionId
           if (!isLocalSession(sid)) return orig.call(sessionNs, request, signal)
           return wrapStreamErrors(createLocalStream(
-            `/portal/api/local-sessions/${encodeURIComponent(sid)}/stream`,
-            { method: 'observeProjections', request }, signal), sid)
+            sid, { method: 'observeProjections', request }, signal), sid)
         },
         observeState(orig, request, signal) {
           const sid = request?.sessionId
           if (!isLocalSession(sid)) return orig.call(sessionNs, request, signal)
           return wrapStreamErrors(createLocalStream(
-            `/portal/api/local-sessions/${encodeURIComponent(sid)}/stream`,
-            { method: 'observeState', request }, signal), sid)
+            sid, { method: 'observeState', request }, signal), sid)
         },
       }
       for (const name of UNSUPPORTED_SESSION) {
@@ -686,10 +849,41 @@ window.__ModuleLoader__.load({
         restoreFiles = wrapNamespace(filesNs, 'workspaceFiles', fileOverrides)
       }
 
+      const workspaceSource = ctx.workspaces?.list
+        || (typeof ctx.get === 'function' ? ctx.get('workspaces')?.list : null)
+      let restoreWorkspaceSource = () => {}
+      if (workspaceSource) {
+        restoreWorkspaceSource = wrapWorkspaceSource(workspaceSource)
+        lastLocalWorkspaceSignature = localWorkspaceSignature()
+      }
       const workspaceSvc = ctx.uiWorkspace || (typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null)
       if (workspaceSvc && typeof workspaceSvc === 'object') {
         const saved = []
         try {
+          {
+            const origOpen = workspaceSvc.openWorkspace
+            if (typeof origOpen === 'function') {
+              const desc = Object.getOwnPropertyDescriptor(workspaceSvc, 'openWorkspace')
+              const wrapper = async (...args) => {
+                const workspaceId = typeof args[0] === 'string' ? args[0] : ''
+                if (workspaceId.startsWith('local:')) {
+                  const taskId = workspaceId.slice('local:'.length)
+                  const matches = catalog.sessions.filter(session =>
+                    session && session.taskId === taskId && session.archived !== true)
+                  const target = matches.find(session => session.blank === true) ?? matches[0]
+                  if (target) await openSession(target.sessionId)
+                  return
+                }
+                return origOpen.apply(workspaceSvc, args)
+              }
+              Object.defineProperty(workspaceSvc, 'openWorkspace', {
+                configurable: true,
+                enumerable: desc?.enumerable ?? true,
+                get() { return wrapper },
+              })
+              saved.push({ method: 'openWorkspace', desc })
+            }
+          }
           for (const method of ['archiveSession', 'unarchiveSession']) {
             const orig = workspaceSvc[method]
             if (typeof orig !== 'function') continue
@@ -723,6 +917,23 @@ window.__ModuleLoader__.load({
             } catch { /* ignore */ }
           }
         }
+      }
+
+      const contextMenus = ctx.contextMenus
+        || (typeof ctx.get === 'function' ? ctx.get('contextMenus') : null)
+      let restoreContextMenuOpen = () => {}
+      if (contextMenus && typeof contextMenus.open === 'function') {
+        const originalOpen = contextMenus.open
+        try {
+          contextMenus.open = (target, point, options) => {
+            if (target && target.kind === 'session' && isLocalSession(target.value?.sessionId)) {
+              return originalOpen.call(contextMenus,
+                { ...target, kind: 'mossLocalSession' }, point, options)
+            }
+            return originalOpen.call(contextMenus, target, point, options)
+          }
+          restoreContextMenuOpen = () => { contextMenus.open = originalOpen }
+        } catch { /* contextMenus service is not patchable */ }
       }
 
       const service = {
@@ -777,8 +988,12 @@ window.__ModuleLoader__.load({
         const node = nodeOf(session?.nodeId)
         const status = node.status || 'unknown'
         const label = STATUS_LABELS[status] || STATUS_LABELS.unknown
+        const [barRect, setBarRect] = useState(null)
         useEffect(() => {
-          if (!activeNow || typeof document === 'undefined') return undefined
+          if (!activeNow || typeof document === 'undefined') {
+            setBarRect(null)
+            return undefined
+          }
           const overlay = document.querySelector('[data-shell-overlay]')
           const frame = overlay?.parentElement
           if (!frame) return undefined
@@ -789,22 +1004,42 @@ window.__ModuleLoader__.load({
           if (!center) return undefined
           const previous = center.style.paddingTop
           center.style.paddingTop = '36px'
-          const cleanup = () => { center.style.paddingTop = previous }
+          const apply = () => {
+            const centerRect = center.getBoundingClientRect()
+            const overlayRect = overlay.getBoundingClientRect()
+            const left = Math.max(0, Math.round(centerRect.left - overlayRect.left))
+            const width = Math.max(0, Math.round(centerRect.width))
+            setBarRect(prev => (prev && prev.left === left && prev.width === width)
+              ? prev : { left, width })
+          }
+          apply()
+          const observer = typeof ResizeObserver === 'function'
+            ? new ResizeObserver(apply) : null
+          if (observer) {
+            observer.observe(frame)
+            observer.observe(center)
+          }
+          if (typeof window !== 'undefined') window.addEventListener('resize', apply)
+          const cleanup = () => {
+            center.style.paddingTop = previous
+            if (observer) observer.disconnect()
+            if (typeof window !== 'undefined') window.removeEventListener('resize', apply)
+          }
           barCleanup = cleanup
           return cleanup
         }, [activeNow])
-        if (!activeNow || !session) return null
+        if (!activeNow || !session || !barRect) return null
         return h('div', {
           className: 'mw-local-node-bar-overlay',
           style: {
-            position: 'absolute', top: 0, left: 0, right: 0, height: '36px',
-            zIndex: 25, pointerEvents: 'auto',
+            position: 'absolute', top: 0, left: `${barRect.left}px`,
+            width: `${barRect.width}px`, height: '36px',
+            zIndex: 25, pointerEvents: 'none',
           },
         }, h('div', { className: 'mw-local-session-bar', style: { height: '36px', margin: 0 } },
           h('div', { className: 'mw-local-session-node' },
             h('span', { className: `mw-node-dot is-${status}`, 'aria-hidden': 'true' }),
-            h('span', null, `${node.name || '本地节点'} · ${label}`)),
-          h('div', { className: 'mw-local-session-kind' }, '本地会话')))
+            h('span', null, `${node.name || '本地节点'} · ${label}`))))
       }
 
       function FilesActions() {
@@ -839,19 +1074,21 @@ window.__ModuleLoader__.load({
         restoreSession()
         restoreFiles()
         restoreWorkspace()
+        restoreWorkspaceSource()
+        restoreContextMenuOpen()
         if (barCleanup) { try { barCleanup() } catch { /* ignore */ } barCleanup = null }
         if (typeof document !== 'undefined') document.documentElement.removeAttribute('data-moss-local-session')
       }, 'moss-local-session-client: cleanup')
     }
 
-    exports.inject = ['slots', 'remote', 'remote.session', 'remote.workspaceFiles', 'sessions', 'uiWorkspace', 'layout', 'sidebarRight']
+    exports.inject = ['slots', 'remote', 'remote.session', 'remote.workspaceFiles', 'sessions', 'workspaces', 'uiWorkspace', 'layout', 'sidebarRight', 'contextMenus']
     return module.exports
   },
   meta: () => ({
     stylesheets: {
       'moss-local-session.css': {
         text: () => `
-.mw-local-node-bar-overlay{display:flex;align-items:center;padding:0 16px;box-sizing:border-box;border-bottom:0.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-primary)}
+.mw-local-node-bar-overlay{display:flex;align-items:center;padding:0 16px;box-sizing:border-box;border-bottom:0.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-primary);pointer-events:none}
 .mw-local-node-bar-overlay .mw-local-session-bar{flex:1;display:flex;align-items:center;justify-content:space-between;padding:0;border:0;background:transparent}
 .mw-local-session-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;height:36px;padding:0 16px;border-bottom:0.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-primary);box-sizing:border-box}
 .mw-local-session-node{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -865,6 +1102,7 @@ window.__ModuleLoader__.load({
 html[data-moss-local-session] [data-files-path="true"]{display:none!important}
 html[data-moss-local-session] [data-files-page]::after{content:'只能查看项目目录内的文件；不会同步到 Moss。';display:block;padding:8px 12px;font-size:12px;color:var(--dsw-alias-label-secondary);border-top:0.5px solid var(--dsw-alias-border-l3)}
 .mw-local-files-meta{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+html[data-moss-local-session] [data-slot="sidebar.right.tab.files.actions"] [data-plugin="@deepseek-ai/dsh-client-ui-open-in-app"]{display:none!important}
 `,
       },
     },

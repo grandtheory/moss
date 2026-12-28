@@ -171,16 +171,17 @@ public final class LocalSessionService {
         out.put("taskTitle", task.title());
         out.put("taskArchived", task.archived());
         out.put("projectDir", task.projectDir());
-        String title = session.title() == null || session.title().isBlank()
-                ? task.title() : session.title();
-        out.put("title", session.title());
-        out.put("displayTitle", title);
+        String title = session.title();
+        out.put("title", title);
+        out.put("displayTitle", title == null || title.isBlank() ? "新会话" : title);
         out.put("lastActiveAt", session.lastActiveAt().toString());
         out.put("updatedAt", session.lastActiveAt().toEpochMilli());
         out.put("running", assignments != null && assignments.localSessionRunning(session.sessionId()));
         out.put("pendingInteraction", assignments != null
                 && assignments.localSessionPending(session.sessionId()));
         out.put("completionUnread", completionUnread(session));
+        out.put("blank", events == null
+                || events.latestOfType(session.sessionId(), SessionEventType.TURN_STARTED).isEmpty());
         out.put("archived", session.archivedAt() != null);
         out.put("lastReadSeq", session.lastReadSeq());
         return out;
@@ -253,6 +254,7 @@ public final class LocalSessionService {
         frame.put("requestId", ids.next("req_"));
         frame.put("nodeId", ref.node().nodeId());
         frame.put("sessionId", sessionId);
+        frame.put("projectDir", ref.task().projectDir());
         frame.put("method", method);
         frame.put("params", Map.of("request", request == null ? Map.of() : request));
         Map<String, Object> response;

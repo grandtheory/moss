@@ -47,9 +47,9 @@
 
 | DSH 方法 | 本地处理 |
 |---|---|
-| `list(_request)` | 调用原方法拿服务器列表；`cursor` 为空时合并本地 catalog 中未归档、未删除的 SessionSummary。本地 summary：`sessionId`、`updatedAt`（毫秒）、`running`（Portal 本地运行态）、`blank:false`、`agentAvailable: nodeStatus==='ONLINE'`、`cwd: mossHome + "/" + projectDir`、`projections:{kind:'cached',asOfSeq:0,values:{title: displayTitle}}`。有 cursor 时分页透传服务器结果。 |
-| `follow(request)` | `POST /portal/api/local-sessions/{id}/stream` `{method:'follow', request}`，NDJSON 帧转换为 `SessionFollowFrame` 流；取消时 abort fetch + Portal 取消节点流。 |
-| `page` / `events` / `state` / `wait` / `projections` / `observeEvent` / `observeProjections` / `observeState` | 对应 BFF `/rpc` 或 `/stream`，原样透传 DSH 请求/响应形状；`wait` timeout 受上限约束。 |
+| `list(_request)` | 调用原方法拿服务器列表；`cursor` 为空时合并本地 catalog 中未归档、未删除的 SessionSummary。本地 summary：`sessionId`、`updatedAt`（毫秒）、`running`（Portal 本地运行态）、`blank`（由 catalog `blank` 派生：尚无 `TURN_STARTED` 的空白会话为 true，走 stock 空白 Hero/新会话界面；首次发 Prompt 后翻 false）、`agentAvailable: nodeStatus==='ONLINE'`、`cwd: mossHome + "/" + projectDir`、`projections:{kind:'cached',asOfSeq:0,values:{title: displayTitle}}`。有 cursor 时分页透传服务器结果。 |
+| `follow(request)` | 浏览器经 Portal 同源 WebSocket `/portal/api/local-sessions/stream-ws` 发送 `{sessionId, method:'follow', request}`，接收 `{type:'frame',value}` / `{type:'error',error}` / `{type:'end'}` 帧并还原为 `SessionFollowFrame` 流；取消时关闭 WebSocket + Portal 取消节点流。使用 WebSocket 避免 DSH recentViews 保留的多个本地会话长流占满浏览器同源 HTTP/1.1 6 条连接而阻塞 catalog/文件请求。 |
+| `page` / `events` / `state` / `wait` / `projections` / `observeEvent` / `observeProjections` / `observeState` | 一元方法对应 BFF `/rpc`；`observe*` 同 `follow` 经 `/portal/api/local-sessions/stream-ws`，原样透传 DSH 请求/响应形状；`wait` timeout 受上限约束。 |
 | `prompt` | BFF `/rpc` `prompt`；只接受文本 `content` parts（见 §4.5），带 `requestId` 幂等。 |
 | `cancel` | BFF `/rpc` `cancel`；停止当前轮，NodeAgent 调本地 DSH；人类停止使本地 Assignment 以 `dropped` 收口（Bridge 插件负责）。 |
 | `rename` | BFF `/rpc` `rename`；NodeAgent 调本地 DSH `session/rename`，Portal 同时更新 PG `Session.title` + `SESSION_TITLE_CHANGED` 事件并返回 `{title, seq}`。 |
@@ -57,6 +57,10 @@
 | `attachment` / `fork` / `create` / `search` / `control` / `initializeDefaultModel` / `canOpenWorkspacePath` / `openWorkspacePath` / `workspacePathApplications` | 对本地 sessionId 返回 `ok:false`、`code:'local-session/unsupported'`（不转服务器、不静默落到服务器 Host）；`create`/`fork`/`control` 仍按服务器 sessionId 正常透传。 |
 
 本地会话不支持附件与 `@` 文件引用：composer 对本地会话隐藏/禁用附件和本地文件引用入口，`attachment` 明确返回不支持错误；避免服务器 DSH 附件凭证与本地 DSH 不匹配。
+
+- **空白 Hero 与工作区归属**：本地项目/会话在客户端投影为 `local:{taskId}` 的合成 Workspace（仅活动本地会话期间附加到 `workspaces.list` 快照），使 stock 空白 Hero 的文件芯片显示项目名、composer 可用并支持本地项目间切换；`uiWorkspace.openWorkspace` 对合成 workspaceId 路由到该项目已有空白/首个本地会话。切到服务器会话时立即 `leaveLocal` 移除节点栏/合成 workspace 并恢复服务器模型目录，避免跨 Host 残留。
+- **模型目录**：进入/离开本地会话时刷新 DSH model catalog，使本地会话按本地节点 `modelCatalog` 解析默认/已选模型（避免服务器目录与本地 `modelSelection` 不匹配显示“请选择模型”）。
+- **管理菜单**：本地会话右键菜单经独立 target kind `mossLocalSession` 只展示本地支持的管理项（重命名、标为已读、归档/取消归档、复制 Session ID、删除会话），不混入服务器原生的置顶/分叉/在应用中打开等不支持动作；打开本地会话时自动推进已读。结果摘要只取 assistant `text` blocks（排除 `reasoning`），与服务器原生一致。
 
 ### 3.3 `remote.workspaceFiles` 本地方法
 
@@ -71,9 +75,9 @@
 
 ### 3.4 节点上下文栏、状态页与右侧栏
 
-- **节点上下文栏（在线本地会话）**：注册 `shell.overlay` 组件 `LocalNodeBar`。在活动会话为在线本地会话时，协调器定位中心列（`[data-shell-overlay]` 父 frame 的中心 grid 子元素），设置 `data-moss-local-center` 与 `padding-top: 36px`，并随 `ResizeObserver` 把 36px 栏定位在中心列顶部；顶部安全区沿用 DSH frame clearance 变量。栏内容：左侧状态点 + `{节点名} · {状态}`（title 含上次在线/原因），右侧 `本地会话`。切换/卸载时恢复 padding 与属性。这只是 UI 装饰，不参与业务路由。
+- **节点上下文栏（在线本地会话）**：注册 `shell.overlay` 组件 `LocalNodeBar`。在活动会话为在线本地会话时，协调器定位中心列（`[data-shell-overlay]` 父 frame 的中心 grid 子元素），设置 `data-moss-local-center` 与 `padding-top: 36px`，并随 `ResizeObserver` 把 36px 栏定位在中心列顶部；顶部安全区沿用 DSH frame clearance 变量。栏按中心列实际 left/width 定位，内容为状态点 + `{节点名} · {状态}`（title 含上次在线/原因），不显示右侧 `本地会话` 文字；切换/卸载时恢复 padding 与属性。这只是 UI 装饰，不参与业务路由。
 - **加载/不可用/中断状态页**：注册新的 `main` keyed 面板 `moss-local-session-state`（`ctx.slots.register({name:'main', key:'moss-local-session-state'}, ...)`），内容为 36px 节点上下文栏 + 界面说明 §5.3 的状态文案/按钮。协调器在本地会话发现/加载/离线/不兼容/已撤销/未知/连接中断时先 `ctx.layout.selectPanel('moss-local-session-state')`，同时让 DSH 选中行指向该本地 sessionId；在线且确认 ready 后 `ctx.layout.selectPanel(null)` 回到 stock `conversation`。不可用状态下关闭/隐藏 rightbar，不渲染文件树或旧预览；恢复打开时再按需展开。
-- **右侧文件面板**：直接使用 stock `ui-sidebar-files`（`文件` 标签 + 文件树）与 `ui-sidebar-documentpreview`（预览标签 + DSH 渲染器）。本地会话首次打开成功时调用 `ctx.sidebarRight.openTabIn(sessionId, 'files')`；桌面默认展开、窄屏由 DSH 自身抽屉规则处理。Moss 插件向 `sidebar.right.tab.files.actions` 注入 `只读 · 来自本地节点` 与 `项目目录：{projectDir}`，用 scoped CSS 对本地会话隐藏 stock 绝对路径 `[data-files-path]`（真实路径保留在 `title`），并在本地文件页插入可访问的底部提示 `只能查看项目目录内的文件；不会同步到 Moss。`；预览 `sidebar.right.tab.document.actions` 隐藏对本地无意义的原生打开入口。不替换 stock 文件/预览组件，不提供写入/上传/删除/重命名。
+- **右侧文件面板**：直接使用 stock `ui-sidebar-files`（`文件` 标签 + 文件树）与 `ui-sidebar-documentpreview`（预览标签 + DSH 渲染器）。本地会话首次打开成功时调用 `ctx.sidebarRight.openTabIn(sessionId, 'files')` 准备文件标签，但默认保持收起（不自动弹出文件面板）；首次点击会话头右上角右侧面板按钮时直接显示 `文件` 标签，窄屏由 DSH 自身抽屉规则处理。Moss 插件向 `sidebar.right.tab.files.actions` 注入 `只读 · 来自本地节点` 与 `项目目录：{projectDir}`，用 scoped CSS 对本地会话隐藏 stock 绝对路径 `[data-files-path]`（真实路径保留在 `title`），并在本地文件页插入可访问的底部提示 `只能查看项目目录内的文件；不会同步到 Moss。`；`sidebar.right.tab.files.actions` 内隐藏原生 `@deepseek-ai/dsh-client-ui-open-in-app` 动作（「用访达/文件夹打开」只对 Portal 主机路径有意义）。不替换 stock 文件/预览组件，不提供写入/上传/删除/重命名。
 - **会话切换隔离**：协调器维护 `activeLocalSessionId` 与 `pendingOpen` token；每次打开递增 token，过期请求结果丢弃。切到服务器会话立即移除节点栏/状态面板并让 stock conversation 绑定服务器 sessionId；切到另一本地会话先重置 rightbar/预览状态、关闭旧流（adapter `dispose` 取消 fetch/BFF 取消节点流），状态页加载后才绑定新 sessionId。禁止复用上一会话的 DSH 客户端缓存作为新会话内容。
 
 ## 4. Portal 后端与 Node Gateway
@@ -107,9 +111,9 @@
 
 #### 本地会话（`LocalSessionApiController`）
 
-- `GET /portal/api/local-sessions/catalog`：只返回当前 Principal/Tenant/Workspace 的非删除本地会话与节点状态；响应 `{generatedAt, nodes:[...], sessions:[{sessionId,nodeId,nodeName,nodeStatus,reason,taskId,taskTitle,taskArchived,projectDir,title,displayTitle,lastActiveAt,updatedAt,running,pendingInteraction,completionUnread,archived,lastReadSeq}]}`。`running`/`pendingInteraction` 来自 Portal 本地运行态与 Attention/Assignment；`completionUnread` 由最后事件 seq 与 `lastReadSeq` 派生；`updatedAt` 为 epoch 毫秒供 DSH summary。工作台可见时约每 3 秒轮询并在窗口聚焦/手动操作后立即刷新；状态超时/撤销在一个周期内反映。catalog 不访问节点，只读 PG + hub 状态。
+- `GET /portal/api/local-sessions/catalog`：只返回当前 Principal/Tenant/Workspace 的非删除本地会话与节点状态；响应 `{generatedAt, nodes:[...], sessions:[{sessionId,nodeId,nodeName,nodeStatus,reason,taskId,taskTitle,taskArchived,projectDir,title,displayTitle,lastActiveAt,updatedAt,running,pendingInteraction,completionUnread,archived,lastReadSeq}]}`。`running`/`pendingInteraction` 来自 Portal 本地运行态与 Attention/Assignment；`completionUnread` 由最后事件 seq 与 `lastReadSeq` 派生；`blank` 由是否存在 `TURN_STARTED` 派生（首次发 Prompt 后翻 false）；`updatedAt` 为 epoch 毫秒供 DSH summary。工作台可见时约每 3 秒轮询并在窗口聚焦/手动操作后立即刷新；状态超时/撤销在一个周期内反映。catalog 不访问节点，只读 PG + hub 状态。
 - `GET /portal/api/local-sessions/{sessionId}/context`：校验归属后返回节点、任务、`projectDir`、`mossHome`、标题、归档/已读与状态原因；用于加载页/节点栏/错误状态。
-- `POST /portal/api/local-sessions/{sessionId}/stream`：body `{method:'follow'|'observeEvent'|'observeProjections'|'observeState', request}`；校验 session 归属、节点绑定与在线/兼容/未撤销后，开节点流并把 DSH `item` 转为 NDJSON `{type:'frame', value}`、错误 `{type:'error', error:{code,message,details}}`、结束 `{type:'end'}`；浏览器中断/服务端超时/节点断开时取消节点流并审计计数。
+- `WS /portal/api/local-sessions/stream-ws`：浏览器本地会话长流入口（跟随/observe*），连上后发送 `{sessionId, method:'follow'|'observeEvent'|'observeProjections'|'observeState', request}`；校验登录/Origin/session 归属/节点在线后开节点流，向 WebSocket 发送 `{type:'frame', value}`、`{type:'error', error:{code,message,details}}`、`{type:'end'}`；浏览器关闭/服务端结束/节点断开时取消节点流并审计。`PortalController` 的 `/portal/**` 兜底排除 `Upgrade` 请求，使握手进入 WebSocket 映射；只允许本登录 Principal。旧 `POST /portal/api/local-sessions/{sessionId}/stream` NDJSON 形式保留为同语义兼容接口。
 - `POST /portal/api/local-sessions/{sessionId}/rpc`：body `{method, request}`；方法白名单 `prompt|cancel|rename|page|events|state|wait|projections|updateQueue|selectModel|modelCatalog`；返回 DSH `RemoteResult` JSON。`prompt` 仅接受文本 content parts（拒绝 image/attachment）；`rename` 成功后同步更新 PG 标题与事件；`modelCatalog` 按该 session 的 nodeId 路由。其余本地不支持方法返回 `{ok:false,error:{code:'local-session/unsupported',...}}`。所有返回保持 DSH 错误 code 形状（节点离线/不兼容/已撤销/未知分别映射界面 §5.3/§5.5 文案，BFF 返回结构码，浏览器映射文案）。
 - `POST /portal/api/local-sessions/{sessionId}/read`：body `{seq}`；单调推进 `lastReadSeq` 并写 `SESSION_READ_MARKED` 事件（幂等）。
 - `POST /portal/api/local-sessions/{sessionId}/archive` / `/unarchive`：写 PG `sessions.archived_at`（离线也可归档，仅本地管理事实，不删除本地 JSONL/文件）；返回更新后的会话摘要。
@@ -169,7 +173,7 @@ ALTER TABLE sessions
 
 - `ProjectDirRules`（Java）与 `node-agent/src/project-dirs.mjs`（Node）实现同一套规则：来自项目名称的 slug（保留中文/字母/数字，空白/标点转 `-`、连续合并、去首尾 `-`、最长 40 字符、空则 `project`），默认 `projects/<slug>`，同节点冲突追加 `-2`、`-3`…；拒绝绝对路径、`.`/`..` 段、反斜杠/NUL/控制字符；Node 端 `realpath`/`lstat` 验证最终路径在 `mossHome` 内并拒绝符号链接逃逸，再原子 `mkdir` 创建缺失目录。`tasks.project_dir` 保存相对路径（如 `projects/notes`）。
 - 本地会话创建：Control `NodeAssignmentService.createLocalSession` 生成 `s_` id（与服务器 id 空间不冲突的本地 catalog 识别）、校验 Task 为本地、确保目录（`project.prepare`/`session.ensure`）、调用 `SessionService.adoptWorker`/记录 `WORKER_CREATED`；NodeAgent 账本记录 `(sessionId, taskId, projectDir)` 并在本地 DSH 确保 session（cwd 为项目目录）。失败回滚不留下 PG 会话/目录孤儿（或记录失败事件供清理）。
-- 同一 Session 多笔 Assignment / Report 互不覆盖沿用 v37；本地人类停止由 `moss-node-bridge` 监听 active assignment turn 结束（`aborted/user`）写入 `assignment.report(kind=dropped)`，不能把普通完成误报为 dropped。
+- 同一 Session 多笔 Assignment / Report 互不覆盖沿用 v37；本地人类停止由 `moss-node-bridge` 监听 active assignment turn 结束（`aborted/user`）写入 `assignment.report(kind=dropped)`，不能把普通完成误报为 dropped。`moss-node-bridge` 提取 `lastAssistantMessage` 时只拼接 `type:'text'` blocks，忽略 `reasoning` 等内部块，避免结果摘要混入思考文本。
 
 ## 6. Node Agent 与本地 stock DSH
 
@@ -196,9 +200,9 @@ ALTER TABLE sessions
 
 ## 7. 与既有 Portal 代理、安全配置和旧 V38 的关系
 
-- 服务器会话继续走现有 `WorkbenchForwardController` / `ProxyController` / `ProxyService` / `/api/remote.mux`（服务器 DSH Host）；本地会话永远不走该代理，也不新增浏览器到节点的 WebSocket。`MossSecurityConfig` 对 `/portal/api/nodes/**`、`/portal/api/confirmations/**`、`/portal/api/local-sessions/**`、`/portal/api/local-files/**` 要求认证并忽略 CSRF 表单令牌，但由 Origin 校验器拒绝跨源 unsafe 请求。
-- `WebSocketConfig` 不新增本地端点；`MossHandshakeInterceptor` 不感知节点；不移植 `NodeFrontDoor*`、`NodeAwareHandshakeInterceptor`、`NodeOriginResolver`、`NodeEmbedTicketService`、`NodeAssetCache`、`NodeProxyTunnel` 与旧 `/nodes/{id}/embed`。
-- 旧 V38 可移植：domain/application/PG 节点与确认实现、`NodeGateway` 认证与派发/probe/outbox、`node-agent` 账本/凭据/Bridge/project-dirs/Bridge Host 插件、工作台节点设置/新建项目节点选择/项目详情节点信息/确认卡片/默认节点、`MossWebControl` 本地会话元数据/标题/已读/待处理接入与 `MainWakeup`。必须重写或删除：iframe/embed/独立 origin/front-door/asset cache/local-session iframe 面板、`moss-local-files` 自研面板、`tunnel-proxy`、旧 DSH launch URL/cookie 交换与任何按流新建 WS 的做法。
+- 服务器会话继续走现有 `WorkbenchForwardController` / `ProxyController` / `ProxyService` / `/api/remote.mux`（服务器 DSH Host）；本地会话永远不走该代理。浏览器只新增一条 Portal 同源 WebSocket 数据面 `/portal/api/local-sessions/stream-ws` 承载本地会话长流，不存在浏览器到节点或节点域名的 WebSocket。`MossSecurityConfig` 对 `/portal/api/nodes/**`、`/portal/api/confirmations/**`、`/portal/api/local-sessions/**`、`/portal/api/local-files/**` 要求认证并忽略 CSRF 表单令牌，但由 Origin 校验器拒绝跨源 unsafe 请求。
+- `WebSocketConfig` 仅新增 Portal 自有的 `/portal/api/local-sessions/stream-ws`（`LocalSessionStreamHandler`，`MossHandshakeInterceptor` 鉴权 + `setAllowedOrigins(baseUrl)`）；不移植 `NodeFrontDoor*`、`NodeAwareHandshakeInterceptor`、`NodeOriginResolver`、`NodeEmbedTicketService`、`NodeAssetCache`、`NodeProxyTunnel` 与旧 `/nodes/{id}/embed`。
+- 旧 V38 可移植：domain/application/PG 节点与确认实现、`NodeGateway` 认证与派发/probe/outbox、`node-agent` 账本/凭据/Bridge/project-dirs/Bridge Host 插件、工作台节点设置/新建项目节点选择/项目详情节点信息/确认卡片/默认节点、`MossWebControl` 本地会话元数据/标题/已读/待处理接入与 `MainWakeup`。必须重写或删除：iframe/embed/独立 origin/front-door/asset cache/local-session iframe 面板、`moss-local-files` 自研面板、`tunnel-proxy`、旧 DSH launch URL/cookie 交换与任何浏览器到节点/隧道的按流 WS 做法。
 
 ## 8. 审计、安全与可观测
 

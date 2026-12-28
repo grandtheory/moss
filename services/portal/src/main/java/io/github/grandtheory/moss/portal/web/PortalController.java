@@ -78,8 +78,8 @@ public class PortalController implements ErrorController {
         return "redirect:/portal";
     }
 
-    /** 控制页的尾斜杠/未知子路径统一回控制页，避免被根路径兜底转发进 DSH。 */
-    @RequestMapping("/portal/**")
+    /** 控制页的尾斜杠/未知子路径统一回控制页，避免被根路径兜底转发进 DSH；Upgrade 留给 WebSocket 映射。 */
+    @RequestMapping(value = "/portal/**", headers = "!Upgrade")
     public String portalFallback() {
         return "redirect:/portal";
     }

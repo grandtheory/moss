@@ -25,13 +25,15 @@ public class WebSocketConfig implements WebSocketConfigurer {
     private static final int MESSAGE_BUFFER = 1_048_576;
 
     private final MossWebSocketHandler handler;
+    private final LocalSessionStreamHandler localSessionStreams;
     private final NodeGatewayHandler nodeGateway;
     private final MossPortalProperties properties;
 
     public WebSocketConfig(
-            MossWebSocketHandler handler, NodeGatewayHandler nodeGateway,
-            MossPortalProperties properties) {
+            MossWebSocketHandler handler, LocalSessionStreamHandler localSessionStreams,
+            NodeGatewayHandler nodeGateway, MossPortalProperties properties) {
         this.handler = handler;
+        this.localSessionStreams = localSessionStreams;
         this.nodeGateway = nodeGateway;
         this.properties = properties;
     }
@@ -39,6 +41,9 @@ public class WebSocketConfig implements WebSocketConfigurer {
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(handler, "/api/remote.mux")
+                .addInterceptors(new MossHandshakeInterceptor())
+                .setAllowedOrigins(properties.baseUrl());
+        registry.addHandler(localSessionStreams, "/portal/api/local-sessions/stream-ws")
                 .addInterceptors(new MossHandshakeInterceptor())
                 .setAllowedOrigins(properties.baseUrl());
         // 节点网关以配对码/token 鉴权，不使用浏览器 Origin。

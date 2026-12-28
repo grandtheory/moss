@@ -65,6 +65,23 @@ export class NodeAgent {
     this.nodeId = this.credentials?.nodeId || null;
   }
 
+  /** 解析会话项目目录；旧会话账本缺 sessionDir 时用 Portal 已授权的 projectDir 自愈并落账。 */
+  resolveSessionDir(sessionId, projectDir) {
+    if (typeof sessionId !== 'string' || sessionId === '') return null;
+    const mapped = this.ledger.getMeta(`sessionDir:${sessionId}`);
+    if (mapped) {
+      if (projectDir && String(projectDir) !== mapped) return null;
+      return mapped;
+    }
+    if (typeof projectDir !== 'string' || projectDir === '') return null;
+    const check = validateRelative(projectDir);
+    if (!check.valid) return null;
+    if (typeof this.ledger.setMeta === 'function') {
+      try { this.ledger.setMeta(`sessionDir:${sessionId}`, check.normalized); } catch { /* ignore */ }
+    }
+    return check.normalized;
+  }
+
   async start() {
     const runDir = path.join(this.runtimeDir, 'run');
     await fsp.mkdir(runDir, { recursive: true, mode: 0o700 });
@@ -77,12 +94,8 @@ export class NodeAgent {
     });
     this.fileRpc = createFileRpc({
       getContext: (sessionId, projectDir) => {
-        if (typeof sessionId !== 'string' || sessionId === '') return null;
-        const mapped = this.ledger.getMeta(`sessionDir:${sessionId}`);
-        if (mapped && (!projectDir || projectDir === mapped)) {
-          return { mossHome: this.config.mossHome, projectDir: mapped };
-        }
-        return null;
+        const sessionDir = this.resolveSessionDir(sessionId, projectDir);
+        return sessionDir ? { mossHome: this.config.mossHome, projectDir: sessionDir } : null;
       },
       send: (frame) => this.send(frame),
       logger: this.logger,
@@ -420,7 +433,7 @@ export class NodeAgent {
       requestId,
       result: { ok: false, error: { code, message, details: {} } },
     });
-    if (sessionId === '' || !this.ledger.getMeta(`sessionDir:${sessionId}`)) {
+    if (!this.resolveSessionDir(sessionId, typeof frame.projectDir === 'string' ? frame.projectDir : null)) {
       fail('local-session/not-found', '这个会话不可用，可能已被归档或无权访问。');
       return;
     }
