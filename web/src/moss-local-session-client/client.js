@@ -254,7 +254,7 @@ window.__ModuleLoader__.load({
             const id = session.sessionId
             const title = session.displayTitle || session.title || ''
             const previous = knownTitles.get(id)
-            if (previous !== undefined && title !== previous) {
+            if (title !== '' && previous !== title) {
               titleChanges.push({ sessionId: id, title })
             }
             knownTitles.set(id, title)
@@ -276,13 +276,14 @@ window.__ModuleLoader__.load({
             if (!result || result.ok !== true || !result.value
                 || result.value.kind !== 'sequenced') continue
             const values = result.value.values || {}
-            const title = typeof values.title === 'string' && values.title !== ''
-              ? values.title : change.title
+            const dshTitle = typeof values.title === 'string' && values.title !== ''
+              ? values.title : null
+            const title = dshTitle ?? change.title
             if (!title || typeof result.value.asOfSeq !== 'number') continue
             sessions.handleControlFrame({
               type: 'projection',
               sessionId: change.sessionId,
-              seq: result.value.asOfSeq,
+              seq: dshTitle === null ? result.value.asOfSeq + 1 : result.value.asOfSeq,
               changes: [{ key: 'title', val: title }],
             })
           } catch { /* ignore title sync failure */ }
@@ -532,7 +533,7 @@ window.__ModuleLoader__.load({
               ...(cwd ? { cwd } : {}),
               projections: {
                 kind: 'cached', asOfSeq: 0,
-                values: { title: session.displayTitle || session.title || session.sessionId },
+                values: { title: session.displayTitle || session.title || '新会话' },
               },
             })
           }
@@ -565,7 +566,16 @@ window.__ModuleLoader__.load({
         },
         async projections(orig, request, signal) {
           if (!isLocalSession(request?.sessionId)) return orig.call(sessionNs, request, signal)
-          return localRpc(request.sessionId, 'projections', request)
+          const result = await localRpc(request.sessionId, 'projections', request)
+          if (!result || result.ok !== true || !result.value || result.value.kind !== 'sequenced') return result
+          const values = result.value.values || {}
+          const session = sessionOf(request.sessionId)
+          const fallbackTitle = session?.title || session?.displayTitle
+          if (typeof values.title === 'string' && values.title !== '') return result
+          if (!fallbackTitle) return result
+          const title = fallbackTitle
+          if (values.title === title) return result
+          return { ...result, value: { ...result.value, values: { ...values, title } } }
         },
         async prompt(orig, request, signal) {
           if (!isLocalSession(request?.sessionId)) return orig.call(sessionNs, request, signal)
