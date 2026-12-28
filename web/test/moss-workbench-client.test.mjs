@@ -198,6 +198,7 @@ function fakeContext(options = {}) {
   const mounted = []
   const calls = []
   const menus = []
+  const contextMenuProviders = []
   const listed = new Set(options.listed ?? ['s_main', 's_worker', 's_created', 's_child'])
   const connection = options.connection ?? { state: stateStore('connected') }
   const ctx = {
@@ -341,6 +342,10 @@ function fakeContext(options = {}) {
       },
     },
     contextMenus: {
+      register(provider) {
+        contextMenuProviders.push(provider)
+        return () => {}
+      },
       open(target, point) {
         menus.push(['open', target, point])
       },
@@ -355,7 +360,8 @@ function fakeContext(options = {}) {
     },
   }
   return {
-    ctx, registrations, userTextRules, effects, opened, archived, panels, mounted, calls, menus, connection,
+    ctx, registrations, userTextRules, effects, opened, archived, panels, mounted, calls, menus,
+    contextMenuProviders, connection,
   }
 }
 
@@ -3068,4 +3074,110 @@ test('local projects use laptop icons with per-status marks', async t => {
   assert.match(source, /key: 'bound-node', className: 'mw-confirm-bound-node',[\s\S]*?h\(ProjectFolderIcon/)
   assert.match(source, /detail: '如需继续本地工作，请重新配对节点。'/)
   assert.match(source, /detail: '节点状态刷新后会自动更新。'/)
+})
+
+test('v48: local session menu stays local and switching to server leaves local mode', async t => {
+  const { module } = loadClient()
+  const fake = fakeContext({
+    listed: ['s_main', 's_server', 's_local', 's_local_done'],
+    workbenchValue: {
+      mainSessionId: 's_main',
+      tasks: [
+        {
+          taskId: 't_local',
+          title: '本地项目',
+          nodeId: 'nd_local',
+          node: { nodeId: 'nd_local', name: '我的 Mac', status: 'online' },
+          sessions: [
+            {
+              sessionId: 's_local', title: '本地会话', lastActiveAt: '2026-12-28T12:00:00Z',
+              completionUnread: true, archived: false,
+            },
+            {
+              sessionId: 's_local_done', title: '已归档本地会话', lastActiveAt: '2026-12-28T11:00:00Z',
+              archived: true,
+            },
+          ],
+          results: [],
+        },
+        {
+          taskId: 't_server',
+          title: '服务器项目',
+          nodeId: 'server',
+          sessions: [{ sessionId: 's_server', lastActiveAt: '2026-12-28T10:00:00Z' }],
+          results: [],
+        },
+      ],
+      attention: [],
+    },
+  })
+  const calls = []
+  const localService = {
+    openSession(sessionId, parent) {
+      calls.push(['open', sessionId, parent.taskId])
+    },
+    leaveLocal() {
+      calls.push(['leave'])
+    },
+    async archiveSession(sessionId, archived) {
+      calls.push(['archive', sessionId, archived])
+    },
+    async deleteSession(sessionId) {
+      calls.push(['delete', sessionId])
+    },
+    async refresh() {
+      calls.push(['refresh'])
+    },
+  }
+  fake.ctx.get = name => name === 'mossLocalSessions' ? localService : undefined
+  t.after(async () => {
+    for (const dispose of fake.effects) {
+      if (typeof dispose === 'function') await dispose()
+    }
+  })
+  fake.ctx.remote.mossWorkbench.markSessionRead = async input => {
+    calls.push(['markRead', input.sessionId])
+    return { ok: true, value: {} }
+  }
+  fake.ctx.remote.mossWorkbench.renameLocalSession = async input => {
+    calls.push(['rename', input.sessionId, input.title])
+    return { ok: true, value: { title: input.title } }
+  }
+  await module.apply(fake.ctx)
+  await settle()
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+
+  const provider = fake.contextMenuProviders.find(item => item.id === 'moss.localSession')
+  assert.ok(provider)
+  assert.equal(provider.target, 'mossLocalSession')
+  const labels = sessionId => provider.resolve({ sessionId }).map(item => item.label)
+  assert.deepEqual(labels('s_local'),
+    ['重命名', '标为已读', '归档会话', '复制 Session ID', '删除会话'])
+  assert.deepEqual(labels('s_local_done'),
+    ['重命名', '取消归档', '复制 Session ID', '删除会话'])
+  assert.deepEqual(labels('s_server'), [])
+
+  const markRead = provider.resolve({ sessionId: 's_local' })
+    .find(item => item.id === 'moss-local-read')
+  markRead.run()
+  await settle()
+  assert.deepEqual(calls.find(call => call[0] === 'markRead'), ['markRead', 's_local'])
+
+  injected.actions.openSession('s_local')
+  assert.deepEqual(calls.find(call => call[0] === 'open'), ['open', 's_local', 't_local'])
+  assert.equal(fake.opened.includes('s_local'), false)
+
+  await injected.actions.archiveSession('s_local')
+  assert.deepEqual(calls.find(call => call[0] === 'archive'), ['archive', 's_local', true])
+  await injected.actions.setLocalSessionArchived('s_local', false)
+  assert.deepEqual(calls.filter(call => call[0] === 'archive').at(-1), ['archive', 's_local', false])
+  await injected.actions.renameLocalSession('s_local', '新名字')
+  assert.deepEqual(calls.find(call => call[0] === 'rename'), ['rename', 's_local', '新名字'])
+  await injected.actions.deleteLocalSession('s_local')
+  assert.deepEqual(calls.find(call => call[0] === 'delete'), ['delete', 's_local'])
+
+  injected.actions.openSession('s_server')
+  assert.deepEqual(calls.filter(call => call[0] === 'leave').length, 1)
+  assert.deepEqual(fake.opened, ['s_server'])
 })

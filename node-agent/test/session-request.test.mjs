@@ -87,3 +87,27 @@ test('local session rpc rejects projectDir that disagrees with ledger binding', 
   assert.equal(result.result.ok, false);
   assert.equal(result.result.error.code, 'local-session/not-found');
 });
+
+test('resolveSessionDir rejects unsafe or mismatched projectDir without touching the ledger', () => {
+  const meta = new Map([['sessionDir:s_demo', 'projects/demo']]);
+  const writes = [];
+  const agent = new NodeAgent({
+    runtimeDir: path.join(os.tmpdir(), 'moss-node-request-test'),
+    config: { mossHome: '/tmp/moss', portalUrl: 'http://localhost' },
+    skipDsh: true,
+    startDshProcess: false,
+    ledger: {
+      getMeta: key => meta.get(key) ?? null,
+      setMeta: (key, value) => { writes.push([key, value]); meta.set(key, value); },
+    },
+  });
+  assert.equal(agent.resolveSessionDir('s_demo'), 'projects/demo');
+  assert.equal(agent.resolveSessionDir('s_demo', 'projects/demo'), 'projects/demo');
+  assert.equal(agent.resolveSessionDir('s_demo', 'projects/other'), null);
+  assert.equal(agent.resolveSessionDir('s_missing', '../escape'), null);
+  assert.equal(agent.resolveSessionDir('s_missing', '/abs/path'), null);
+  assert.equal(agent.resolveSessionDir('s_missing', ''), null);
+  assert.deepEqual(writes, []);
+  assert.equal(agent.resolveSessionDir('s_new', 'projects/new'), 'projects/new');
+  assert.deepEqual(writes, [['sessionDir:s_new', 'projects/new']]);
+});
