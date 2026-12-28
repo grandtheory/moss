@@ -5330,15 +5330,15 @@ window.__ModuleLoader__.load({
           const state = store.getSnapshot()
           const parent = state.tasks.find(task =>
             (task.sessions ?? []).some(session => session.sessionId === sessionId))
+          const localService = typeof ctx.get === 'function'
+            ? ctx.get('mossLocalSessions')
+            : (ctx.reflect && typeof ctx.reflect.get === 'function'
+              ? ctx.reflect.get('mossLocalSessions', false) : null)
           if (parent !== undefined && isLocalTask(parent)) {
             if (!state.expanded.includes(parent.taskId)) {
               store.update({ expanded: [...state.expanded, parent.taskId] })
             }
             seenDone.add(sessionId)
-            const localService = typeof ctx.get === 'function'
-              ? ctx.get('mossLocalSessions')
-              : (ctx.reflect && typeof ctx.reflect.get === 'function'
-                ? ctx.reflect.get('mossLocalSessions', false) : null)
             if (localService && typeof localService.openSession === 'function') {
               void localService.openSession(sessionId, parent)
               return
@@ -5359,6 +5359,9 @@ window.__ModuleLoader__.load({
             store.update({ expanded: [...state.expanded, parent.taskId] })
           }
           seenDone.add(sessionId)
+          if (localService && typeof localService.leaveLocal === 'function') {
+            localService.leaveLocal()
+          }
           store.update({ seenDone: [...seenDone], activeLocalSession: null })
           ctx.layout.selectPanel(null)
           ctx.uiWorkspace.openSession(sessionId)
@@ -5648,7 +5651,7 @@ window.__ModuleLoader__.load({
       if (ctx.contextMenus && typeof ctx.contextMenus.register === 'function') {
         ctx.effect(() => ctx.contextMenus.register({
           id: 'moss.localSession',
-          target: 'session',
+          target: 'mossLocalSession',
           order: 90,
           resolve: target => {
             const sessionId = target?.sessionId
@@ -5682,6 +5685,17 @@ window.__ModuleLoader__.load({
               label: archived ? '取消归档' : '归档会话',
               failureLabel: '操作失败，请重试。',
               run: () => actions.setLocalSessionArchived(sessionId, !archived),
+            })
+            items.push({
+              id: 'moss-local-copy-id',
+              label: '复制 Session ID',
+              run: () => {
+                try {
+                  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(sessionId)
+                  }
+                } catch { /* clipboard unavailable */ }
+              },
             })
             items.push({
               id: 'moss-local-delete',

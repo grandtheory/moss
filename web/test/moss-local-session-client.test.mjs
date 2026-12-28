@@ -45,3 +45,9 @@ test('local node bar overlay does not intercept sidebar toolbar clicks', () => {
   assert.ok(/\.mw-local-node-bar-overlay\{[^}]*pointer-events:none/.test(css))
   assert.ok(source.includes("pointerEvents: 'none'"))
 })
+
+test('local file panel hides the native open-in-app action', () => {
+  const { meta } = loadClient()
+  const css = meta().stylesheets['moss-local-session.css'].text()
+  assert.ok(css.includes('html[data-moss-local-session] [data-slot="sidebar.right.tab.files.actions"] [data-plugin="@deepseek-ai/dsh-client-ui-open-in-app"]{display:none!important}'))
+})

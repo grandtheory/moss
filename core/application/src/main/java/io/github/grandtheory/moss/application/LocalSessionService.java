@@ -180,6 +180,8 @@ public final class LocalSessionService {
         out.put("pendingInteraction", assignments != null
                 && assignments.localSessionPending(session.sessionId()));
         out.put("completionUnread", completionUnread(session));
+        out.put("blank", events == null
+                || events.latestOfType(session.sessionId(), SessionEventType.TURN_STARTED).isEmpty());
         out.put("archived", session.archivedAt() != null);
         out.put("lastReadSeq", session.lastReadSeq());
         return out;

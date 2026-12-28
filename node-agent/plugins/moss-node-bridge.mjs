@@ -54,22 +54,20 @@ function readableText(envelope) {
     .join('\n\n');
 }
 
-function assistantText(message) {
+export function assistantText(message) {
   if (!message) return undefined;
   if (typeof message.text === 'string') return message.text;
   if (typeof message.content === 'string') return message.content;
+  const textParts = (parts) => parts
+    .filter((part) => part && part.type === 'text' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('');
   if (Array.isArray(message.content)) {
-    const text = message.content
-      .filter((part) => part && typeof part.text === 'string')
-      .map((part) => part.text)
-      .join('');
+    const text = textParts(message.content);
     return text === '' ? undefined : text;
   }
   if (Array.isArray(message.parts)) {
-    const text = message.parts
-      .filter((part) => part && typeof part.text === 'string')
-      .map((part) => part.text)
-      .join('');
+    const text = textParts(message.parts);
     return text === '' ? undefined : text;
   }
   return undefined;
