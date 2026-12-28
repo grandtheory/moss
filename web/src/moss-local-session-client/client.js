@@ -357,13 +357,22 @@ window.__ModuleLoader__.load({
         if (filesTabOpenedFor === sessionId) return
         filesTabOpenedFor = sessionId
         let tries = 0
+        const wasExpanded = typeof ctx.sidebarRight?.isExpanded === 'function'
+          ? ctx.sidebarRight.isExpanded() : false
         const attempt = () => {
           if (disposed) return
           try {
             ctx.sidebarRight?.openTabIn?.(sessionId, 'files')
-            if (typeof ctx.sidebarRight?.tabsIn !== 'function') return
-            const tabs = ctx.sidebarRight.tabsIn(sessionId) || []
-            if (tabs.some(tab => tab && tab.kind === 'files')) return
+            if (typeof ctx.sidebarRight?.tabsIn === 'function') {
+              const tabs = ctx.sidebarRight.tabsIn(sessionId) || []
+              if (tabs.some(tab => tab && tab.kind === 'files')) {
+                if (!wasExpanded && ctx.sidebarRight.isExpanded?.()) {
+                  const active = ctx.sidebarRight.active?.()
+                  if (active?.id) ctx.sidebarRight.hide?.(active.id)
+                }
+                return
+              }
+            } else return
           } catch { /* sidebar not ready yet */ }
           if (++tries < 30) setTimeout(attempt, 80)
         }
