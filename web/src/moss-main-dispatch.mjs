@@ -1064,7 +1064,7 @@ function dispatchTool(ctx, plans) {
 
   return {
     name: 'session_dispatch',
-    description: `主会话方案级派发：action:"plan" 先校验并生成方案（不创建、不发送）。create_project 与 new_session 目标会生成服务端确认卡片，由用户在卡片确认并修改名称/描述/运行节点/所属项目/任务内容；模型不要对含这类目标的方案调用 execute（会返回 E_CONFIRMATION_REQUIRED）。只有纯 continue_session/纯接续方案在用户明确确认后才 action:"execute" 按 planId 整批执行。create_project 不接受 brief/instructions，本地项目目录由系统按项目名称自动生成，不展示/不填写目录。目标最多 ${MAX_TARGETS} 个，并发 1–${MAX_CONCURRENCY}，忙碌目标按 busyPolicy skip/queue。单条强关联接续仍用 session_continue。`,
+    description: `主会话方案级派发：action:"plan" 先校验并生成方案（不创建、不发送）。create_project 与 new_session 目标会生成服务端确认卡片，由用户在卡片确认并修改名称/描述/运行节点/所属项目/任务内容；模型不要对含这类目标的方案调用 execute（会返回 E_CONFIRMATION_REQUIRED）。requiresConfirmation:true 时本轮直接回复说明并结束，不要调用 ask_user_question 或任何提问工具确认方案。只有纯 continue_session/纯接续方案在用户明确确认后才 action:"execute" 按 planId 整批执行。create_project 不接受 brief/instructions，本地项目目录由系统按项目名称自动生成，不展示/不填写目录。目标最多 ${MAX_TARGETS} 个，并发 1–${MAX_CONCURRENCY}，忙碌目标按 busyPolicy skip/queue。单条强关联接续仍用 session_continue。`,
     parameters: {
       type: 'object',
       additionalProperties: false,

@@ -199,6 +199,8 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.match(text, /E_SESSION_ENDED/)
   assert.match(text, /action:"plan"/)
   assert.match(text, /action:"execute"/)
+  assert.match(text, /不要调用 ask_user_question/)
+  assert.match(text, /直接以说明结束本轮/)
   assert.match(text, /确认按这个方案执行吗？/)
   assert.match(text, /回复“确认”执行，或告诉我哪一项要改\/不执行。/)
   assert.match(text, /最多 8 项、最多并行 3 个/)

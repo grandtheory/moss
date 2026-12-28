@@ -407,6 +407,7 @@ test('plan validates v38 target shapes and rejects instructions/taskRef', async 
 test('plan creates confirmation proposals for create_project/new_session without creating anything', async () => {
   const fake = await configured()
   const dispatch = tool(fake.tools, 'session_dispatch')
+  assert.match(dispatch.description, /不要调用 ask_user_question/)
   const result = await dispatch.execute({ action: 'plan', targets: CONFIRM_TARGETS }, exec())
   assert.equal(result.requiresConfirmation, true)
   assert.equal(result.proposals.length, 2)
