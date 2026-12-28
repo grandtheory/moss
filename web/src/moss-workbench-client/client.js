@@ -860,6 +860,7 @@ window.__ModuleLoader__.load({
       internalActivity: 0,
       activeLocalSession: null,
       localRename: null,
+      localDelete: null,
     })
 
     function createStore() {
@@ -960,9 +961,10 @@ window.__ModuleLoader__.load({
     function sessionLabel(session, task, sessions) {
       if (session.subagentLabel) return session.subagentLabel
       const taskId = task?.taskId
+      const localTitle = typeof session.title === 'string' ? session.title.trim() : ''
+      if (isLocalTask(task) && localTitle && localTitle !== taskId) return localTitle
       const display = sessions.byId?.[session.sessionId]?.displayTitle
       if (display && display !== taskId) return display
-      const localTitle = typeof session.title === 'string' ? session.title.trim() : ''
       if (localTitle && localTitle !== taskId) return localTitle
       return '新会话'
     }
@@ -1078,6 +1080,63 @@ window.__ModuleLoader__.load({
       ]))
     }
 
+    function localDeleteErrorText(error) {
+      const code = error instanceof Error ? error.message : String(error)
+      switch (code) {
+        case 'E_UNAVAILABLE': return '会话运行中，不能删除。'
+        case 'E_NODE_OFFLINE': return '节点离线，暂时无法删除。'
+        case 'E_ACCESS_DENIED': return '没有权限删除这个会话。'
+        default: return '删除失败，请重试。'
+      }
+    }
+
+    function LocalDeleteDialog({ request, actions }) {
+      const [saving, setSaving] = useState(false)
+      const [error, setError] = useState(null)
+      async function submit() {
+        if (saving) return
+        setSaving(true)
+        setError(null)
+        try {
+          await actions.deleteLocalSession(request.sessionId)
+          actions.closeLocalDelete()
+        } catch (failure) {
+          setError(localDeleteErrorText(failure))
+        } finally {
+          setSaving(false)
+        }
+      }
+      return h(Modal, {
+        open: true,
+        onClose: () => { if (!saving) actions.closeLocalDelete() },
+        title: '删除会话？',
+        closeLabel: '关闭',
+        className: 'mw-task-dialog mw-confirm-dialog',
+        footer: [
+          h(Button, {
+            key: 'cancel',
+            variant: 'outline',
+            onClick: () => { if (!saving) actions.closeLocalDelete() },
+            disabled: saving,
+          }, '取消'),
+          h(Button, {
+            key: 'delete',
+            variant: 'primary',
+            onClick: () => { void submit() },
+            disabled: saving,
+          }, saving ? '删除中…' : '删除会话'),
+        ],
+      }, h('div', { className: 'mw-dialog-body' }, [
+        h('p', { key: 'title', className: 'mw-confirm-title' },
+          `删除「${request.title || request.sessionId}」？`),
+        h('p', { key: 'text', className: 'mw-confirm-text' },
+          '删除后，这个会话将无法在 Moss 中访问；本地文件和会话记录不会被删除。'),
+        error === null
+          ? null
+          : h('div', { key: 'error', className: 'mw-dialog-error', role: 'alert' }, error),
+      ]))
+    }
+
     function WorkbenchSidebar(props) {
       const { workbench, actions } = props
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
@@ -1166,8 +1225,15 @@ window.__ModuleLoader__.load({
       const workspaces = useWorkspaces(state => state)
       const pinnedSessionIds = useMemo(
         () => new Set(workspaces?.pinnedSessionIds ?? []), [workspaces])
-      const archivedSessionIds = useMemo(
-        () => new Set(workspaces?.archivedSessionIds ?? []), [workspaces])
+      const archivedSessionIds = useMemo(() => {
+        const ids = new Set(workspaces?.archivedSessionIds ?? [])
+        for (const task of snapshot.tasks) {
+          for (const session of task.sessions ?? []) {
+            if (session?.archived === true) ids.add(session.sessionId)
+          }
+        }
+        return ids
+      }, [workspaces, snapshot.tasks])
       const sessionVisible = session => sessionArchived === 'show'
         || !archivedSessionIds.has(session.sessionId)
 
@@ -2193,6 +2259,11 @@ window.__ModuleLoader__.load({
           request: snapshot.localRename,
           actions,
         }),
+        snapshot.localDelete === null ? null : h(LocalDeleteDialog, {
+          key: `delete-${snapshot.localDelete.sessionId}`,
+          request: snapshot.localDelete,
+          actions,
+        }),
       ])
     }
 
@@ -2835,8 +2906,15 @@ window.__ModuleLoader__.load({
       const workspaces = useWorkspaces(state => state)
       const pinnedSessionIds = useMemo(
         () => new Set(workspaces?.pinnedSessionIds ?? []), [workspaces])
-      const archivedSessionIds = useMemo(
-        () => new Set(workspaces?.archivedSessionIds ?? []), [workspaces])
+      const archivedSessionIds = useMemo(() => {
+        const ids = new Set(workspaces?.archivedSessionIds ?? [])
+        for (const task of snapshot.tasks) {
+          for (const session of task.sessions ?? []) {
+            if (session?.archived === true) ids.add(session.sessionId)
+          }
+        }
+        return ids
+      }, [workspaces, snapshot.tasks])
       const [editing, setEditing] = useState(false)
       const [description, setDescription] = useState('')
       const [descriptionKnown, setDescriptionKnown] = useState(false)
@@ -5045,47 +5123,57 @@ window.__ModuleLoader__.load({
         inject: () => ({}),
       }, NodesSection))
       const store = createStore()
-      let refreshing = false
+      let refreshPromise = null
+      let refreshQueued = false
       let expandedInitialized = false
 
-      async function refresh() {
-        if (refreshing) return
-        refreshing = true
-        try {
-          const value = resultValue(await remote.getWorkbench())
-          const tasks = Array.isArray(value.tasks) ? value.tasks : []
-          const attention = Array.isArray(value.attention) ? value.attention : []
-          const current = store.getSnapshot()
-          const kept = current.expanded.filter(id => tasks.some(task => task.taskId === id))
-          // 首次加载优先展开当前选中的项目；没有选中时才回退到第一项。
-          const selected = current.selectedTaskId !== null
-            && tasks.some(task => task.taskId === current.selectedTaskId)
-            ? current.selectedTaskId : null
-          const fallback = selected !== null
-            ? [selected]
-            : tasks.length > 0 ? [tasks[0].taskId] : []
-          const expanded = !expandedInitialized && kept.length === 0 ? fallback : kept
-          // 首次加载失败时不要锁定初始化状态；恢复后仍应展开当前项目。
-          if (!value.errors?.tasks && !value.errors?.main) {
-            expandedInitialized = true
-          }
-          store.update({
-            loading: false,
-            error: null,
-            errors: value.errors ?? {},
-            mainSessionId: value.mainSessionId ?? null,
-            tasks,
-            attention,
-            expanded,
-          })
-        } catch (error) {
-          store.update({
-            loading: false,
-            error: error instanceof Error ? error.message : String(error),
-          })
-        } finally {
-          refreshing = false
+      function refresh() {
+        if (refreshPromise !== null) {
+          refreshQueued = true
+          return refreshPromise
         }
+        refreshPromise = (async () => {
+          do {
+            refreshQueued = false
+            try {
+              const value = resultValue(await remote.getWorkbench())
+              const tasks = Array.isArray(value.tasks) ? value.tasks : []
+              const attention = Array.isArray(value.attention) ? value.attention : []
+              const current = store.getSnapshot()
+              const kept = current.expanded.filter(id => tasks.some(task => task.taskId === id))
+              // 首次加载优先展开当前选中的项目；没有选中时才回退到第一项。
+              const selected = current.selectedTaskId !== null
+                && tasks.some(task => task.taskId === current.selectedTaskId)
+                ? current.selectedTaskId : null
+              const fallback = selected !== null
+                ? [selected]
+                : tasks.length > 0 ? [tasks[0].taskId] : []
+              const expanded = !expandedInitialized && kept.length === 0 ? fallback : kept
+              // 首次加载失败时不要锁定初始化状态；恢复后仍应展开当前项目。
+              if (!value.errors?.tasks && !value.errors?.main) {
+                expandedInitialized = true
+              }
+              store.update({
+                loading: false,
+                error: null,
+                errors: value.errors ?? {},
+                mainSessionId: value.mainSessionId ?? null,
+                tasks,
+                attention,
+                expanded,
+              })
+            } catch (error) {
+              store.update({
+                loading: false,
+                error: error instanceof Error ? error.message : String(error),
+              })
+            }
+          } while (refreshQueued)
+        })().finally(() => {
+          refreshPromise = null
+          refreshQueued = false
+        })
+        return refreshPromise
       }
 
       const seenDone = new Set()
@@ -5508,8 +5596,45 @@ window.__ModuleLoader__.load({
             throw new Error('E_SESSION_RENAME_FAILED')
           }
           const updated = resultValue(await remote.renameLocalSession({ sessionId, title }))
+          const localService = typeof ctx.get === 'function'
+            ? ctx.get('mossLocalSessions')
+            : (ctx.reflect && typeof ctx.reflect.get === 'function'
+              ? ctx.reflect.get('mossLocalSessions', false) : null)
+          if (localService && typeof localService.refresh === 'function') {
+            try { await localService.refresh() } catch { /* workbench refresh still runs */ }
+          }
           await refresh()
           return updated
+        },
+        async setLocalSessionArchived(sessionId, archived) {
+          const localService = typeof ctx.get === 'function'
+            ? ctx.get('mossLocalSessions')
+            : (ctx.reflect && typeof ctx.reflect.get === 'function'
+              ? ctx.reflect.get('mossLocalSessions', false) : null)
+          if (!localService || typeof localService.archiveSession !== 'function') {
+            throw new Error('E_UNAVAILABLE')
+          }
+          await localService.archiveSession(sessionId, archived)
+          await refresh()
+        },
+        async deleteLocalSession(sessionId) {
+          const localService = typeof ctx.get === 'function'
+            ? ctx.get('mossLocalSessions')
+            : (ctx.reflect && typeof ctx.reflect.get === 'function'
+              ? ctx.reflect.get('mossLocalSessions', false) : null)
+          if (!localService || typeof localService.deleteSession !== 'function') {
+            throw new Error('E_UNAVAILABLE')
+          }
+          await localService.deleteSession(sessionId)
+          await refresh()
+        },
+        requestLocalDelete(sessionId, currentTitle) {
+          store.update({
+            localDelete: { sessionId, title: currentTitle ?? '' },
+          })
+        },
+        closeLocalDelete() {
+          store.update({ localDelete: null })
         },
       }
 
@@ -5551,6 +5676,21 @@ window.__ModuleLoader__.load({
                 },
               })
             }
+            const archived = session.archived === true
+            items.push({
+              id: 'moss-local-archive',
+              label: archived ? '取消归档' : '归档会话',
+              failureLabel: '操作失败，请重试。',
+              run: () => actions.setLocalSessionArchived(sessionId, !archived),
+            })
+            items.push({
+              id: 'moss-local-delete',
+              label: '删除会话',
+              danger: true,
+              run: () => {
+                actions.requestLocalDelete(sessionId, sessionLabel(session, task, {}))
+              },
+            })
             return items
           },
         }), 'moss-workbench: local session menu')
