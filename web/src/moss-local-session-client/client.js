@@ -439,6 +439,7 @@ window.__ModuleLoader__.load({
 
       async function deleteSession(sessionId) {
         await fetchJson(`/portal/api/local-sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+        if (active?.sessionId === sessionId) leaveLocal()
         await refreshCatalog({ silent: true })
       }
 
