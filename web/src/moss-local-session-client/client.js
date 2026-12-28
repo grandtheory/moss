@@ -222,6 +222,8 @@ window.__ModuleLoader__.load({
       let disposed = false
       let active = null
       let filesTabOpenedFor = null
+      let filesTabTimer = null
+      let openToken = 0
       let barCleanup = null
 
       const remote = ctx.remote || (typeof ctx.get === 'function' ? ctx.get('remote') : null)
@@ -356,25 +358,32 @@ window.__ModuleLoader__.load({
       function openFilesTab(sessionId) {
         if (filesTabOpenedFor === sessionId) return
         filesTabOpenedFor = sessionId
+        if (filesTabTimer) { clearTimeout(filesTabTimer); filesTabTimer = null }
         let tries = 0
         const wasExpanded = typeof ctx.sidebarRight?.isExpanded === 'function'
           ? ctx.sidebarRight.isExpanded() : false
         const attempt = () => {
-          if (disposed) return
+          filesTabTimer = null
+          if (disposed || filesTabOpenedFor !== sessionId || active?.sessionId !== sessionId) return
           try {
+            const mounted = ctx.sidebarRight?.mounted?.getSnapshot?.()
+            if (typeof mounted === 'string' && mounted !== sessionId) {
+              if (++tries < 30) filesTabTimer = setTimeout(attempt, 80)
+              return
+            }
             ctx.sidebarRight?.openTabIn?.(sessionId, 'files')
             if (typeof ctx.sidebarRight?.tabsIn === 'function') {
               const tabs = ctx.sidebarRight.tabsIn(sessionId) || []
               if (tabs.some(tab => tab && tab.kind === 'files')) {
                 if (!wasExpanded && ctx.sidebarRight.isExpanded?.()) {
-                  const active = ctx.sidebarRight.active?.()
-                  if (active?.id) ctx.sidebarRight.hide?.(active.id)
+                  const activeTab = ctx.sidebarRight.active?.()
+                  if (activeTab?.id) ctx.sidebarRight.hide?.(activeTab.id)
                 }
                 return
               }
             } else return
           } catch { /* sidebar not ready yet */ }
-          if (++tries < 30) setTimeout(attempt, 80)
+          if (++tries < 30) filesTabTimer = setTimeout(attempt, 80)
         }
         attempt()
       }
@@ -395,6 +404,8 @@ window.__ModuleLoader__.load({
       }
 
       function leaveLocal() {
+        openToken += 1
+        if (filesTabTimer) { clearTimeout(filesTabTimer); filesTabTimer = null }
         active = null
         if (typeof document !== 'undefined') document.documentElement.removeAttribute('data-moss-local-session')
         if (barCleanup) { try { barCleanup() } catch { /* ignore */ } barCleanup = null }
@@ -403,7 +414,9 @@ window.__ModuleLoader__.load({
 
       async function openSession(sessionId, taskHint) {
         if (disposed) return
+        const token = ++openToken
         try { await refreshCatalog({ silent: true }) } catch { /* use last catalog */ }
+        if (disposed || token !== openToken) return
         const session = sessionOf(sessionId)
         if (!session) {
           active = { sessionId, taskId: taskHint?.taskId ?? null, projectDir: null, nodeId: taskHint?.nodeId ?? null }
@@ -419,9 +432,11 @@ window.__ModuleLoader__.load({
         }
         // 让 DSH SessionManager 拉取合并后的本地 summary，再打开 stock conversation。
         for (let attempt = 0; attempt < 4; attempt += 1) {
+          if (disposed || token !== openToken) return
           if (sessions && typeof sessions.refresh === 'function') {
             try { await sessions.refresh() } catch { /* ignore */ }
           }
+          if (disposed || token !== openToken) return
           const byId = sessions?.list?.getSnapshot?.()?.byId || {}
           if (byId[sessionId] !== undefined) {
             store.update({ mode: 'conversation' })
@@ -432,7 +447,7 @@ window.__ModuleLoader__.load({
           }
           await new Promise(resolve => setTimeout(resolve, 80))
         }
-        showState(sessionId, 'E_NODE_UNKNOWN')
+        if (!disposed && token === openToken) showState(sessionId, 'E_NODE_UNKNOWN')
       }
 
       async function retry() {
