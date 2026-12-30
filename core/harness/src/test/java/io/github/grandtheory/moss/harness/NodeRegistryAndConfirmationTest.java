@@ -151,6 +151,16 @@ class NodeRegistryAndConfirmationTest {
         assertThat(registry.statusOfNode("t_1", "p_1", ack.nodeId())).isEqualTo(NodeStatus.OFFLINE);
         registry.touchHeartbeat(ack.nodeId());
         assertThat(registry.statusOfNode("t_1", "p_1", ack.nodeId())).isEqualTo(NodeStatus.ONLINE);
+        // NodeAgent 在线但本地 DSH Host 未就绪时，节点对外按 OFFLINE 处理并带原因。
+        registry.recordHostReady(ack.nodeId(), false);
+        assertThat(registry.statusOfNode("t_1", "p_1", ack.nodeId())).isEqualTo(NodeStatus.OFFLINE);
+        assertThat(registry.view(registry.requireOwnedNode("t_1", "p_1", ack.nodeId())).reason())
+                .isEqualTo("本地 DSH 未就绪");
+        assertThatThrownBy(() -> registry.requireUsable("t_1", "p_1", "我的 Mac"))
+                .isInstanceOf(NodeException.class)
+                .extracting("code").isEqualTo("E_NODE_OFFLINE");
+        registry.recordHostReady(ack.nodeId(), true);
+        assertThat(registry.statusOfNode("t_1", "p_1", ack.nodeId())).isEqualTo(NodeStatus.ONLINE);
         registry.revoke("t_1", "p_1", ack.nodeId());
         assertThatThrownBy(() -> registry.requireUsable("t_1", "p_1", ack.nodeId()))
                 .isInstanceOf(NodeException.class)

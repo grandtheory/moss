@@ -88,7 +88,7 @@
 复用 V38 的 `NodeGatewayHandler` / `NodeGatewayService` / `NodeConnectionHub`，并做以下调整：
 
 - **握手/认证**：`node.hello` 支持 `{pairingCode,...}` 首次配对与 `{nodeId,nodeToken,protocolVersion,agentVersion,mossHome,capabilities,...}` 重连；Portal 只存 token 哈希（SHA-256，常量时间比较）；配对码一次性、15 分钟 TTL、哈希存储、单次原子消费；版本/协议不满足 `NodePolicy` 或节点 `revoked_at != null` 时 fail closed 并断开；撤销立即关闭 hub 连接。
-- **节点派生状态**：`REVOKED`（已撤销，最高）> `INCOMPATIBLE`（hello/心跳版本不满足）> `ONLINE`（hub 已连接且心跳未超时）> `OFFLINE`；前端无法读取节点/catalog 时显示 `状态未知`，不落库状态列。
+- **节点派生状态**：`REVOKED`（已撤销，最高）> `INCOMPATIBLE`（hello/心跳版本不满足）> `ONLINE`（hub 已连接、心跳未超时且 `hostReady` 为真）> `OFFLINE`；NodeAgent 心跳 `stats.hostReady=false`（本地 DSH Host 未就绪）时对外按 `OFFLINE` 处理，`reason=本地 DSH 未就绪`，避免项目树/本地会话继续显示在线；前端无法读取节点/catalog 时显示 `状态未知`，不落库状态列。
 - **保留派发帧**：`assignment.dispatch`、`assignment.accepted|rejected|started`、`turn.event`、`assignment.report`、`probe` / `probe.result`、`session.ensure`、`session.rename`、`project.validate` / `project.prepare`、`session.meta`、`session.turn`、`event.ack`。幂等键沿用 V38（`assignmentId`/`deliveryId`/`requestId`/`messageId`/命令幂等键），SQLite 先落账再 ack；重复命令不重复执行/报告。
 - **新增本地会话帧**（`NodeConnectionHub` 增加通用帧流 `openFrameStream(nodeId, openFrame, itemType, errorType, endType, cancelFrame, sink)` 与 `cancelFrameStream`）：
   - 一元：Portal→Node `local.session.rpc {requestId, sessionId, method, params}`；Node→Portal `local.session.rpc.result {requestId, result}`（`result` 为 DSH `RemoteResult`）。

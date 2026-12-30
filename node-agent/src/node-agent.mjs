@@ -117,7 +117,11 @@ export class NodeAgent {
             this.dshVersionValue = '0.0.0';
           }
         },
-        onDown: () => { try { this.dshRpc?.onHostDown(); } catch { /* ignore */ } },
+        onReady: () => { try { this.gateway?.pushHeartbeat?.(); } catch { /* ignore */ } },
+        onDown: () => {
+          try { this.dshRpc?.onHostDown(); } catch { /* ignore */ }
+          try { this.gateway?.pushHeartbeat?.(); } catch { /* ignore */ }
+        },
       });
       await this.dshHost.start();
     }
@@ -182,6 +186,7 @@ export class NodeAgent {
       os: process.platform,
       mossHome: this.config.mossHome,
       capabilities: { maxSlots: 1 },
+      hostReady: this.hostReady(),
     };
     if (this.pairingCode) {
       return { ...base, pairingCode: this.pairingCode };
