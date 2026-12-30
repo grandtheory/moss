@@ -14,7 +14,8 @@ public record ConfirmationTarget(
         String proposedSessionId,
         String requestId,
         String messageId,
-        String anchorMessageId) {
+        String anchorMessageId,
+        String anchorTurn) {
 
     public ConfirmationTarget {
         if (title != null && title.isBlank()) {

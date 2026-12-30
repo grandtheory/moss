@@ -71,7 +71,7 @@ public final class ConfirmationService {
             String label, String brief, String taskId, String taskTitle,
             String nodeId, String nodeName, String nodeStatus, String nodeReason,
             String mossHome, String projectDir, String proposedTaskId,
-            String proposedSessionId, String anchorMessageId,
+            String proposedSessionId, String anchorMessageId, String anchorTurn,
             Instant createdAt, Instant expiresAt, Instant confirmedAt, Instant completedAt,
             String errorCode, String errorMessage, ConfirmationResult result) {
     }
@@ -138,7 +138,7 @@ public final class ConfirmationService {
                     ref.nodeId(), ProjectDirRules.autoDir(title),
                     draft.proposedTaskId() == null || draft.proposedTaskId().isBlank()
                             ? ids.next("t_") : draft.proposedTaskId(),
-                    null, null, null, draft.anchorMessageId());
+                    null, null, null, draft.anchorMessageId(), draft.anchorTurn());
         }
         // NEW_SESSION
         String taskId = draft.taskId() == null ? "" : draft.taskId().trim();
@@ -156,7 +156,7 @@ public final class ConfirmationService {
                 null,
                 draft.proposedSessionId() == null || draft.proposedSessionId().isBlank()
                         ? ids.next("s_") : draft.proposedSessionId(),
-                ids.next("req_"), ids.next("msg_"), draft.anchorMessageId());
+                ids.next("req_"), ids.next("msg_"), draft.anchorMessageId(), draft.anchorTurn());
     }
 
     public Optional<ProposalView> view(String tenantId, String principalId, String proposalId) {
@@ -424,7 +424,7 @@ public final class ConfirmationService {
                 target.label(), target.brief(), target.taskId(), taskTitle,
                 nodeId, nodeName, nodeStatus, nodeReason, mossHome,
                 target.projectDir(), target.proposedTaskId(), target.proposedSessionId(),
-                target.anchorMessageId(), proposal.createdAt(), proposal.expiresAt(),
+                target.anchorMessageId(), target.anchorTurn(), proposal.createdAt(), proposal.expiresAt(),
                 proposal.confirmedAt(), proposal.completedAt(),
                 proposal.errorCode(), proposal.errorMessage(), result);
     }
@@ -459,7 +459,7 @@ public final class ConfirmationService {
                 ? ids.next("t_") : current.proposedTaskId();
         return new ConfirmationTarget(title, description, null, null, null, null,
                 ref.nodeId(), ProjectDirRules.autoDir(title), proposedTaskId, null,
-                null, null, current.anchorMessageId());
+                null, null, current.anchorMessageId(), current.anchorTurn());
     }
 
     /** 只有确定在派发前/被节点明确拒绝的失败才换新 requestId；结果未知（超时/内部错误）保留原 ID 幂等重试。 */
@@ -513,7 +513,7 @@ public final class ConfirmationService {
                 || rotateIds ? ids.next("msg_") : current.messageId();
         return new ConfirmationTarget(null, null, label, brief, task.taskId(), null,
                 task.nodeId(), task.projectDir(), null, proposedSessionId,
-                requestId, messageId, current.anchorMessageId());
+                requestId, messageId, current.anchorMessageId(), current.anchorTurn());
     }
 
     private Task requireTask(Principal principal, Workspace workspace, String taskId) {

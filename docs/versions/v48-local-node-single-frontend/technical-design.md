@@ -164,7 +164,7 @@ ALTER TABLE sessions
 
 ### 5.3 确认提案与默认节点
 
-- 复用 V38 `confirmation_proposals`（`kind IN ('create_project','new_session')`、`payload JSONB`、`status` PENDING/EXECUTING/CONFIRMED/CANCELLED/EXPIRED、`confirm_token_hash`、租约字段、`UNIQUE(plan_id,target_index)`）。`payload` 存方案字段：新建项目（`name,description,nodeId` 或 `server`）；新建会话（`projectId/taskId,task`，节点随项目派生）；服务端绑定 `main_session_id`、Principal、Workspace、过期时间（默认 10 分钟，可配置）。
+- 复用 V38 `confirmation_proposals`（`kind IN ('create_project','new_session')`、`payload JSONB`、`status` PENDING/EXECUTING/CONFIRMED/CANCELLED/EXPIRED、`confirm_token_hash`、租约字段、`UNIQUE(plan_id,target_index)`）。`payload` 存方案字段：新建项目（`name,description,nodeId` 或 `server`）；新建会话（`projectId/taskId,task`，节点随项目派生）；另存 `anchorMessageId` 与 `anchorTurn`（创建时主会话未结束 `TURN_STARTED` payload 的 DSH `turn` 号），终态卡片按 `anchorTurn` 归位，旧提案无该字段时按 `createdAt` 落入的 `TURN_STARTED`/`TURN_ENDED` 区间回填；服务端绑定 `main_session_id`、Principal、Workspace、过期时间（默认 10 分钟，可配置）。
 - 生成提案只写提案行，不创建 Task/Session/Assignment、不创建目录、不派发；确认请求携带一次性确认凭证（只存哈希，常量时间比较），原子 claim（PENDING→EXECUTING）防重复/并发；执行前重新校验节点在线/兼容/未撤销、项目名称/描述/任务长度与归属、目录冲突；成功写 `CONFIRMED` + 结果摘要，失败保留方案允许修改或用新方案重试。取消/过期不可执行。
 - 新建项目完成只创建 Task 并生成 `projectDir`（`NodeDirectoryService.prepareProject`）；新建会话完成在目标项目创建会话并创建/派发首个 Assignment（本地目标走在线定向派发，失败不排队、不改派服务器）。
 - 默认节点优先级：显式节点 > `principal_node_preferences.default_node_id` > `server`；偏好节点不可用时返回明确错误要求重选，不静默回退；已有 Task/Session 的 `node_id` 不因偏好变化。

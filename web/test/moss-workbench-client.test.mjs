@@ -3222,9 +3222,8 @@ test('terminal confirmation cards keep confirmed or cancelled proposal details',
   }
   const originalFetch = globalThis.fetch
   const originalLocalStorage = globalThis.localStorage
-  const stored = new Map([['moss.confirmations.turnAnchors', JSON.stringify({
-    's_main:cp_done': 9, 's_main:cp_cancel': 9, 's_main:cp_expired': 9,
-  })]])
+  // 新浏览器没有本地锚点，终态卡片应完全依赖服务端 anchorTurn 归位。
+  const stored = new Map()
   globalThis.localStorage = {
     getItem: key => stored.has(key) ? stored.get(key) : null,
     setItem: (key, value) => { stored.set(key, value) },
@@ -3248,12 +3247,14 @@ test('terminal confirmation cards keep confirmed or cancelled proposal details',
       proposals: [
         {
           proposalId: 'cp_done', kind: 'create_project', status: 'confirmed',
+          anchorTurn: '9',
           title: '服务端流程测试1230', description: '服务端流程验证项目',
           nodeId: 'server', nodeName: '服务器（内置）', nodeStatus: 'online',
           createdAt: '2026-12-30T07:46:00Z', expiresAt: '2026-12-30T08:01:00Z',
         },
         {
           proposalId: 'cp_cancel', kind: 'new_session', status: 'cancelled',
+          anchorTurn: '9',
           title: '服务端流程测试1230', taskTitle: '服务端流程测试1230',
           label: '服务端会话1230',
           brief: '只回复“服务端回执正常”\n第二行任务说明\n第三行任务说明\n第四行任务说明\n第五行任务说明',
@@ -3262,6 +3263,7 @@ test('terminal confirmation cards keep confirmed or cancelled proposal details',
         },
         {
           proposalId: 'cp_expired', kind: 'create_project', status: 'expired',
+          anchorTurn: '9',
           title: '过期项目', description: '',
           nodeId: 'server', nodeName: '服务器（内置）', nodeStatus: 'online',
           createdAt: '2026-12-30T07:40:00Z', expiresAt: '2026-12-30T07:55:00Z',

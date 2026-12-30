@@ -955,7 +955,14 @@ public final class MossWebControl implements AutoCloseable {
                         && !statusFilter.equalsIgnoreCase(view.status())) {
                     continue;
                 }
-                proposals.add(proposalViewJson(view));
+                ObjectNode viewJson = proposalViewJson(view);
+                if (view.anchorTurn() == null) {
+                    String legacyAnchor = legacyAnchorTurn(mainSessionId, view.createdAt());
+                    if (legacyAnchor != null) {
+                        viewJson.put("anchorTurn", legacyAnchor);
+                    }
+                }
+                proposals.add(viewJson);
             }
             json(exchange, 200, response);
             return;
@@ -995,7 +1002,8 @@ public final class MossWebControl implements AutoCloseable {
                     optionalText(targetNode, "proposedSessionId"),
                     null,
                     null,
-                    optionalText(targetNode, "anchorMessageId"));
+                    optionalText(targetNode, "anchorMessageId"),
+                    currentTurnNumber(mainSessionId));
             String planId = optionalText(request, "planId");
             String batchId = optionalText(request, "batchId");
             int targetIndex = request.path("targetIndex").asInt(0);
@@ -1044,6 +1052,7 @@ public final class MossWebControl implements AutoCloseable {
         node.put("proposedTaskId", view.proposedTaskId());
         node.put("proposedSessionId", view.proposedSessionId());
         node.put("anchorMessageId", view.anchorMessageId());
+        node.put("anchorTurn", view.anchorTurn());
         node.put("createdAt", view.createdAt() == null ? null : view.createdAt().toString());
         node.put("expiresAt", view.expiresAt() == null ? null : view.expiresAt().toString());
         node.put("confirmedAt", view.confirmedAt() == null ? null : view.confirmedAt().toString());
@@ -1079,6 +1088,7 @@ public final class MossWebControl implements AutoCloseable {
         node.put("requestId", target.requestId());
         node.put("messageId", target.messageId());
         node.put("anchorMessageId", target.anchorMessageId());
+        node.put("anchorTurn", target.anchorTurn());
         return node;
     }
 
@@ -2246,6 +2256,91 @@ public final class MossWebControl implements AutoCloseable {
     }
 
     private static final String INVALID_ATTENTION_ASSIGNMENT = "\u0000invalid";
+
+    /**
+     * 主会话当前未结束 DSH 轮次号，作为确认卡片的历史锚点；没有打开的轮次时返回 null。
+     * TURN_STARTED payload 由 runtime plugin 透传 DSH event.data.turn。
+     */
+    private String currentTurnNumber(String sessionId) {
+        if (events == null) {
+            return null;
+        }
+        var start = events.latestOfType(sessionId, SessionEventType.TURN_STARTED);
+        if (start.isEmpty()) {
+            return null;
+        }
+        var end = events.latestOfType(sessionId, SessionEventType.TURN_ENDED);
+        if (end.isPresent() && end.get().seq() > start.get().seq()) {
+            return null;
+        }
+        return turnNumberFromPayload(jsonValue(start.get().payload()));
+    }
+
+    private static String turnNumberFromPayload(JsonNode payload) {
+        if (payload == null || !payload.isObject()) {
+            return null;
+        }
+        JsonNode turn = payload.path("turn");
+        if (turn.isIntegralNumber()) {
+            return turn.asText();
+        }
+        if (turn.isTextual() && !turn.asText().isBlank()) {
+            return turn.asText().trim();
+        }
+        return null;
+    }
+
+    /**
+     * 旧提案没有持久 anchorTurn 时，按 createdAt 落入的 TURN_STARTED/TURN_ENDED 区间回填，
+     * 保证历史已确认/已取消卡片在新浏览器也能回到原轮次。
+     */
+    private String legacyAnchorTurn(String sessionId, Instant createdAt) {
+        if (events == null || createdAt == null) {
+            return null;
+        }
+        List<SessionEvent> all = events.listAfter(sessionId, 0, 5000);
+        Map<String, Instant> starts = new java.util.HashMap<>();
+        Map<String, Instant> ends = new java.util.HashMap<>();
+        for (SessionEvent event : all) {
+            if (event.occurredAt() == null) {
+                continue;
+            }
+            if (event.type() == SessionEventType.TURN_STARTED) {
+                String turn = turnNumberFromPayload(jsonValue(event.payload()));
+                if (turn != null) {
+                    starts.put(turn, event.occurredAt());
+                }
+            } else if (event.type() == SessionEventType.TURN_ENDED) {
+                String turn = turnNumberFromPayload(jsonValue(event.payload()));
+                if (turn != null) {
+                    ends.put(turn, event.occurredAt());
+                }
+            }
+        }
+        String bestTurn = null;
+        Instant bestStart = null;
+        String fallbackTurn = null;
+        Instant fallbackStart = null;
+        for (Map.Entry<String, Instant> entry : starts.entrySet()) {
+            Instant startAt = entry.getValue();
+            if (startAt.isAfter(createdAt)) {
+                continue;
+            }
+            String turn = entry.getKey();
+            Instant endAt = ends.get(turn);
+            boolean active = endAt == null || !createdAt.isAfter(endAt);
+            if (active && (bestStart == null || startAt.isAfter(bestStart))) {
+                bestTurn = turn;
+                bestStart = startAt;
+            }
+            if (fallbackStart == null || startAt.isAfter(fallbackStart)) {
+                fallbackTurn = turn;
+                fallbackStart = startAt;
+            }
+        }
+        // 区间匹配优先；没有匹配时退回 createdAt 之前最近一次 TURN_STARTED。
+        return bestTurn != null ? bestTurn : fallbackTurn;
+    }
 
     private boolean hasTurnStartEvent(String sessionId) {
         return events != null && events.latestOfType(

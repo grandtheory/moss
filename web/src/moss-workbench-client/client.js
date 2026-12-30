@@ -4662,6 +4662,11 @@ window.__ModuleLoader__.load({
           return '确认失败，请重试。'
       }
     }
+    function proposalAnchorTurn(proposal) {
+      const value = proposal?.anchorTurn
+      if (value === undefined || value === null || value === '') return null
+      return String(value)
+    }
     const TURN_ANCHOR_KEY = 'moss.confirmations.turnAnchors'
     const proposalTurnAnchor = (() => {
       try {
@@ -4744,6 +4749,11 @@ window.__ModuleLoader__.load({
           }
           const anchored = []
           for (const proposal of active) {
+            const serverAnchor = proposalAnchorTurn(proposal)
+            if (serverAnchor !== null) {
+              if (serverAnchor === String(latestTurn)) anchored.push(proposal)
+              continue
+            }
             const key = `${scopeSession ?? ''}:${proposal.proposalId}`
             let turnAnchor = proposalTurnAnchor.get(key)
             const status = String(proposal.status ?? '').toLowerCase()
@@ -4759,6 +4769,8 @@ window.__ModuleLoader__.load({
         }
         if (turn === null) return allProposals
         return allProposals.filter(proposal => {
+          const serverAnchor = proposalAnchorTurn(proposal)
+          if (serverAnchor !== null) return serverAnchor === String(turn)
           const key = `${scopeSession ?? ''}:${proposal.proposalId}`
           const anchored = proposalTurnAnchor.get(key)
           if (anchored !== undefined) return anchored === turn

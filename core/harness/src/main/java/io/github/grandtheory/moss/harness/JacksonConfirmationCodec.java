@@ -34,6 +34,7 @@ public final class JacksonConfirmationCodec implements ConfirmationCodec {
         put(node, "requestId", target.requestId());
         put(node, "messageId", target.messageId());
         put(node, "anchorMessageId", target.anchorMessageId());
+        put(node, "anchorTurn", target.anchorTurn());
         return mapper.writeValueAsString(node);
     }
 
@@ -51,7 +52,7 @@ public final class JacksonConfirmationCodec implements ConfirmationCodec {
                 text(node, "nodeId"), text(node, "projectDir"),
                 text(node, "proposedTaskId"), text(node, "proposedSessionId"),
                 text(node, "requestId"), text(node, "messageId"),
-                text(node, "anchorMessageId"));
+                text(node, "anchorMessageId"), text(node, "anchorTurn"));
     }
 
     @Override

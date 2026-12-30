@@ -197,7 +197,7 @@ class NodeRegistryAndConfirmationTest {
         ConfirmationProposal proposal = confirmations.createProposal(
                 principal, workspace, main.sessionId(), ConfirmationKind.CREATE_PROJECT,
                 new ConfirmationTarget("周报整理", "旧描述", null, null, null, null,
-                        "server", null, null, null, null, null, null),
+                        "server", null, null, null, null, null, null, null),
                 null, null, 0);
         ConfirmationService.TokenIssued token = confirmations.issueBrowserToken(
                 "t_1", "p_1", proposal.proposalId());
@@ -206,6 +206,24 @@ class NodeRegistryAndConfirmationTest {
                 new ConfirmationService.ProposalEdits(null, "", null, null, null));
         String description = confirmations.target(confirmed).description();
         assertThat(description == null || description.isEmpty()).isTrue();
+    }
+
+    @Test
+    void anchorTurnSurvivesEditsAndIsExposedInView() {
+        Session main = seedMain();
+        ConfirmationProposal proposal = confirmations.createProposal(
+                principal, workspace, main.sessionId(), ConfirmationKind.CREATE_PROJECT,
+                new ConfirmationTarget("周报整理", "旧描述", null, null, null, null,
+                        "server", null, null, null, null, null, "msg_anchor", "7"),
+                null, null, 0);
+        assertThat(confirmations.view(proposal).anchorTurn()).isEqualTo("7");
+        ConfirmationService.TokenIssued token = confirmations.issueBrowserToken(
+                "t_1", "p_1", proposal.proposalId());
+        ConfirmationProposal confirmed = confirmations.confirm(principal, workspace,
+                proposal.proposalId(), token.token(),
+                new ConfirmationService.ProposalEdits("新名称", "新描述", null, null, null));
+        assertThat(confirmations.target(confirmed).anchorTurn()).isEqualTo("7");
+        assertThat(confirmations.view(confirmed).anchorTurn()).isEqualTo("7");
     }
 
     @Test
@@ -240,7 +258,7 @@ class NodeRegistryAndConfirmationTest {
         ConfirmationProposal proposal = confirmations.createProposal(
                 principal, workspace, main.sessionId(), ConfirmationKind.CREATE_PROJECT,
                 new ConfirmationTarget("周报整理", "旧描述", null, null, null, null,
-                        "我的 Mac", null, null, null, null, null, null),
+                        "我的 Mac", null, null, null, null, null, null, null),
                 "dp_1", "db_1", 0);
         assertThat(proposal.status()).isEqualTo(ConfirmationStatus.PENDING);
         assertThat(confirmations.target(proposal).projectDir()).isEqualTo("projects/周报整理");
@@ -285,7 +303,7 @@ class NodeRegistryAndConfirmationTest {
         ConfirmationProposal proposal = confirmations.createProposal(
                 principal, workspace, main.sessionId(), ConfirmationKind.NEW_SESSION,
                 new ConfirmationTarget(null, null, "会话A", "先调研", "t_server", null,
-                        null, null, null, null, null, null, null),
+                        null, null, null, null, null, null, null, null),
                 null, null, 0);
         ConfirmationService.TokenIssued token = confirmations.issueBrowserToken(
                 "t_1", "p_1", proposal.proposalId());
@@ -339,7 +357,7 @@ class NodeRegistryAndConfirmationTest {
         ConfirmationProposal proposal = confirmations.createProposal(
                 principal, workspace, "s_main", ConfirmationKind.NEW_SESSION,
                 new ConfirmationTarget(null, null, "会话A", "先调研", "t_server", null,
-                        null, null, null, null, null, null, null),
+                        null, null, null, null, null, null, null, null),
                 null, null, 0);
         ConfirmationService.TokenIssued token = confirmations.issueBrowserToken(
                 "t_1", "p_1", proposal.proposalId());
