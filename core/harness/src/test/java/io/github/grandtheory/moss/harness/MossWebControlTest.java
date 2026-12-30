@@ -884,6 +884,31 @@ class MossWebControlTest {
     }
 
     @Test
+    void workerLabelFallsBackToTitleWhenSubagentLabelMissing() throws Exception {
+        startWorkbench();
+        assertThat(post("/moss/web/session/adopted",
+                "{\"sessionId\":\"s_main_label\"}").statusCode()).isEqualTo(200);
+        String taskId = field(post("/moss/web/tasks",
+                "{\"title\":\"标题兜底项目\"}").body(), "taskId");
+        PrincipalContext identity = assembly.server().resolve(
+                "t_default", "cli", "owner", "Owner");
+        Session main = assembly.sessionService().findMain(
+                "t_default", identity.principal().principalId()).orElseThrow();
+        assembly.sessionService().adoptWorker(main.scope(), "s_worker_title",
+                taskId, main.sessionId(), null, java.time.Instant.now());
+        assembly.sessionService().rename("s_worker_title", "本地会话1230");
+
+        assertThat(get("/moss/web/overview?actorSessionId=s_main_label&taskId=" + taskId).body())
+                .contains("\"label\":\"本地会话1230\"");
+        assertThat(get("/moss/web/session/s_worker_title/dispatch-context"
+                + "?actorSessionId=s_main_label&taskId=" + taskId).body())
+                .contains("\"label\":\"本地会话1230\"");
+        assertThat(get("/moss/web/session/s_worker_title/detail"
+                + "?actorSessionId=s_main_label").body())
+                .contains("\"label\":\"本地会话1230\"");
+    }
+
+    @Test
     void overviewLimitsRoutingStatesAndArchivedDefault() throws Exception {
         startWorkbench();
         assertThat(post("/moss/web/session/adopted",

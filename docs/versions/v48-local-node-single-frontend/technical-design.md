@@ -160,7 +160,7 @@ ALTER TABLE sessions
 - `Session` record 末尾增加 `archivedAt`，保留所有旧构造重载（默认 `null`）；新增 `withArchivedAt(Instant)`；`JdbcSessionStore` 读写新列。
 - **归档事实归属**：服务器会话归档仍由服务器 DSH workspace registry 持有（既有行为，PG `archived_at` 保持 null）；本地会话不在服务器 DSH workspace 中，其归档事实存 PG `sessions.archived_at`（唯一家）。两者在工作台以同一可见语义/过滤呈现；服务器路径不写新列。
 - **删除**：本地会话 `DELETE` 写 `SessionStatus.ENDED` + `SESSION_ENDED` 事件，不物理删除行/事件/账本，不删本地文件；结束后不可恢复。
-- 标题：`Session` 构造继续把空白归一化为 null，DB 约束防止直接写入空串。
+- 标题：`Session` 构造继续把空白归一化为 null，DB 约束防止直接写入空串。会话显示名过渡兜底统一走 `Session.displayLabel()`：`subagentLabel → title → sessionId`，用于 overview、dispatch-context、session detail、main-wakeups 与通知；本地会话没有 `subagent_label` 时回退到 DSH `title`。`subagent_label` 与 `title` 语义重复的长期收敛见 GitHub issue #107。
 
 ### 5.3 确认提案与默认节点
 

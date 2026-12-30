@@ -100,6 +100,20 @@ public record Session(
         return status != SessionStatus.ENDED;
     }
 
+    /**
+     * 会话显示名：优先 subagentLabel，缺省回退到 DSH 同步的 title，最后回退 sessionId。
+     * 本地会话没有 subagentLabel，只能靠 title 作为可读名称。
+     */
+    public String displayLabel() {
+        if (subagentLabel != null && !subagentLabel.isBlank()) {
+            return subagentLabel.trim();
+        }
+        if (title != null && !title.isBlank()) {
+            return title.trim();
+        }
+        return sessionId;
+    }
+
     public Session withStatus(SessionStatus next, Instant at) {
         return new Session(sessionId, scope, next, at, role, taskId, parentSessionId,
                 subagentLabel, nodeId, title, lastReadSeq, archivedAt);

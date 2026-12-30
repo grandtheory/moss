@@ -1290,9 +1290,7 @@ public final class MossWebControl implements AutoCloseable {
                                         response.put("taskTitle", task.title());
                                     }
                                 }
-                                String label = targetSession.subagentLabel();
-                                response.put("label", label == null || label.isBlank()
-                                        ? targetSession.sessionId() : label);
+                                response.put("label", targetSession.displayLabel());
                             } else {
                                 response.putNull("taskId");
                             }
@@ -1734,8 +1732,7 @@ public final class MossWebControl implements AutoCloseable {
         ObjectNode node = sessionView(session);
         boolean running = sessionRunning(session.sessionId());
         node.put("running", running);
-        node.put("label", session.subagentLabel() == null
-                ? session.sessionId() : session.subagentLabel());
+        node.put("label", session.displayLabel());
         node.put("state", state == null ? SessionState.IDLE.name() : state.name());
         ResultPack pack = results.findBySession(session.sessionId()).orElse(null);
         if (pack == null) {
@@ -4265,8 +4262,7 @@ public final class MossWebControl implements AutoCloseable {
         response.put("taskId", task.taskId());
         response.put("taskTitle", task.title());
         response.put("sessionId", target.sessionId());
-        response.put("label", target.subagentLabel() == null
-                ? target.sessionId() : target.subagentLabel());
+        response.put("label", target.displayLabel());
         response.put("status", target.status().name());
         response.put("lifecycle", target.status().name());
         response.put("resumable", target.resumable());
@@ -4332,8 +4328,7 @@ public final class MossWebControl implements AutoCloseable {
         response.put("taskId", task.taskId());
         response.put("taskTitle", task.title());
         response.put("sessionId", target.sessionId());
-        response.put("label", target.subagentLabel() == null
-                ? target.sessionId() : target.subagentLabel());
+        response.put("label", target.displayLabel());
         response.put("status", target.status().name());
         response.put("resumable", target.resumable());
         response.put("dormant", target.status() == SessionStatus.DORMANT);
@@ -4624,8 +4619,7 @@ public final class MossWebControl implements AutoCloseable {
             response.put("archived", task.archived());
         }
         response.put("sessionId", target.sessionId());
-        response.put("label", target.subagentLabel() == null
-                ? target.sessionId() : target.subagentLabel());
+        response.put("label", target.displayLabel());
         response.put("role", target.role().name());
         response.put("status", target.status().name());
         response.put("nodeId", target.nodeId());
