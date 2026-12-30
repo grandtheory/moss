@@ -4680,10 +4680,13 @@ window.__ModuleLoader__.load({
       const { workbench, remote } = props
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const mainSessionId = snapshot.mainSessionId
-      const scopeSession = props.sessionId ?? props.scope?.sessionId ?? null
+      const scopeSession = props.sessionId ?? props.scope?.sessionId
+        ?? props.session?.sessionId ?? null
       const visible = scopeSession === null || scopeSession === mainSessionId
-      const turn = typeof props.turn === 'number' ? props.turn
-        : (typeof props.turn?.turn === 'number' ? props.turn.turn : null)
+      const activeOnly = props.activeOnly === true
+      const activeSessionRunning = activeOnly && props.session?.running === true
+      const turn = activeOnly ? null : (typeof props.turn === 'number' ? props.turn
+        : (typeof props.turn?.turn === 'number' ? props.turn.turn : null))
       const latestTurn = typeof props.latestTurnOf === 'function'
         ? props.latestTurnOf(scopeSession) : null
       const subscribe = React.useCallback(listener => {
@@ -4706,6 +4709,34 @@ window.__ModuleLoader__.load({
       const allProposals = feed.proposals
       const proposals = useMemo(() => {
         if (!visible) return []
+        if (activeOnly) {
+          if (!activeSessionRunning) return []
+          const active = allProposals.filter(proposal => {
+            const status = String(proposal.status ?? '').toLowerCase()
+            return status === 'pending' || status === 'executing'
+              || status === 'confirmed' || status === 'cancelled' || status === 'expired'
+          })
+          if (latestTurn === null) {
+            return active.filter(proposal => {
+              const status = String(proposal.status ?? '').toLowerCase()
+              return status === 'pending' || status === 'executing'
+            })
+          }
+          const anchored = []
+          for (const proposal of active) {
+            const key = `${scopeSession ?? ''}:${proposal.proposalId}`
+            let turnAnchor = proposalTurnAnchor.get(key)
+            const status = String(proposal.status ?? '').toLowerCase()
+            if (turnAnchor === undefined) {
+              if (status !== 'pending' && status !== 'executing') continue
+              turnAnchor = latestTurn
+              proposalTurnAnchor.set(key, turnAnchor)
+              saveTurnAnchors()
+            }
+            if (turnAnchor === latestTurn) anchored.push(proposal)
+          }
+          return anchored
+        }
         if (turn === null) return allProposals
         return allProposals.filter(proposal => {
           const key = `${scopeSession ?? ''}:${proposal.proposalId}`
@@ -4719,7 +4750,7 @@ window.__ModuleLoader__.load({
           saveTurnAnchors()
           return true
         })
-      }, [visible, allProposals, turn, latestTurn, scopeSession])
+      }, [visible, allProposals, turn, latestTurn, scopeSession, activeOnly, activeSessionRunning])
       const tasks = snapshot.tasks ?? []
       const nodes = feed.nodes
       const visibleIds = proposals.map(proposal => proposal.proposalId).join(',')
@@ -4890,6 +4921,7 @@ window.__ModuleLoader__.load({
       const serverOption = serverNodes.find(node => node.builtin === true || node.nodeId === 'server')
         ?? { nodeId: 'server', name: '服务器（内置）', status: 'online', builtin: true }
       const projectNodeOptions = [serverOption, ...serverNodes.filter(node => node.builtin !== true && node.nodeId !== 'server')]
+      if (activeOnly && proposals.length === 0) return null
       return h('div', { className: 'mw-confirmations' }, proposals.map(proposal => {
         const id = proposal.proposalId
         const edit = edits[id] ?? {}
@@ -5840,6 +5872,13 @@ window.__ModuleLoader__.load({
         id: 'moss-confirmations',
         priority: 100,
         inject: () => ({ ...injected, remote }),
+      }, ConfirmationCards))
+
+      ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+        name: 'conversation.input.dock',
+        id: 'moss-confirmations-active',
+        order: 5,
+        inject: () => ({ ...injected, remote, activeOnly: true }),
       }, ConfirmationCards))
 
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({

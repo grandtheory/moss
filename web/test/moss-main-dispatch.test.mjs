@@ -451,6 +451,23 @@ test('plan surfaces confirmation target errors with target index', async () => {
       && error.message.includes('create_project'))
 })
 
+test('plan rejects new_session referencing a project created in the same plan', async () => {
+  const fake = await configured()
+  const dispatch = tool(fake.tools, 'session_dispatch')
+  await assert.rejects(
+    dispatch.execute({
+      action: 'plan',
+      targets: [
+        { kind: 'create_project', title: '新项目', node: '我的 Mac' },
+        { kind: 'new_session', taskId: 'proposed:create_project:0', label: '会话A', brief: '开始' },
+      ],
+    }, exec()),
+    error => error.code === 'E_TASK_NOT_FOUND'
+      && /项目不存在/.test(error.message)
+      && /只能引用已存在的项目/.test(error.message)
+      && /先只提交 create_project 方案/.test(error.message))
+})
+
 test('execute of a confirmation plan returns E_CONFIRMATION_REQUIRED and creates nothing', async () => {
   const fake = await configured()
   const dispatch = tool(fake.tools, 'session_dispatch')

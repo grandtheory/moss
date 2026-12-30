@@ -2969,6 +2969,26 @@ test('confirmation cards accept lowercase statuses and anchor to the latest turn
     ...props, turn: 3,
   })
   assert.equal(otherTurn, null)
+
+  const dock = fake.registrations.find(entry =>
+    entry.options.name === 'conversation.input.dock'
+    && entry.options.id === 'moss-confirmations-active')
+  assert.ok(dock, 'active confirmation dock slot was not registered')
+  assert.equal(dock.options.order, 5)
+  turnOrder = [2, 5, 9]
+  const dockInjected = dock.options.inject()
+  let dockTree = await hooks.render(dock.component, {
+    ...dockInjected,
+    session: { sessionId: 's_main', running: true },
+  })
+  assert.ok(dockTree, 'active confirmation card did not render while the turn is running')
+  const dockCards = collectElements(dockTree).filter(node => classHas(node, 'mw-confirm-card'))
+  assert.deepEqual(dockCards.map(node => node.props['data-proposal-id']), ['cp_pending', 'cp_exec'])
+  const idleDock = await hooks.render(dock.component, {
+    ...dockInjected,
+    session: { sessionId: 's_main', running: false },
+  })
+  assert.equal(idleDock, null)
 })
 
 test('server projects share the online folder color without a local status mark', async t => {
