@@ -101,7 +101,7 @@ public final class SessionService {
      * 采纳 session_spawn 创建的 Worker；task_id 与 parentSessionId 必须同时存在。
      */
     public Session adoptWorker(SessionScope scope, String sessionId, String taskId,
-                               String parentSessionId, String subagentLabel, Instant at) {
+                               String parentSessionId, String title, Instant at) {
         if (taskId == null || parentSessionId == null) {
             throw new IllegalArgumentException("Worker 必须同时有 taskId 与 parentSessionId");
         }
@@ -128,15 +128,15 @@ public final class SessionService {
             if (existing.status() == SessionStatus.DORMANT || !existing.resumable()) {
                 sessions.revive(sessionId, at);
             }
-            // 人创建路径不传 label；不能把它已经有的 session_spawn 标签抹掉。
-            String label = subagentLabel == null ? existing.subagentLabel() : subagentLabel;
+            // 已有显式 title（例如 DSH 同步的会话标题）时保留；否则用创建者给的 title 初始化。
+            String nextTitle = existing.title() != null ? existing.title() : title;
             Session worker = sessions.find(sessionId).orElse(existing)
-                    .asWorker(taskId, parentSessionId, label);
+                    .asWorker(taskId, parentSessionId, nextTitle);
             sessions.adoptWorker(worker);
             return sessions.find(sessionId).orElse(worker);
         }).orElseGet(() -> {
             Session worker = new Session(sessionId, scope, SessionStatus.ACTIVE, at,
-                    SessionRole.WORKER, taskId, parentSessionId, subagentLabel, nodeId);
+                    SessionRole.WORKER, taskId, parentSessionId, nodeId, title, 0L, null);
             sessions.adoptWorker(worker);
             return sessions.find(sessionId).orElse(worker);
         });
@@ -269,7 +269,7 @@ public final class SessionService {
             throw new SessionPendingException(sessionId);
         }
         Session adopted = new Session(sessionId, scope, SessionStatus.ACTIVE, at,
-                SessionRole.MAIN, null, null, null);
+                SessionRole.MAIN, null, null, Session.DEFAULT_NODE, null, 0L, null);
         try {
             sessions.adoptRoot(adopted);
         } catch (IllegalStateException conflict) {

@@ -959,7 +959,6 @@ window.__ModuleLoader__.load({
 
     /** 用户新建的会话在 DSH 自动命名前，标题只是任务目录名；显示成“新会话”。 */
     function sessionLabel(session, task, sessions) {
-      if (session.subagentLabel) return session.subagentLabel
       const taskId = task?.taskId
       const localTitle = typeof session.title === 'string' ? session.title.trim() : ''
       if (isLocalTask(task) && localTitle && localTitle !== taskId) return localTitle

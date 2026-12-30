@@ -1289,7 +1289,7 @@ class MossWebControlTest {
                 .contains("\"role\":\"WORKER\"")
                 .contains("\"taskId\":\"" + taskId + "\"")
                 .contains("\"parentSessionId\":\"s_main_human\"")
-                .contains("\"subagentLabel\":null");
+                .contains("\"title\":null");
         assertThat(get("/moss/web/tasks/" + taskId).body()).contains("\"archived\":false");
 
         // 审计：人创建写 WORKER_CREATED，actor=HUMAN；没有 APPROVAL。

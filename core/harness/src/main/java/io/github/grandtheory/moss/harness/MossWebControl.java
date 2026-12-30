@@ -74,6 +74,7 @@ import io.github.grandtheory.moss.application.SessionStateProjector;
 import io.github.grandtheory.moss.application.TaskService;
 import io.github.grandtheory.moss.application.TenancyContext;
 import io.github.grandtheory.moss.application.WorkbenchEventService;
+import io.github.grandtheory.moss.application.WorkerFlow;
 import io.github.grandtheory.moss.application.audit.WebTurn;
 import io.github.grandtheory.moss.application.port.ArchivedFilter;
 import io.github.grandtheory.moss.application.port.AttentionQuery;
@@ -165,6 +166,7 @@ public final class MossWebControl implements AutoCloseable {
     private final MainWakeupService mainWakeups;
     private final LocalFileService localFiles;
     private final NodePolicy nodePolicy;
+    private volatile WorkerFlow workerFlow;
     private final java.util.Map<String, Boolean> turnWaitingInput = new ConcurrentHashMap<>();
     private final ObjectMapper mapper = JsonMapper.builder().build();
 
@@ -351,6 +353,41 @@ public final class MossWebControl implements AutoCloseable {
     public void bind(PrincipalContext resolved, Path workspace) {
         identity.set(resolved);
         workspaceRoot.set(workspace);
+    }
+
+    /** 装配层注入当前节点对应的 WorkerFlow 实现（服务器 Host / 本地节点）。 */
+    public void setWorkerFlow(WorkerFlow flow) {
+        this.workerFlow = flow;
+    }
+
+    private WorkerFlow workerFlow() {
+        WorkerFlow current = workerFlow;
+        if (current != null) {
+            return current;
+        }
+        if (sessions == null || tasks == null || assignments == null || events == null) {
+            return null;
+        }
+        synchronized (this) {
+            if (workerFlow == null) {
+                workerFlow = new WorkerFlow(sessions, tasks::find, assignments, events,
+                        webTurns, io.github.grandtheory.moss.application.port.Clock.system()) {
+                    @Override
+                    protected void prepareWorkerStorage(
+                            io.github.grandtheory.moss.domain.SessionScope scope,
+                            io.github.grandtheory.moss.domain.Task task, String sessionId) {
+                    }
+
+                    @Override
+                    protected void notifyReportReady(
+                            io.github.grandtheory.moss.domain.Assignment assignment,
+                            io.github.grandtheory.moss.domain.AssignmentReport report,
+                            io.github.grandtheory.moss.domain.Session target) {
+                    }
+                };
+            }
+            return workerFlow;
+        }
     }
 
     /** 测试或未显式绑定时按配置解析一次；不创建 Session。 */
@@ -1381,6 +1418,14 @@ public final class MossWebControl implements AutoCloseable {
         String mode = optionalText(request, "mode");
         String title = optionalText(request, "title");
         String brief = optionalText(request, "brief");
+        String basis = optionalText(request, "basis");
+        String reason = optionalText(request, "reason");
+        boolean queued = request.path("queued").asBoolean(false);
+        String messagePreview = optionalText(request, "messagePreview");
+        String planId = optionalText(request, "planId");
+        String batchId = optionalText(request, "batchId");
+        Integer targetIndex = request.has("index") && request.path("index").isNumber()
+                ? request.path("index").asInt() : null;
         boolean createSession = request.path("createSession").asBoolean(false);
         Map<String, Object> envelope = null;
         JsonNode envelopeNode = request.get("envelope");
@@ -1395,7 +1440,8 @@ public final class MossWebControl implements AutoCloseable {
         PrincipalContext who = identity();
         NodeAssignmentService.LocalDispatchResult result = nodeAssignments.dispatchLocal(
                 who.principal(), who.workspace(), actorSessionId, targetSessionId,
-                requestId, messageId, mode, title, brief, envelope, createSession);
+                requestId, messageId, mode, title, brief, envelope, createSession,
+                basis, reason, queued, messagePreview, planId, batchId, targetIndex);
         ObjectNode response = JsonNodeFactory.instance.objectNode();
         response.set("assignment", assignmentView(result.assignment(), Instant.now()));
         if (result.delivery() == null) {
@@ -1421,9 +1467,10 @@ public final class MossWebControl implements AutoCloseable {
         }
         JsonNode request = body(exchange);
         String sessionIdHint = optionalText(request, "sessionId");
+        String title = optionalText(request, "title");
         PrincipalContext who = identity();
         Session worker = nodeAssignments.createLocalSession(
-                who.principal(), who.workspace(), taskId, sessionIdHint);
+                who.principal(), who.workspace(), taskId, sessionIdHint, title);
         json(exchange, 201, sessionView(worker));
     }
 
@@ -2766,8 +2813,12 @@ public final class MossWebControl implements AutoCloseable {
             error(exchange, 409, "E_TASK_ARCHIVED");
             return;
         }
-        Session session = sessions.adoptWorker(currentScope(), sessionId, taskId,
-                parentSessionId, label, Instant.now());
+        WorkerFlow flow = workerFlow();
+        Session session = flow == null
+                ? sessions.adoptWorker(currentScope(), sessionId, taskId,
+                        parentSessionId, label, Instant.now())
+                : flow.createWorker(currentScope(), sessionId, taskId, parentSessionId,
+                        label, "MAIN", null, Instant.now());
         json(exchange, 200, sessionView(session));
     }
 
@@ -2857,9 +2908,13 @@ public final class MossWebControl implements AutoCloseable {
             return;
         }
         Session worker;
+        WorkerFlow flow = workerFlow();
         try {
-            worker = sessions.adoptWorker(currentScope(), sessionId, taskId,
-                    main.sessionId(), null, Instant.now());
+            worker = flow != null && !alreadyLinked
+                    ? flow.createWorker(currentScope(), sessionId, taskId,
+                            main.sessionId(), null, "HUMAN", cwd, Instant.now())
+                    : sessions.adoptWorker(currentScope(), sessionId, taskId,
+                            main.sessionId(), null, Instant.now());
         } catch (TenancyAccessException failure) {
             // findMain 之后、adoptWorker 之前被并发采纳成 MAIN：收掉这条新会话再报错。
             Session current = sessions.find(sessionId).orElse(null);
@@ -2871,7 +2926,7 @@ public final class MossWebControl implements AutoCloseable {
             }
             throw failure;
         }
-        if (!alreadyLinked) {
+        if (!alreadyLinked && flow == null) {
             ObjectNode payload = JsonNodeFactory.instance.objectNode();
             payload.put("actor", "HUMAN");
             payload.put("taskId", taskId);
@@ -3071,10 +3126,40 @@ public final class MossWebControl implements AutoCloseable {
             }
         }
         try {
-            events.append(new SessionEvent(0, eventId, who.tenant().tenantId(),
-                    who.principal().principalId(), taskId,
-                    sessionId, eventType,
-                    jsonText(payload), at, assignmentId, source, messageId));
+            WorkerFlow flow = workerFlow();
+            Session eventSession = sessions == null ? null
+                    : sessions.find(sessionId).orElse(null);
+            if (flow != null && eventSession != null
+                    && (eventType == SessionEventType.TURN_STARTED
+                    || eventType == SessionEventType.TURN_ENDED)) {
+                String turn = payload == null ? "" : payload.path("turn").asText("");
+                String reasonKind = payload == null ? null
+                        : blankToNull(payload.path("reason").path("kind").asText(""));
+                String reasonCause = payload == null ? null
+                        : blankToNull(payload.path("reason").path("reason").path("kind").asText(""));
+                String errorCode = payload == null ? null
+                        : blankToNull(payload.path("reason").path("error").path("code").asText(""));
+                String errorMessage = payload == null ? null
+                        : blankToNull(payload.path("reason").path("error").path("message").asText(""));
+                if (errorMessage == null && payload != null) {
+                    errorMessage = blankToNull(payload.path("reason").path("message").asText(""));
+                }
+                String lastAssistantMessage = payload == null ? null
+                        : blankToNull(payload.path("lastAssistantMessage").asText(""));
+                String trigger = payload == null ? null
+                        : blankToNull(payload.path("trigger").asText(""));
+                flow.recordTurn(new WorkerFlow.TurnCommand(
+                        new WorkerFlow.SessionSession(sessionId, eventSession.scope(),
+                                taskId, eventSession.nodeId()),
+                        eventId, eventType, turn, reasonKind, reasonCause, errorCode,
+                        errorMessage, lastAssistantMessage, trigger, eventSession.nodeId(),
+                        assignmentId, messageId, source, at));
+            } else {
+                events.append(new SessionEvent(0, eventId, who.tenant().tenantId(),
+                        who.principal().principalId(), taskId,
+                        sessionId, eventType,
+                        jsonText(payload), at, assignmentId, source, messageId));
+            }
         } catch (IllegalArgumentException invalid) {
             error(exchange, 400, "E_EVENT_INVALID");
             return;
@@ -3492,7 +3577,6 @@ public final class MossWebControl implements AutoCloseable {
         node.put("role", session.role().name());
         node.put("taskId", session.taskId());
         node.put("parentSessionId", session.parentSessionId());
-        node.put("subagentLabel", session.subagentLabel());
         node.put("status", session.status().name());
         node.put("nodeId", session.nodeId());
         node.put("archived", session.archivedAt() != null);
@@ -3703,10 +3787,26 @@ public final class MossWebControl implements AutoCloseable {
             error(exchange, 400, "E_ASSIGNMENT_MODE");
             return;
         }
-        AssignmentService.CreateResult result = assignments.create(
-                tenantId, principalId, who.workspace().workspaceId(), actor, target,
-                requestId, mode, optionalText(request, "title"),
-                optionalText(request, "briefMessageId"), optionalText(request, "nodeId"));
+        AssignmentService.CreateResult result;
+        WorkerFlow flow = workerFlow();
+        if (flow == null) {
+            result = assignments.create(
+                    tenantId, principalId, who.workspace().workspaceId(), actor, target,
+                    requestId, mode, optionalText(request, "title"),
+                    optionalText(request, "briefMessageId"), optionalText(request, "nodeId"));
+        } else {
+            Integer targetIndex = request.has("index") && request.path("index").isNumber()
+                    ? request.path("index").asInt() : null;
+            result = flow.createAssignment(new WorkerFlow.AssignmentCommand(
+                    tenantId, principalId, who.workspace().workspaceId(), actor, target,
+                    requestId, mode, optionalText(request, "title"),
+                    optionalText(request, "briefMessageId"), optionalText(request, "nodeId"),
+                    optionalText(request, "basis"), optionalText(request, "reason"),
+                    request.path("queued").asBoolean(false),
+                    optionalText(request, "messagePreview"),
+                    optionalText(request, "planId"), optionalText(request, "batchId"),
+                    targetIndex));
+        }
         log.info("moss assignment create id={} dispatcher={} target={} created={}",
                 result.assignment().assignmentId(), actor, target, result.created());
         ObjectNode response = JsonNodeFactory.instance.objectNode();
@@ -3866,10 +3966,24 @@ public final class MossWebControl implements AutoCloseable {
             }
         }
         PrincipalContext who = identity();
-        AssignmentReport report = assignments.appendReport(
-                who.tenant().tenantId(), who.principal().principalId(), assignmentId,
-                messageId, kind, summary, artifacts, sourceSessionId,
-                optionalText(request, "sourceTurnId"));
+        String sourceTurnId = optionalText(request, "sourceTurnId");
+        AssignmentReport report;
+        WorkerFlow flow = workerFlow();
+        if (flow == null) {
+            report = assignments.appendReport(
+                    who.tenant().tenantId(), who.principal().principalId(), assignmentId,
+                    messageId, kind, summary, artifacts, sourceSessionId, sourceTurnId);
+        } else {
+            Boolean delivered = request.path("delivered").isBoolean()
+                    ? request.path("delivered").asBoolean() : null;
+            report = flow.recordReport(new WorkerFlow.ReportCommand(
+                    who.tenant().tenantId(), who.principal().principalId(), assignmentId,
+                    messageId, kind, summary, artifacts, sourceSessionId, sourceTurnId,
+                    optionalText(request, "status"), optionalText(request, "reason"),
+                    optionalText(request, "triggerTool"),
+                    optionalText(request, "dispatchRequestId"),
+                    optionalText(request, "reportRequestId"), delivered));
+        }
         log.info("moss assignment report id={} kind={} source={} turn={}",
                 report.reportId(), report.kind().dbValue(), sourceSessionId,
                 report.sourceTurnId());

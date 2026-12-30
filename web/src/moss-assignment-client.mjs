@@ -27,6 +27,13 @@ export async function beginAssignment({
   title,
   messageId,
   nodeId = 'server',
+  basis,
+  reason,
+  queued,
+  messagePreview,
+  planId,
+  batchId,
+  index,
   signal,
 }) {
   const body = {
@@ -37,6 +44,13 @@ export async function beginAssignment({
     nodeId,
     ...(typeof title === 'string' && title.trim() !== '' ? { title } : {}),
     ...(typeof messageId === 'string' && messageId.trim() !== '' ? { briefMessageId: messageId } : {}),
+    ...(typeof basis === 'string' && basis.trim() !== '' ? { basis } : {}),
+    ...(typeof reason === 'string' && reason.trim() !== '' ? { reason } : {}),
+    ...(queued === true ? { queued: true } : {}),
+    ...(typeof messagePreview === 'string' && messagePreview !== '' ? { messagePreview } : {}),
+    ...(typeof planId === 'string' && planId.trim() !== '' ? { planId } : {}),
+    ...(typeof batchId === 'string' && batchId.trim() !== '' ? { batchId } : {}),
+    ...(Number.isInteger(index) ? { index } : {}),
   }
   let response
   try {

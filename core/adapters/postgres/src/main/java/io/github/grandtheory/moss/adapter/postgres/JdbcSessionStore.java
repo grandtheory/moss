@@ -20,7 +20,7 @@ public final class JdbcSessionStore implements SessionStore {
 
     private static final String COLUMNS = """
             session_id, tenant_id, principal_id, workspace_id, agent_id,
-            status, last_active_at, role, task_id, parent_session_id, subagent_label,
+            status, last_active_at, role, task_id, parent_session_id,
             node_id, title, last_read_seq, archived_at
             """;
 
@@ -118,10 +118,10 @@ public final class JdbcSessionStore implements SessionStore {
                     INSERT INTO sessions (
                         session_id, tenant_id, principal_id, workspace_id, agent_id,
                         status, created_at, last_active_at, ended_at,
-                        role, task_id, parent_session_id, subagent_label, node_id,
+                        role, task_id, parent_session_id, node_id,
                         title, last_read_seq, archived_at)
                     VALUES (?, ?, ?, ?, ?, ?, now(), ?, ?,
-                            ?, ?, ?, ?, ?, ?, ?, ?)
+                            ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (session_id) DO UPDATE SET
                         status = EXCLUDED.status,
                         last_active_at = EXCLUDED.last_active_at,
@@ -148,11 +148,10 @@ public final class JdbcSessionStore implements SessionStore {
                 statement.setString(9, session.role().name());
                 statement.setString(10, session.taskId());
                 statement.setString(11, session.parentSessionId());
-                statement.setString(12, session.subagentLabel());
-                statement.setString(13, session.nodeId());
-                statement.setString(14, session.title());
-                statement.setLong(15, session.lastReadSeq());
-                statement.setTimestamp(16, session.archivedAt() == null ? null
+                statement.setString(12, session.nodeId());
+                statement.setString(13, session.title());
+                statement.setLong(14, session.lastReadSeq());
+                statement.setTimestamp(15, session.archivedAt() == null ? null
                         : Timestamp.from(session.archivedAt()));
                 statement.executeUpdate();
                 return null;
@@ -167,9 +166,9 @@ public final class JdbcSessionStore implements SessionStore {
                     INSERT INTO sessions (
                         session_id, tenant_id, principal_id, workspace_id, agent_id,
                         status, created_at, last_active_at, ended_at, source,
-                        role, task_id, parent_session_id, subagent_label, node_id, title)
+                        role, task_id, parent_session_id, node_id, title)
                     VALUES (?, ?, ?, ?, ?, ?, now(), ?, NULL, 'DSH',
-                            ?, ?, ?, ?, ?, ?)
+                            ?, ?, ?, ?, ?)
                     ON CONFLICT (session_id) DO NOTHING
                     """)) {
                 bindAdopted(statement, session);
@@ -209,14 +208,13 @@ public final class JdbcSessionStore implements SessionStore {
                     INSERT INTO sessions (
                         session_id, tenant_id, principal_id, workspace_id, agent_id,
                         status, created_at, last_active_at, ended_at, source,
-                        role, task_id, parent_session_id, subagent_label, node_id, title)
+                        role, task_id, parent_session_id, node_id, title)
                     VALUES (?, ?, ?, ?, ?, ?, now(), ?, NULL, 'DSH',
-                            ?, ?, ?, ?, ?, ?)
+                            ?, ?, ?, ?, ?)
                     ON CONFLICT (session_id) DO UPDATE SET
                         role = EXCLUDED.role,
                         task_id = EXCLUDED.task_id,
                         parent_session_id = EXCLUDED.parent_session_id,
-                        subagent_label = EXCLUDED.subagent_label,
                         node_id = EXCLUDED.node_id,
                         title = COALESCE(EXCLUDED.title, sessions.title)
                     """ + (keepLinkedWorker ? " WHERE sessions.task_id IS NULL" : ""))) {
@@ -240,9 +238,8 @@ public final class JdbcSessionStore implements SessionStore {
         statement.setString(8, session.role().name());
         statement.setString(9, session.taskId());
         statement.setString(10, session.parentSessionId());
-        statement.setString(11, session.subagentLabel());
-        statement.setString(12, session.nodeId());
-        statement.setString(13, session.title());
+        statement.setString(11, session.nodeId());
+        statement.setString(12, session.title());
     }
 
     @Override
@@ -320,9 +317,9 @@ public final class JdbcSessionStore implements SessionStore {
                 INSERT INTO sessions (
                     session_id, tenant_id, principal_id, workspace_id, agent_id,
                     status, created_at, last_active_at, ended_at,
-                    role, task_id, parent_session_id, subagent_label)
+                    role, task_id, parent_session_id)
                 VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, NULL,
-                        'WORKER', NULL, NULL, NULL)
+                        'WORKER', NULL, NULL)
                 ON CONFLICT DO NOTHING
                 """)) {
             statement.setString(1, sessionId);
@@ -382,7 +379,6 @@ public final class JdbcSessionStore implements SessionStore {
                 SessionRole.valueOf(rows.getString("role")),
                 rows.getString("task_id"),
                 rows.getString("parent_session_id"),
-                rows.getString("subagent_label"),
                 rows.getString("node_id"),
                 rows.getString("title"),
                 rows.getLong("last_read_seq"),

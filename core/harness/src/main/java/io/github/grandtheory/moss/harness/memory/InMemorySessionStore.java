@@ -116,7 +116,7 @@ public final class InMemorySessionStore implements SessionStore {
             sessions.put(session.sessionId(), new Session(
                     session.sessionId(), session.scope(), session.status(),
                     session.lastActiveAt(), session.role(), session.taskId(),
-                    session.parentSessionId(), session.subagentLabel(), session.nodeId(),
+                    session.parentSessionId(), session.nodeId(),
                     existing.title(), existing.lastReadSeq(), existing.archivedAt()));
             return;
         }

@@ -227,7 +227,7 @@ function fakeContext(options = {}) {
                   status: 'ACTIVE',
                   updatedAt: '2026-12-07T00:00:00Z',
                   sessions: [
-                    { sessionId: 's_worker', subagentLabel: '定价收集', lastActiveAt: '2026-12-07T00:00:00Z' },
+                    { sessionId: 's_worker', title: '定价收集', lastActiveAt: '2026-12-07T00:00:00Z' },
                   ],
                   results: [],
                 },
@@ -859,7 +859,7 @@ async function applyWorkbench(options = {}) {
         updatedAt: '2026-12-07T00:00:00Z',
         sessions: [{
           sessionId: 's_worker',
-          subagentLabel: '定价收集',
+          title: '定价收集',
           lastActiveAt: '2026-12-07T00:00:00Z',
         }],
         results: [],
@@ -1589,17 +1589,17 @@ async function activeSidebarFixture({ workbenchValue, statuses = new Map(), sess
         {
           taskId: 't_1', title: '项目一', updatedAt: '2026-12-16T00:00:00Z',
           sessions: [
-            { sessionId: 's_needs', subagentLabel: '待处理会话', lastActiveAt: '2026-12-16T03:00:00Z' },
-            { sessionId: 's_run', subagentLabel: '运行中会话', lastActiveAt: '2026-12-16T02:00:00Z' },
-            { sessionId: 's_done', subagentLabel: '完成会话', lastActiveAt: '2026-12-16T01:00:00Z' },
-            { sessionId: 's_idle', subagentLabel: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' },
+            { sessionId: 's_needs', title: '待处理会话', lastActiveAt: '2026-12-16T03:00:00Z' },
+            { sessionId: 's_run', title: '运行中会话', lastActiveAt: '2026-12-16T02:00:00Z' },
+            { sessionId: 's_done', title: '完成会话', lastActiveAt: '2026-12-16T01:00:00Z' },
+            { sessionId: 's_idle', title: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' },
           ],
           results: [],
         },
         {
           taskId: 't_2', title: '项目二', updatedAt: '2026-12-16T00:00:00Z',
           sessions: [
-            { sessionId: 's_done2', subagentLabel: '完成二', lastActiveAt: '2026-12-16T02:30:00Z' },
+            { sessionId: 's_done2', title: '完成二', lastActiveAt: '2026-12-16T02:30:00Z' },
           ],
           results: [],
         },
@@ -1665,7 +1665,7 @@ test('sidebar shows 全部/活跃 N toggle only when active sessions exist', asy
       tasks: [{
         taskId: 't_1', title: '项目一', updatedAt: '2026-12-16T00:00:00Z',
         sessions: [
-          { sessionId: 's_idle', subagentLabel: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' },
+          { sessionId: 's_idle', title: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' },
         ],
         results: [],
       }],
@@ -1753,7 +1753,7 @@ test('active view falls back to 全部 when the active list empties', async () =
       mainSessionId: 's_main',
       tasks: [{
         taskId: 't_1', title: '项目一', updatedAt: '2026-12-16T00:00:00Z',
-        sessions: [{ sessionId: 's_idle', subagentLabel: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' }],
+        sessions: [{ sessionId: 's_idle', title: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' }],
         results: [],
       }],
       attention: [],
@@ -1951,7 +1951,7 @@ test('v35 deep link to main opens main and missing or archived targets fall back
             status: 'ACTIVE',
             archived: true,
             updatedAt: '2026-12-07T00:00:00Z',
-            sessions: [{ sessionId: 's_worker', subagentLabel: '定价收集' }],
+            sessions: [{ sessionId: 's_worker', title: '定价收集' }],
             results: [],
           }],
           attention: [],

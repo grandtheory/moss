@@ -847,6 +847,13 @@ function dispatchTool(ctx, plans) {
           mode: 'continue',
           title: assignmentTitle,
           brief: target.message,
+          basis: target.basis,
+          reason: target.reason,
+          queued: context.running === true && busyPolicy === 'queue',
+          messagePreview: codePointSlice(target.message, 200),
+          planId: plan.planId,
+          batchId: plan.batchId,
+          index: target.index,
           envelope: {
             schema: 'moss.agent.v1',
             kind: 'ASSIGNMENT',
@@ -881,6 +888,13 @@ function dispatchTool(ctx, plans) {
         mode: 'continue',
         title: assignmentTitle,
         messageId,
+        basis: target.basis,
+        reason: target.reason,
+        queued: context.running === true && busyPolicy === 'queue',
+        messagePreview: codePointSlice(target.message, 200),
+        planId: plan.planId,
+        batchId: plan.batchId,
+        index: target.index,
         signal,
       })
       if (!assignmentCreated) {

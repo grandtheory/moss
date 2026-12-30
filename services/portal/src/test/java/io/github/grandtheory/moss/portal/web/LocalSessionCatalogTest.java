@@ -58,9 +58,9 @@ class LocalSessionCatalogTest {
                 "nd_local", "projects/demo");
         SessionScope scope = new SessionScope("t_default", "p_test", "ws_p_test", "main@p_test");
         Session blank = new Session("s_blank", scope, SessionStatus.ACTIVE, now,
-                SessionRole.WORKER, "t_local", "s_main", null, "nd_local", null, 0L, null);
+                SessionRole.WORKER, "t_local", "s_main", "nd_local", null, 0L, null);
         Session nonBlank = new Session("s_nonblank", scope, SessionStatus.ACTIVE, now,
-                SessionRole.WORKER, "t_local", "s_main", null, "nd_local", "已有标题", 0L, null);
+                SessionRole.WORKER, "t_local", "s_main", "nd_local", "已有标题", 0L, null);
 
         when(clock.now()).thenReturn(now);
         when(registry.listNodes("t_default", "p_test")).thenReturn(List.of());
@@ -111,7 +111,7 @@ class LocalSessionCatalogTest {
                 "nd_local", "projects/demo");
         Session session = new Session("s_local", new SessionScope(
                 "t_default", "p_test", "ws_p_test", "main@p_test"), SessionStatus.ACTIVE, now,
-                SessionRole.WORKER, "t_local", "s_main", null, "nd_local", "标题", 0L, null);
+                SessionRole.WORKER, "t_local", "s_main", "nd_local", "标题", 0L, null);
         when(sessions.find("s_local")).thenReturn(Optional.of(session));
         when(tasks.find("t_local")).thenReturn(Optional.of(task));
         when(registry.findOwnedByNameOrId("t_default", "p_test", "nd_local"))

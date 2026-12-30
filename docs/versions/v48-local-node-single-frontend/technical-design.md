@@ -21,7 +21,8 @@
 |---|---|---|
 | `core/domain` | 移植 `Node`、`NodeBinding`、`NodePairingCode`、`NodeStatus`、`PrincipalNodePreference`、`Confirmation*`、`MainWakeup*`；新增/扩展 `ProjectDirRules`、`Session.archivedAt`、本地会话/文件相关错误码 | 无 IO 值对象与规则；`nodeId` / `projectDir` 约束；`Session` 兼容旧构造 |
 | `core/application` | 移植 `NodeRegistryService`、`NodePreferenceService`、`NodeDirectoryService`、`NodeAssignmentService`、`ConfirmationService`、`MainWakeupService`、`NodePolicy`；新增 `LocalSessionService`、`LocalFileService`（或在 `NodeDirectoryService`/`NodeAssignmentService` 内收口）与端口 | 节点生命周期、目录/会话归属与路由校验、在线派发/对账、确认执行、本地会话管理、文件授权/规范化；不依赖 Spring/Jackson |
-| `core/adapters/postgres` | 移植 `JdbcNode*`、`JdbcConfirmation*`、`JdbcMainWakeup*`；`V15__nodes.sql`、`V16__session_title_and_archive.sql` | 节点/绑定/配对码/偏好/确认/唤醒/task.project_dir/session.archived_at |
+| `core/adapters/postgres` | 移植 `JdbcNode*`、`JdbcConfirmation*`、`JdbcMainWakeup*`；`V15__nodes.sql`、`V16__session_title_and_archive.sql`、`V17__unify_session_title.sql` | 节点/绑定/配对码/偏好/确认/唤醒/task.project_dir/session.archived_at；删除 `subagent_label` |
+| `core/adapters/worker` | `ServerHostWorkerFlow` / `LocalNodeWorkerFlow`（实现 `core/application.WorkerFlow`） | 共享 Worker 生命周期状态机；节点特有目录/唤醒钩子（ADR 0053） |
 | `core/harness` | `MossAssembly` 节点装配；`MossWebControl` 本地会话元数据/标题/已读/待处理/管理；`NodeConnectionHub`（扩展通用帧流） | Control 回环 API；内存 store；测试 |
 | `services/portal/node` | 移植 `NodeGatewayHandler/Service`、`NodeJson`；扩展 `NodeConnectionHub` 分发 `local.session.*` / `local.file.*`；删除旧 FrontDoor/ProxyTunnel/Embed/AssetCache | `/node-gateway` 握手、心跳、撤销、帧路由、请求/流关联、审计 |
 | `services/portal/web` | 移植 `NodeApiController`（去掉 embed）；新增 `LocalSessionApiController`、`LocalFileApiController`、`ConfirmationApiController`、Origin 校验；更新 `MossSecurityConfig` | 同源 OIDC BFF：catalog、stream、rpc、read/archive/delete、文件、确认、节点设置 |
@@ -160,7 +161,7 @@ ALTER TABLE sessions
 - `Session` record 末尾增加 `archivedAt`，保留所有旧构造重载（默认 `null`）；新增 `withArchivedAt(Instant)`；`JdbcSessionStore` 读写新列。
 - **归档事实归属**：服务器会话归档仍由服务器 DSH workspace registry 持有（既有行为，PG `archived_at` 保持 null）；本地会话不在服务器 DSH workspace 中，其归档事实存 PG `sessions.archived_at`（唯一家）。两者在工作台以同一可见语义/过滤呈现；服务器路径不写新列。
 - **删除**：本地会话 `DELETE` 写 `SessionStatus.ENDED` + `SESSION_ENDED` 事件，不物理删除行/事件/账本，不删本地文件；结束后不可恢复。
-- 标题：`Session` 构造继续把空白归一化为 null，DB 约束防止直接写入空串。会话显示名过渡兜底统一走 `Session.displayLabel()`：`subagentLabel → title → sessionId`，用于 overview、dispatch-context、session detail、main-wakeups 与通知；本地会话没有 `subagent_label` 时回退到 DSH `title`。`subagent_label` 与 `title` 语义重复的长期收敛见 GitHub issue #107。
+- 标题：`Session` 构造继续把空白归一化为 null，DB 约束防止直接写入空串。会话显示名唯一使用 `sessions.title`（`Session.displayLabel()`：`title → sessionId`）；`subagent_label` 已删除。V17 幂等迁移把非空 `subagent_label` 回填到 `title` 后删列。新建会话的 label 作为初始 `title`；DSH 自动标题只补齐无标题旧会话，不覆盖显式名称；人工重命名走显式 rename。决策见 ADR 0053。
 
 ### 5.3 确认提案与默认节点
 
@@ -173,7 +174,8 @@ ALTER TABLE sessions
 ### 5.4 项目目录与本地会话
 
 - `ProjectDirRules`（Java）与 `node-agent/src/project-dirs.mjs`（Node）实现同一套规则：来自项目名称的 slug（保留中文/字母/数字，空白/标点转 `-`、连续合并、去首尾 `-`、最长 40 字符、空则 `project`），默认 `projects/<slug>`，同节点冲突追加 `-2`、`-3`…；拒绝绝对路径、`.`/`..` 段、反斜杠/NUL/控制字符；Node 端 `realpath`/`lstat` 验证最终路径在 `mossHome` 内并拒绝符号链接逃逸，再原子 `mkdir` 创建缺失目录。`tasks.project_dir` 保存相对路径（如 `projects/notes`）。
-- 本地会话创建：Control `NodeAssignmentService.createLocalSession` 生成 `s_` id（与服务器 id 空间不冲突的本地 catalog 识别）、校验 Task 为本地、确保目录（`project.prepare`/`session.ensure`）、调用 `SessionService.adoptWorker`/记录 `WORKER_CREATED`；NodeAgent 账本记录 `(sessionId, taskId, projectDir)` 并在本地 DSH 确保 session（cwd 为项目目录）。失败回滚不留下 PG 会话/目录孤儿（或记录失败事件供清理）。
+- 本地会话创建：Control `NodeAssignmentService.createLocalSession` 生成 `s_` id（与服务器 id 空间不冲突的本地 catalog 识别）、校验 Task 为本地，调用共享 `WorkerFlow.createWorker`（`LocalNodeWorkerFlow` 钩子确保节点目录 `session.ensure`），统一写初始 `title` 与 `WORKER_CREATED`；NodeAgent 账本记录 `(sessionId, taskId, projectDir)` 并在本地 DSH 确保 session（cwd 为项目目录）。失败回滚不留下 PG 会话/目录孤儿（或记录失败事件供清理）。
+- Worker 生命周期写入统一收口到 `WorkerFlow`（ADR 0053）：服务器与本地均写 `WORKER_CREATED`；新会话 Assignment 统一 `mode=spawn`，续派写 `SESSION_CONTINUED`；Worker turn 统一写同结构 TURN 事件并落 `web_turns`；报告写统一 `SESSION_REPORTED` payload（`evt_report_<session>_<turn>`、`msg_report_<session>_<turn>`）；主会话回执轮统一 `CHILD_REPORT` 归因（本地 `main_wakeups` 唤醒也登记 `reportMessages`）。唤醒传输方式（本地持久队列 / 服务器常驻 Host 直推）是节点实现差异。
 - 同一 Session 多笔 Assignment / Report 互不覆盖沿用 v37；本地人类停止由 `moss-node-bridge` 监听 active assignment turn 结束（`aborted/user`）写入 `assignment.report(kind=dropped)`，不能把普通完成误报为 dropped。`moss-node-bridge` 提取 `lastAssistantMessage` 时只拼接 `type:'text'` blocks，忽略 `reasoning` 等内部块，避免结果摘要混入思考文本。
 
 ## 6. Node Agent 与本地 stock DSH

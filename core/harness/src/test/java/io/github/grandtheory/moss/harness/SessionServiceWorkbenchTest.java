@@ -198,7 +198,7 @@ class SessionServiceWorkbenchTest {
         Session revived = service.adoptWorker(
                 SCOPE, "s_worker", "t_1", "s_main", null, NOW.plusSeconds(5));
         assertThat(revived.status()).isEqualTo(SessionStatus.ACTIVE);
-        assertThat(revived.subagentLabel()).isEqualTo("定价收集");
+        assertThat(revived.title()).isEqualTo("定价收集");
 
         assertThat(service.markDormant("s_main")).get()
                 .extracting(Session::status).isEqualTo(SessionStatus.DORMANT);

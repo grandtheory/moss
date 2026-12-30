@@ -88,7 +88,7 @@ class NodeRegistryAndConfirmationTest {
         Session main = new Session("s_main",
                 new SessionScope("t_1", "p_1", "w_1", "a_1"),
                 SessionStatus.ACTIVE, clock.now(), SessionRole.MAIN,
-                null, null, null, "server");
+                null, null, "server");
         sessions.adoptRoot(main);
         return main;
     }

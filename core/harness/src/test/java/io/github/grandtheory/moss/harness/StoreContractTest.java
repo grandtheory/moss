@@ -453,12 +453,12 @@ abstract class StoreContractTest {
 
             stores.sessions().save(new Session(
                     "s_contract_node", scope, SessionStatus.ENDED, NOW.plusSeconds(13),
-                    SessionRole.WORKER, null, null, null, "node-a"));
+                    SessionRole.WORKER, null, null, "node-a", null, 0L));
             assertThat(stores.sessions().find("s_contract_node")).get()
                     .extracting(Session::nodeId).isEqualTo("node-a");
             stores.sessions().save(new Session(
                     "s_contract_2", scope, SessionStatus.ACTIVE, NOW.plusSeconds(14),
-                    SessionRole.WORKER, null, null, null, "node-a"));
+                    SessionRole.WORKER, null, null, "node-a", null, 0L));
             assertThat(stores.sessions().find("s_contract_2")).get()
                     .extracting(Session::nodeId).isEqualTo("node-a");
         }
@@ -670,12 +670,11 @@ abstract class StoreContractTest {
                     "ws_link", "main@" + principal.principalId());
 
             stores.sessions().adoptRoot(new Session("s_main_link", scope, SessionStatus.ACTIVE,
-                    NOW, SessionRole.MAIN, null, null, null));
+                    NOW, SessionRole.MAIN, null, null, "server"));
             stores.sessions().adoptWorker(new Session("s_linked", scope, SessionStatus.ACTIVE,
-                    NOW, SessionRole.WORKER, "t_link", "s_main_link", null, "node-a"));
+                    NOW, SessionRole.WORKER, "t_link", "s_main_link", "node-a", null, 0L));
             // 模拟同时到达的 entry 采纳：task/parent 都是 null。
-            stores.sessions().adoptRoot(new Session("s_linked", scope, SessionStatus.ACTIVE,
-                    NOW, SessionRole.WORKER, null, null, null));
+            stores.sessions().adoptRoot(new Session("s_linked", scope, SessionStatus.ACTIVE, NOW));
 
             Session linked = stores.sessions().find("s_linked").orElseThrow();
             assertThat(linked.role()).isEqualTo(SessionRole.WORKER);

@@ -351,7 +351,8 @@ export class NodeAgent {
           },
         });
       }
-      const reportEventId = `evt_node_${randomUUID()}`;
+      const reportTurn = event.turn ?? 1;
+      const reportEventId = `evt_report_${sessionId}_${reportTurn}`;
       const refs = Array.isArray(event.artifactRefs)
         ? event.artifactRefs.filter((ref) => typeof ref === 'string' && validateRelative(ref).valid)
         : [];
@@ -362,8 +363,8 @@ export class NodeAgent {
         requestId,
         nodeId,
         sessionId,
-        turn: event.turn ?? 1,
-        reportMessageId: `msgrep_${reportEventId}`,
+        turn: reportTurn,
+        reportMessageId: `msg_report_${sessionId}_${reportTurn}`,
         kind,
         summary: truncateCodePoints(event.summary || '', 2000),
         artifactRefs: refs,

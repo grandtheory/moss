@@ -246,7 +246,7 @@ public final class ProjectOperationCatalog {
                 "sessionId", string(), "projectId", nullableString(),
                 "parentSessionId", nullableString(), "role", enumOf("MAIN", "WORKER"),
                 "status", enumOf("ACTIVE", "IDLE", "DORMANT", "ENDED"),
-                "title", nullableString(), "subagentLabel", nullableString(),
+                "title", nullableString(),
                 "nodeId", string(), "resumable", bool(), "running", bool(),
                 "lastActiveAt", string(), "lastEventSequence", integer(0, Long.MAX_VALUE),
                 "lastReadSequence", integer(0, Long.MAX_VALUE), "unread", bool(),

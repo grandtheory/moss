@@ -40,6 +40,8 @@ import io.github.grandtheory.moss.adapter.postgres.JdbcTenantStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcToolGuardStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcToolPermissionStore;
 import io.github.grandtheory.moss.adapter.postgres.JdbcWebTurnStore;
+import io.github.grandtheory.moss.adapter.worker.LocalNodeWorkerFlow;
+import io.github.grandtheory.moss.adapter.worker.ServerHostWorkerFlow;
 import io.github.grandtheory.moss.adapter.postgres.JdbcUidAllocator;
 import io.github.grandtheory.moss.adapter.postgres.JdbcWorkspaceStore;
 import io.github.grandtheory.moss.adapter.postgres.PostgresDatabase;
@@ -175,6 +177,7 @@ public final class MossAssembly implements AutoCloseable {
     private final MainWakeupService mainWakeupService;
     private final NodeAssignmentService nodeAssignmentService;
     private final LocalSessionService localSessionService;
+    private final ServerHostWorkerFlow serverHostWorkerFlow;
     private final NodePolicy nodePolicy;
     private final AttentionPolicyService attentionPolicyService;
     private final ResultPackService resultPackService;
@@ -208,6 +211,7 @@ public final class MossAssembly implements AutoCloseable {
                          MainWakeupService mainWakeupService,
                          NodeAssignmentService nodeAssignmentService,
                          LocalSessionService localSessionService,
+                         ServerHostWorkerFlow serverHostWorkerFlow,
                          NodePolicy nodePolicy,
                          AttentionPolicyService attentionPolicyService,
                          ResultPackService resultPackService,
@@ -237,6 +241,7 @@ public final class MossAssembly implements AutoCloseable {
         this.mainWakeupService = mainWakeupService;
         this.nodeAssignmentService = nodeAssignmentService;
         this.localSessionService = localSessionService;
+        this.serverHostWorkerFlow = serverHostWorkerFlow;
         this.nodePolicy = nodePolicy;
         this.attentionPolicyService = attentionPolicyService;
         this.resultPackService = resultPackService;
@@ -390,11 +395,21 @@ public final class MossAssembly implements AutoCloseable {
             LocalFileService localFileService = new LocalFileService(
                     sessionStore, taskStore, nodeRegistryService, nodeConnections, ids,
                     Clock.system(), nodePolicy, portalAudit);
+            WebTurnStore webTurns = openedDatabase == null
+                    ? new InMemoryWebTurnStore()
+                    : new JdbcWebTurnStore(openedDatabase.connections());
+            LocalNodeWorkerFlow localWorkerFlow = new LocalNodeWorkerFlow(
+                    sessionService, taskStore, assignmentService, workbenchEventService,
+                    webTurns, nodeDirectoryService, mainWakeupService, Clock.system());
+            ServerHostWorkerFlow serverHostWorkerFlow = new ServerHostWorkerFlow(
+                    sessionService, taskStore, assignmentService, workbenchEventService,
+                    webTurns, Clock.system());
             NodeAssignmentService nodeAssignmentService = new NodeAssignmentService(
                     assignmentService, sessionService, sessionStore, taskStore,
                     nodeRegistryService, nodeConnections, nodeDirectoryService,
                     workbenchEventService, mainWakeupService, ids, Clock.system(),
                     nodePolicy, portalAudit);
+            nodeAssignmentService.setWorkerFlow(localWorkerFlow);
             LocalSessionService localSessionService = new LocalSessionService(
                     sessionStore, taskStore, nodeRegistryService, nodeConnections,
                     sessionEventStore, nodeAssignmentService, ids, Clock.system(),
@@ -418,9 +433,6 @@ public final class MossAssembly implements AutoCloseable {
                     config.storageRoot(), settings.baseHome(), config.enforceIsolation());
             DshProcessLauncher launcher = launcher(config.enforceIsolation());
             TurnLedger turnLedger = new InMemoryTurnLedger();
-            WebTurnStore webTurns = openedDatabase == null
-                    ? new InMemoryWebTurnStore()
-                    : new JdbcWebTurnStore(openedDatabase.connections());
             ToolGuardSettings guardSettings = config.toolGuard();
             if (guardSettings.enabled() && openedDatabase == null) {
                 log.warn("Tool Guard 使用内存 store：审计/审批重启即丢；生产请配置 --db-*");
@@ -460,7 +472,8 @@ public final class MossAssembly implements AutoCloseable {
                     attentionService, assignmentService, nodeConnections,
                     nodeRegistryService, nodePreferenceService, nodeDirectoryService,
                     confirmationService, localFileService, mainWakeupService,
-                    nodeAssignmentService, localSessionService, nodePolicy, attentionPolicyService,
+                    nodeAssignmentService, localSessionService, serverHostWorkerFlow,
+                    nodePolicy, attentionPolicyService,
                     resultPackService, workbenchEventService,
                     openedDatabase, toolGuardService, turnLedger, toolPermissions, webTurns,
                     portalAudit, workspaceFiles, launcher);
@@ -470,6 +483,10 @@ public final class MossAssembly implements AutoCloseable {
             }
             throw failure;
         }
+    }
+
+    public ServerHostWorkerFlow serverHostWorkerFlow() {
+        return serverHostWorkerFlow;
     }
 
     public NodePolicy nodePolicy() {
