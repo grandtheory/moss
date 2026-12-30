@@ -2984,6 +2984,10 @@ test('confirmation cards accept lowercase statuses and anchor to the latest turn
   assert.ok(dockTree, 'active confirmation card did not render while the turn is running')
   const dockCards = collectElements(dockTree).filter(node => classHas(node, 'mw-confirm-card'))
   assert.deepEqual(dockCards.map(node => node.props['data-proposal-id']), ['cp_pending', 'cp_exec'])
+  const dockWrap = collectElements(dockTree).find(node => classHas(node, 'mw-confirmations'))
+  assert.ok(dockWrap)
+  assert.equal(classHas(dockWrap, 'is-dock'), true)
+  assert.match(source, /\.mw-confirmations\.is-dock\{[^}]*max-width:calc\(var\(--dsh-composer-card-max-width/)
   const idleDock = await hooks.render(dock.component, {
     ...dockInjected,
     session: { sessionId: 's_main', running: false },

@@ -4922,7 +4922,9 @@ window.__ModuleLoader__.load({
         ?? { nodeId: 'server', name: '服务器（内置）', status: 'online', builtin: true }
       const projectNodeOptions = [serverOption, ...serverNodes.filter(node => node.builtin !== true && node.nodeId !== 'server')]
       if (activeOnly && proposals.length === 0) return null
-      return h('div', { className: 'mw-confirmations' }, proposals.map(proposal => {
+      return h('div', {
+        className: `mw-confirmations${activeOnly ? ' is-dock' : ''}`,
+      }, proposals.map(proposal => {
         const id = proposal.proposalId
         const edit = edits[id] ?? {}
         const status = proposal.status
@@ -6154,6 +6156,7 @@ body[data-ds-dark-theme]{--moss-node-online:#79ad91;--moss-node-muted:#7c8580;--
 .mw-local-session-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .mw-local-session-frame{flex:1;width:100%;min-height:0;border:0;background:var(--dsw-alias-bg-base)}
 .mw-confirmations{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.mw-confirmations.is-dock{box-sizing:border-box;width:100%;max-width:calc(var(--dsh-composer-card-max-width,912px) + 2 * var(--dsh-composer-side-clearance,16px));margin:10px auto 0;padding:0 var(--dsh-composer-side-clearance,16px)}
 .mw-confirm-card{display:flex;flex-direction:column;gap:8px;width:min(620px,96%);padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-card-fill);box-sizing:border-box;text-align:left}
 .mw-confirm-card.is-confirmed{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 45%,var(--dsw-alias-border-l2))}
 .mw-confirm-card.is-cancelled,.mw-confirm-card.is-expired{opacity:.72}
