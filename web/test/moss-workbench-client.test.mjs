@@ -3255,7 +3255,8 @@ test('terminal confirmation cards keep confirmed or cancelled proposal details',
         {
           proposalId: 'cp_cancel', kind: 'new_session', status: 'cancelled',
           title: '服务端流程测试1230', taskTitle: '服务端流程测试1230',
-          label: '服务端会话1230', brief: '只回复“服务端回执正常”',
+          label: '服务端会话1230',
+          brief: '只回复“服务端回执正常”\n第二行任务说明\n第三行任务说明\n第四行任务说明\n第五行任务说明',
           nodeId: 'server', nodeName: '服务器（内置）', nodeStatus: 'online',
           createdAt: '2026-12-30T07:46:30Z', expiresAt: '2026-12-30T08:01:30Z',
         },
@@ -3312,5 +3313,9 @@ test('terminal confirmation cards keep confirmed or cancelled proposal details',
   assert.ok(text.includes('已过期'))
   assert.ok(text.includes('过期项目'))
   const buttons = collectElements(tree).filter(node => node.type === 'button')
-  assert.equal(buttons.length, 0)
+  assert.deepEqual(buttons.map(node => textOf(node)), ['展开全文'])
+  const collapsedBlocks = collectElements(tree).filter(node =>
+    classHas(node, 'mw-confirm-block-wrap') && classHas(node, 'is-collapsed'))
+  assert.equal(collapsedBlocks.length, 1)
+  assert.equal(classHas(collapsedBlocks[0], 'is-collapsed'), true)
 })
