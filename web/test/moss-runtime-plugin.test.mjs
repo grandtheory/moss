@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { createServer } from 'node:http'
 
-import { apply, name } from '../src/moss-runtime-plugin.mjs'
+import { apply, localWakeupReportText, name } from '../src/moss-runtime-plugin.mjs'
 import { assignmentEnvelope, promptContent } from '../src/moss-envelope.mjs'
 
 const servers = []
@@ -2232,4 +2232,28 @@ test('v37: turn/end waits for in-flight TURN_STARTED response before sending end
     'TURN_ENDED must wait for the in-flight TURN_STARTED POST to finish')
   assert.deepEqual(
     turnEvents(control, 's_slow_start', 'TURN_STARTED').length, 1)
+})
+
+test('v48: local wakeup report text uses server report block prefix', () => {
+  const text = localWakeupReportText({
+    reportKind: 'ready',
+    summary: '环境自检完成',
+    taskId: 't_1',
+    taskTitle: '本地新流程测试2',
+    sourceSessionId: 's_97b886224288',
+    label: 's_97b886224288',
+  }, 's_main')
+  assert.equal(text.startsWith('【来自子会话｜项目：本地新流程测试2｜会话：'), true)
+  assert.match(text, /状态：已完成】/u)
+  assert.match(text, /结论：\n环境自检完成/u)
+  const failed = localWakeupReportText({
+    reportKind: 'failed',
+    summary: 'content.some is not a function',
+    taskId: 't_1',
+    taskTitle: '本地新流程测试2',
+    sourceSessionId: 's_97b886224288',
+    label: 's_97b886224288',
+  }, 's_main')
+  assert.match(failed, /状态：失败｜原因：failed】/u)
+  assert.match(failed, /失败原因：content\.some is not a function/u)
 })

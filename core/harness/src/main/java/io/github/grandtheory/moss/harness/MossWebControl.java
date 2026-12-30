@@ -1274,6 +1274,15 @@ public final class MossWebControl implements AutoCloseable {
                                     .orElse(null);
                             if (targetSession != null) {
                                 response.put("taskId", targetSession.taskId());
+                                if (tasks != null) {
+                                    Task task = tasks.find(targetSession.taskId()).orElse(null);
+                                    if (task != null) {
+                                        response.put("taskTitle", task.title());
+                                    }
+                                }
+                                String label = targetSession.subagentLabel();
+                                response.put("label", label == null || label.isBlank()
+                                        ? targetSession.sessionId() : label);
                             } else {
                                 response.putNull("taskId");
                             }
