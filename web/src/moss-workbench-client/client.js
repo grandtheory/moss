@@ -6242,7 +6242,7 @@ body[data-ds-dark-theme]{--moss-node-online:#79ad91;--moss-node-muted:#7c8580;--
 .mw-confirmations.is-dock{box-sizing:border-box;width:100%;max-width:calc(var(--dsh-composer-card-max-width,912px) + 2 * var(--dsh-composer-side-clearance,16px));margin:10px auto 0;padding:0 var(--dsh-composer-side-clearance,16px)}
 .mw-confirm-card{--mw-confirm-bg:var(--dsw-alias-card-fill);display:flex;flex-direction:column;gap:8px;width:min(620px,96%);padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-card-fill);box-sizing:border-box;text-align:left}
 .mw-confirm-card.is-confirmed{--mw-confirm-bg:color-mix(in srgb,var(--dsw-alias-state-success-primary) 5%,var(--dsw-alias-card-fill));border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 45%,var(--dsw-alias-border-l2))}
-.mw-confirm-card.is-cancelled,.mw-confirm-card.is-expired{opacity:.72}
+.mw-confirm-card.is-cancelled,.mw-confirm-card.is-expired{opacity:1}
 .mw-confirm-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mw-confirm-title{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)}
 .mw-confirm-status{font-size:12px;color:var(--dsw-alias-label-secondary)}
@@ -6402,7 +6402,7 @@ body[data-ds-dark-theme]{--moss-node-online:#79ad91;--moss-node-muted:#7c8580;--
 .mw-local-session-state.mw-error .mw-local-session-state-title{color:var(--dsw-alias-label-primary)}
 .mw-confirm-card{--mw-confirm-bg:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 5%,var(--dsw-alias-card-fill));width:min(620px,100%);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 38%,var(--dsw-alias-border-l2));background:var(--mw-confirm-bg)}
 .mw-confirm-card.is-confirmed{--mw-confirm-bg:color-mix(in srgb,var(--dsw-alias-state-success-primary) 5%,var(--dsw-alias-card-fill));border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 40%,var(--dsw-alias-border-l2));background:var(--mw-confirm-bg)}
-.mw-confirm-card.is-cancelled,.mw-confirm-card.is-expired{--mw-confirm-bg:var(--dsw-alias-card-fill);background:var(--mw-confirm-bg);border-color:var(--dsw-alias-border-l2)}
+.mw-confirm-card.is-cancelled,.mw-confirm-card.is-expired{--mw-confirm-bg:color-mix(in srgb,var(--dsw-alias-label-tertiary) 6%,var(--dsw-alias-card-fill));background:var(--mw-confirm-bg);border-color:color-mix(in srgb,var(--dsw-alias-label-tertiary) 42%,var(--dsw-alias-border-l2))}
 .mw-confirm-head{justify-content:flex-start;gap:8px;align-items:center}
 .mw-confirm-eyebrow{font-size:12px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-primary)}
 .mw-confirm-kind{font-size:11px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));color:var(--dsw-alias-label-secondary)}
