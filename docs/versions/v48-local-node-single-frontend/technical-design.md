@@ -183,7 +183,7 @@ ALTER TABLE sessions
 
 ### 6.1 启动与凭据
 
-- `moss node`（`node-agent/bin/moss.mjs`）：配置/凭据位于本机 `MOSS_HOME`（默认 `~/Moss`；凭据文件权限 0600，启动校验拒绝放宽）；首次输入配对码或读取已保存 `nodeId+nodeToken`，出站 WSS 连接 `/node-gateway`；断开指数退避重连；心跳携带版本/能力/`mossHome`/`lastSeen`。
+- `moss node`（`node-agent/bin/moss.mjs`）：配置/凭据位于本机 runtime dir（`config.json`/`credentials.json` 0600，启动校验拒绝放宽）；`Moss 主目录`（`mossHome`，默认 `~/Moss`）仅在本机配置：首次配对时终端提示输入（回车默认）或 `--moss-home` 指定，支持 `~` 展开；Node 端校验绝对路径、空目录或已有 `projects/` 的 Moss 主目录，拒绝系统目录、用户 home 本身/上级、与 runtime dir 重叠及符号链接逃逸（按 realpath 校验并保存规范路径）；加入后固定，已配对节点若 `mossHome` 缺失直接报错不自动重建，显式改路径被拒绝（需撤销后重新配对）；Portal 不配置该路径，仅通过 hello/心跳接收规范路径作只读展示与本地会话/文件 RPC 根目录计算。首次输入配对码或读取已保存 `nodeId+nodeToken`，出站 WSS 连接 `/node-gateway`；断开指数退避重连；心跳携带版本/能力/`mossHome`/`lastSeen`。
 - SQLite 账本/outbox（V38 `ledger.mjs`）：收到派发/命令先写账本再 ack；事件/报告写 outbox，收到 `event.ack` 后才标记完成；重连补传未 ack；重启保留凭据/账本/outbox；重复 `requestId`/`messageId`/命令幂等命中直接返回已有结果。
 - 启动 stock DSH Host：profile 为 `dsh-base` + `dsh-web-app` + 本地 `moss-node-bridge` Host 插件；仅监听 `127.0.0.1` 随机端口；不包含任何 embed/iframe 客户端插件。Bridge 为本地回环随机端口、每次运行随机 Bearer，未鉴权请求 401/403；不监听公网接口。NodeAgent 监督 DSH 进程，退出后重启并恢复连接（不自动重放已进入终态的命令）。
 

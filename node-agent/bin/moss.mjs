@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Moss CLI：`moss node` 启动本地节点；`moss node status` 查看本地状态（不打印 token）。
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline/promises';
 import { defaultRuntimeDir, loadConfig, acquireLock, configPath } from '../src/config.mjs';
 import { loadCredentials, credentialsPath } from '../src/credentials.mjs';
 import { openNodeAgent } from '../src/node-agent.mjs';
@@ -91,6 +93,19 @@ function promptHidden(question) {
   });
 }
 
+async function promptVisible(question) {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stderr,
+    terminal: Boolean(process.stdin.isTTY),
+  });
+  try {
+    return (await rl.question(question)).trim();
+  } finally {
+    rl.close();
+  }
+}
+
 async function statusCommand(args) {
   const runtimeDir = args['runtime-dir'] || defaultRuntimeDir();
   let config = null;
@@ -136,18 +151,7 @@ async function runNode(args) {
     process.exit(1);
   }
   try {
-    const config = await loadConfig(runtimeDir, {
-      mossHome: args['moss-home'],
-      portalUrl: args['portal-url'],
-      dshBinary: args['dsh-bin'],
-      profile: args.profile,
-    });
-    let credentials = await loadCredentials(runtimeDir);
-    const portalUrl = args['portal-url'] || credentials?.portalUrl || config.portalUrl;
-    if (!portalUrl) {
-      logger({ type: 'missing_portal_url' });
-      process.exit(2);
-    }
+    const credentials = await loadCredentials(runtimeDir);
     let pairingCode = typeof args['pairing-code'] === 'string' ? args['pairing-code'] : null;
     if (!credentials && !pairingCode) {
       if (process.stdin.isTTY) {
@@ -157,6 +161,27 @@ async function runNode(args) {
         logger({ type: 'missing_pairing_code' });
         process.exit(2);
       }
+    }
+    const homeDir = os.homedir();
+    const config = await loadConfig(runtimeDir, {
+      mossHome: args['moss-home'],
+      portalUrl: args['portal-url'],
+      dshBinary: args['dsh-bin'],
+      profile: args.profile,
+    }, {
+      paired: Boolean(credentials),
+      promptMossHome: !credentials && process.stdin.isTTY
+        ? async (fallback) => {
+          const shown = fallback.startsWith(homeDir + path.sep)
+            ? `~${fallback.slice(homeDir.length)}` : fallback;
+          return promptVisible(`Moss 主目录（默认 ${shown}，回车使用默认）: `);
+        }
+        : undefined,
+    });
+    const portalUrl = args['portal-url'] || credentials?.portalUrl || config.portalUrl;
+    if (!portalUrl) {
+      logger({ type: 'missing_portal_url' });
+      process.exit(2);
     }
     const agent = await openNodeAgent({
       runtimeDir,
@@ -181,7 +206,7 @@ async function runNode(args) {
     process.on('SIGINT', () => { void shutdown('SIGINT'); });
     process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
   } catch (error) {
-    logger({ type: 'node_start_failed', message: error?.message });
+    logger({ type: 'node_start_failed', code: error?.code, message: error?.message });
     lock.release();
     process.exit(1);
   }
@@ -189,7 +214,7 @@ async function runNode(args) {
 
 const argv = process.argv.slice(2);
 if (argv[0] !== 'node') {
-  process.stderr.write('usage: moss node [--portal-url <url>] [--moss-home <path>] [--runtime-dir <path>] [--dsh-bin <path>] [--profile <name>] [--pairing-code <code>] [--foreground]\n');
+  process.stderr.write('usage: moss node [--portal-url <url>] [--moss-home <path>]（首次运行默认 ~/Moss，可在终端提示中配置） [--runtime-dir <path>] [--dsh-bin <path>] [--profile <name>] [--pairing-code <code>] [--foreground]\n');
   process.exit(2);
 }
 void runNode(parseArgs(argv.slice(1)));

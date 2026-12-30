@@ -4369,7 +4369,7 @@ window.__ModuleLoader__.load({
                     h('div', { key: 'expires', className: 'mw-hint' }, '15 分钟内有效，仅可使用一次。'),
                     h('ol', { key: 'steps', className: 'mw-node-pair-steps' }, [
                       h('li', { key: 's1' }, '1. 在 Mac 打开终端，运行 moss node'),
-                      h('li', { key: 's2' }, '2. 输入上面的配对码'),
+                      h('li', { key: 's2' }, '2. 输入配对码（首次设置 Moss 主目录）'),
                       h('li', { key: 's3' }, '3. 本页节点出现并变为「在线」即完成'),
                     ]),
                     h('div', { key: 'actions', className: 'mw-actions' }, [
