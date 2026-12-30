@@ -156,6 +156,7 @@ test('executes create_project and local new_session confirmations', async () => 
     assert.equal(dispatch.body.targetSessionId, 's_prop_1')
     assert.equal(dispatch.body.mode, 'continue')
     assert.equal(dispatch.body.brief, '先调研再写结论')
+    assert.match(dispatch.body.envelope.parts[0].text, /^【来自主会话｜关联：新建项目会话 会话A】/u)
     const results = requests.filter(request => request.path.endsWith('/execution-result'))
     assert.equal(results[0].path, '/moss/web/confirmations/cp_1/execution-result')
     assert.equal(results[0].body.status, 'CONFIRMED')
@@ -384,6 +385,8 @@ test('server new_session prompt timeout preserves assignment for idempotent retr
   assert.equal(result.errorCode, 'E_CONFIRMATION_TIMEOUT')
   assert.equal(created.length, 1)
   assert.equal(prompted.length, 1)
+  assert.match(prompted[0].content[0].text, /^【来自主会话｜关联：新建项目会话 会话S】/u)
+  assert.equal(prompted[0].content[0].text.includes('在服务器执行任务'), true)
   const deliveries = requests.filter(request =>
     request.path === '/moss/web/assignments/asg_timeout/delivery')
   assert.equal(deliveries.length, 1)

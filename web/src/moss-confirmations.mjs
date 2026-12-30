@@ -8,7 +8,7 @@ import {
   failAssignment,
   fetchAssignmentByRequestId,
 } from './moss-assignment-client.mjs'
-import { assignmentEnvelope, messageIdFor, promptContent } from './moss-envelope.mjs'
+import { assignmentEnvelope, legacyAssignmentText, messageIdFor, promptContent } from './moss-envelope.mjs'
 
 export const name = 'moss-confirmations'
 export const inject = ['sessionController', 'workspaceRegistry']
@@ -169,7 +169,7 @@ export function apply(ctx) {
       envelope: {
         schema: 'moss.agent.v1',
         kind: 'ASSIGNMENT',
-        parts: [{ type: 'text', text: brief }],
+        parts: [{ type: 'text', text: legacyAssignmentText(`新建项目会话 ${label}`, brief) }],
       },
     })
     if (dispatched?.accepted !== true) {
@@ -315,7 +315,7 @@ export function apply(ctx) {
         sessionId,
         requestId,
         mode: 'queue',
-        content: promptContent(brief, envelope),
+        content: promptContent(legacyAssignmentText(`新建项目会话 ${label}`, brief), envelope),
       }, new AbortController().signal), 120_000, '发送任务超时')
       await ackAssignment({
         request: ctlRequest,
