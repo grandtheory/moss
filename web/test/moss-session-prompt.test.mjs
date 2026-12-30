@@ -188,7 +188,8 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.match(routing[2], /第 1 条的范围除外/)
   assert.doesNotMatch(routing[2], /subagent_spawn/)
   assert.match(routing[3], /^4\. .*session_dispatch/)
-  assert.match(routing[3], /创建项目并开项目会话/)
+  assert.match(routing[3], /创建项目/)
+  assert.match(routing[3], /new_session 目标/)
   assert.match(routing[4], /^5\. .*subagent_spawn/)
   assert.match(text, /session_detail/)
   assert.match(text, /session_dispatch/)
@@ -201,6 +202,8 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.match(text, /action:"execute"/)
   assert.match(text, /不要调用 ask_user_question/)
   assert.match(text, /直接以说明结束本轮/)
+  assert.match(text, /新建项目只创建项目，不创建会话、不派发任务/)
+  assert.match(text, /只要求新建项目时只发 create_project 目标/)
   assert.match(text, /确认按这个方案执行吗？/)
   assert.match(text, /回复“确认”执行，或告诉我哪一项要改\/不执行。/)
   assert.match(text, /最多 8 项、最多并行 3 个/)
@@ -307,7 +310,7 @@ test('fixed facts name the role and the Moss tool surface', () => {
   assert.match(render(main, 'moss:session-facts'), /当前角色：MAIN/)
   assert.match(render(main, 'moss:session-facts'), /task_create/)
   assert.doesNotMatch(render(main, 'moss:session-facts'), /result_submit/)
-  for (const toolName of ['session_spawn', 'session_detail', 'session_dispatch', 'attention_answer', 'attention_decide', 'subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop']) {
+  for (const toolName of ['session_spawn', 'node_list', 'session_detail', 'session_dispatch', 'attention_answer', 'attention_decide', 'subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop']) {
     assert.match(render(main, 'moss:session-facts'), new RegExp(toolName))
   }
   assert.doesNotMatch(render(main, 'moss:session-facts'),
