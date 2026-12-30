@@ -175,6 +175,7 @@ ALTER TABLE sessions
 
 - `ProjectDirRules`（Java）与 `node-agent/src/project-dirs.mjs`（Node）实现同一套规则：来自项目名称的 slug（保留中文/字母/数字，空白/标点转 `-`、连续合并、去首尾 `-`、最长 40 字符、空则 `project`），默认 `projects/<slug>`，同节点冲突追加 `-2`、`-3`…；拒绝绝对路径、`.`/`..` 段、反斜杠/NUL/控制字符；Node 端 `realpath`/`lstat` 验证最终路径在 `mossHome` 内并拒绝符号链接逃逸，再原子 `mkdir` 创建缺失目录。`tasks.project_dir` 保存相对路径（如 `projects/notes`）。
 - 本地会话创建：Control `NodeAssignmentService.createLocalSession` 生成 `s_` id（与服务器 id 空间不冲突的本地 catalog 识别）、校验 Task 为本地，调用共享 `WorkerFlow.createWorker`（`LocalNodeWorkerFlow` 钩子确保节点目录 `session.ensure`），统一写初始 `title` 与 `WORKER_CREATED`；NodeAgent 账本记录 `(sessionId, taskId, projectDir)` 并在本地 DSH 确保 session（cwd 为项目目录）。失败回滚不留下 PG 会话/目录孤儿（或记录失败事件供清理）。
+- 下一版本继续收口的 3 项（唤醒投递、报告正文与重复事件 POST、节点派发审计）见 [`next-version-todo.md`](next-version-todo.md)。
 - Worker 生命周期写入统一收口到 `WorkerFlow`（ADR 0053）：服务器与本地均写 `WORKER_CREATED`；新会话 Assignment 统一 `mode=spawn`，续派写 `SESSION_CONTINUED`；Worker turn 统一写同结构 TURN 事件并落 `web_turns`；报告写统一 `SESSION_REPORTED` payload（`evt_report_<session>_<turn>`、`msg_report_<session>_<turn>`）；主会话回执轮统一 `CHILD_REPORT` 归因（本地 `main_wakeups` 唤醒也登记 `reportMessages`）。唤醒传输方式（本地持久队列 / 服务器常驻 Host 直推）是节点实现差异。
 - 同一 Session 多笔 Assignment / Report 互不覆盖沿用 v37；本地人类停止由 `moss-node-bridge` 监听 active assignment turn 结束（`aborted/user`）写入 `assignment.report(kind=dropped)`，不能把普通完成误报为 dropped。`moss-node-bridge` 提取 `lastAssistantMessage` 时只拼接 `type:'text'` blocks，忽略 `reasoning` 等内部块，避免结果摘要混入思考文本。
 
