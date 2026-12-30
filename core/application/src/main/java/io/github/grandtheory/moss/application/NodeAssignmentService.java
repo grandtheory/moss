@@ -744,13 +744,22 @@ public final class NodeAssignmentService {
             reportMessageId = "msgrep_" + eventId;
         }
         String artifacts = jsonArray(frame.get("artifactRefs"));
-        String turn = frame.get("turn") == null ? null : "turn:" + frame.get("turn");
+        Object rawTurn = frame.get("turn");
+        String turn = null;
+        if (rawTurn != null) {
+            String normalized = rawTurn.toString().trim().replaceAll("[^A-Za-z0-9_.@-]", "_");
+            if (!normalized.isBlank()) {
+                turn = normalized;
+            }
+        }
         AssignmentReport report;
         try {
             report = assignments.appendReport(assignment.tenantId(), assignment.principalId(),
                     assignmentId, reportMessageId, kind, summary, artifacts,
                     assignment.targetSessionId(), turn);
         } catch (RuntimeException invalid) {
+            log.warn("local assignment report ignored assignment={} kind={}: {}",
+                    assignmentId, kind.dbValue(), invalid.getMessage());
             return EventResult.ignored();
         }
         Session target = sessions.find(assignment.targetSessionId()).orElse(null);

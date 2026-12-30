@@ -54,6 +54,14 @@ function readableText(envelope) {
     .join('\n\n');
 }
 
+export function promptContent(envelope) {
+  const parts = [{ type: 'text', text: readableText(envelope) }];
+  if (envelope && typeof envelope === 'object') {
+    parts.push({ type: 'text', text: JSON.stringify(envelope) });
+  }
+  return parts;
+}
+
 export function assistantText(message) {
   if (!message) return undefined;
   if (typeof message.text === 'string') return message.text;
@@ -228,7 +236,7 @@ export function apply(ctx) {
         sessionId: payload.sessionId,
         requestId: payload.requestId,
         mode: 'queue',
-        content: readableText(payload.envelope),
+        content: promptContent(payload.envelope),
       }, abort.signal);
     } catch (error) {
       removeBinding(payload.sessionId, payload.commandId);
