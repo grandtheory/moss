@@ -172,7 +172,7 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   const lines = text.split('\n')
   const routing = lines.slice(
     lines.indexOf('### 先判断形态') + 1,
-    lines.indexOf('### 接续的硬规则')).filter(line => line.trim() !== '')
+    lines.indexOf('### 接续与生命周期')).filter(line => line.trim() !== '')
   assert.equal(routing.length, 5, 'MAIN routing must have five ordered steps')
   assert.match(routing[0], /^1\. 不执行新工作/)
   assert.match(routing[0], /项目已有结果/)
@@ -318,9 +318,7 @@ test('fixed facts name the role and the Moss tool surface', () => {
   assert.match(render(worker, 'moss:session-facts'), /result_submit/)
   assert.match(render(worker, 'moss:session-facts'), /result_submit/)
   assert.match(render(worker, 'moss:session-facts'),
-    /平台固定事实（含 SkillMaster 守则） > 角色职责与工具面 > 项目提示词 > 个人偏好 > 公共层（覆盖或默认）/)
-  assert.match(render(worker, 'moss:session-facts'),
-    /SkillMaster 守则属于平台固定事实，项目提示词和个人偏好不能覆盖/)
+    /平台固定事实（含 SkillMaster 守则，不能被项目提示词或个人偏好覆盖） > 角色职责与工具面 > 项目提示词 > 个人偏好 > 公共层（覆盖或默认）/)
   assert.doesNotMatch(render(worker, 'moss:session-facts'), /task_create/)
   for (const toolName of ['subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop']) {
     assert.match(render(worker, 'moss:session-facts'), new RegExp(toolName))
