@@ -4921,6 +4921,50 @@ window.__ModuleLoader__.load({
       const serverOption = serverNodes.find(node => node.builtin === true || node.nodeId === 'server')
         ?? { nodeId: 'server', name: '服务器（内置）', status: 'online', builtin: true }
       const projectNodeOptions = [serverOption, ...serverNodes.filter(node => node.builtin !== true && node.nodeId !== 'server')]
+      const terminalFieldRows = (proposal, create) => {
+        const rows = []
+        const projectName = create
+          ? (proposal.title ?? '')
+          : (proposal.taskTitle ?? proposal.title ?? '')
+        const nodeName = proposal.nodeName ?? (proposal.nodeId === 'server' ? '服务器（内置）' : proposal.nodeId ?? '')
+        if (create) {
+          if (String(projectName).trim() !== '') rows.push(['项目名称', projectName])
+          if (String(nodeName).trim() !== '') rows.push(['运行节点', nodeName])
+          if (typeof proposal.description === 'string' && proposal.description.trim() !== '') {
+            rows.push(['项目描述', proposal.description])
+          }
+        } else {
+          if (String(projectName).trim() !== '') rows.push(['项目', projectName])
+          if (typeof proposal.label === 'string' && proposal.label.trim() !== '') {
+            rows.push(['会话', proposal.label])
+          }
+          if (String(nodeName).trim() !== '') rows.push(['运行节点', nodeName])
+          if (typeof proposal.brief === 'string' && proposal.brief.trim() !== '') {
+            rows.push(['本次任务', proposal.brief])
+          }
+        }
+        return rows
+      }
+      const terminalCard = (proposal, statusClass, eyebrow, resultText) => {
+        const create = proposal.kind === 'create_project'
+        const kindLabel = create ? '新建项目' : '新建会话'
+        return h('div', {
+          key: proposal.proposalId, className: `mw-confirm-card is-${statusClass}`,
+          'data-proposal-id': proposal.proposalId, 'data-kind': proposal.kind,
+        }, [
+          h('div', { key: 'head', className: 'mw-confirm-head' }, [
+            h('span', { key: 'eyebrow', className: `mw-confirm-eyebrow is-${statusClass}` }, eyebrow),
+            h('span', { key: 'kind', className: 'mw-confirm-kind' }, kindLabel),
+          ]),
+          h('div', { key: 'result', className: 'mw-confirm-result' }, resultText),
+          ...terminalFieldRows(proposal, create).map(([label, value], index) => h('div', {
+            key: `field-${index}`, className: 'mw-field mw-confirm-field',
+          }, [
+            h('div', { key: 'label', className: 'mw-field-label' }, label),
+            h('div', { key: 'value', className: 'mw-confirm-value' }, value),
+          ])),
+        ])
+      }
       if (activeOnly && proposals.length === 0) return null
       return h('div', {
         className: `mw-confirmations${activeOnly ? ' is-dock' : ''}`,
@@ -4953,26 +4997,17 @@ window.__ModuleLoader__.load({
         ])
         if (status === 'confirmed') {
           const projectName = create ? (proposal.title ?? '') : (proposal.taskTitle ?? proposal.title ?? '')
-          const nodeName = proposal.nodeName ?? '服务器'
+          const nodeName = proposal.nodeName ?? '服务器（内置）'
           const text = create
-            ? `已确认 · 项目《${projectName}》已创建。`
-            : `已确认 · 会话已在《${projectName}》创建并派发到「${nodeName}」。`
-          return h('div', {
-            key: id, className: 'mw-confirm-card is-confirmed',
-            'data-proposal-id': id, 'data-kind': proposal.kind,
-          }, [h('div', { key: 'result', className: 'mw-confirm-result' }, text)])
+            ? `项目《${projectName}》已创建。`
+            : `会话已在《${projectName}》创建并派发到「${nodeName}」。`
+          return terminalCard(proposal, 'confirmed', '已确认', text)
         }
         if (status === 'cancelled') {
-          return h('div', {
-            key: id, className: 'mw-confirm-card is-cancelled',
-            'data-proposal-id': id, 'data-kind': proposal.kind,
-          }, [h('div', { key: 'cancelled', className: 'mw-confirm-result' }, '已取消，没有创建或派发任何内容。')])
+          return terminalCard(proposal, 'cancelled', '已取消', '没有创建或派发任何内容。')
         }
         if (status === 'expired') {
-          return h('div', {
-            key: id, className: 'mw-confirm-card is-expired',
-            'data-proposal-id': id, 'data-kind': proposal.kind,
-          }, [h('div', { key: 'expired', className: 'mw-confirm-result' }, '方案已过期，请让主会话重新生成。')])
+          return terminalCard(proposal, 'expired', '已过期', '方案已过期，请让主会话重新生成。')
         }
         const titleText = create ? null : `在《${selectedTask?.title ?? proposal.taskTitle ?? proposal.title ?? ''}》新建会话`
         const selectableTasks = tasks.filter(task => {
@@ -6168,6 +6203,9 @@ body[data-ds-dark-theme]{--moss-node-online:#79ad91;--moss-node-muted:#7c8580;--
 .mw-confirm-meta{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
 .mw-confirm-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}
 .mw-confirm-result{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.mw-confirm-eyebrow.is-confirmed{color:var(--dsw-alias-state-success-primary)}
+.mw-confirm-eyebrow.is-cancelled,.mw-confirm-eyebrow.is-expired{color:var(--dsw-alias-label-secondary)}
+.mw-confirm-value{font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere}
 .mw-confirm-executing{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .mw-confirm-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 /* v22 移动办公：只在窄屏触屏生效；桌面布局完全不变。 */

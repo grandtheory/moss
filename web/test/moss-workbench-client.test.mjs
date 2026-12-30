@@ -3205,3 +3205,112 @@ test('v48: local session menu stays local and switching to server leaves local m
   assert.deepEqual(calls.filter(call => call[0] === 'leave').length, 1)
   assert.deepEqual(fake.opened, ['s_server'])
 })
+
+test('terminal confirmation cards keep confirmed or cancelled proposal details', async t => {
+  const baseHooks = effectHooks()
+  const unsubscribes = []
+  const hooks = {
+    ...baseHooks,
+    useCallback(callback) { return callback },
+    useSyncExternalStore(subscribe, getSnapshot) {
+      if (typeof subscribe === 'function') {
+        const unsubscribe = subscribe(() => {})
+        if (typeof unsubscribe === 'function') unsubscribes.push(unsubscribe)
+      }
+      return typeof getSnapshot === 'function' ? getSnapshot() : undefined
+    },
+  }
+  const originalFetch = globalThis.fetch
+  const originalLocalStorage = globalThis.localStorage
+  const stored = new Map([['moss.confirmations.turnAnchors', JSON.stringify({
+    's_main:cp_done': 9, 's_main:cp_cancel': 9, 's_main:cp_expired': 9,
+  })]])
+  globalThis.localStorage = {
+    getItem: key => stored.has(key) ? stored.get(key) : null,
+    setItem: (key, value) => { stored.set(key, value) },
+  }
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ nodes: [] }) })
+  t.after(async () => {
+    if (originalFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = originalFetch
+    if (originalLocalStorage === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = originalLocalStorage
+    for (const unsubscribe of unsubscribes.splice(0)) unsubscribe()
+    await disposeEffects(fake)
+    await baseHooks.unmount()
+  })
+
+  const { module } = loadClient({}, hooks)
+  const fake = fakeContext()
+  fake.ctx.remote.mossWorkbench.listConfirmations = async () => ({
+    ok: true,
+    value: {
+      proposals: [
+        {
+          proposalId: 'cp_done', kind: 'create_project', status: 'confirmed',
+          title: '服务端流程测试1230', description: '服务端流程验证项目',
+          nodeId: 'server', nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-30T07:46:00Z', expiresAt: '2026-12-30T08:01:00Z',
+        },
+        {
+          proposalId: 'cp_cancel', kind: 'new_session', status: 'cancelled',
+          title: '服务端流程测试1230', taskTitle: '服务端流程测试1230',
+          label: '服务端会话1230', brief: '只回复“服务端回执正常”',
+          nodeId: 'server', nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-30T07:46:30Z', expiresAt: '2026-12-30T08:01:30Z',
+        },
+        {
+          proposalId: 'cp_expired', kind: 'create_project', status: 'expired',
+          title: '过期项目', description: '',
+          nodeId: 'server', nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-30T07:40:00Z', expiresAt: '2026-12-30T07:55:00Z',
+        },
+      ],
+    },
+  })
+  fake.ctx.sessions.binding = sessionId => ({ sessionId })
+  fake.ctx.uiConversation.binding = () => ({
+    target: name => name === 'chat'
+      ? { getSnapshot: () => ({ timeline: { turnOrder: [9] } }) }
+      : null,
+  })
+  await module.apply(fake.ctx)
+  await settle()
+
+  const card = fake.registrations.find(entry =>
+    entry.options.name === 'conversation.chat.turnTail'
+    && entry.options.id === 'moss-confirmations')
+  assert.ok(card)
+  const injected = card.options.inject()
+  const props = { ...injected, sessionId: 's_main', turn: { turn: 9 } }
+  let tree = null
+  for (let attempt = 0; attempt < 50 && tree === null; attempt += 1) {
+    tree = await hooks.render(card.component, props)
+    if (tree === null) await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.ok(tree)
+  const cards = collectElements(tree).filter(node => classHas(node, 'mw-confirm-card'))
+  assert.deepEqual(cards.map(node => node.props['data-proposal-id']),
+    ['cp_done', 'cp_cancel', 'cp_expired'])
+  assert.equal(classHas(cards[0], 'is-confirmed'), true)
+  assert.equal(classHas(cards[1], 'is-cancelled'), true)
+  assert.equal(classHas(cards[2], 'is-expired'), true)
+  const text = textOf(tree)
+  assert.ok(text.includes('已确认'))
+  assert.ok(text.includes('项目名称'))
+  assert.ok(text.includes('服务端流程测试1230'))
+  assert.ok(text.includes('运行节点'))
+  assert.ok(text.includes('服务器（内置）'))
+  assert.ok(text.includes('项目描述'))
+  assert.ok(text.includes('服务端流程验证项目'))
+  assert.ok(text.includes('已取消'))
+  assert.ok(text.includes('会话'))
+  assert.ok(text.includes('服务端会话1230'))
+  assert.ok(text.includes('本次任务'))
+  assert.ok(text.includes('只回复“服务端回执正常”'))
+  assert.ok(text.includes('没有创建或派发任何内容。'))
+  assert.ok(text.includes('已过期'))
+  assert.ok(text.includes('过期项目'))
+  const buttons = collectElements(tree).filter(node => node.type === 'button')
+  assert.equal(buttons.length, 0)
+})
