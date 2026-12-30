@@ -265,6 +265,7 @@ public class NodeApiController {
         node.put("proposedTaskId", view.proposedTaskId());
         node.put("proposedSessionId", view.proposedSessionId());
         node.put("anchorMessageId", view.anchorMessageId());
+        node.put("anchorTurn", view.anchorTurn());
         node.put("createdAt", view.createdAt() == null ? null : view.createdAt().toString());
         node.put("expiresAt", view.expiresAt() == null ? null : view.expiresAt().toString());
         node.put("confirmedAt", view.confirmedAt() == null ? null : view.confirmedAt().toString());

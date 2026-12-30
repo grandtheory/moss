@@ -195,6 +195,9 @@ public class NodeGatewayService {
         ackFrame.put("minAgentVersion", ack.minAgentVersion());
         ackFrame.put("minDshVersion", ack.minDshVersion());
         connection.nodeId = ack.nodeId();
+        if (frame.get("hostReady") instanceof Boolean ready) {
+            registry.recordHostReady(ack.nodeId(), ready);
+        }
         connection.helloReceived = true;
         connection.binding = registry.binding(ack.nodeId()).orElse(null);
         NodeTransport transport = new NodeTransport() {
@@ -272,6 +275,14 @@ public class NodeGatewayService {
         } catch (RuntimeException invalid) {
             registry.touchHeartbeat(connection.nodeId);
         }
+        Object stats = frame.get("stats");
+        if (stats instanceof Map<?, ?> map && map.get("hostReady") instanceof Boolean ready) {
+            try {
+                registry.recordHostReady(connection.nodeId, ready);
+            } catch (RuntimeException ignored) {
+                // 心跳字段非法不阻断 ack。
+            }
+        }
         boolean revoked = connection.binding != null && registry.statusOfNode(
                 connection.binding.tenantId(), connection.binding.principalId(),
                 connection.nodeId) == NodeStatus.REVOKED;
@@ -334,6 +345,7 @@ public class NodeGatewayService {
             hub.detach(connection.nodeId, connection.transport);
         }
         if (connection.nodeId != null) {
+            registry.clearHostReady(connection.nodeId);
             try {
                 registry.touchHeartbeat(connection.nodeId);
             } catch (RuntimeException ignored) {

@@ -10,6 +10,8 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -47,6 +49,8 @@ public final class NodeRegistryService {
     private final NodePolicy policy;
     private final PortalAuditService audit;
     private final SecureRandom random = new SecureRandom();
+    /** 节点进程内 DSH Host 就绪态；来自心跳/hello，不落库。 */
+    private final Map<String, Boolean> hostReady = new ConcurrentHashMap<>();
 
     public NodeRegistryService(NodeStore nodes, NodeBindingStore bindings,
                                NodePairingStore pairings, NodeConnectionPort connections,
@@ -252,6 +256,23 @@ public final class NodeRegistryService {
         }
     }
 
+    /** 记录节点上报的本地 DSH Host 就绪态；false 时对外视为 OFFLINE。 */
+    public void recordHostReady(String nodeId, boolean ready) {
+        if (nodeId != null && !nodeId.isBlank()) {
+            hostReady.put(nodeId, ready);
+        }
+    }
+
+    public void clearHostReady(String nodeId) {
+        if (nodeId != null) {
+            hostReady.remove(nodeId);
+        }
+    }
+
+    public boolean hostReady(String nodeId) {
+        return !Boolean.FALSE.equals(hostReady.get(nodeId));
+    }
+
     public Node touchHeartbeat(String nodeId) {
         Node node = nodes.find(nodeId)
                 .orElseThrow(() -> new NodeException(NodeException.NOT_FOUND, "节点不存在: " + nodeId));
@@ -338,6 +359,9 @@ public final class NodeRegistryService {
                 || node.lastSeenAt().plus(policy.offlineAfter()).isBefore(clock.now())) {
             return NodeStatus.OFFLINE;
         }
+        if (!hostReady(node.nodeId())) {
+            return NodeStatus.OFFLINE;
+        }
         return NodeStatus.ONLINE;
     }
 
@@ -368,7 +392,8 @@ public final class NodeRegistryService {
 
     public NodeView view(Node node) {
         NodeStatus status = statusOf(node);
-        String reason = reason(status);
+        String reason = status == NodeStatus.OFFLINE && !hostReady(node.nodeId())
+                ? "本地 DSH 未就绪" : reason(status);
         return new NodeView(node.nodeId(), node.nodeName(), status, reason,
                 node.lastSeenAt(), node.agentVersion(), node.agentVersion(),
                 node.dshVersion(), node.protocolVersion(), node.mossHome(), false,

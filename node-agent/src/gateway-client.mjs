@@ -90,6 +90,7 @@ export class GatewayClient {
       this.ready = true;
       this.heartbeatIntervalMs = Number(frame.heartbeatIntervalMs) || 10_000;
       this.startHeartbeat();
+      this.pushHeartbeat();
       this.onHelloAck(frame);
       this.onConnected(frame);
       return;
@@ -138,18 +139,22 @@ export class GatewayClient {
     }
   }
 
+  pushHeartbeat() {
+    this.heartbeatSeq += 1;
+    return this.sendFrame({
+      ...this.metadataProvider(),
+      type: 'node.heartbeat',
+      seq: this.heartbeatSeq,
+      sentAt: new Date().toISOString(),
+      lastEventSeq: this.lastEventSeqProvider(),
+      stats: this.statsProvider(),
+    });
+  }
+
   startHeartbeat() {
     this.clearHeartbeat();
     this.heartbeatTimer = setInterval(() => {
-      this.heartbeatSeq += 1;
-      this.sendFrame({
-        ...this.metadataProvider(),
-        type: 'node.heartbeat',
-        seq: this.heartbeatSeq,
-        sentAt: new Date().toISOString(),
-        lastEventSeq: this.lastEventSeqProvider(),
-        stats: this.statsProvider(),
-      });
+      this.pushHeartbeat();
     }, this.heartbeatIntervalMs);
     if (typeof this.heartbeatTimer.unref === 'function') this.heartbeatTimer.unref();
   }

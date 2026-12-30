@@ -35,6 +35,72 @@ const CONTROL_URL_ENV = 'MOSS_WEB_CONTROL_URL'
 const CONTROL_TOKEN_ENV = 'MOSS_WEB_CONTROL_TOKEN'
 const WORKSPACE_ENV = 'MOSS_WORKSPACE_PATH'
 const DEFAULT_TIMEOUT_MS = 5000
+const CONFIRMATION_POLL_ENV = 'MOSS_CONFIRMATION_POLL_MS'
+const CONFIRMATION_POLL_DEFAULT_MS = 300
+
+function confirmationPollMs() {
+  const configured = Number(process.env[CONFIRMATION_POLL_ENV] ?? CONFIRMATION_POLL_DEFAULT_MS)
+  return Number.isFinite(configured) && configured > 0 ? configured : CONFIRMATION_POLL_DEFAULT_MS
+}
+
+function waitForAbortable(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      fail('E_CANCELLED', 'Moss 工作台工具调用已取消')
+    }
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(Object.assign(new Error('Moss 工作台工具调用已取消'), { code: 'E_CANCELLED' }))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+/**
+ * 等待用户在确认卡片上确认/取消；工具调用在用户响应前保持挂起，
+ * 结果或错误直接作为 tool result 返回给模型，本轮会话不结束。
+ */
+async function waitForConfirmation(proposal, mainSessionId, exec) {
+  const proposalId = proposal?.proposalId
+  if (typeof proposalId !== 'string' || proposalId === '') {
+    fail('E_BAD_RESPONSE', '确认方案没有返回 proposalId')
+  }
+  let current = proposal
+  while (true) {
+    const status = String(current?.status ?? '').toLowerCase()
+    if (status === 'confirmed') return current
+    if (status === 'cancelled') {
+      fail('E_CONFIRMATION_CANCELLED', '用户取消了确认，没有创建任何内容')
+    }
+    if (status === 'expired') {
+      fail('E_CONFIRMATION_EXPIRED', '确认卡片已过期，请重新发起')
+    }
+    if (status === 'pending' && current?.errorCode) {
+      fail(current.errorCode, current.errorMessage ?? '创建失败，请重试')
+    }
+    if (status !== 'pending' && status !== 'executing') {
+      fail('E_CONFIRMATION_FAILED', `未知确认状态: ${status || 'empty'}`)
+    }
+    await waitForAbortable(confirmationPollMs(), exec.signal)
+    const list = await request(
+      'GET',
+      withQuery('/moss/web/confirmations', new URLSearchParams({ mainSessionId })),
+      undefined,
+      exec.signal,
+    )
+    const found = Array.isArray(list?.proposals)
+      ? list.proposals.find(candidate => candidate?.proposalId === proposalId)
+      : undefined
+    if (found === undefined) {
+      fail('E_CONFIRMATION_NOT_FOUND', '确认方案不存在或已失效')
+    }
+    current = found
+  }
+}
 
 class MossTaskToolError extends Error {
   constructor(code, message) {
@@ -161,6 +227,9 @@ const TASK_OUTPUT = {
     title: { type: 'string' },
     archived: { type: 'boolean' },
     relativePath: { type: 'string' },
+    nodeId: { type: 'string' },
+    nodeName: { type: 'string' },
+    projectDir: { type: 'string' },
   },
   required: ['taskId', 'title', 'archived', 'relativePath'],
 }
@@ -173,6 +242,9 @@ const SPAWN_OUTPUT = {
     sessionId: { type: 'string' },
     taskId: { type: 'string' },
     label: { type: 'string' },
+    assignmentId: { type: 'string' },
+    nodeId: { type: 'string' },
+    projectDir: { type: 'string' },
   },
   required: ['kind', 'sessionId', 'taskId', 'label'],
 }
@@ -200,7 +272,7 @@ function withQuery(path, params) {
 function taskCreateTool(ctx) {
   return {
   name: 'task_create',
-  description: '创建一个项目（仅主会话可用）。v38 起模型不能直接创建项目：请使用 session_dispatch action:"plan" 发起 create_project 目标，由用户在确认卡片中确认名称、描述与运行节点。',
+  description: '创建一个项目（仅主会话可用）。调用会弹出确认卡片，用户确认后创建并返回项目；用户取消、过期或失败时返回错误，本轮继续。本地项目目录由系统按最终项目名称自动生成。',
   parameters: {
     type: 'object',
     additionalProperties: false,
@@ -210,13 +282,63 @@ function taskCreateTool(ctx) {
         type: 'string',
         description: '项目描述：要解决什么、做到什么算完成；最多 8000 字符，可选',
       },
+      node: {
+        type: 'string',
+        description: '可选运行节点（节点 id 或名称；缺省按默认节点偏好/服务器）',
+      },
     },
     required: ['title'],
   },
   output: { schema: TASK_OUTPUT, render },
-  async execute() {
-    fail('E_CONFIRMATION_REQUIRED',
-      '创建项目需要用户在确认卡片中确认；请用 session_dispatch action:"plan" 创建 create_project 目标。')
+  async execute(args, exec) {
+    const title = requireText(args?.title, 'title')
+    const description = optionalText(args?.description, 'description')
+    const node = optionalText(args?.node ?? args?.nodeId, 'node')
+    if (exec.agent?.session === undefined) {
+      fail('E_NO_SESSION', 'task_create 必须由 Agent 会话调用')
+    }
+    const proposal = await request('POST', '/moss/web/confirmations', {
+      mainSessionId: exec.agent.session.id,
+      kind: 'create_project',
+      target: {
+        title,
+        ...description === undefined ? {} : { description },
+        ...node === undefined ? {} : { nodeId: node },
+      },
+    }, exec.signal)
+    const confirmed = await waitForConfirmation(proposal, exec.agent.session.id, exec)
+    const result = confirmed.result ?? {}
+    const taskId = result.taskId ?? confirmed.proposedTaskId
+    if (typeof taskId !== 'string' || taskId === '') {
+      fail('E_BAD_RESPONSE', '创建项目没有返回 taskId')
+    }
+    let task
+    try {
+      task = await request(
+        'GET',
+        withQuery(`/moss/web/tasks/${encodeURIComponent(taskId)}`, actorParams(exec)),
+        undefined,
+        exec.signal,
+      )
+    } catch {
+      task = undefined
+    }
+    if (task !== undefined) {
+      ctx.get?.('mossPromptData')?.setTask?.(task)
+    }
+    const nodeId = task?.nodeId ?? result.nodeId
+    const nodeName = task?.node?.name ?? confirmed.nodeName
+    const projectDir = task?.projectDir ?? result.projectDir ?? confirmed.projectDir
+    return {
+      taskId,
+      title: task?.title ?? confirmed.title ?? title,
+      archived: false,
+      relativePath: task?.relativePath ?? `tasks/${taskId}`,
+      ...(typeof nodeId === 'string' && nodeId !== '' ? { nodeId } : {}),
+      ...(typeof nodeName === 'string' && nodeName !== '' ? { nodeName } : {}),
+      ...(typeof projectDir === 'string' && projectDir !== ''
+        ? { projectDir } : {}),
+    }
   },
   }
 }
@@ -349,7 +471,7 @@ async function resolveAttentionQuietly(ctx, attentionId, state, reason, signal) 
 function sessionSpawnTool(ctx) {
   return {
   name: 'session_spawn',
-  description: '在一个项目里请求启动新的项目会话（仅主会话可用）。v38 起改为生成服务端确认方案：用户在确认卡片中确认/修改项目与任务说明后，由 Host 执行器创建会话并派发。',
+  description: '在一个项目里启动新的项目会话（仅主会话可用）。调用会弹出确认卡片，用户确认后创建并派发会话；用户取消、过期或失败时返回错误，本轮继续。',
   parameters: {
     type: 'object',
     additionalProperties: false,
@@ -373,12 +495,25 @@ function sessionSpawnTool(ctx) {
       kind: 'new_session',
       target: { taskId, label, brief },
     }, exec.signal)
+    const confirmed = await waitForConfirmation(proposal, exec.agent.session.id, exec)
+    const result = confirmed.result ?? {}
+    const sessionId = result.sessionId ?? confirmed.proposedSessionId
+    if (typeof sessionId !== 'string' || sessionId === '') {
+      fail('E_BAD_RESPONSE', '创建项目会话没有返回 sessionId')
+    }
+    const assignmentId = result.assignmentId ?? confirmed.assignmentId
+    const nodeId = result.nodeId ?? confirmed.nodeId
+    const projectDir = result.projectDir ?? confirmed.projectDir
     return {
-      status: 'PENDING_CONFIRMATION',
-      proposalId: proposal.proposalId,
-      expiresAt: proposal.expiresAt,
-      nodeId: proposal.nodeId,
-      nodeName: proposal.nodeName,
+      kind: 'activation',
+      sessionId,
+      taskId: result.taskId ?? confirmed.taskId ?? taskId,
+      label: confirmed.label ?? label,
+      ...(typeof assignmentId === 'string' && assignmentId !== ''
+        ? { assignmentId } : {}),
+      ...(typeof nodeId === 'string' && nodeId !== '' ? { nodeId } : {}),
+      ...(typeof projectDir === 'string' && projectDir !== ''
+        ? { projectDir } : {}),
     }
   },
   }

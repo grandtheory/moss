@@ -407,6 +407,7 @@ test('plan validates v38 target shapes and rejects instructions/taskRef', async 
 test('plan creates confirmation proposals for create_project/new_session without creating anything', async () => {
   const fake = await configured()
   const dispatch = tool(fake.tools, 'session_dispatch')
+  assert.match(dispatch.description, /不要调用 ask_user_question/)
   const result = await dispatch.execute({ action: 'plan', targets: CONFIRM_TARGETS }, exec())
   assert.equal(result.requiresConfirmation, true)
   assert.equal(result.proposals.length, 2)
@@ -448,6 +449,23 @@ test('plan surfaces confirmation target errors with target index', async () => {
     error => error.code === 'E_NODE_OFFLINE'
       && error.message.includes('目标[0]')
       && error.message.includes('create_project'))
+})
+
+test('plan rejects new_session referencing a project created in the same plan', async () => {
+  const fake = await configured()
+  const dispatch = tool(fake.tools, 'session_dispatch')
+  await assert.rejects(
+    dispatch.execute({
+      action: 'plan',
+      targets: [
+        { kind: 'create_project', title: '新项目', node: '我的 Mac' },
+        { kind: 'new_session', taskId: 'proposed:create_project:0', label: '会话A', brief: '开始' },
+      ],
+    }, exec()),
+    error => error.code === 'E_TASK_NOT_FOUND'
+      && /项目不存在/.test(error.message)
+      && /只能引用已存在的项目/.test(error.message)
+      && /先只提交 create_project 方案/.test(error.message))
 })
 
 test('execute of a confirmation plan returns E_CONFIRMATION_REQUIRED and creates nothing', async () => {

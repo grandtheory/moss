@@ -88,7 +88,7 @@ class NodeRegistryAndConfirmationTest {
         Session main = new Session("s_main",
                 new SessionScope("t_1", "p_1", "w_1", "a_1"),
                 SessionStatus.ACTIVE, clock.now(), SessionRole.MAIN,
-                null, null, null, "server");
+                null, null, "server");
         sessions.adoptRoot(main);
         return main;
     }
@@ -151,6 +151,16 @@ class NodeRegistryAndConfirmationTest {
         assertThat(registry.statusOfNode("t_1", "p_1", ack.nodeId())).isEqualTo(NodeStatus.OFFLINE);
         registry.touchHeartbeat(ack.nodeId());
         assertThat(registry.statusOfNode("t_1", "p_1", ack.nodeId())).isEqualTo(NodeStatus.ONLINE);
+        // NodeAgent 在线但本地 DSH Host 未就绪时，节点对外按 OFFLINE 处理并带原因。
+        registry.recordHostReady(ack.nodeId(), false);
+        assertThat(registry.statusOfNode("t_1", "p_1", ack.nodeId())).isEqualTo(NodeStatus.OFFLINE);
+        assertThat(registry.view(registry.requireOwnedNode("t_1", "p_1", ack.nodeId())).reason())
+                .isEqualTo("本地 DSH 未就绪");
+        assertThatThrownBy(() -> registry.requireUsable("t_1", "p_1", "我的 Mac"))
+                .isInstanceOf(NodeException.class)
+                .extracting("code").isEqualTo("E_NODE_OFFLINE");
+        registry.recordHostReady(ack.nodeId(), true);
+        assertThat(registry.statusOfNode("t_1", "p_1", ack.nodeId())).isEqualTo(NodeStatus.ONLINE);
         registry.revoke("t_1", "p_1", ack.nodeId());
         assertThatThrownBy(() -> registry.requireUsable("t_1", "p_1", ack.nodeId()))
                 .isInstanceOf(NodeException.class)
@@ -197,7 +207,7 @@ class NodeRegistryAndConfirmationTest {
         ConfirmationProposal proposal = confirmations.createProposal(
                 principal, workspace, main.sessionId(), ConfirmationKind.CREATE_PROJECT,
                 new ConfirmationTarget("周报整理", "旧描述", null, null, null, null,
-                        "server", null, null, null, null, null, null),
+                        "server", null, null, null, null, null, null, null),
                 null, null, 0);
         ConfirmationService.TokenIssued token = confirmations.issueBrowserToken(
                 "t_1", "p_1", proposal.proposalId());
@@ -206,6 +216,24 @@ class NodeRegistryAndConfirmationTest {
                 new ConfirmationService.ProposalEdits(null, "", null, null, null));
         String description = confirmations.target(confirmed).description();
         assertThat(description == null || description.isEmpty()).isTrue();
+    }
+
+    @Test
+    void anchorTurnSurvivesEditsAndIsExposedInView() {
+        Session main = seedMain();
+        ConfirmationProposal proposal = confirmations.createProposal(
+                principal, workspace, main.sessionId(), ConfirmationKind.CREATE_PROJECT,
+                new ConfirmationTarget("周报整理", "旧描述", null, null, null, null,
+                        "server", null, null, null, null, null, "msg_anchor", "7"),
+                null, null, 0);
+        assertThat(confirmations.view(proposal).anchorTurn()).isEqualTo("7");
+        ConfirmationService.TokenIssued token = confirmations.issueBrowserToken(
+                "t_1", "p_1", proposal.proposalId());
+        ConfirmationProposal confirmed = confirmations.confirm(principal, workspace,
+                proposal.proposalId(), token.token(),
+                new ConfirmationService.ProposalEdits("新名称", "新描述", null, null, null));
+        assertThat(confirmations.target(confirmed).anchorTurn()).isEqualTo("7");
+        assertThat(confirmations.view(confirmed).anchorTurn()).isEqualTo("7");
     }
 
     @Test
@@ -240,7 +268,7 @@ class NodeRegistryAndConfirmationTest {
         ConfirmationProposal proposal = confirmations.createProposal(
                 principal, workspace, main.sessionId(), ConfirmationKind.CREATE_PROJECT,
                 new ConfirmationTarget("周报整理", "旧描述", null, null, null, null,
-                        "我的 Mac", null, null, null, null, null, null),
+                        "我的 Mac", null, null, null, null, null, null, null),
                 "dp_1", "db_1", 0);
         assertThat(proposal.status()).isEqualTo(ConfirmationStatus.PENDING);
         assertThat(confirmations.target(proposal).projectDir()).isEqualTo("projects/周报整理");
@@ -285,7 +313,7 @@ class NodeRegistryAndConfirmationTest {
         ConfirmationProposal proposal = confirmations.createProposal(
                 principal, workspace, main.sessionId(), ConfirmationKind.NEW_SESSION,
                 new ConfirmationTarget(null, null, "会话A", "先调研", "t_server", null,
-                        null, null, null, null, null, null, null),
+                        null, null, null, null, null, null, null, null),
                 null, null, 0);
         ConfirmationService.TokenIssued token = confirmations.issueBrowserToken(
                 "t_1", "p_1", proposal.proposalId());
@@ -339,7 +367,7 @@ class NodeRegistryAndConfirmationTest {
         ConfirmationProposal proposal = confirmations.createProposal(
                 principal, workspace, "s_main", ConfirmationKind.NEW_SESSION,
                 new ConfirmationTarget(null, null, "会话A", "先调研", "t_server", null,
-                        null, null, null, null, null, null, null),
+                        null, null, null, null, null, null, null, null),
                 null, null, 0);
         ConfirmationService.TokenIssued token = confirmations.issueBrowserToken(
                 "t_1", "p_1", proposal.proposalId());

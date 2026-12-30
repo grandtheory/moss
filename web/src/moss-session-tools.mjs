@@ -423,6 +423,10 @@ function sessionContinueTool(ctx) {
           mode: 'continue',
           title: assignmentTitle,
           brief: message,
+          basis,
+          reason,
+          queued: args?.queued === true,
+          messagePreview: codePointSlice(message, 200),
           envelope: {
             schema: 'moss.agent.v1',
             kind: 'ASSIGNMENT',
@@ -456,6 +460,10 @@ function sessionContinueTool(ctx) {
         mode: 'continue',
         title: assignmentTitle,
         messageId,
+        basis,
+        reason,
+        queued: args?.queued === true,
+        messagePreview: codePointSlice(message, 200),
         signal: exec.signal,
       })
       if (!created) {

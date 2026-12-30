@@ -69,6 +69,7 @@ public final class MossWeb {
                     assembly.sessionService(), assembly.attentionPolicyService(),
                     assembly.promptPreferencesService(), assembly.notificationService(),
                     assembly.assignmentService());
+            control.setWorkerFlow(assembly.serverHostWorkerFlow());
             control.start();
             log.info("moss web control listening at {}", control.baseUrl());
 

@@ -38,6 +38,7 @@ import io.github.grandtheory.moss.domain.SessionEvent;
 import io.github.grandtheory.moss.domain.SessionEventSource;
 import io.github.grandtheory.moss.domain.SessionEventType;
 import io.github.grandtheory.moss.domain.SessionRole;
+import io.github.grandtheory.moss.domain.SessionScope;
 import io.github.grandtheory.moss.domain.Task;
 import io.github.grandtheory.moss.domain.Workspace;
 
@@ -75,6 +76,7 @@ public final class NodeAssignmentService {
             new ConcurrentHashMap<>();
     private final Map<String, LocalRuntime> localRuntime = new ConcurrentHashMap<>();
     private volatile LocalTurnListener localTurnListener;
+    private volatile WorkerFlow workerFlow;
 
     public NodeAssignmentService(AssignmentService assignments, SessionService sessionService,
                                  SessionStore sessions, TaskStore tasks,
@@ -99,6 +101,44 @@ public final class NodeAssignmentService {
 
     public void setLocalTurnListener(LocalTurnListener listener) {
         this.localTurnListener = listener;
+    }
+
+    /** 装配层注入本地节点实现；未注入时退回与本地节点等价的内置流程（测试兼容）。 */
+    public void setWorkerFlow(WorkerFlow flow) {
+        this.workerFlow = flow;
+    }
+
+    private WorkerFlow workerFlow() {
+        WorkerFlow current = workerFlow;
+        if (current != null) {
+            return current;
+        }
+        synchronized (this) {
+            if (workerFlow == null) {
+                workerFlow = new WorkerFlow(sessionService, tasks::find, assignments,
+                        events, null, clock) {
+                    @Override
+                    protected void prepareWorkerStorage(SessionScope scope, Task task,
+                                                         String sessionId) {
+                        directories.ensureSession(scope.tenantId(), scope.principalId(),
+                                task.nodeId(), sessionId, task.taskId(), task.title(),
+                                task.projectDir());
+                    }
+
+                    @Override
+                    protected void notifyReportReady(Assignment assignment,
+                                                     AssignmentReport report,
+                                                     Session target) {
+                        if (report.kind().terminal()) {
+                            wakeups.enqueue(assignment.tenantId(), assignment.principalId(),
+                                    assignment.dispatcherSessionId(),
+                                    assignment.assignmentId(), report.reportId());
+                        }
+                    }
+                };
+            }
+            return workerFlow;
+        }
     }
 
     public boolean localSessionRunning(String sessionId) {
@@ -175,6 +215,20 @@ public final class NodeAssignmentService {
                                              String modeValue, String title, String brief,
                                              Map<String, Object> envelope,
                                              boolean createSession) {
+        return dispatchLocal(principal, workspace, actorSessionId, targetSessionId, requestId,
+                messageId, modeValue, title, brief, envelope, createSession,
+                null, null, false, null, null, null, null);
+    }
+
+    public LocalDispatchResult dispatchLocal(Principal principal, Workspace workspace,
+                                             String actorSessionId, String targetSessionId,
+                                             String requestId, String messageId,
+                                             String modeValue, String title, String brief,
+                                             Map<String, Object> envelope,
+                                             boolean createSession,
+                                             String basis, String reason, boolean queued,
+                                             String messagePreview, String planId,
+                                             String batchId, Integer index) {
         Session dispatcher = sessions.find(actorSessionId)
                 .orElseThrow(() -> new AssignmentException(AssignmentException.SESSION_NOT_FOUND,
                         "dispatcher session 不存在"));
@@ -226,11 +280,13 @@ public final class NodeAssignmentService {
         } catch (RuntimeException invalid) {
             throw new AssignmentException(AssignmentException.INVALID, "无效的 mode");
         }
-        AssignmentService.CreateResult created = assignments.create(
-                principal.tenantId(), principal.principalId(), workspace.workspaceId(),
-                actorSessionId, targetSessionId, requestId, mode,
-                title == null || title.isBlank() ? task.title() : title.trim(),
-                messageId, target.nodeId());
+        AssignmentService.CreateResult created = workerFlow().createAssignment(
+                new WorkerFlow.AssignmentCommand(
+                        principal.tenantId(), principal.principalId(), workspace.workspaceId(),
+                        actorSessionId, targetSessionId, requestId, mode,
+                        title == null || title.isBlank() ? task.title() : title.trim(),
+                        messageId, target.nodeId(), basis, reason, queued,
+                        messagePreview, planId, batchId, index));
         Assignment assignment = created.assignment();
         Map<String, Object> normalizedEnvelope = normalizeEnvelope(envelope, assignment,
                 brief.trim(), actorSessionId, targetSessionId);
@@ -494,7 +550,9 @@ public final class NodeAssignmentService {
         Instant at = parseInstant(frame.get("lastActiveAt"));
         Session next = session;
         Object rawTitle = frame.get("title");
-        if (rawTitle instanceof String raw && !raw.isBlank()) {
+        // 会话显示名统一为 title：创建时写入的 label 是权威初始标题，
+        // DSH 自动生成标题只用于补齐没有标题的旧会话；人工重命名走显式 rename。
+        if (session.title() == null && rawTitle instanceof String raw && !raw.isBlank()) {
             String title = truncateText(raw.trim(), LOCAL_TITLE_MAX_CODE_POINTS);
             if (!title.equals(session.title())) {
                 next = next.withTitle(title);
@@ -537,59 +595,30 @@ public final class NodeAssignmentService {
         }
         updateRuntime(nodeId, sessionId, !end, end ? Boolean.FALSE : null);
         String turnValue = text(frame, "turn");
-        String turnJson;
-        try {
-            turnJson = String.valueOf(Integer.parseInt(
-                    turnValue == null ? "1" : turnValue.trim()));
-        } catch (NumberFormatException notNumber) {
-            turnJson = jsonString(turnValue == null ? "1" : turnValue);
+        if (turnValue == null) {
+            turnValue = "1";
         }
-        String payload;
-        if (end) {
-            String reasonKind = text(frame, "reasonKind");
-            if (reasonKind == null) {
-                reasonKind = "completed";
-            }
-            String errorCode = text(frame, "errorCode");
-            String errorMessage = text(frame, "errorMessage");
-            String summary = text(frame, "summary");
-            StringBuilder reason = new StringBuilder("{\"kind\":").append(jsonString(reasonKind));
-            if (errorCode != null || errorMessage != null) {
-                reason.append(",\"error\":{");
-                boolean first = true;
-                if (errorCode != null) {
-                    reason.append("\"code\":").append(jsonString(errorCode));
-                    first = false;
-                }
-                if (errorMessage != null) {
-                    if (!first) {
-                        reason.append(',');
-                    }
-                    reason.append("\"message\":")
-                            .append(jsonString(truncateText(errorMessage,
-                                    LOCAL_MESSAGE_MAX_CODE_POINTS)));
-                }
-                reason.append('}');
-            }
-            reason.append('}');
-            payload = "{\"turn\":" + turnJson
-                    + ",\"reason\":" + reason
-                    + ",\"reasonKind\":" + jsonString(reasonKind)
-                    + ",\"nodeId\":" + jsonString(nodeId);
-            if (summary != null) {
-                payload += ",\"lastAssistantMessage\":"
-                        + jsonString(truncateText(summary, LOCAL_MESSAGE_MAX_CODE_POINTS));
-            }
-            payload += "}";
-        } else {
-            payload = "{\"turn\":" + turnJson
-                    + ",\"nodeId\":" + jsonString(nodeId) + "}";
+        String reasonKind = end ? text(frame, "reasonKind") : null;
+        if (end && reasonKind == null) {
+            reasonKind = "completed";
+        }
+        String errorCode = text(frame, "errorCode");
+        String errorMessage = text(frame, "errorMessage");
+        if (errorMessage != null) {
+            errorMessage = truncateText(errorMessage, LOCAL_MESSAGE_MAX_CODE_POINTS);
+        }
+        String summary = text(frame, "summary");
+        if (summary != null) {
+            summary = truncateText(summary, LOCAL_MESSAGE_MAX_CODE_POINTS);
         }
         String sessionEventId = "evt_node_" + nodeId + "_" + eventId;
-        events.append(new SessionEvent(0, sessionEventId,
-                session.scope().tenantId(), session.scope().principalId(), session.taskId(),
-                session.sessionId(), end ? SessionEventType.TURN_ENDED : SessionEventType.TURN_STARTED,
-                payload, at, null, SessionEventSource.HUMAN, null));
+        workerFlow().recordTurn(new WorkerFlow.TurnCommand(
+                new WorkerFlow.SessionSession(session.sessionId(), session.scope(),
+                        session.taskId(), session.nodeId()),
+                sessionEventId,
+                end ? SessionEventType.TURN_ENDED : SessionEventType.TURN_STARTED,
+                turnValue, reasonKind, null, errorCode, errorMessage, summary, null,
+                nodeId, null, null, SessionEventSource.HUMAN, at));
         if (end) {
             Session current = session;
             LocalTurnListener listener = localTurnListener;
@@ -695,27 +724,19 @@ public final class NodeAssignmentService {
             reasonKind = null;
         }
         String turnValue = String.valueOf(event.get("turn"));
-        String turnJson;
-        try {
-            turnJson = String.valueOf(Integer.parseInt(turnValue.trim()));
-        } catch (NumberFormatException notNumber) {
-            turnJson = jsonString(turnValue);
-        }
-        String payload;
-        if (type == SessionEventType.TURN_ENDED) {
-            String kind = reasonKind == null ? "completed" : reasonKind;
-            payload = "{\"turn\":" + turnJson
-                    + ",\"reason\":{\"kind\":" + jsonString(kind) + "}"
-                    + ",\"reasonKind\":" + jsonString(kind)
-                    + ",\"nodeId\":" + jsonString(nodeId) + "}";
-        } else {
-            payload = "{\"turn\":" + turnJson
-                    + ",\"nodeId\":" + jsonString(nodeId) + "}";
-        }
-        events.append(new SessionEvent(0, "evt_node_" + nodeId + "_" + eventId,
-                assignment.tenantId(), assignment.principalId(), target.taskId(),
-                target.sessionId(), type, payload, clock.now(), assignment.assignmentId(),
-                SessionEventSource.MAIN_ASSIGNMENT, assignment.briefMessageId()));
+        String errorCode = scalarText(event.get("errorCode"));
+        String errorMessage = scalarText(event.get("errorMessage"));
+        String lastAssistantMessage = scalarText(event.get("lastAssistantMessage"));
+        String trigger = scalarText(event.get("trigger"));
+        workerFlow().recordTurn(new WorkerFlow.TurnCommand(
+                new WorkerFlow.SessionSession(target.sessionId(), target.scope(),
+                        target.taskId(), target.nodeId()),
+                "evt_node_" + nodeId + "_" + eventId, type, turnValue,
+                type == SessionEventType.TURN_ENDED ? reasonKind : null,
+                scalarText(event.get("reasonCause")),
+                errorCode, errorMessage, lastAssistantMessage, trigger,
+                nodeId, assignment.assignmentId(), assignment.briefMessageId(),
+                SessionEventSource.MAIN_ASSIGNMENT, clock.now()));
         return new EventResult(true, eventId);
     }
 
@@ -744,30 +765,27 @@ public final class NodeAssignmentService {
             reportMessageId = "msgrep_" + eventId;
         }
         String artifacts = jsonArray(frame.get("artifactRefs"));
-        String turn = frame.get("turn") == null ? null : "turn:" + frame.get("turn");
-        AssignmentReport report;
+        Object rawTurn = frame.get("turn");
+        String turn = null;
+        if (rawTurn != null) {
+            String normalized = rawTurn.toString().trim().replaceAll("[^A-Za-z0-9_.@-]", "_");
+            if (!normalized.isBlank()) {
+                turn = normalized;
+            }
+        }
         try {
-            report = assignments.appendReport(assignment.tenantId(), assignment.principalId(),
-                    assignmentId, reportMessageId, kind, summary, artifacts,
-                    assignment.targetSessionId(), turn);
+            Boolean delivered = frame.get("delivered") instanceof Boolean flag ? flag : null;
+            workerFlow().recordReport(new WorkerFlow.ReportCommand(
+                    assignment.tenantId(), assignment.principalId(), assignmentId,
+                    reportMessageId, kind, summary, artifacts,
+                    assignment.targetSessionId(), turn,
+                    text(frame, "status"), text(frame, "reason"),
+                    text(frame, "triggerTool"), text(frame, "requestId"),
+                    text(frame, "reportRequestId"), delivered));
         } catch (RuntimeException invalid) {
+            log.warn("local assignment report ignored assignment={} kind={}: {}",
+                    assignmentId, kind.dbValue(), invalid.getMessage());
             return EventResult.ignored();
-        }
-        Session target = sessions.find(assignment.targetSessionId()).orElse(null);
-        if (target != null) {
-            String payload = "{\"kind\":" + jsonString(kind.dbValue())
-                    + ",\"reportId\":" + jsonString(report.reportId())
-                    + ",\"nodeId\":" + jsonString(nodeId) + "}";
-            events.append(new SessionEvent(0, "evt_node_" + nodeId + "_" + eventId,
-                    assignment.tenantId(), assignment.principalId(), target.taskId(),
-                    target.sessionId(), SessionEventType.SESSION_REPORTED, payload,
-                    clock.now(), assignment.assignmentId(),
-                    SessionEventSource.CHILD_REPORT, reportMessageId));
-        }
-        if (kind.terminal()) {
-            wakeups.enqueue(assignment.tenantId(), assignment.principalId(),
-                    assignment.dispatcherSessionId(), assignment.assignmentId(),
-                    report.reportId());
         }
         return new EventResult(true, eventId);
     }
@@ -855,6 +873,11 @@ public final class NodeAssignmentService {
 
     public Session createLocalSession(Principal principal, Workspace workspace, String taskId,
                                       String sessionIdHint) {
+        return createLocalSession(principal, workspace, taskId, sessionIdHint, null);
+    }
+
+    public Session createLocalSession(Principal principal, Workspace workspace, String taskId,
+                                      String sessionIdHint, String title) {
         Task task = tasks.find(taskId).orElse(null);
         if (task == null || !task.tenantId().equals(principal.tenantId())
                 || !task.principalId().equals(principal.principalId())
@@ -876,16 +899,14 @@ public final class NodeAssignmentService {
             return existing;
         }
         registry.requireUsable(principal.tenantId(), principal.principalId(), task.nodeId());
-        directories.ensureSession(principal.tenantId(), principal.principalId(), task.nodeId(),
-                sessionId, task.taskId(), task.title(), task.projectDir());
-        Session worker = sessionService.adoptWorker(main.scope(), sessionId, taskId,
-                main.sessionId(), null, clock.now());
-        events.append(new SessionEvent(0, "evt_local_session_" + sessionId,
-                principal.tenantId(), principal.principalId(), taskId, sessionId,
-                SessionEventType.WORKER_CREATED,
-                "{\"actor\":\"HUMAN\",\"nodeId\":" + jsonString(task.nodeId()) + "}",
-                clock.now(), null, SessionEventSource.HUMAN, null));
-        return worker;
+        String normalizedTitle = title == null || title.isBlank() ? null
+                : truncateText(title.trim(), LOCAL_TITLE_MAX_CODE_POINTS);
+        return workerFlow().createWorker(main.scope(), sessionId, taskId, main.sessionId(),
+                normalizedTitle, "HUMAN", task.projectDir(), clock.now());
+    }
+
+    private static String scalarText(Object value) {
+        return value == null || value.toString().isBlank() ? null : value.toString();
     }
 
     private static String text(Map<String, Object> map, String key) {

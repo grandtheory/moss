@@ -198,6 +198,7 @@ function fakeContext(options = {}) {
   const mounted = []
   const calls = []
   const menus = []
+  const contextMenuProviders = []
   const listed = new Set(options.listed ?? ['s_main', 's_worker', 's_created', 's_child'])
   const connection = options.connection ?? { state: stateStore('connected') }
   const ctx = {
@@ -226,7 +227,7 @@ function fakeContext(options = {}) {
                   status: 'ACTIVE',
                   updatedAt: '2026-12-07T00:00:00Z',
                   sessions: [
-                    { sessionId: 's_worker', subagentLabel: '定价收集', lastActiveAt: '2026-12-07T00:00:00Z' },
+                    { sessionId: 's_worker', title: '定价收集', lastActiveAt: '2026-12-07T00:00:00Z' },
                   ],
                   results: [],
                 },
@@ -341,6 +342,10 @@ function fakeContext(options = {}) {
       },
     },
     contextMenus: {
+      register(provider) {
+        contextMenuProviders.push(provider)
+        return () => {}
+      },
       open(target, point) {
         menus.push(['open', target, point])
       },
@@ -355,7 +360,8 @@ function fakeContext(options = {}) {
     },
   }
   return {
-    ctx, registrations, userTextRules, effects, opened, archived, panels, mounted, calls, menus, connection,
+    ctx, registrations, userTextRules, effects, opened, archived, panels, mounted, calls, menus,
+    contextMenuProviders, connection,
   }
 }
 
@@ -853,7 +859,7 @@ async function applyWorkbench(options = {}) {
         updatedAt: '2026-12-07T00:00:00Z',
         sessions: [{
           sessionId: 's_worker',
-          subagentLabel: '定价收集',
+          title: '定价收集',
           lastActiveAt: '2026-12-07T00:00:00Z',
         }],
         results: [],
@@ -1583,17 +1589,17 @@ async function activeSidebarFixture({ workbenchValue, statuses = new Map(), sess
         {
           taskId: 't_1', title: '项目一', updatedAt: '2026-12-16T00:00:00Z',
           sessions: [
-            { sessionId: 's_needs', subagentLabel: '待处理会话', lastActiveAt: '2026-12-16T03:00:00Z' },
-            { sessionId: 's_run', subagentLabel: '运行中会话', lastActiveAt: '2026-12-16T02:00:00Z' },
-            { sessionId: 's_done', subagentLabel: '完成会话', lastActiveAt: '2026-12-16T01:00:00Z' },
-            { sessionId: 's_idle', subagentLabel: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' },
+            { sessionId: 's_needs', title: '待处理会话', lastActiveAt: '2026-12-16T03:00:00Z' },
+            { sessionId: 's_run', title: '运行中会话', lastActiveAt: '2026-12-16T02:00:00Z' },
+            { sessionId: 's_done', title: '完成会话', lastActiveAt: '2026-12-16T01:00:00Z' },
+            { sessionId: 's_idle', title: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' },
           ],
           results: [],
         },
         {
           taskId: 't_2', title: '项目二', updatedAt: '2026-12-16T00:00:00Z',
           sessions: [
-            { sessionId: 's_done2', subagentLabel: '完成二', lastActiveAt: '2026-12-16T02:30:00Z' },
+            { sessionId: 's_done2', title: '完成二', lastActiveAt: '2026-12-16T02:30:00Z' },
           ],
           results: [],
         },
@@ -1659,7 +1665,7 @@ test('sidebar shows 全部/活跃 N toggle only when active sessions exist', asy
       tasks: [{
         taskId: 't_1', title: '项目一', updatedAt: '2026-12-16T00:00:00Z',
         sessions: [
-          { sessionId: 's_idle', subagentLabel: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' },
+          { sessionId: 's_idle', title: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' },
         ],
         results: [],
       }],
@@ -1747,7 +1753,7 @@ test('active view falls back to 全部 when the active list empties', async () =
       mainSessionId: 's_main',
       tasks: [{
         taskId: 't_1', title: '项目一', updatedAt: '2026-12-16T00:00:00Z',
-        sessions: [{ sessionId: 's_idle', subagentLabel: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' }],
+        sessions: [{ sessionId: 's_idle', title: '空闲会话', lastActiveAt: '2026-12-16T04:00:00Z' }],
         results: [],
       }],
       attention: [],
@@ -1945,7 +1951,7 @@ test('v35 deep link to main opens main and missing or archived targets fall back
             status: 'ACTIVE',
             archived: true,
             updatedAt: '2026-12-07T00:00:00Z',
-            sessions: [{ sessionId: 's_worker', subagentLabel: '定价收集' }],
+            sessions: [{ sessionId: 's_worker', title: '定价收集' }],
             results: [],
           }],
           attention: [],
@@ -2963,6 +2969,30 @@ test('confirmation cards accept lowercase statuses and anchor to the latest turn
     ...props, turn: 3,
   })
   assert.equal(otherTurn, null)
+
+  const dock = fake.registrations.find(entry =>
+    entry.options.name === 'conversation.input.dock'
+    && entry.options.id === 'moss-confirmations-active')
+  assert.ok(dock, 'active confirmation dock slot was not registered')
+  assert.equal(dock.options.order, 5)
+  turnOrder = [2, 5, 9]
+  const dockInjected = dock.options.inject()
+  let dockTree = await hooks.render(dock.component, {
+    ...dockInjected,
+    session: { sessionId: 's_main', running: true },
+  })
+  assert.ok(dockTree, 'active confirmation card did not render while the turn is running')
+  const dockCards = collectElements(dockTree).filter(node => classHas(node, 'mw-confirm-card'))
+  assert.deepEqual(dockCards.map(node => node.props['data-proposal-id']), ['cp_pending', 'cp_exec'])
+  const dockWrap = collectElements(dockTree).find(node => classHas(node, 'mw-confirmations'))
+  assert.ok(dockWrap)
+  assert.equal(classHas(dockWrap, 'is-dock'), true)
+  assert.match(source, /\.mw-confirmations\.is-dock\{[^}]*max-width:calc\(var\(--dsh-composer-card-max-width/)
+  const idleDock = await hooks.render(dock.component, {
+    ...dockInjected,
+    session: { sessionId: 's_main', running: false },
+  })
+  assert.equal(idleDock, null)
 })
 
 test('server projects share the online folder color without a local status mark', async t => {
@@ -3068,4 +3098,226 @@ test('local projects use laptop icons with per-status marks', async t => {
   assert.match(source, /key: 'bound-node', className: 'mw-confirm-bound-node',[\s\S]*?h\(ProjectFolderIcon/)
   assert.match(source, /detail: '如需继续本地工作，请重新配对节点。'/)
   assert.match(source, /detail: '节点状态刷新后会自动更新。'/)
+})
+
+test('v48: local session menu stays local and switching to server leaves local mode', async t => {
+  const { module } = loadClient()
+  const fake = fakeContext({
+    listed: ['s_main', 's_server', 's_local', 's_local_done'],
+    workbenchValue: {
+      mainSessionId: 's_main',
+      tasks: [
+        {
+          taskId: 't_local',
+          title: '本地项目',
+          nodeId: 'nd_local',
+          node: { nodeId: 'nd_local', name: '我的 Mac', status: 'online' },
+          sessions: [
+            {
+              sessionId: 's_local', title: '本地会话', lastActiveAt: '2026-12-28T12:00:00Z',
+              completionUnread: true, archived: false,
+            },
+            {
+              sessionId: 's_local_done', title: '已归档本地会话', lastActiveAt: '2026-12-28T11:00:00Z',
+              archived: true,
+            },
+          ],
+          results: [],
+        },
+        {
+          taskId: 't_server',
+          title: '服务器项目',
+          nodeId: 'server',
+          sessions: [{ sessionId: 's_server', lastActiveAt: '2026-12-28T10:00:00Z' }],
+          results: [],
+        },
+      ],
+      attention: [],
+    },
+  })
+  const calls = []
+  const localService = {
+    openSession(sessionId, parent) {
+      calls.push(['open', sessionId, parent.taskId])
+    },
+    leaveLocal() {
+      calls.push(['leave'])
+    },
+    async archiveSession(sessionId, archived) {
+      calls.push(['archive', sessionId, archived])
+    },
+    async deleteSession(sessionId) {
+      calls.push(['delete', sessionId])
+    },
+    async refresh() {
+      calls.push(['refresh'])
+    },
+  }
+  fake.ctx.get = name => name === 'mossLocalSessions' ? localService : undefined
+  t.after(async () => {
+    for (const dispose of fake.effects) {
+      if (typeof dispose === 'function') await dispose()
+    }
+  })
+  fake.ctx.remote.mossWorkbench.markSessionRead = async input => {
+    calls.push(['markRead', input.sessionId])
+    return { ok: true, value: {} }
+  }
+  fake.ctx.remote.mossWorkbench.renameLocalSession = async input => {
+    calls.push(['rename', input.sessionId, input.title])
+    return { ok: true, value: { title: input.title } }
+  }
+  await module.apply(fake.ctx)
+  await settle()
+  const workspace = fake.registrations.find(entry => entry.options.name === 'sidebar.workspaces')
+  const injected = workspace.options.inject()
+
+  const provider = fake.contextMenuProviders.find(item => item.id === 'moss.localSession')
+  assert.ok(provider)
+  assert.equal(provider.target, 'mossLocalSession')
+  const labels = sessionId => provider.resolve({ sessionId }).map(item => item.label)
+  assert.deepEqual(labels('s_local'),
+    ['重命名', '标为已读', '归档会话', '复制 Session ID', '删除会话'])
+  assert.deepEqual(labels('s_local_done'),
+    ['重命名', '取消归档', '复制 Session ID', '删除会话'])
+  assert.deepEqual(labels('s_server'), [])
+
+  const markRead = provider.resolve({ sessionId: 's_local' })
+    .find(item => item.id === 'moss-local-read')
+  markRead.run()
+  await settle()
+  assert.deepEqual(calls.find(call => call[0] === 'markRead'), ['markRead', 's_local'])
+
+  injected.actions.openSession('s_local')
+  assert.deepEqual(calls.find(call => call[0] === 'open'), ['open', 's_local', 't_local'])
+  assert.equal(fake.opened.includes('s_local'), false)
+
+  await injected.actions.archiveSession('s_local')
+  assert.deepEqual(calls.find(call => call[0] === 'archive'), ['archive', 's_local', true])
+  await injected.actions.setLocalSessionArchived('s_local', false)
+  assert.deepEqual(calls.filter(call => call[0] === 'archive').at(-1), ['archive', 's_local', false])
+  await injected.actions.renameLocalSession('s_local', '新名字')
+  assert.deepEqual(calls.find(call => call[0] === 'rename'), ['rename', 's_local', '新名字'])
+  await injected.actions.deleteLocalSession('s_local')
+  assert.deepEqual(calls.find(call => call[0] === 'delete'), ['delete', 's_local'])
+
+  injected.actions.openSession('s_server')
+  assert.deepEqual(calls.filter(call => call[0] === 'leave').length, 1)
+  assert.deepEqual(fake.opened, ['s_server'])
+})
+
+test('terminal confirmation cards keep confirmed or cancelled proposal details', async t => {
+  const baseHooks = effectHooks()
+  const unsubscribes = []
+  const hooks = {
+    ...baseHooks,
+    useCallback(callback) { return callback },
+    useSyncExternalStore(subscribe, getSnapshot) {
+      if (typeof subscribe === 'function') {
+        const unsubscribe = subscribe(() => {})
+        if (typeof unsubscribe === 'function') unsubscribes.push(unsubscribe)
+      }
+      return typeof getSnapshot === 'function' ? getSnapshot() : undefined
+    },
+  }
+  const originalFetch = globalThis.fetch
+  const originalLocalStorage = globalThis.localStorage
+  // 新浏览器没有本地锚点，终态卡片应完全依赖服务端 anchorTurn 归位。
+  const stored = new Map()
+  globalThis.localStorage = {
+    getItem: key => stored.has(key) ? stored.get(key) : null,
+    setItem: (key, value) => { stored.set(key, value) },
+  }
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ nodes: [] }) })
+  t.after(async () => {
+    if (originalFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = originalFetch
+    if (originalLocalStorage === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = originalLocalStorage
+    for (const unsubscribe of unsubscribes.splice(0)) unsubscribe()
+    await disposeEffects(fake)
+    await baseHooks.unmount()
+  })
+
+  const { module } = loadClient({}, hooks)
+  const fake = fakeContext()
+  fake.ctx.remote.mossWorkbench.listConfirmations = async () => ({
+    ok: true,
+    value: {
+      proposals: [
+        {
+          proposalId: 'cp_done', kind: 'create_project', status: 'confirmed',
+          anchorTurn: '9',
+          title: '服务端流程测试1230', description: '服务端流程验证项目',
+          nodeId: 'server', nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-30T07:46:00Z', expiresAt: '2026-12-30T08:01:00Z',
+        },
+        {
+          proposalId: 'cp_cancel', kind: 'new_session', status: 'cancelled',
+          anchorTurn: '9',
+          title: '服务端流程测试1230', taskTitle: '服务端流程测试1230',
+          label: '服务端会话1230',
+          brief: '只回复“服务端回执正常”\n第二行任务说明\n第三行任务说明\n第四行任务说明\n第五行任务说明',
+          nodeId: 'server', nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-30T07:46:30Z', expiresAt: '2026-12-30T08:01:30Z',
+        },
+        {
+          proposalId: 'cp_expired', kind: 'create_project', status: 'expired',
+          anchorTurn: '9',
+          title: '过期项目', description: '',
+          nodeId: 'server', nodeName: '服务器（内置）', nodeStatus: 'online',
+          createdAt: '2026-12-30T07:40:00Z', expiresAt: '2026-12-30T07:55:00Z',
+        },
+      ],
+    },
+  })
+  fake.ctx.sessions.binding = sessionId => ({ sessionId })
+  fake.ctx.uiConversation.binding = () => ({
+    target: name => name === 'chat'
+      ? { getSnapshot: () => ({ timeline: { turnOrder: [9] } }) }
+      : null,
+  })
+  await module.apply(fake.ctx)
+  await settle()
+
+  const card = fake.registrations.find(entry =>
+    entry.options.name === 'conversation.chat.turnTail'
+    && entry.options.id === 'moss-confirmations')
+  assert.ok(card)
+  const injected = card.options.inject()
+  const props = { ...injected, sessionId: 's_main', turn: { turn: 9 } }
+  let tree = null
+  for (let attempt = 0; attempt < 50 && tree === null; attempt += 1) {
+    tree = await hooks.render(card.component, props)
+    if (tree === null) await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.ok(tree)
+  const cards = collectElements(tree).filter(node => classHas(node, 'mw-confirm-card'))
+  assert.deepEqual(cards.map(node => node.props['data-proposal-id']),
+    ['cp_done', 'cp_cancel', 'cp_expired'])
+  assert.equal(classHas(cards[0], 'is-confirmed'), true)
+  assert.equal(classHas(cards[1], 'is-cancelled'), true)
+  assert.equal(classHas(cards[2], 'is-expired'), true)
+  const text = textOf(tree)
+  assert.ok(text.includes('已确认'))
+  assert.ok(text.includes('项目名称'))
+  assert.ok(text.includes('服务端流程测试1230'))
+  assert.ok(text.includes('运行节点'))
+  assert.ok(text.includes('服务器（内置）'))
+  assert.ok(text.includes('项目描述'))
+  assert.ok(text.includes('服务端流程验证项目'))
+  assert.ok(text.includes('已取消'))
+  assert.ok(text.includes('会话'))
+  assert.ok(text.includes('服务端会话1230'))
+  assert.ok(text.includes('本次任务'))
+  assert.ok(text.includes('只回复“服务端回执正常”'))
+  assert.ok(text.includes('没有创建或派发任何内容。'))
+  assert.ok(text.includes('已过期'))
+  assert.ok(text.includes('过期项目'))
+  const buttons = collectElements(tree).filter(node => node.type === 'button')
+  assert.deepEqual(buttons.map(node => textOf(node)), ['展开全文'])
+  const collapsedBlocks = collectElements(tree).filter(node =>
+    classHas(node, 'mw-confirm-block-wrap') && classHas(node, 'is-collapsed'))
+  assert.equal(collapsedBlocks.length, 1)
+  assert.equal(classHas(collapsedBlocks[0], 'is-collapsed'), true)
 })

@@ -959,7 +959,6 @@ window.__ModuleLoader__.load({
 
     /** 用户新建的会话在 DSH 自动命名前，标题只是任务目录名；显示成“新会话”。 */
     function sessionLabel(session, task, sessions) {
-      if (session.subagentLabel) return session.subagentLabel
       const taskId = task?.taskId
       const localTitle = typeof session.title === 'string' ? session.title.trim() : ''
       if (isLocalTask(task) && localTitle && localTitle !== taskId) return localTitle
@@ -4370,7 +4369,7 @@ window.__ModuleLoader__.load({
                     h('div', { key: 'expires', className: 'mw-hint' }, '15 分钟内有效，仅可使用一次。'),
                     h('ol', { key: 'steps', className: 'mw-node-pair-steps' }, [
                       h('li', { key: 's1' }, '1. 在 Mac 打开终端，运行 moss node'),
-                      h('li', { key: 's2' }, '2. 输入上面的配对码'),
+                      h('li', { key: 's2' }, '2. 输入配对码（首次设置 Moss 主目录）'),
                       h('li', { key: 's3' }, '3. 本页节点出现并变为「在线」即完成'),
                     ]),
                     h('div', { key: 'actions', className: 'mw-actions' }, [
@@ -4662,6 +4661,11 @@ window.__ModuleLoader__.load({
           return '确认失败，请重试。'
       }
     }
+    function proposalAnchorTurn(proposal) {
+      const value = proposal?.anchorTurn
+      if (value === undefined || value === null || value === '') return null
+      return String(value)
+    }
     const TURN_ANCHOR_KEY = 'moss.confirmations.turnAnchors'
     const proposalTurnAnchor = (() => {
       try {
@@ -4676,14 +4680,36 @@ window.__ModuleLoader__.load({
         localStorage.setItem(TURN_ANCHOR_KEY, JSON.stringify(Object.fromEntries(proposalTurnAnchor)))
       } catch { /* ignore */ }
     }
+    const MW_CONFIRM_BLOCK_MAX_HEIGHT = 240
+    const MW_CONFIRM_BLOCK_LINE_CHARS = 42
+    function mossConfirmBlockNeedsCollapse(resultText, rows) {
+      const estimatedLines = value => {
+        const text = typeof value === 'string' ? value.replace(/(?:\r?\n)+$/u, '') : ''
+        if (text === '') return 1
+        return text.split(/\r?\n/u).reduce((total, line) => (
+          total + Math.max(1, Math.ceil(charCount(line) / MW_CONFIRM_BLOCK_LINE_CHARS))
+        ), 0)
+      }
+      let height = 20
+      if (rows.length > 0) {
+        height += 8
+        rows.forEach(([, value], index) => {
+          height += 18 + 8 + estimatedLines(value) * 20 + (index > 0 ? 8 : 0)
+        })
+      }
+      return height > MW_CONFIRM_BLOCK_MAX_HEIGHT
+    }
     function ConfirmationCards(props) {
       const { workbench, remote } = props
       const snapshot = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot)
       const mainSessionId = snapshot.mainSessionId
-      const scopeSession = props.sessionId ?? props.scope?.sessionId ?? null
+      const scopeSession = props.sessionId ?? props.scope?.sessionId
+        ?? props.session?.sessionId ?? null
       const visible = scopeSession === null || scopeSession === mainSessionId
-      const turn = typeof props.turn === 'number' ? props.turn
-        : (typeof props.turn?.turn === 'number' ? props.turn.turn : null)
+      const activeOnly = props.activeOnly === true
+      const activeSessionRunning = activeOnly && props.session?.running === true
+      const turn = activeOnly ? null : (typeof props.turn === 'number' ? props.turn
+        : (typeof props.turn?.turn === 'number' ? props.turn.turn : null))
       const latestTurn = typeof props.latestTurnOf === 'function'
         ? props.latestTurnOf(scopeSession) : null
       const subscribe = React.useCallback(listener => {
@@ -4700,14 +4726,50 @@ window.__ModuleLoader__.load({
       const [edits, setEdits] = useState({})
       const [busy, setBusy] = useState({})
       const [errors, setErrors] = useState({})
+      const [expandedBlocks, setExpandedBlocks] = useState({})
       const tokensRef = useRef({})
       const loadingTokensRef = useRef(new Set())
       tokensRef.current = tokens
       const allProposals = feed.proposals
       const proposals = useMemo(() => {
         if (!visible) return []
+        if (activeOnly) {
+          if (!activeSessionRunning) return []
+          const active = allProposals.filter(proposal => {
+            const status = String(proposal.status ?? '').toLowerCase()
+            return status === 'pending' || status === 'executing'
+              || status === 'confirmed' || status === 'cancelled' || status === 'expired'
+          })
+          if (latestTurn === null) {
+            return active.filter(proposal => {
+              const status = String(proposal.status ?? '').toLowerCase()
+              return status === 'pending' || status === 'executing'
+            })
+          }
+          const anchored = []
+          for (const proposal of active) {
+            const serverAnchor = proposalAnchorTurn(proposal)
+            if (serverAnchor !== null) {
+              if (serverAnchor === String(latestTurn)) anchored.push(proposal)
+              continue
+            }
+            const key = `${scopeSession ?? ''}:${proposal.proposalId}`
+            let turnAnchor = proposalTurnAnchor.get(key)
+            const status = String(proposal.status ?? '').toLowerCase()
+            if (turnAnchor === undefined) {
+              if (status !== 'pending' && status !== 'executing') continue
+              turnAnchor = latestTurn
+              proposalTurnAnchor.set(key, turnAnchor)
+              saveTurnAnchors()
+            }
+            if (turnAnchor === latestTurn) anchored.push(proposal)
+          }
+          return anchored
+        }
         if (turn === null) return allProposals
         return allProposals.filter(proposal => {
+          const serverAnchor = proposalAnchorTurn(proposal)
+          if (serverAnchor !== null) return serverAnchor === String(turn)
           const key = `${scopeSession ?? ''}:${proposal.proposalId}`
           const anchored = proposalTurnAnchor.get(key)
           if (anchored !== undefined) return anchored === turn
@@ -4719,7 +4781,7 @@ window.__ModuleLoader__.load({
           saveTurnAnchors()
           return true
         })
-      }, [visible, allProposals, turn, latestTurn, scopeSession])
+      }, [visible, allProposals, turn, latestTurn, scopeSession, activeOnly, activeSessionRunning])
       const tasks = snapshot.tasks ?? []
       const nodes = feed.nodes
       const visibleIds = proposals.map(proposal => proposal.proposalId).join(',')
@@ -4890,7 +4952,82 @@ window.__ModuleLoader__.load({
       const serverOption = serverNodes.find(node => node.builtin === true || node.nodeId === 'server')
         ?? { nodeId: 'server', name: '服务器（内置）', status: 'online', builtin: true }
       const projectNodeOptions = [serverOption, ...serverNodes.filter(node => node.builtin !== true && node.nodeId !== 'server')]
-      return h('div', { className: 'mw-confirmations' }, proposals.map(proposal => {
+      const terminalFieldRows = (proposal, create) => {
+        const rows = []
+        const projectName = create
+          ? (proposal.title ?? '')
+          : (proposal.taskTitle ?? proposal.title ?? '')
+        const nodeName = proposal.nodeName ?? (proposal.nodeId === 'server' ? '服务器（内置）' : proposal.nodeId ?? '')
+        if (create) {
+          if (String(projectName).trim() !== '') rows.push(['项目名称', projectName])
+          if (String(nodeName).trim() !== '') rows.push(['运行节点', nodeName])
+          if (typeof proposal.description === 'string' && proposal.description.trim() !== '') {
+            rows.push(['项目描述', proposal.description])
+          }
+        } else {
+          if (String(projectName).trim() !== '') rows.push(['项目', projectName])
+          if (typeof proposal.label === 'string' && proposal.label.trim() !== '') {
+            rows.push(['会话', proposal.label])
+          }
+          if (String(nodeName).trim() !== '') rows.push(['运行节点', nodeName])
+          if (typeof proposal.brief === 'string' && proposal.brief.trim() !== '') {
+            rows.push(['本次任务', proposal.brief])
+          }
+        }
+        return rows
+      }
+      const terminalCard = (proposal, statusClass, eyebrow, resultText) => {
+        const create = proposal.kind === 'create_project'
+        const kindLabel = create ? '新建项目' : '新建会话'
+        const rows = terminalFieldRows(proposal, create)
+        const blockId = proposal.proposalId
+        const collapsible = mossConfirmBlockNeedsCollapse(resultText, rows)
+        const expanded = expandedBlocks[blockId] === true
+        const bodyId = `mw-confirm-body-${proposal.proposalId}`
+        const body = h('div', {
+          key: 'body',
+          className: 'mw-confirm-block-wrap' + (collapsible && !expanded ? ' is-collapsed' : ''),
+        }, h('div', {
+          className: 'mw-confirm-block-body',
+          id: bodyId,
+          ...(collapsible && !expanded ? { 'aria-hidden': 'true' } : {}),
+        }, [
+          h('div', { key: 'result', className: 'mw-confirm-result' }, resultText),
+          ...rows.map(([label, value], index) => h('div', {
+            key: `field-${index}`, className: 'mw-field mw-confirm-field',
+          }, [
+            h('div', { key: 'label', className: 'mw-field-label' }, label),
+            h('div', { key: 'value', className: 'mw-confirm-value' },
+              typeof value === 'string' ? value : String(value ?? '')),
+          ])),
+        ]))
+        return h('div', {
+          key: proposal.proposalId, className: `mw-confirm-card is-${statusClass}`,
+          'data-proposal-id': proposal.proposalId, 'data-kind': proposal.kind,
+        }, [
+          h('div', { key: 'head', className: 'mw-confirm-head' }, [
+            h('span', { key: 'eyebrow', className: `mw-confirm-eyebrow is-${statusClass}` }, eyebrow),
+            h('span', { key: 'kind', className: 'mw-confirm-kind' }, kindLabel),
+          ]),
+          body,
+          collapsible
+            ? h('button', {
+              key: 'toggle',
+              type: 'button',
+              className: 'mw-confirm-toggle',
+              'aria-expanded': expanded,
+              'aria-controls': bodyId,
+              onClick: () => setExpandedBlocks(prev => ({
+                ...prev, [blockId]: !expanded,
+              })),
+            }, expanded ? '收起' : '展开全文')
+            : null,
+        ])
+      }
+      if (activeOnly && proposals.length === 0) return null
+      return h('div', {
+        className: `mw-confirmations${activeOnly ? ' is-dock' : ''}`,
+      }, proposals.map(proposal => {
         const id = proposal.proposalId
         const edit = edits[id] ?? {}
         const status = proposal.status
@@ -4919,26 +5056,17 @@ window.__ModuleLoader__.load({
         ])
         if (status === 'confirmed') {
           const projectName = create ? (proposal.title ?? '') : (proposal.taskTitle ?? proposal.title ?? '')
-          const nodeName = proposal.nodeName ?? '服务器'
+          const nodeName = proposal.nodeName ?? '服务器（内置）'
           const text = create
-            ? `已确认 · 项目《${projectName}》已创建。`
-            : `已确认 · 会话已在《${projectName}》创建并派发到「${nodeName}」。`
-          return h('div', {
-            key: id, className: 'mw-confirm-card is-confirmed',
-            'data-proposal-id': id, 'data-kind': proposal.kind,
-          }, [h('div', { key: 'result', className: 'mw-confirm-result' }, text)])
+            ? `项目《${projectName}》已创建。`
+            : `会话已在《${projectName}》创建并派发到「${nodeName}」。`
+          return terminalCard(proposal, 'confirmed', '已确认', text)
         }
         if (status === 'cancelled') {
-          return h('div', {
-            key: id, className: 'mw-confirm-card is-cancelled',
-            'data-proposal-id': id, 'data-kind': proposal.kind,
-          }, [h('div', { key: 'cancelled', className: 'mw-confirm-result' }, '已取消，没有创建或派发任何内容。')])
+          return terminalCard(proposal, 'cancelled', '已取消', '没有创建或派发任何内容。')
         }
         if (status === 'expired') {
-          return h('div', {
-            key: id, className: 'mw-confirm-card is-expired',
-            'data-proposal-id': id, 'data-kind': proposal.kind,
-          }, [h('div', { key: 'expired', className: 'mw-confirm-result' }, '方案已过期，请让主会话重新生成。')])
+          return terminalCard(proposal, 'expired', '已过期', '方案已过期，请让主会话重新生成。')
         }
         const titleText = create ? null : `在《${selectedTask?.title ?? proposal.taskTitle ?? proposal.title ?? ''}》新建会话`
         const selectableTasks = tasks.filter(task => {
@@ -5842,6 +5970,13 @@ window.__ModuleLoader__.load({
         inject: () => ({ ...injected, remote }),
       }, ConfirmationCards))
 
+      ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+        name: 'conversation.input.dock',
+        id: 'moss-confirmations-active',
+        order: 5,
+        inject: () => ({ ...injected, remote, activeOnly: true }),
+      }, ConfirmationCards))
+
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
         name: 'sidebar.panellist',
         id: ATTENTION_PANEL,
@@ -6115,9 +6250,10 @@ body[data-ds-dark-theme]{--moss-node-online:#79ad91;--moss-node-muted:#7c8580;--
 .mw-local-session-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .mw-local-session-frame{flex:1;width:100%;min-height:0;border:0;background:var(--dsw-alias-bg-base)}
 .mw-confirmations{display:flex;flex-direction:column;gap:10px;margin-top:10px}
-.mw-confirm-card{display:flex;flex-direction:column;gap:8px;width:min(620px,96%);padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-card-fill);box-sizing:border-box;text-align:left}
-.mw-confirm-card.is-confirmed{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 45%,var(--dsw-alias-border-l2))}
-.mw-confirm-card.is-cancelled,.mw-confirm-card.is-expired{opacity:.72}
+.mw-confirmations.is-dock{box-sizing:border-box;width:100%;max-width:calc(var(--dsh-composer-card-max-width,912px) + 2 * var(--dsh-composer-side-clearance,16px));margin:10px auto 0;padding:0 var(--dsh-composer-side-clearance,16px)}
+.mw-confirm-card{--mw-confirm-bg:var(--dsw-alias-card-fill);display:flex;flex-direction:column;gap:8px;width:min(620px,96%);padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-card-fill);box-sizing:border-box;text-align:left}
+.mw-confirm-card.is-confirmed{--mw-confirm-bg:color-mix(in srgb,var(--dsw-alias-state-success-primary) 5%,var(--dsw-alias-card-fill));border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 45%,var(--dsw-alias-border-l2))}
+.mw-confirm-card.is-cancelled,.mw-confirm-card.is-expired{opacity:1}
 .mw-confirm-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mw-confirm-title{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)}
 .mw-confirm-status{font-size:12px;color:var(--dsw-alias-label-secondary)}
@@ -6126,6 +6262,16 @@ body[data-ds-dark-theme]{--moss-node-online:#79ad91;--moss-node-muted:#7c8580;--
 .mw-confirm-meta{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
 .mw-confirm-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}
 .mw-confirm-result{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.mw-confirm-eyebrow.is-confirmed{color:var(--dsw-alias-state-success-primary)}
+.mw-confirm-eyebrow.is-cancelled,.mw-confirm-eyebrow.is-expired{color:var(--dsw-alias-label-secondary)}
+.mw-confirm-value{font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere}
+.mw-confirm-block-wrap{position:relative;min-width:0}
+.mw-confirm-block-body{display:flex;flex-direction:column;gap:8px;min-width:0}
+.mw-confirm-block-wrap.is-collapsed .mw-confirm-block-body{max-height:240px;overflow:hidden}
+.mw-confirm-block-wrap.is-collapsed::after{content:"";position:absolute;left:0;right:0;bottom:0;height:44px;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--mw-confirm-bg,var(--dsw-alias-card-fill)))}
+.mw-confirm-toggle{appearance:none;align-self:flex-start;padding:2px 0;border:0;background:transparent;color:var(--dsw-alias-state-business-primary);cursor:pointer;font:inherit;font-size:12px;line-height:18px;font-weight:500}
+.mw-confirm-toggle:hover{text-decoration:underline}
+.mw-confirm-toggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
 .mw-confirm-executing{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .mw-confirm-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 /* v22 移动办公：只在窄屏触屏生效；桌面布局完全不变。 */
@@ -6265,9 +6411,9 @@ body[data-ds-dark-theme]{--moss-node-online:#79ad91;--moss-node-muted:#7c8580;--
 .mw-local-session-state-title{font-size:14px;line-height:22px;font-weight:500;color:var(--dsw-alias-label-primary)}
 .mw-local-session-state-detail{font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
 .mw-local-session-state.mw-error .mw-local-session-state-title{color:var(--dsw-alias-label-primary)}
-.mw-confirm-card{width:min(620px,100%);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 38%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 5%,var(--dsw-alias-card-fill))}
-.mw-confirm-card.is-confirmed{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 40%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 5%,var(--dsw-alias-card-fill))}
-.mw-confirm-card.is-cancelled,.mw-confirm-card.is-expired{background:var(--dsw-alias-card-fill);border-color:var(--dsw-alias-border-l2)}
+.mw-confirm-card{--mw-confirm-bg:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 5%,var(--dsw-alias-card-fill));width:min(620px,100%);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 38%,var(--dsw-alias-border-l2));background:var(--mw-confirm-bg)}
+.mw-confirm-card.is-confirmed{--mw-confirm-bg:color-mix(in srgb,var(--dsw-alias-state-success-primary) 5%,var(--dsw-alias-card-fill));border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 40%,var(--dsw-alias-border-l2));background:var(--mw-confirm-bg)}
+.mw-confirm-card.is-cancelled,.mw-confirm-card.is-expired{--mw-confirm-bg:color-mix(in srgb,var(--dsw-alias-label-tertiary) 6%,var(--dsw-alias-card-fill));background:var(--mw-confirm-bg);border-color:color-mix(in srgb,var(--dsw-alias-label-tertiary) 42%,var(--dsw-alias-border-l2))}
 .mw-confirm-head{justify-content:flex-start;gap:8px;align-items:center}
 .mw-confirm-eyebrow{font-size:12px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-primary)}
 .mw-confirm-kind{font-size:11px;line-height:18px;padding:1px 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));color:var(--dsw-alias-label-secondary)}

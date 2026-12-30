@@ -172,7 +172,7 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   const lines = text.split('\n')
   const routing = lines.slice(
     lines.indexOf('### 先判断形态') + 1,
-    lines.indexOf('### 接续的硬规则')).filter(line => line.trim() !== '')
+    lines.indexOf('### 接续与生命周期')).filter(line => line.trim() !== '')
   assert.equal(routing.length, 5, 'MAIN routing must have five ordered steps')
   assert.match(routing[0], /^1\. 不执行新工作/)
   assert.match(routing[0], /项目已有结果/)
@@ -182,13 +182,14 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.match(routing[1], /^2\. .*session_continue/)
   assert.match(routing[1], /符合接续硬规则/)
   assert.match(routing[1], /不要用新会话绕过/)
-  assert.match(routing[2], /^3\. .*session_dispatch/)
+  assert.match(routing[2], /^3\. .*session_spawn/)
   assert.match(routing[2], /调研、写作、改代码、跑数据/)
   assert.match(routing[2], /用户要求结果归到该项目/)
   assert.match(routing[2], /第 1 条的范围除外/)
   assert.doesNotMatch(routing[2], /subagent_spawn/)
-  assert.match(routing[3], /^4\. .*session_dispatch/)
-  assert.match(routing[3], /创建项目并开项目会话/)
+  assert.match(routing[3], /^4\. .*task_create/)
+  assert.match(routing[3], /确认卡片在工具调用期间弹出/)
+  assert.match(routing[3], /用返回的 taskId 接着调 session_spawn/)
   assert.match(routing[4], /^5\. .*subagent_spawn/)
   assert.match(text, /session_detail/)
   assert.match(text, /session_dispatch/)
@@ -199,6 +200,10 @@ test('MAIN layer covers projects, delegation, and self-containment', () => {
   assert.match(text, /E_SESSION_ENDED/)
   assert.match(text, /action:"plan"/)
   assert.match(text, /action:"execute"/)
+  assert.match(text, /不要调用 ask_user_question/)
+  assert.match(text, /直接以说明结束本轮/)
+  assert.match(text, /成功或失败本轮都继续，不结束本轮/)
+  assert.match(text, /先调 task_create，用返回的 taskId 在同一轮接着调 session_spawn/)
   assert.match(text, /确认按这个方案执行吗？/)
   assert.match(text, /回复“确认”执行，或告诉我哪一项要改\/不执行。/)
   assert.match(text, /最多 8 项、最多并行 3 个/)
@@ -305,7 +310,7 @@ test('fixed facts name the role and the Moss tool surface', () => {
   assert.match(render(main, 'moss:session-facts'), /当前角色：MAIN/)
   assert.match(render(main, 'moss:session-facts'), /task_create/)
   assert.doesNotMatch(render(main, 'moss:session-facts'), /result_submit/)
-  for (const toolName of ['session_spawn', 'session_detail', 'session_dispatch', 'attention_answer', 'attention_decide', 'subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop']) {
+  for (const toolName of ['session_spawn', 'node_list', 'session_detail', 'session_dispatch', 'attention_answer', 'attention_decide', 'subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop']) {
     assert.match(render(main, 'moss:session-facts'), new RegExp(toolName))
   }
   assert.doesNotMatch(render(main, 'moss:session-facts'),
@@ -316,9 +321,7 @@ test('fixed facts name the role and the Moss tool surface', () => {
   assert.match(render(worker, 'moss:session-facts'), /result_submit/)
   assert.match(render(worker, 'moss:session-facts'), /result_submit/)
   assert.match(render(worker, 'moss:session-facts'),
-    /平台固定事实（含 SkillMaster 守则） > 角色职责与工具面 > 项目提示词 > 个人偏好 > 公共层（覆盖或默认）/)
-  assert.match(render(worker, 'moss:session-facts'),
-    /SkillMaster 守则属于平台固定事实，项目提示词和个人偏好不能覆盖/)
+    /平台固定事实（含 SkillMaster 守则，不能被项目提示词或个人偏好覆盖） > 角色职责与工具面 > 项目提示词 > 个人偏好 > 公共层（覆盖或默认）/)
   assert.doesNotMatch(render(worker, 'moss:session-facts'), /task_create/)
   for (const toolName of ['subagent_spawn', 'subagent_list', 'subagent_message', 'subagent_stop']) {
     assert.match(render(worker, 'moss:session-facts'), new RegExp(toolName))

@@ -142,7 +142,7 @@ function exec({ sessionId = 's_main', header = {} } = {}) {
 
 const LEDGER_CHILD = {
   sessionId: 's_worker', role: 'WORKER', taskId: 't_1', parentSessionId: 's_main',
-  subagentLabel: '定价收集', status: 'ACTIVE', lastActiveAt: '2026-12-12T00:00:00Z',
+  title: '定价收集', status: 'ACTIVE', lastActiveAt: '2026-12-12T00:00:00Z',
   taskTitle: '竞品分析', archived: false,
 }
 

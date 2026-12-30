@@ -20,5 +20,6 @@
     <module>dsh</module>
     <module>filesystem</module>
     <module>postgres</module>
+    <module>worker</module>
   </modules>
 </project>

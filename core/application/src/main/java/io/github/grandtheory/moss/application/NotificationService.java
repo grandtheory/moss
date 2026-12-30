@@ -362,9 +362,7 @@ public final class NotificationService {
             kind = NotificationEventKind.PROJECT_COMPLETED;
             targetType = NotificationTargetType.PROJECT;
             taskId = task.taskId();
-            String label = session.subagentLabel() == null
-                    || session.subagentLabel().isBlank()
-                    ? session.sessionId() : session.subagentLabel();
+            String label = session.displayLabel();
             title = "《" + task.title() + "》/《" + label + "》已完成";
         }
         List<NotificationDevice> devices = store.listDevices(

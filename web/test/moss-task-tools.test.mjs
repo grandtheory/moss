@@ -15,6 +15,7 @@ afterEach(async () => {
   delete process.env.MOSS_WEB_CONTROL_URL
   delete process.env.MOSS_WEB_CONTROL_TOKEN
   delete process.env.MOSS_WORKSPACE_PATH
+  delete process.env.MOSS_CONFIRMATION_POLL_MS
   for (const workspace of workspaces.splice(0)) {
     rmSync(workspace, { recursive: true, force: true })
   }
@@ -27,6 +28,11 @@ function fakeControl() {
     approval: 'allowed-once', forbidApproval: false, approvalCode: 'E_NOT_MAIN_SESSION',
     approvalStatus: 403, reserveFails: false, failAssignments: false,
     confirmationError: null,
+    confirmations: [],
+    confirmationStatus: 'confirmed',
+    confirmationResult: null,
+    confirmationErrorCode: null,
+    confirmationErrorMessage: null,
   }
   const server = createServer((request, response) => {
     let body = ''
@@ -48,12 +54,50 @@ function fakeControl() {
           return
         }
         const parsed = body === '' ? {} : JSON.parse(body)
-        response.end(JSON.stringify({
-          proposalId: 'cp_test_1', kind: parsed.kind, status: 'pending',
-          title: parsed.target?.label ?? parsed.target?.title ?? null,
+        const proposal = {
+          proposalId: `cp_test_${state.confirmations.length + 1}`,
+          kind: parsed.kind,
+          status: 'pending',
+          title: parsed.target?.title ?? null,
+          description: parsed.target?.description ?? null,
+          label: parsed.target?.label ?? null,
+          brief: parsed.target?.brief ?? null,
           taskId: parsed.target?.taskId ?? null,
-          nodeId: 'server', nodeName: '服务器（内置）', nodeStatus: 'online',
+          nodeId: 'server',
+          nodeName: '服务器（内置）',
+          nodeStatus: 'online',
+          proposedTaskId: parsed.kind === 'create_project' ? 't_prop_1' : null,
+          proposedSessionId: parsed.kind === 'new_session' ? 's_prop_1' : null,
           expiresAt: '2026-12-24T12:15:00Z',
+        }
+        state.confirmations.push(proposal)
+        response.end(JSON.stringify(proposal))
+      } else if (request.method === 'GET'
+          && new URL(request.url, 'http://127.0.0.1').pathname === '/moss/web/confirmations') {
+        response.end(JSON.stringify({
+          proposals: state.confirmations.map(proposal => ({
+            ...proposal,
+            status: state.confirmationStatus,
+            ...(state.confirmationStatus === 'confirmed'
+              ? {
+                result: state.confirmationResult ?? (proposal.kind === 'create_project'
+                  ? { taskId: proposal.proposedTaskId, nodeId: 'server', projectDir: null }
+                  : {
+                    taskId: proposal.taskId,
+                    sessionId: proposal.proposedSessionId,
+                    assignmentId: 'asg_test_1',
+                    nodeId: 'server',
+                    projectDir: null,
+                  }),
+              }
+              : {}),
+            ...(state.confirmationErrorCode === null
+              ? {}
+              : {
+                errorCode: state.confirmationErrorCode,
+                errorMessage: state.confirmationErrorMessage,
+              }),
+          })),
         }))
       } else if (request.method === 'POST' && request.url === '/moss/web/assignments') {
         if (state.failAssignments) {
@@ -118,6 +162,19 @@ function fakeControl() {
           attentionId: 'att_1', producer: parsed.producer, kind: parsed.kind, refs: parsed.refs,
         }))
       } else if (request.method === 'GET' && request.url.startsWith('/moss/web/tasks/')) {
+        const pathname = new URL(request.url, 'http://127.0.0.1').pathname
+        const taskId = decodeURIComponent(pathname.split('/').pop())
+        const created = state.confirmations.find(proposal => proposal.kind === 'create_project'
+          && proposal.proposedTaskId === taskId)
+        if (created !== undefined) {
+          response.end(JSON.stringify({
+            taskId, title: created.title, archived: false, relativePath: `tasks/${taskId}`,
+            nodeId: state.confirmationResult?.nodeId ?? created.nodeId,
+            projectDir: state.confirmationResult?.projectDir ?? null,
+            node: { nodeId: created.nodeId, name: created.nodeName },
+          }))
+          return
+        }
         response.end(JSON.stringify({
           taskId: 't_1', title: '竞品分析', archived: false, relativePath: 'tasks/t_1',
           instructions: '先列来源',
@@ -218,6 +275,7 @@ async function configured() {
   process.env.MOSS_WEB_CONTROL_URL = control.url
   process.env.MOSS_WEB_CONTROL_TOKEN = 'service-token'
   process.env.MOSS_WORKSPACE_PATH = workspace
+  process.env.MOSS_CONFIRMATION_POLL_MS = '1'
   const fake = fakeContext()
   apply(fake.ctx)
   return { control, workspace, ...fake }
@@ -238,19 +296,32 @@ function exec(signal = new AbortController().signal) {
   }
 }
 
-test('task tools expose title/description and gate task_create behind confirmation', async () => {
+test('task_create waits for confirmation and returns the created project', async () => {
   const fake = await configured()
   const create = tool(fake.tools, 'task_create')
   assert.deepEqual(Object.keys(create.parameters.properties).sort(),
-    ['description', 'title'])
+    ['description', 'node', 'title'])
   const update = tool(fake.tools, 'task_update')
   assert.equal(update.parameters.properties.archived.description, 'true 归档，false 恢复')
 
-  await assert.rejects(
-    create.execute({ title: '新项目', description: '说明' }, exec()),
-    error => error.code === 'E_CONFIRMATION_REQUIRED')
-  assert.equal(fake.control.requests.some(request => request.path === '/moss/web/tasks'),
-    false)
+  const result = await create.execute({
+    title: '新项目', description: '说明', node: '我的 Mac',
+  }, exec())
+  assert.equal(result.taskId, 't_prop_1')
+  assert.equal(result.title, '新项目')
+  assert.equal(result.relativePath, 'tasks/t_prop_1')
+  const request = fake.control.requests.find(
+    entry => entry.method === 'POST' && entry.path === '/moss/web/confirmations')
+  assert.deepEqual(request.body, {
+    mainSessionId: 's_main',
+    kind: 'create_project',
+    target: { title: '新项目', description: '说明', nodeId: '我的 Mac' },
+  })
+  assert.equal(fake.control.requests.some(
+    entry => entry.method === 'GET' && entry.path.startsWith('/moss/web/confirmations')),
+  true)
+  assert.equal(fake.control.requests.some(entry => entry.path === '/moss/web/tasks'
+    && entry.method === 'POST'), false)
 })
 
 test('task_update still patches project fields through Control', async () => {
@@ -268,17 +339,19 @@ test('task_update still patches project fields through Control', async () => {
   assert.deepEqual(update.parameters.required, ['taskId'])
 })
 
-test('session_spawn creates a new_session confirmation proposal instead of spawning', async () => {
+test('session_spawn waits for confirmation and returns the created session', async () => {
   const fake = await configured()
   const spawn = tool(fake.tools, 'session_spawn')
   const result = await spawn.execute({
     taskId: 't_1', label: '定价调研', brief: '先查官网，再给结论',
   }, exec())
-  assert.equal(result.status, 'PENDING_CONFIRMATION')
-  assert.equal(result.proposalId, 'cp_test_1')
-  assert.equal(result.expiresAt, '2026-12-24T12:15:00Z')
+  assert.equal(result.kind, 'activation')
+  assert.equal(result.sessionId, 's_prop_1')
+  assert.equal(result.taskId, 't_1')
+  assert.equal(result.label, '定价调研')
+  assert.equal(result.assignmentId, 'asg_test_1')
   const request = fake.control.requests.find(
-    entry => entry.path === '/moss/web/confirmations')
+    entry => entry.method === 'POST' && entry.path === '/moss/web/confirmations')
   assert.deepEqual(request.body, {
     mainSessionId: 's_main',
     kind: 'new_session',
@@ -287,6 +360,26 @@ test('session_spawn creates a new_session confirmation proposal instead of spawn
   assert.equal(fake.created.length, 0)
   assert.equal(fake.prompted.length, 0)
   assert.equal(fake.approvals.length, 0)
+})
+
+test('creation tools surface cancellation and execution errors as tool results', async () => {
+  const fake = await configured()
+  fake.control.state.confirmationStatus = 'cancelled'
+  await assert.rejects(
+    tool(fake.tools, 'task_create').execute({ title: '新项目' }, exec()),
+    error => error.code === 'E_CONFIRMATION_CANCELLED')
+  fake.control.state.confirmationStatus = 'expired'
+  await assert.rejects(
+    tool(fake.tools, 'session_spawn').execute(
+      { taskId: 't_1', label: 'x', brief: 'y' }, exec()),
+    error => error.code === 'E_CONFIRMATION_EXPIRED')
+  fake.control.state.confirmationStatus = 'pending'
+  fake.control.state.confirmationErrorCode = 'E_PROJECT_DIR_CONFLICT'
+  fake.control.state.confirmationErrorMessage = '目录存在同名文件或无法访问'
+  await assert.rejects(
+    tool(fake.tools, 'task_create').execute({ title: '新项目' }, exec()),
+    error => error.code === 'E_PROJECT_DIR_CONFLICT'
+      && error.message === '目录存在同名文件或无法访问')
 })
 
 test('session_spawn surfaces confirmation validation errors without creating anything', async () => {

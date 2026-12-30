@@ -421,7 +421,6 @@ class LocalAgentReadOnlyFlowTest {
         map.put("role", "WORKER");
         map.put("status", "ENDED");
         map.put("title", "整理本周笔记");
-        map.put("subagentLabel", null);
         map.put("nodeId", "server-internal");
         map.put("running", false);
         map.put("lastActiveAt", "2026-12-27T09:14:00Z");

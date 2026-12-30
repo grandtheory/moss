@@ -45,7 +45,6 @@ public final class ApiViews {
         view.put("role", session.role().name());
         view.put("status", session.status().name());
         view.put("title", session.title());
-        view.put("subagentLabel", session.subagentLabel());
         view.put("nodeId", session.nodeId());
         view.put("resumable", session.resumable());
         view.put("running", running);

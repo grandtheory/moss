@@ -470,7 +470,8 @@ domain / application / adapters / harness
 ## v48 本地节点代码落点
 
 - `core/domain`、`core/application`：Node/Confirmation/MainWakeup、`LocalSessionService`、`LocalFileService`、`ProjectDirRules`、`Session.archivedAt`。
-- `core/adapters/postgres`：`JdbcNode*`/`JdbcConfirmation*`/`JdbcMainWakeup*`、`V15__nodes.sql`、`V16__session_title_not_blank.sql`。
+- `core/adapters/postgres`：`JdbcNode*`/`JdbcConfirmation*`/`JdbcMainWakeup*`、`V15__nodes.sql`、`V16__session_title_not_blank.sql`、`V17__unify_session_title.sql`。
+- `core/adapters/worker`：`ServerHostWorkerFlow` / `LocalNodeWorkerFlow`（继承 `core/application.WorkerFlow`，共享 Worker 创建/派发/turn/报告写入，节点特有步骤走钩子）。
 - `core/harness`：`NodeConnectionHub` 命名帧流、`MossAssembly`、`MossWebControl` 本地会话路由。
 - `services/portal`：`node/NodeGateway*`；`web/NodeApiController`、`LocalSessionApiController`、`LocalFileApiController`。
 - `node-agent/`：`moss node`、`dsh-host.mjs`、`dsh-rpc.mjs`（单 mux）、`file-rpc.mjs`、账本/outbox、Bridge。

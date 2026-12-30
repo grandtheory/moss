@@ -48,6 +48,7 @@ public final class DshHostLauncher implements HostLauncher {
                 assembly.confirmationService(), assembly.nodeAssignmentService(),
                 assembly.mainWakeupService(), assembly.localFileService(),
                 assembly.nodePolicy());
+        control.setWorkerFlow(assembly.serverHostWorkerFlow());
         try {
             control.start();
             control.bind(identity, location.workspaceRoot());

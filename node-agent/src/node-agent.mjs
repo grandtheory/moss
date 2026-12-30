@@ -117,7 +117,11 @@ export class NodeAgent {
             this.dshVersionValue = '0.0.0';
           }
         },
-        onDown: () => { try { this.dshRpc?.onHostDown(); } catch { /* ignore */ } },
+        onReady: () => { try { this.gateway?.pushHeartbeat?.(); } catch { /* ignore */ } },
+        onDown: () => {
+          try { this.dshRpc?.onHostDown(); } catch { /* ignore */ }
+          try { this.gateway?.pushHeartbeat?.(); } catch { /* ignore */ }
+        },
       });
       await this.dshHost.start();
     }
@@ -182,6 +186,7 @@ export class NodeAgent {
       os: process.platform,
       mossHome: this.config.mossHome,
       capabilities: { maxSlots: 1 },
+      hostReady: this.hostReady(),
     };
     if (this.pairingCode) {
       return { ...base, pairingCode: this.pairingCode };
@@ -351,7 +356,8 @@ export class NodeAgent {
           },
         });
       }
-      const reportEventId = `evt_node_${randomUUID()}`;
+      const reportTurn = event.turn ?? 1;
+      const reportEventId = `evt_report_${sessionId}_${reportTurn}`;
       const refs = Array.isArray(event.artifactRefs)
         ? event.artifactRefs.filter((ref) => typeof ref === 'string' && validateRelative(ref).valid)
         : [];
@@ -362,8 +368,8 @@ export class NodeAgent {
         requestId,
         nodeId,
         sessionId,
-        turn: event.turn ?? 1,
-        reportMessageId: `msgrep_${reportEventId}`,
+        turn: reportTurn,
+        reportMessageId: `msg_report_${sessionId}_${reportTurn}`,
         kind,
         summary: truncateCodePoints(event.summary || '', 2000),
         artifactRefs: refs,
@@ -570,7 +576,7 @@ export class NodeAgent {
     });
     if (frame.sessionId) {
       this.ledger.setMeta(`session:${frame.sessionId}`, '1');
-      this.ledger.setMeta(`sessionDir:${frame.sessionId}`, prepared.projectDir);
+      this.ledger.setMeta(`sessionDir:${frame.sessionId}`, frame.projectDir);
     }
     try {
       await this.bridge.submitCommand({

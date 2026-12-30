@@ -7,6 +7,9 @@ import java.time.Instant;
  *
  * <p>v14 增加产品角色：MAIN 是每个 Principal 唯一的总台；WORKER 可以是
  * Task 下的执行会话，也可以是尚未归类的 entry 会话。
+ *
+ * <p>会话显示名统一使用 {@code title}：主会话创建 Worker 时用 {@code session_spawn}
+ * 的 label 作为初始 title，本地会话由 DSH session/title 事件或用户重命名更新。
  */
 public record Session(
         String sessionId,
@@ -16,7 +19,6 @@ public record Session(
         SessionRole role,
         String taskId,
         String parentSessionId,
-        String subagentLabel,
         String nodeId,
         String title,
         long lastReadSeq,
@@ -63,18 +65,17 @@ public record Session(
 
     /** 兼容旧调用（v48 之前）：默认未归档。 */
     public Session(String sessionId, SessionScope scope, SessionStatus status, Instant lastActiveAt,
-                   SessionRole role, String taskId, String parentSessionId, String subagentLabel,
+                   SessionRole role, String taskId, String parentSessionId,
                    String nodeId, String title, long lastReadSeq) {
         this(sessionId, scope, status, lastActiveAt, role, taskId, parentSessionId,
-                subagentLabel, nodeId, title, lastReadSeq, null);
+                nodeId, title, lastReadSeq, null);
     }
 
-    /** 兼容旧调用（v44 之前）：默认无标题、已读游标为 0。 */
+    /** 兼容 v37 之前的 8 参调用：第 8 参是会话显示名，节点默认内置 server。 */
     public Session(String sessionId, SessionScope scope, SessionStatus status, Instant lastActiveAt,
-                   SessionRole role, String taskId, String parentSessionId, String subagentLabel,
-                   String nodeId) {
+                   SessionRole role, String taskId, String parentSessionId, String title) {
         this(sessionId, scope, status, lastActiveAt, role, taskId, parentSessionId,
-                subagentLabel, nodeId, null, 0L, null);
+                DEFAULT_NODE, title, 0L, null);
     }
 
     /**
@@ -84,15 +85,8 @@ public record Session(
      * 迁移前的 MOSS 自建会话和既有测试。
      */
     public Session(String sessionId, SessionScope scope, SessionStatus status, Instant lastActiveAt) {
-        this(sessionId, scope, status, lastActiveAt, SessionRole.WORKER, null, null, null,
+        this(sessionId, scope, status, lastActiveAt, SessionRole.WORKER, null, null,
                 DEFAULT_NODE, null, 0L, null);
-    }
-
-    /** 兼容 v37 之前的 8 参调用：默认绑定内置 server 节点。 */
-    public Session(String sessionId, SessionScope scope, SessionStatus status, Instant lastActiveAt,
-                   SessionRole role, String taskId, String parentSessionId, String subagentLabel) {
-        this(sessionId, scope, status, lastActiveAt, role, taskId, parentSessionId,
-                subagentLabel, DEFAULT_NODE, null, 0L, null);
     }
 
     /** 未结束的会话可以续跑。 */
@@ -100,39 +94,47 @@ public record Session(
         return status != SessionStatus.ENDED;
     }
 
+    /** 会话显示名：title 缺省时回退 sessionId。 */
+    public String displayLabel() {
+        if (title != null && !title.isBlank()) {
+            return title.trim();
+        }
+        return sessionId;
+    }
+
     public Session withStatus(SessionStatus next, Instant at) {
         return new Session(sessionId, scope, next, at, role, taskId, parentSessionId,
-                subagentLabel, nodeId, title, lastReadSeq, archivedAt);
+                nodeId, title, lastReadSeq, archivedAt);
     }
 
     public Session withTitle(String nextTitle) {
         return new Session(sessionId, scope, status, lastActiveAt, role, taskId,
-                parentSessionId, subagentLabel, nodeId, nextTitle, lastReadSeq, archivedAt);
+                parentSessionId, nodeId, nextTitle, lastReadSeq, archivedAt);
     }
 
     public Session withLastActiveAt(Instant at) {
         return new Session(sessionId, scope, status, at, role, taskId, parentSessionId,
-                subagentLabel, nodeId, title, lastReadSeq, archivedAt);
+                nodeId, title, lastReadSeq, archivedAt);
     }
 
     public Session withLastReadSeq(long nextLastReadSeq) {
         return new Session(sessionId, scope, status, lastActiveAt, role, taskId,
-                parentSessionId, subagentLabel, nodeId, title, nextLastReadSeq, archivedAt);
+                parentSessionId, nodeId, title, nextLastReadSeq, archivedAt);
     }
 
     public Session withArchivedAt(Instant nextArchivedAt) {
         return new Session(sessionId, scope, status, lastActiveAt, role, taskId,
-                parentSessionId, subagentLabel, nodeId, title, lastReadSeq, nextArchivedAt);
+                parentSessionId, nodeId, title, lastReadSeq, nextArchivedAt);
     }
 
     public Session asMain() {
         return new Session(sessionId, scope, status, lastActiveAt,
-                SessionRole.MAIN, null, null, null, nodeId, title, lastReadSeq, archivedAt);
+                SessionRole.MAIN, null, null, nodeId, title, lastReadSeq, archivedAt);
     }
 
-    public Session asWorker(String taskId, String parentSessionId, String subagentLabel) {
+    public Session asWorker(String taskId, String parentSessionId, String nextTitle) {
         return new Session(sessionId, scope, status, lastActiveAt,
-                SessionRole.WORKER, taskId, parentSessionId, subagentLabel, nodeId,
-                title, lastReadSeq, archivedAt);
+                SessionRole.WORKER, taskId, parentSessionId, nodeId,
+                nextTitle, lastReadSeq, archivedAt);
     }
 }

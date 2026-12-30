@@ -155,7 +155,7 @@ async function ledgerChildren(callerId, signal) {
     .filter(row => typeof row?.sessionId === 'string' && row.parentSessionId === callerId)
     .map(row => ({
       id: row.sessionId,
-      label: row.subagentLabel ?? row.taskTitle ?? row.sessionId,
+      label: row.title ?? row.taskTitle ?? row.sessionId,
       kind: 'project',
       ...row.taskId === undefined || row.taskId === null ? {} : { taskId: row.taskId },
       live: false,

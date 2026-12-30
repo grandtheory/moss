@@ -833,7 +833,40 @@ async function deliverTurnReport(ctx, {
   }
 }
 
+/**
+ * 本地节点回执唤醒主会话时，复用服务器子会话回报的可读文本格式
+ * （【来自子会话…】前缀 + 正文），让客户端把它渲染成 Report block 而不是普通文本。
+ */
+export function localWakeupReportText(wakeup, mainSessionId) {
+  const reportKind = typeof wakeup.reportKind === 'string' && wakeup.reportKind !== ''
+    ? wakeup.reportKind : 'ready'
+  const completed = reportKind === 'ready'
+  const summary = typeof wakeup.summary === 'string' && wakeup.summary !== ''
+    ? wakeup.summary
+    : `本地任务已回执（${wakeup.reportKind ?? 'done'}）`
+  const sessionId = wakeup.sourceSessionId ?? wakeup.targetSessionId ?? mainSessionId
+  return buildReportText({
+    status: completed ? 'completed' : 'failed',
+    reasonKind: reportKind,
+    errorCode: null,
+    errorMessage: completed ? null : summary,
+    taskId: wakeup.taskId ?? null,
+    taskTitle: typeof wakeup.taskTitle === 'string' && wakeup.taskTitle !== ''
+      ? wakeup.taskTitle : '未知项目',
+    sessionId,
+    label: typeof wakeup.label === 'string' && wakeup.label !== ''
+      ? wakeup.label : '项目会话',
+    summary,
+    openQuestions: [],
+    nextSteps: [],
+    artifacts: [],
+    lastAssistantMessage: '',
+    associationReason: undefined,
+  })
+}
+
 function startMainWakeupLoop(ctx, options) {
+  const reportMessages = options?.reportMessages
   const baseUrl = controlUrl()
   const token = controlToken()
   const runtime = runtimeId()
@@ -903,27 +936,36 @@ function startMainWakeupLoop(ctx, options) {
           const assignmentId = wakeup.assignmentId
           const fromSessionId = wakeup.sourceSessionId
             ?? wakeup.targetSessionId ?? mainSessionId
-          const summary = typeof wakeup.summary === 'string' && wakeup.summary !== ''
-            ? wakeup.summary : `本地任务已回执（${wakeup.reportKind ?? 'done'}）`
+          const text = localWakeupReportText(wakeup, mainSessionId)
           const messageId = typeof wakeup.messageId === 'string' && wakeup.messageId !== ''
             ? wakeup.messageId : `msgrep_${wakeup.reportId ?? wakeup.wakeupId}`
           const envelope = reportEnvelope({
             assignmentId,
             requestId: `wake_${wakeup.wakeupId}`,
             messageId,
-            text: summary,
+            text,
             artifacts: [],
             fromSessionId,
             toSessionId: mainSessionId,
             nodeId: wakeup.nodeId ?? 'server',
           })
-          await controller.prompt({
-            sessionId: mainSessionId,
-            requestId: `wake_${wakeup.wakeupId}`,
-            mode: 'queue',
-            content: promptContent(summary, envelope),
-          }, AbortSignal.timeout(10_000))
-          delivered = true
+          const requestId = `wake_${wakeup.wakeupId}`
+          if (reportMessages !== undefined && typeof assignmentId === 'string'
+              && assignmentId !== '') {
+            reportMessages.set(requestId, { assignmentId, messageId })
+          }
+          try {
+            await controller.prompt({
+              sessionId: mainSessionId,
+              requestId,
+              mode: 'queue',
+              content: promptContent(text, envelope),
+            }, AbortSignal.timeout(10_000))
+            delivered = true
+          } catch (promptError) {
+            reportMessages?.delete(requestId)
+            throw promptError
+          }
         } catch (error) {
           errorMessage = error instanceof Error ? error.message : String(error)
         }
@@ -1487,7 +1529,7 @@ export function apply(ctx) {
     }
   })
 
-  const stopWakeups = startMainWakeupLoop(ctx, { runtime })
+  const stopWakeups = startMainWakeupLoop(ctx, { runtime, reportMessages })
   ctx.effect(() => () => {
     stopWakeups()
     void post('/moss/web/runtime/stopped', runtime)
