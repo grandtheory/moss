@@ -1,0 +1,5 @@
+LISTEN 0      511               0.0.0.0:443        0.0.0.0:*    users:(("nginx",pid=1923510,fd=7),("nginx",pid=1923509,fd=7),("nginx",pid=1923508,fd=7),("nginx",pid=1923507,fd=7),("nginx",pid=1837723,fd=7))
+LISTEN 0      511             127.0.0.1:18600      0.0.0.0:*    users:(("MainThread",pid=1924003,fd=21))                                                                                                      
+LISTEN 0      511                  [::]:443           [::]:*    users:(("nginx",pid=1923510,fd=8),("nginx",pid=1923509,fd=8),("nginx",pid=1923508,fd=8),("nginx",pid=1923507,fd=8),("nginx",pid=1837723,fd=8))
+---
+USER         PID CMD
